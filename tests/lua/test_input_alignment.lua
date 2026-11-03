@@ -6,6 +6,7 @@ end
 local function fakeInput(compact,style)
   local h={files={},path="/profile/DGHUDData/input-layout-baseline.lua",style=style or "QPlainTextEdit { color: #abcdef; }",compact=compact==true,calls={},writes=0,renames=0,removes=0,reads=0}
   local api={}; h.api=api
+  api.getMudletVersion=function(kind) eq(kind,"table"); return {5,0,1} end
   api.getMudletHomeDir=function() return "/profile" end
   api.lfs={attributes=function() return "directory" end,mkdir=function() return true end}
   api.io={open=function(path,mode)
@@ -130,6 +131,65 @@ test("skill sort settings round trip through disk and invalid sorts retain unrel
   end,debug.traceback)
   io=saved.io; os=saved.os; lfs=saved.lfs; getMudletHomeDir=saved.getMudletHomeDir; loadfile=saved.loadfile
   if not ok then error(err,0) end
+end)
+
+test("input alignment compatibility pauses affected and unknown versions without assuming a safe build",function()
+  local adapter=Adapter.new()
+  for _,version in ipairs({{5,0,0},{5,0,2},{5,1,1},{5,2,0},{6,0,0},{major=5,minor=0,revision=2}}) do
+    eq(adapter:mainInputAlignmentCompatibility({getMudletVersion=function() return version end}),true)
+  end
+  local ok,reason=adapter:mainInputAlignmentCompatibility({getMudletVersion=function() return 5,1,0 end})
+  eq(ok,false); assert(reason:find("5.1.0",1,true))
+  for _,getter in ipairs({false,function() error("unavailable") end,function() return "5.1.0" end,
+      function() return {5,1} end,function() return {5,-1,0} end,function() return {5,0,0/0} end,
+      function() return {5,0,math.huge} end,function() return {5,0,1.5} end,function() return {4,20,0} end}) do
+    local supported,why=adapter:mainInputAlignmentCompatibility({getMudletVersion=getter})
+    eq(supported,false); assert(type(why)=="string" and why:find("paused",1,true))
+  end
+end)
+
+test("affected Mudlet startup never installs a margin or captures an already-safe input",function()
+  for _,version in ipairs({{5,1,0},false}) do
+    local h=fakeInput(true); local original=h.style; local adapter=Adapter.new()
+    h.api.getMudletVersion=version and function() return version end or nil
+    local ok,err,reason=adapter:setMainInputAlignment(true,margins,h.api)
+    eq(ok,true); eq(err,nil); assert(reason:find("paused",1,true)); eq(h.style,original); eq(h.compact,true)
+    eq(#h.calls,0); eq(h.writes,0); eq(h.files[h.path],nil)
+    eq(adapter:setMainInputAlignment(false,nil,h.api),true)
+  end
+end)
+
+test("affected Mudlet restores a durable original on startup and cannot reapply margins on resize",function()
+  for _,compact in ipairs({true,false}) do
+    for _,version in ipairs({{5,1,0},false}) do
+      local h=fakeInput(compact); local original=h.style
+      assert(Adapter.new():setMainInputAlignment(true,margins,h.api)); eq(h.style,aligned(original,212))
+      h.api.getMudletVersion=version and function() return version end or nil
+      local restarted=Adapter.new()
+      local ok,err,reason=restarted:setMainInputAlignment(true,margins,h.api)
+      eq(ok,true); eq(err,nil); assert(reason); eq(h.style,original); eq(h.compact,compact); eq(h.files[h.path],nil)
+      local calls=#h.calls
+      for _,left in ipairs({0,190,250,900}) do
+        local applied,_,why=restarted:setMainInputAlignment(true,{console_left=left},h.api)
+        eq(applied,true); assert(why); eq(h.style,original); eq(h.compact,compact)
+      end
+      eq(#h.calls,calls)
+    end
+  end
+end)
+
+test("paused input restoration failures retain recovery data and never claim successful pause",function()
+  for _,failure in ipairs({"style","compact","read_open"}) do
+    local h=fakeInput(true); local original=h.style
+    assert(Adapter.new():setMainInputAlignment(true,margins,h.api)); local backup=h.files[h.path]
+    h.api.getMudletVersion=function() return {5,1,0} end
+    if failure=="read_open" then h.diskFailure=failure else h.setterFailure=failure; h.failOnce=true end
+    local restarted=Adapter.new(); local ok,err,reason=restarted:setMainInputAlignment(true,margins,h.api)
+    eq(ok,nil); assert(type(err)=="string"); eq(reason,nil); eq(h.files[h.path],backup)
+    h.diskFailure=nil
+    local restored,_,why=restarted:setMainInputAlignment(true,margins,h.api)
+    eq(restored,true); assert(why); eq(h.style,original); eq(h.compact,true)
+  end
 end)
 
 test("main input ON persists original before mutation and resizes without accumulating CSS",function()

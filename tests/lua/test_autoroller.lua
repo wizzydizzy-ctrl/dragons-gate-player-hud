@@ -565,6 +565,60 @@ test("roller rejects impossible score settings",function()
   ok,err=guarded:command("set delay 1e999"); eq(ok,nil); eq(guarded.cfg.reroll_delay,nil)
 end)
 
+test("minimums only preset enables both guards and preserves unrelated settings",function()
+  local f=fake(); local saved,saves=nil,0
+  local r=Roller.new(f,{target_total=70,hard_stop=62,minimum_greats=11,minimum_good_plus=11,
+    use_min_stats=false,require_min_stats_to_stop=false,arrange_mode="game_auto",min_stats={STR=7,INT=6},
+    max_rolls=900,reroll_delay=.4,auto_start_on_name=false,logging_enabled=false,
+    log_folder="kept_rolls",master_file="kept.txt",alerts={enabled=false,sound="alarm",volume=31}},
+    function(config) saves=saves+1; saved=config; return true end)
+  local preset=Roller.minimumsOnlyPreset(); local second=Roller.minimumsOnlyPreset()
+  preset.target_total=2; eq(second.target_total,1)
+  assert(r:configure(second)); eq(saves,1); eq(saved.target_total,1)
+  eq(r.cfg.hard_stop,nil); eq(r.cfg.minimum_greats,nil); eq(r.cfg.minimum_good_plus,nil)
+  eq(r.cfg.use_min_stats,true); eq(r.cfg.require_min_stats_to_stop,true); eq(r.cfg.arrange_mode,"minimums")
+  eq(r.cfg.min_stats.STR,7); eq(r.cfg.min_stats.INT,6); eq(r.cfg.max_rolls,900); eq(r.cfg.reroll_delay,.4)
+  eq(r.cfg.auto_start_on_name,false); eq(r.cfg.logging_enabled,false)
+  eq(r.cfg.log_folder,"kept_rolls"); eq(r.cfg.master_file,"kept.txt")
+  eq(r.cfg.alerts.enabled,false); eq(r.cfg.alerts.sound,"alarm"); eq(r.cfg.alerts.volume,31)
+  eq(r.state.active,false); eq(#f.sent,0); eq(next(f.timers),nil)
+end)
+
+test("minimums only preset qualifies exact stat and pool minimums without a high total bypass",function()
+  local r=Roller.new(fake(),{target_total=70,hard_stop=62,use_min_stats=false,require_min_stats_to_stop=false,
+    minimum_greats=11,minimum_good_plus=11,min_stats={STR=7,INT=6}})
+  assert(r:configure(Roller.minimumsOnlyPreset()))
+  local stats,pool,total={},{},0
+  for index,name in ipairs(Roller.order) do local value=index==1 and 7 or index==2 and 6 or 1; stats[name]=value; pool[index]=value; total=total+value end
+  eq(total,22); eq(r:qualified({total=total,stats=stats,order=Roller.order}),true)
+  eq(r:qualified({total=total,pool=pool,order=Roller.order}),true)
+  for _,name in ipairs(Roller.order) do stats[name]=7 end; stats.STR=6
+  local ok,reason=r:qualified({total=76,stats=stats,order=Roller.order})
+  eq(ok,false); assert(reason:find("STR 6<7",1,true))
+  for index=1,11 do pool[index]=6 end
+  ok,reason=r:qualified({total=66,pool=pool,order=Roller.order})
+  eq(ok,false); assert(reason:find("cannot reach",1,true))
+  assert(r:configure({target_total="off",max_rolls=900}))
+  ok,reason=r:qualified({total=22,pool={7,6,1,1,1,1,1,1,1,1,1},order=Roller.order})
+  eq(ok,false); eq(reason,"below target disabled")
+end)
+
+test("minimums only preset rejects absent minimums without saving or starting",function()
+  local f=fake(); local saves=0
+  local r=Roller.new(f,{target_total=53,hard_stop=62,use_min_stats=false,min_stats={}},function() saves=saves+1; return true end)
+  local previous=r.cfg; local ok,err=r:configure(Roller.minimumsOnlyPreset())
+  eq(ok,nil); assert(err:find("at least one stat minimum",1,true)); eq(r.cfg,previous); eq(saves,0)
+  eq(r.cfg.target_total,53); eq(r.cfg.hard_stop,62); eq(r.state.active,false); eq(#f.sent,0); eq(next(f.timers),nil)
+end)
+
+test("minimums only preset preserves the safety cap before qualification",function()
+  local f=fake(); local r=Roller.new(f,{target_total=53,max_rolls=1,min_stats={STR=7},auto_start_on_name=false})
+  assert(r:configure(Roller.minimumsOnlyPreset())); assert(r:start())
+  assert(r:onLine("Pool: Great Good Awful Awful Awful Awful Awful Awful Awful Awful Awful")); assert(r:onLine(arrangePrompt))
+  eq(r.state.active,false); eq(r.state.result_held,false); eq(#f.sent,0); eq(next(f.timers),nil)
+  assert(f.messages[#f.messages]:find("Reached max rolls 1",1,true))
+end)
+
 test("standalone roller conflict prevents automatic creator startup",function()
   local f=fake(); function f:standaloneRollerPresent() return true end
   local r=Roller.new(f,{target_total=84,auto_start_on_name=true}); newRoll(r,"Great Great Great Great Great Great","Great Great Great Great Great Great")

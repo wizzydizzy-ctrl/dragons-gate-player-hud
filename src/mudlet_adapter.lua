@@ -344,12 +344,40 @@ local function applyMainInput(api,target,before)
   if not compactOK or not styleOK then message=message.."; rollback failed: "..tostring(compactErr or styleErr) end
   return nil,message
 end
+function Adapter:mainInputAlignmentCompatibility(api)
+  api=api or _G
+  local version
+  if type(api.getMudletVersion)=="function" then
+    local ok,major,minor,patch=pcall(api.getMudletVersion,"table")
+    if ok then version=type(major)=="table" and major or {major,minor,patch} end
+  end
+  local parts={}
+  for index,key in ipairs({"major","minor","revision"}) do
+    local value=type(version)=="table" and tonumber(version[index] or version[key])
+    if not value or value~=value or value<0 or value==math.huge or value%1~=0 then
+      return false,"Input alignment is paused because Mudlet's version could not be checked. Your saved ON choice is unchanged."
+    end
+    parts[index]=value
+  end
+  if parts[1]<5 then return false,"Input alignment is paused because it requires Mudlet 5.0 or newer. Your saved ON choice is unchanged." end
+  -- Mudlet 5.1.0 can count a horizontal command-line margin as vertical
+  -- height when typing (#12351). Do not apply that CSS on affected builds.
+  if parts[1]==5 and parts[2]==1 and parts[3]==0 then
+    return false,"Input alignment is paused on Mudlet 5.1.0 to prevent the input box growing while typing. Your saved ON choice is unchanged."
+  end
+  return true
+end
 function Adapter:setMainInputAlignment(enabled,layout,api,retainBaseline)
   if type(enabled)~="boolean" then return nil,"main input alignment must be a boolean" end
   -- Native setters can synchronously emit resize events. The outer operation
   -- owns the change and verifies it before returning; nested layout calls defer.
   if self._main_input_alignment_busy then return true end
   api=api or _G
+  local pauseReason
+  if enabled then
+    local compatible,why=self:mainInputAlignmentCompatibility(api)
+    if not compatible then enabled=false; pauseReason=why end
+  end
   self._main_input_alignment_busy=true
   local called,result,err=pcall(function()
     local left
@@ -394,7 +422,7 @@ function Adapter:setMainInputAlignment(enabled,layout,api,retainBaseline)
   end)
   self._main_input_alignment_busy=nil
   if not called then return nil,"main input alignment failed: "..tostring(result) end
-  return result,err
+  return result,err,result and pauseReason or nil
 end
 function Adapter:suppressDefaultMapInfo(api)
   api=api or _G

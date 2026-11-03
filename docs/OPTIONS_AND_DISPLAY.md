@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-Applies to DGHUD **v0.3.108**.
+Applies to DGHUD **v0.3.111**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -170,6 +170,14 @@ Each filtered request still asks the game for fresh skill data, so wait for that
 Turn **OPTIONS → ALIGN INPUT: ON** to line up the command input's **left edge** with the main game display. It follows the window as you resize it. The input ends before Mudlet's native Search and status controls, which stay visible together on the right. Search remains on the right; this does not align the input to the full width of the main display. The default is **OFF**, and your choice survives updates and restarts independently of automatic word wrap.
 
 This keeps Mudlet's native input, command history, current draft, and aliases. Turn the option **OFF** to restore the prior input stylesheet and compact-input preference, including the previous visibility of Search and status controls. Requires Mudlet 5.0 or newer.
+
+### Mudlet 5.1.0 input safeguard
+
+Mudlet 5.1.0 has a [reported command-line margin bug](https://github.com/Mudlet/Mudlet/issues/12351): the input can grow vertically when you begin typing. DGHUD does not apply its alignment margin on that version, including test builds that identify as 5.1.0. It restores the original input stylesheet and compact-input preference from its recovery record.
+
+If your saved alignment choice is ON, Options shows **ALIGN INPUT: ON (PAUSED)**. Hover over it for the explanation. Your ON choice stays saved; click the button to explicitly choose OFF if you prefer. Resizing, reloading, or updating cannot reapply DGHUD's margin while the compatibility pause is active. If restoring the native input fails, DGHUD reports that failure and keeps the recovery record for another attempt.
+
+Alignment also pauses if Mudlet's version cannot be read safely or is older than 5.0. Current compatibility policy permits 5.0.x and versions 5.1.1 or newer; this is not a claim that every future build has been GUI-tested. Default alignment remains OFF. The safeguard does not read, clear, or resend your typed text, history, or aliases.
 
 ## Color Settings
 

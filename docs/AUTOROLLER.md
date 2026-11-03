@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.3.108.
+Applies to DGHUD v0.3.111.
 
 The DGHUD autoroller watches the current Dragons Gate Character Creator, scores each complete set of 11 characteristics, and sends one `reroll` when the set does not meet your saved rules.
 
@@ -134,6 +134,22 @@ A target is not the only rule. Enabled minimums and arranged-pool counts may sti
 Default: `53`.
 
 By default, characteristic minimums are enabled and required, with Fair (`5`) in all 11 positions. That makes the lowest normally qualifying Roll-in-place total 55, even though the saved target is 53. The hard stop can bypass those minimums.
+
+### Minimums Only preset
+
+Open **OPTIONS → AUTOROLLER** and click **MINIMUMS ONLY (DRAFT)** near the top. Keep or edit the individual characteristic minimums you want, then click **SAVE**. You must enable at least one numeric characteristic minimum. Cancel discards the draft; the preset never starts the roller or sends game commands by itself.
+
+The preset sets:
+
+- Normal target total: **1**, so the total gate does not block a valid minimum-based result.
+- Keep any roll at/above (hard stop): **OFF**, so a high total cannot bypass your minimums.
+- Enable stat minimums and Require minimums to stop: **ON**.
+- Arranged-pool Great and Good-or-Great count filters: **OFF**.
+- Arranged-pool placement: **MY MINIMUMS + AUTO**, so your raw pool-label minimums are placed before the game fills the remaining positions.
+
+Your individual stat targets, sounds, maximum-roll safety cap, delay, and logging preferences remain unchanged. The cap and other safety checks may still stop the session without a qualifying result. Racial/profession modifiers can change the final displayed ranks after raw pool values are assigned.
+
+Turning **hard stop OFF alone** only removes the unconditional high-total shortcut. The normal total still applies. Turning **normal target OFF** does not make a minimum-only mode; normal qualification is disabled. **GAME AUTO** does not enforce individual stat minimums even with both switches ON. Use the preset for strict minimum-based qualification.
 
 ### Hard stop
 

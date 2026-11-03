@@ -9,9 +9,11 @@ local Channels=require("chat_channels")
 local ChatSize=require("chat_size")
 local chatSizeControls={"smaller","larger","compact","normal","large","reset"}
 local RollerAudio=require("autoroller_audio")
+local Roller=require("autoroller")
 local SkillSort=require("skill_sort")
 local SkillSettingsView=require("skill_settings_view")
 local View={}; View.__index=View
+local mainInputAlignmentTooltip="Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."
 function View.withFont(text,size) return "<span style='font-size:"..tonumber(size).."px'>"..text.."</span>" end
 function View.raiseCards(cards) for _,card in ipairs(cards or {}) do if card and card.raise then card:raise() end end end
 function View.monospaceFont(available)
@@ -590,7 +592,7 @@ function View.new(settings)
   local skillsButton=self.option_action_buttons.main_skills
   if skillsButton.setToolTip then pcall(skillsButton.setToolTip,skillsButton,"Format possessed skills in the main display with game skill numbers, level and remaining uses. The right-side skills list stays unchanged.") end
   local alignInputButton=self.option_action_buttons.align_main_input
-  if alignInputButton.setToolTip then pcall(alignInputButton.setToolTip,alignInputButton,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference.") end
+  if alignInputButton.setToolTip then pcall(alignInputButton.setToolTip,alignInputButton,mainInputAlignmentTooltip) end
   local baseUIButton=self.option_action_buttons.base_ui_toggle
   if baseUIButton.setToolTip then pcall(baseUIButton.setToolTip,baseUIButton,"Show or hide Mudlet's optional starter panel (map, chat, and vitals). This does not hide game text, the command line, or the Dragons Gate HUD. The choice is remembered by Mudlet; its panel may overlap the HUD when shown.") end
   self.color_options={}; for _,key in ipairs(self.color_option_order) do self.color_options[key]=true end; self.color_menu_visible=false
@@ -793,11 +795,16 @@ function View.new(settings)
   self.roller_fields={}; self.roller_field_order={"target_total","hard_stop","max_rolls","reroll_delay","minimum_greats","minimum_good_plus","log_folder","master_file","STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}
   local fieldLabels={target_total="Normal target total (1-77/off)",hard_stop="Keep any roll at/above (1-77/off; bypasses normal rules)",max_rolls="Stop safely after this many rolls (off=unlimited)",reroll_delay="Pause between rerolls (seconds)",minimum_greats="Arranged pools: minimum Great values (1-11/off)",minimum_good_plus="Arranged pools: minimum Good-or-Great values (1-11/off)",log_folder="Log folder name",master_file="Master log filename"}
   for _,key in ipairs(self.roller_field_order) do local caption=label("DGHUD.RollerSettings.Caption."..key,self.roller_content,"background:transparent;color:"..t.text..";"); local edit=input("DGHUD.RollerSettings.Input."..key,self.roller_content,self.geyser); self.roller_fields[key]={caption=caption,input=edit,label=fieldLabels[key] or (key.." minimum (1-7/off)")} end
+  local rollerTips={target_total="OFF disables normal qualification, including minimums. Use MINIMUMS ONLY for a total target of 1 with stat minimums required.",hard_stop="OFF disables the unconditional keep override. A number here can keep a roll even when stat minimums are missing."}
+  for key,text in pairs(rollerTips) do for _,widget in ipairs({self.roller_fields[key].caption,self.roller_fields[key].input}) do if widget.setToolTip then widget:setToolTip(text) end end end
+  self.roller_minimums_only=label("DGHUD.RollerSettings.MinimumsOnly",self.roller_content)
+  self.roller_minimums_only:setClickCallback(function() return self:applyRollerMinimumsOnlyPreset() end)
+  if self.roller_minimums_only.setToolTip then self.roller_minimums_only:setToolTip("Draft only until SAVE: normal total 1; unconditional keep and pool count filters OFF; both minimum switches ON; MY MINIMUMS + AUTO. Your stat values, alerts, safety cap, delay and logs stay unchanged. Game modifiers may change final shown ranks.") end
   self.roller_toggle_order={"auto_start_on_name","use_min_stats","require_min_stats_to_stop","show_every_roll","logging_enabled"}; self.roller_toggles={}
   local toggleLabels={auto_start_on_name="Auto-start when roll screen appears",use_min_stats="Enable stat minimums",require_min_stats_to_stop="Require minimums to stop",show_every_roll="Print every roll",logging_enabled="Enable roll logging"}
   for _,key in ipairs(self.roller_toggle_order) do local button=label("DGHUD.RollerSettings.Toggle."..key,self.roller_content); button.option_text=toggleLabels[key]; button:setClickCallback(function() self.roller_draft[key]=not self.roller_draft[key]; self:renderRollerSettings(false); return self.roller_draft[key] end); self.roller_toggles[key]=button end
   self.roller_arrange_caption=label("DGHUD.RollerSettings.ArrangeCaption",self.roller_content,"background:transparent;color:"..t.muted..";"); self.roller_arrange_buttons={}; self.roller_arrange_order={"manual","game_auto","minimums"}; local arrangeLabels={manual="LET ME PLACE",game_auto="GAME AUTO",minimums="MY MINIMUMS + AUTO"}
-  for _,mode in ipairs(self.roller_arrange_order) do local button=label("DGHUD.RollerSettings.ArrangeMode."..mode,self.roller_content); button.option_text=arrangeLabels[mode]; button:setClickCallback(function() self.roller_draft.arrange_mode=mode; self:renderRollerSettings(false); return mode end); if button.setToolTip then button:setToolTip(mode=="manual" and "Stop on a qualifying pool so you can place every value." or mode=="game_auto" and "Ask Dragon's Gate to place the qualifying pool." or "Place your configured raw pool-label minimums first, then ask the game to fill the rest. Racial and profession modifiers may change final shown ranks.") end; self.roller_arrange_buttons[mode]=button end
+  for _,mode in ipairs(self.roller_arrange_order) do local button=label("DGHUD.RollerSettings.ArrangeMode."..mode,self.roller_content); button.option_text=arrangeLabels[mode]; button:setClickCallback(function() self.roller_draft.arrange_mode=mode; self:renderRollerSettings(false); return mode end); if button.setToolTip then button:setToolTip(mode=="manual" and "Stop on a qualifying pool so you can place every value." or mode=="game_auto" and "Ask Dragon's Gate to place the qualifying pool. GAME AUTO does not enforce individual stat minimums, even with both minimum switches ON. Choose MINIMUMS ONLY or MY MINIMUMS + AUTO to enforce them." or "Place your configured raw pool-label minimums first, then ask the game to fill the rest. Racial and profession modifiers may change final shown ranks.") end; self.roller_arrange_buttons[mode]=button end
   self.roller_action_order={"roller_start","roller_stop","roller_status","roller_show","roller_stats","roller_last","roller_reset","roller_help"}; self.roller_action_buttons={}; local rollerActionLabels={roller_start="START ROLLER",roller_stop="STOP ROLLER",roller_status="WHAT IS IT WAITING FOR?",roller_show="SHOW SAVED SETTINGS",roller_stats="SESSION BEST",roller_last="SHOW LAST ROLL",roller_reset="RESET SESSION",roller_help="ROLLER HELP"}
   for _,key in ipairs(self.roller_action_order) do local button=label("DGHUD.RollerSettings.Action."..key,self.roller_content); button.option_text=rollerActionLabels[key]; button:setClickCallback(function() if self.options_action_callback then return self.options_action_callback(key) end; return nil,"autoroller action is unavailable" end); self.roller_action_buttons[key]=button end
   self.roller_save:setClickCallback(function() return self:saveRollerSettings() end); self.roller_cancel:setClickCallback(function() return self:hideRollerSettings() end); self.roller_overlay:setClickCallback(function() return self:hideRollerSettings() end)
@@ -866,7 +873,7 @@ function View.new(settings)
   self.support_overlay=label("DGHUD.Support.Overlay",self.root,"background:rgba(0,0,0,0.72);"); self.support_panel=Geyser.Container:new({name="DGHUD.Support.Panel",x=0,y=0,width=520,height=330},self.root); self.support_bg=label("DGHUD.Support.Background",self.support_panel,"background:"..t.panel..";border:2px solid "..t.accent..";border-radius:8px;"); self.support_title=label("DGHUD.Support.Title",self.support_panel,"background:transparent;color:"..t.accent..";font-weight:700;"); self.support_text=label("DGHUD.Support.Text",self.support_panel,"background:transparent;color:"..t.text..";"); self.support_feedback=label("DGHUD.Support.Feedback",self.support_panel,"background:#193024;border:1px solid "..t.jade..";border-radius:5px;color:"..t.jade..";font-weight:700;"); self.support_debug=label("DGHUD.Support.Debug",self.support_panel,"background:#17231c;border:1px solid "..t.border..";border-radius:5px;color:"..t.accent..";font-weight:700;"); self.support_close=label("DGHUD.Support.Close",self.support_panel,"background:#171b18;border:1px solid "..t.border..";border-radius:5px;color:"..t.text..";font-weight:700;"); self.support_status=label("DGHUD.Support.Status",self.support_panel,"background:transparent;color:"..t.muted..";")
   self.support_feedback:setClickCallback(function() self:hideSupport(); return self:showFeedback() end); self.support_debug:setClickCallback(function() if not self.options_action_callback then return nil,"debug submission is unavailable" end; self.support_status_text="Sending privacy-safe debug report…"; self:renderSupport(); local ok,err=self.options_action_callback("send_debug"); if not ok then self.support_status_text="Could not send: "..tostring(err); self:renderSupport() end; return ok,err end); self.support_close:setClickCallback(function() return self:hideSupport() end); self.support_overlay:setClickCallback(function() return self:hideSupport() end); self.support_visible=false
   for _,widget in ipairs({self.support_overlay,self.support_panel,self.support_bg,self.support_title,self.support_text,self.support_feedback,self.support_debug,self.support_close,self.support_status}) do widget:hide() end
-  local rollerWidgets={self.roller_overlay,self.roller_panel,self.roller_bg,self.roller_content,self.roller_title,self.roller_status,self.roller_save,self.roller_cancel,self.roller_arrange_caption}; for _,button in pairs(self.roller_arrange_buttons) do rollerWidgets[#rollerWidgets+1]=button end; for _,entry in pairs(self.roller_fields) do rollerWidgets[#rollerWidgets+1]=entry.caption; rollerWidgets[#rollerWidgets+1]=entry.input end; for _,button in pairs(self.roller_toggles) do rollerWidgets[#rollerWidgets+1]=button end; for _,button in pairs(self.roller_action_buttons) do rollerWidgets[#rollerWidgets+1]=button end; for _,widget in ipairs(rollerWidgets) do widget:hide() end
+  local rollerWidgets={self.roller_overlay,self.roller_panel,self.roller_bg,self.roller_content,self.roller_title,self.roller_status,self.roller_save,self.roller_cancel,self.roller_arrange_caption,self.roller_minimums_only}; for _,button in pairs(self.roller_arrange_buttons) do rollerWidgets[#rollerWidgets+1]=button end; for _,entry in pairs(self.roller_fields) do rollerWidgets[#rollerWidgets+1]=entry.caption; rollerWidgets[#rollerWidgets+1]=entry.input end; for _,button in pairs(self.roller_toggles) do rollerWidgets[#rollerWidgets+1]=button end; for _,button in pairs(self.roller_action_buttons) do rollerWidgets[#rollerWidgets+1]=button end; for _,widget in ipairs(rollerWidgets) do widget:hide() end
   if self.help_close.setToolTip then pcall(self.help_close.setToolTip,self.help_close,"Close DGHUD command guide") end
   self.help_visible=false
   for _,widget in ipairs({self.help_overlay,self.help_panel,self.help_bg,self.help_title,self.help_copy,self.help_close,self.help_output,self.help_content}) do widget:hide() end
@@ -2877,7 +2884,7 @@ function View:layoutRollerResultAlert(layout)
   View.raiseCards(widgets); return true
 end
 function View:layoutRollerSettings(layout)
-  local widgets={self.roller_overlay,self.roller_panel,self.roller_bg,self.roller_content,self.roller_title,self.roller_status,self.roller_save,self.roller_cancel,self.roller_arrange_caption}; for _,button in pairs(self.roller_arrange_buttons or {}) do widgets[#widgets+1]=button end; for _,entry in pairs(self.roller_fields or {}) do widgets[#widgets+1]=entry.caption; widgets[#widgets+1]=entry.input end; for _,button in pairs(self.roller_toggles or {}) do widgets[#widgets+1]=button end; for _,button in pairs(self.roller_action_buttons or {}) do widgets[#widgets+1]=button end
+  local widgets={self.roller_overlay,self.roller_panel,self.roller_bg,self.roller_content,self.roller_title,self.roller_status,self.roller_save,self.roller_cancel,self.roller_arrange_caption,self.roller_minimums_only}; for _,button in pairs(self.roller_arrange_buttons or {}) do widgets[#widgets+1]=button end; for _,entry in pairs(self.roller_fields or {}) do widgets[#widgets+1]=entry.caption; widgets[#widgets+1]=entry.input end; for _,button in pairs(self.roller_toggles or {}) do widgets[#widgets+1]=button end; for _,button in pairs(self.roller_action_buttons or {}) do widgets[#widgets+1]=button end
   widgets[#widgets+1]=self.roller_session_best
   for _,widget in ipairs(self:rollerAlertSettingsWidgets()) do widgets[#widgets+1]=widget end
   if not self.roller_settings_visible then for _,widget in ipairs(widgets) do widget:hide() end; return true end
@@ -2890,7 +2897,8 @@ function View:layoutRollerSettings(layout)
   place(self.roller_content,14,contentTop,contentWidth,viewportHeight)
   local actionGap=6; local actionWidth=(contentWidth-actionGap*2)/3; local actionHeight=math.max(30,font+20)
   for index,key in ipairs({"roller_start","roller_stop","roller_stats"}) do place(self.roller_action_buttons[key],(index-1)*(actionWidth+actionGap),0,actionWidth,actionHeight) end
-  local sessionTop=self:layoutRollerAlertSettings(actionHeight+8,math.max(1,contentWidth-16),font,compact)+8
+  place(self.roller_minimums_only,0,actionHeight+6,contentWidth,actionHeight)
+  local sessionTop=self:layoutRollerAlertSettings(actionHeight*2+14,math.max(1,contentWidth-16),font,compact)+8
   local sessionHeight=math.max(self.roller_session_height or 0,self:renderRollerSession())
   self.roller_session_height=sessionHeight
   place(self.roller_session_best,0,sessionTop,contentWidth,sessionHeight)
@@ -3087,10 +3095,15 @@ function View:selectSkillsRunesTab(tab)
   end
   return self:setSkillsRunesTab(tab)
 end
-function View:setMainInputAligned(enabled)
+function View:setMainInputAligned(enabled,reason)
   self.main_input_aligned=enabled==true
+  local pauseReason=type(reason)=="string" and reason:gsub("%c"," "):match("^%s*(.-)%s*$") or nil
+  self.main_input_alignment_reason=self.main_input_aligned and pauseReason~="" and pauseReason or nil
   local button=self.option_action_buttons and self.option_action_buttons.align_main_input
-  if button then button.option_text="ALIGN INPUT: "..(self.main_input_aligned and "ON" or "OFF") end
+  if button then
+    button.option_text="ALIGN INPUT: "..(self.main_input_aligned and (self.main_input_alignment_reason and "ON (PAUSED)" or "ON") or "OFF")
+    if button.setToolTip then pcall(button.setToolTip,button,self.main_input_alignment_reason and ("Input alignment paused: "..safeText(self.main_input_alignment_reason)) or mainInputAlignmentTooltip) end
+  end
   if self.color_menu_visible then self:renderColorOptions() end
   return self.main_input_aligned
 end
@@ -3290,10 +3303,25 @@ function View:hideRollerSettings()
   if self.layout then self:layoutRollerSettings(self.layout) end
   return true
 end
+function View:applyRollerMinimumsOnlyPreset()
+  if self.disposed or not self.root or not self.roller_settings_visible or not self.roller_draft then return nil,"Autoroller settings are unavailable." end
+  for key,value in pairs(Roller.minimumsOnlyPreset()) do
+    if value=="off" then self.roller_draft[key]=nil else self.roller_draft[key]=value end
+    local field=self.roller_fields[key]
+    if field and field.input.print then field.input:print(tostring(value)) end
+  end
+  -- Repopulating the form would discard unsaved minimums, alerts and log edits.
+  self.roller_error=nil
+  self:renderRollerSettings(false)
+  self.roller_status:echo(View.withFont("MINIMUMS ONLY draft. SAVE to apply.",self.layout and math.max(10,(self.layout.body_font or 14)-3) or 11))
+  return true
+end
 function View:renderRollerSettings(populate)
   self:renderRollerSession()
   if not self.roller_draft then return true end; local t=self.settings.theme; local font=self.layout and math.max(10,(self.layout.body_font or 14)-3) or 11
   self:renderRollerAlertSettings(populate)
+  self.roller_minimums_only:setStyleSheet("background:#193024;border:1px solid "..t.jade..";border-radius:4px;color:"..t.jade..";font-weight:700;")
+  self.roller_minimums_only:echo(View.withFont("<center><b>MINIMUMS ONLY (DRAFT)</b></center>",font))
   for _,key in ipairs(self.roller_field_order) do local field=self.roller_fields[key]; local value=key:match("^[A-Z]+$") and (self.roller_draft.min_stats or {})[key] or self.roller_draft[key]; if value==nil then value="off" end; field.caption:echo(View.withFont(field.label,font)); if populate and field.input.print then field.input:print(tostring(value)) end end
   for _,key in ipairs(self.roller_toggle_order) do local enabled=self.roller_draft[key]==true; local button=self.roller_toggles[key]; button:setStyleSheet("background:"..(enabled and "#193024" or "#111512")..";border:1px solid "..(enabled and t.jade or t.border)..";border-radius:4px;color:"..(enabled and t.jade or t.muted)..";font-weight:700;"); button:echo(View.withFont("<center>"..button.option_text.." &nbsp; <b>"..(enabled and "ON" or "OFF").."</b></center>",font)) end
   local mode=self.roller_draft.arrange_mode or "manual"; self.roller_arrange_caption:echo(View.withFont("<b>WHEN A ROLL-AND-ARRANGE POOL QUALIFIES</b> &nbsp; (DGHUD never sends done)",font)); for _,key in ipairs(self.roller_arrange_order) do local selected=key==mode; local button=self.roller_arrange_buttons[key]; button:setStyleSheet("background:"..(selected and "#193024" or "#111512")..";border:1px solid "..(selected and t.jade or t.border)..";border-radius:4px;color:"..(selected and t.jade or t.muted)..";font-weight:700;"); button:echo(View.withFont("<center><b>"..button.option_text.."</b></center>",font)) end
@@ -3308,7 +3336,13 @@ end
 function View:rollerSettingsValues()
   local alerts,err=self:rollerAlertValues(); if not alerts then return nil,err end
   local values={alerts=viewCopy(alerts),min_stats={},arrange_mode=self.roller_draft.arrange_mode or "manual"}; for _,key in ipairs(self.roller_field_order) do local field=self.roller_fields[key]; local value=field.input.getText and field.input:getText() or ""; if key:match("^[A-Z]+$") then values.min_stats[key]=value else values[key]=value end end
-  for _,key in ipairs(self.roller_toggle_order) do values[key]=self.roller_draft[key]==true end; return values
+  for _,key in ipairs(self.roller_toggle_order) do values[key]=self.roller_draft[key]==true end
+  if values.use_min_stats and values.arrange_mode=="minimums" then
+    local any=false
+    for _,raw in pairs(values.min_stats) do local value=tonumber(raw); if value and value>=1 and value<=7 and value==math.floor(value) then any=true; break end end
+    if not any then return nil,"Set at least one stat minimum (1-7), then SAVE." end
+  end
+  return values
 end
 function View:saveRollerSettings()
   if self.disposed or not self.root or not self.roller_settings_visible or not self.roller_draft then return nil,"Autoroller settings are unavailable." end
@@ -3568,7 +3602,7 @@ local reusableWidgetNames={
   "left_bg","identity","details","left","equipment","inventory","inventory_title","inventory_output","inventory_content","inventory_footer","inventory_scroll_footer","runes","runes_title","runes_output","runes_content","skills","skills_title","skills_output","skills_content","list_measure",
   "right","right_bg","right_title","vitals_right","hp","fatigue","carry","psi","web","room","mapper_frame","mapper","map_zoom_out","map_center","map_zoom_in","map_clear_all","compass_area","compass_center","utility_area","roundtime_bar","bottom","compact",
   "help_overlay","help_panel","help_bg","help_title","help_close","help_copy","help_output","help_content",
-  "roller_overlay","roller_panel","roller_bg","roller_content","roller_title","roller_status","roller_save","roller_cancel","roller_arrange_caption","roller_session_best",
+  "roller_overlay","roller_panel","roller_bg","roller_content","roller_title","roller_status","roller_save","roller_cancel","roller_arrange_caption","roller_session_best","roller_minimums_only",
   "latent_alert_overlay","latent_alert_panel","latent_alert_bg","latent_alert_title","latent_alert_text","latent_alert_close",
   "map_settings_overlay","map_settings_panel","map_settings_bg","map_settings_content","map_settings_title","map_settings_status","map_settings_save","map_settings_cancel","map_settings_clear_current","map_settings_clear_all","map_settings_library","map_settings_area_name","map_settings_subarea_name","map_settings_rename_area","map_settings_rename_subarea",
   "feedback_overlay","feedback_panel","feedback_bg","feedback_title","feedback_explanation","feedback_kind","feedback_summary_label","feedback_summary","feedback_details_label","feedback_details","feedback_status","feedback_send","feedback_cancel",
@@ -3685,6 +3719,7 @@ function View.validateReusable(candidate,settings)
   local rollerRequired={"target_total","hard_stop","max_rolls","reroll_delay","minimum_greats","minimum_good_plus","log_folder","master_file","STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}
   for _,name in ipairs(rollerRequired) do local field=type(candidate.roller_fields)=="table" and candidate.roller_fields[name] or nil; if type(field)~="table" or not reusableLabel(field.caption) or not reusableInput(field.input) then return nil,"preserved HUD autoroller view is incomplete" end end
   if candidate.roller_session_best.container~=candidate.roller_content then return nil,"preserved HUD autoroller session parent is invalid" end
+  if candidate.roller_minimums_only.container~=candidate.roller_content or type(candidate.roller_minimums_only.setClickCallback)~="function" then return nil,"preserved HUD autoroller preset control is incomplete" end
   if type(candidate.roller_alert_controls)~="table" or type(candidate.roller_alert_sounds)~="table" then return nil,"preserved HUD autoroller alert controls are incomplete" end
   for _,key in ipairs(rollerAlertControlNames) do
     local widget=candidate.roller_alert_controls[key]

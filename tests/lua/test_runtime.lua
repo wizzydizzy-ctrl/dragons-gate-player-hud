@@ -56,7 +56,7 @@ local function fake()
     setOptionsActionCallback=function(self,callback) f.optionsActionCallback=callback end,
     setBaseUIStatusCallback=function(self,callback) f.baseUIStatusCallback=callback end,
     setBaseUIVisible=function(self,visible) f.viewBaseUIVisible=visible end,
-    setMainInputAligned=function(self,enabled) f.viewInputAligned=enabled end,
+    setMainInputAligned=function(self,enabled,reason) f.viewInputAligned=enabled; f.viewInputPauseReason=reason end,
     setMainSkillsEnabled=function(self,enabled) f.viewMainSkills=enabled end,
     setSkillSortPreferences=function(self,config) f.viewSkillSettings=Settings.merge({},config); f.skillSortUpdates=(f.skillSortUpdates or 0)+1 end,
     setChatAllSources=function(self,sources) f.viewChatAllSources=sources; return true end,
@@ -602,6 +602,27 @@ test("input alignment defaults off and options toggles it persistently",function
   local cold=Main.new(fake(),{layout={},display=f.savedDisplaySettings}); assert(cold:start()); eq(cold:mainInputAligned(),true); cold:shutdown()
   eq(f.optionsActionCallback("align_main_input"),false); eq(f.savedDisplaySettings.align_input,false); eq(f.inputAligned,false); eq(f.viewInputAligned,false)
   hud:shutdown(); eq(f.inputAligned,false)
+end)
+
+test("paused input preserves saved ON across startup resize reload and failed OFF persistence",function()
+  local f=fake(); local reason="Input alignment is paused on Mudlet 5.1.0. Your saved ON choice is unchanged."
+  function f:setMainInputAlignment(enabled,layout,api,retainBaseline)
+    self.inputAligned=false; self.retainedInputBaseline=retainBaseline==true
+    return true,nil,enabled and reason or nil
+  end
+  local hud=Main.new(f,{layout={},display={align_input=true}}); assert(hud:start())
+  eq(hud:mainInputAligned(),true); eq(f.inputAligned,false); eq(f.viewInputAligned,true); eq(f.viewInputPauseReason,reason)
+  local notices=0; for _,message in ipairs(f.commandErrors or {}) do if message==reason then notices=notices+1 end end
+  eq(notices,1)
+  for _,width in ipairs({800,1400,1920}) do f.width=width; f.callbacks.sysWindowResizeEvent(); eq(f.inputAligned,false); eq(f.viewInputPauseReason,reason) end
+  local after=0; for _,message in ipairs(f.commandErrors or {}) do if message==reason then after=after+1 end end; eq(after,1)
+  f.failDisplaySettingsSave="disk full"; eq(hud:setMainInputAligned(false),nil)
+  eq(hud:mainInputAligned(),true); eq(f.inputAligned,false); eq(f.viewInputPauseReason,reason)
+  f.failDisplaySettingsSave=nil; assert(hud:reload()); eq(hud:mainInputAligned(),true); eq(f.inputAligned,false); eq(f.viewInputPauseReason,reason)
+  assert(hud:setDisplayTextSize("small")); eq(f.savedDisplaySettings.align_input,true)
+  eq(hud:setMainInputAligned(false),false); eq(f.savedDisplaySettings.align_input,false); eq(f.viewInputPauseReason,nil)
+  eq(hud:setMainInputAligned(true),true); eq(f.savedDisplaySettings.align_input,true); eq(f.inputAligned,false); eq(f.viewInputPauseReason,reason)
+  hud.update_handoff=true; hud.update_preserve_view=true; assert(hud:shutdown()); eq(f.inputAligned,false)
 end)
 
 test("native input left alignment follows the console gutter at responsive breakpoints",function()

@@ -1546,6 +1546,24 @@ test("main input alignment setter refreshes hidden and open menus independently 
   assert(button.message:find("ALIGN INPUT: ON",1,true)); eq(button.tooltip,tooltip)
 end)
 
+test("main input alignment optional reason shows paused safely and restores the legacy tooltip",function()
+  local view=chatView(); local button=view.option_action_buttons.align_main_input; local originalTip=button.tooltip
+  view:applyLayout(require("layout").compute(420,280)); view.color_toggle.click()
+  eq(view:setMainInputAligned(true,"  <native&input>\nnot ready  "),true)
+  eq(view.main_input_aligned,true); eq(button.option_text,"ALIGN INPUT: ON (PAUSED)")
+  assert(button.message:find("ON (PAUSED)",1,true)); assert(button.tooltip:find("&lt;native&amp;input&gt; not ready",1,true))
+  eq(button.tooltip:find("<native",1,true),nil); eq(button.tooltip:find("\n",1,true),nil)
+  eq(view.main_input_alignment_reason,"<native&input> not ready")
+  view:applyLayout(require("layout").compute(320,260)); assert(button.message:find("ON (PAUSED)",1,true))
+  eq(view:setMainInputAligned(true),true); eq(button.option_text,"ALIGN INPUT: ON"); eq(button.tooltip,originalTip)
+  eq(view.main_input_alignment_reason,nil)
+  view:setMainInputAligned(true," \n "); eq(button.option_text,"ALIGN INPUT: ON"); eq(button.tooltip,originalTip)
+  view:setMainInputAligned(true,"paused"); eq(view:setMainInputAligned(false,"paused"),false)
+  eq(button.option_text,"ALIGN INPUT: OFF"); eq(button.tooltip,originalTip); eq(view.main_input_alignment_reason,nil)
+  button.setToolTip=function() error("unavailable") end
+  eq(view:setMainInputAligned(true,"unavailable"),true); eq(button.option_text,"ALIGN INPUT: ON (PAUSED)")
+end)
+
 test("main input alignment clicks delegate toggling to the options callback",function()
   local view=chatView(); local calls={}; local aligned=false
   view:setOptionsActionCallback(function(action,...)
@@ -2532,6 +2550,99 @@ do
       end)
     end
   end
+end
+
+do
+  local Roller=require("autoroller")
+  local Adapter=require("mudlet_adapter")
+  local Settings=require("settings")
+  local defaults=require("defaults")
+  local function minimumsPresetView()
+    local config=Settings.merge(defaults.roller,{target_total=70,hard_stop=62,minimum_greats=9,minimum_good_plus=10,
+      use_min_stats=false,require_min_stats_to_stop=false,arrange_mode="game_auto",auto_start_on_name=false,
+      max_rolls=900,reroll_delay=.4,log_folder="kept_rolls",master_file="kept.txt",
+      alerts={enabled=false,sound="alarm",volume=31,repeat_enabled=true},min_stats={STR=7,INT=6}})
+    local view=chatView(); view:applyLayout(require("layout").compute(1200,800))
+    local saves,sent,timers=0,0,0
+    local r=Roller.new({sendCommand=function() sent=sent+1 end,schedule=function() timers=timers+1 end},config,function() saves=saves+1; return true end)
+    view:setRollerSettingsCallback(function(values)
+      local ok,err=r:configure(values); return ok,err,r.cfg
+    end)
+    assert(view:showRollerSettings(r.cfg))
+    return view,r,config,function() return saves,sent,timers end
+  end
+  test("minimums only preset changes only its draft fields until SAVE and survives reload",function()
+    local view,r,config,counts=minimumsPresetView(); local fields=view.roller_fields; local previous=r.cfg
+    fields.STR.input:print("6"); fields.INT.input:print("off"); fields.PRE.input:print("7")
+    fields.max_rolls.input:print("400"); fields.reroll_delay.input:print("0.25")
+    fields.log_folder.input:print("draft_rolls"); fields.master_file.input:print("draft.txt")
+    view.roller_alert_controls.volume:print("41"); view.roller_alert_controls.enabled.click()
+    local before=assert(view:rollerSettingsValues())
+    assert(view.roller_minimums_only.click()); eq(r.cfg,previous); eq(config.target_total,70); eq(config.hard_stop,62)
+    local saves,sent,timers=counts(); eq(saves,0); eq(sent,0); eq(timers,0); eq(r.state.active,false)
+    eq(view.roller_draft.target_total,1); eq(view.roller_draft.hard_stop,nil)
+    eq(view.roller_draft.use_min_stats,true); eq(view.roller_draft.require_min_stats_to_stop,true)
+    eq(view.roller_draft.minimum_greats,nil); eq(view.roller_draft.minimum_good_plus,nil); eq(view.roller_draft.arrange_mode,"minimums")
+    local after=assert(view:rollerSettingsValues()); local changed=Roller.minimumsOnlyPreset()
+    for key,value in pairs(before) do
+      if key=="min_stats" or key=="alerts" then for name,item in pairs(value) do eq(after[key][name],item) end
+      elseif changed[key]==nil then eq(after[key],value) end
+    end
+    eq(after.target_total,"1"); eq(after.hard_stop,"off"); eq(after.minimum_greats,"off"); eq(after.minimum_good_plus,"off")
+    assert(view.roller_status.message:find("SAVE to apply",1,true))
+    assert(view.roller_save.click()); eq(view.roller_settings_visible,false)
+    saves,sent,timers=counts(); eq(saves,1); eq(sent,0); eq(timers,0); eq(r.state.active,false)
+    eq(r.cfg.target_total,1); eq(r.cfg.hard_stop,nil); eq(r.cfg.use_min_stats,true); eq(r.cfg.require_min_stats_to_stop,true)
+    eq(r.cfg.min_stats.STR,6); eq(r.cfg.min_stats.INT,nil); eq(r.cfg.min_stats.PRE,7)
+    eq(r.cfg.max_rolls,400); eq(r.cfg.reroll_delay,.25); eq(r.cfg.log_folder,"draft_rolls"); eq(r.cfg.master_file,"draft.txt")
+    eq(r.cfg.alerts.volume,41); eq(r.cfg.alerts.enabled,true); eq(r.cfg.alerts.sound,"alarm"); eq(r.cfg.alerts.repeat_enabled,true)
+    local source=assert(Adapter.rollerSettingsSource(r.cfg)); local snapshot=assert((loadstring or load)(source))()
+    eq(snapshot.hard_stop,false); eq(snapshot.minimum_greats,false); eq(snapshot.minimum_good_plus,false)
+    local reloaded=Roller.new({},Settings.merge(defaults.roller,snapshot))
+    eq(reloaded.cfg.target_total,1); eq(reloaded.cfg.hard_stop,nil); eq(reloaded.cfg.minimum_greats,nil); eq(reloaded.cfg.minimum_good_plus,nil)
+    assert(view:showRollerSettings(reloaded.cfg)); eq(fields.target_total.input:getText(),"1"); eq(fields.hard_stop.input:getText(),"off")
+    eq(fields.STR.input:getText(),"6"); eq(fields.max_rolls.input:getText(),"400"); eq(view.roller_draft.arrange_mode,"minimums")
+  end)
+  test("minimums only preset cancel and retired callbacks cannot save or change live settings",function()
+    local view,r,config,counts=minimumsPresetView(); local previous=r.cfg
+    assert(view.roller_minimums_only.click()); assert(view.roller_cancel.click())
+    eq(r.cfg,previous); eq(r.cfg.target_total,70); eq(r.cfg.hard_stop,62)
+    eq(r.cfg.use_min_stats,false); eq(r.cfg.require_min_stats_to_stop,false); eq(r.cfg.arrange_mode,"game_auto")
+    assert(view:showRollerSettings(r.cfg)); eq(view.roller_fields.target_total.input:getText(),"70")
+    eq(view.roller_fields.hard_stop.input:getText(),"62"); eq(view.roller_minimums_only.visible,true)
+    local click=view.roller_minimums_only.click; view:delete(); eq(click(),nil)
+    local saves,sent,timers=counts(); eq(saves,0); eq(sent,0); eq(timers,0); eq(config.target_total,70)
+  end)
+  test("minimums only preset SAVE explains missing current minimums without applying anything",function()
+    local view,r,_,counts=minimumsPresetView(); local previous=r.cfg
+    assert(view.roller_minimums_only.click())
+    for name,field in pairs(view.roller_fields) do if name:match("^[A-Z]+$") then field.input:print("off") end end
+    -- A retired stat target cannot make an empty current eleven-stat form valid.
+    r.cfg.min_stats.MP=7
+    local ok,err=view.roller_save.click(); eq(ok,nil); assert(err:find("at least one stat minimum",1,true))
+    eq(view.roller_settings_visible,true); eq(view.roller_draft.target_total,1); eq(r.cfg,previous); eq(r.cfg.target_total,70)
+    local saves,sent,timers=counts(); eq(saves,0); eq(sent,0); eq(timers,0)
+    view.roller_fields.STR.input:print("6"); assert(view.roller_save.click()); eq(r.cfg.min_stats.STR,6)
+    saves,sent,timers=counts(); eq(saves,1); eq(sent,0); eq(timers,0)
+  end)
+  test("minimums only preset stays visible near the top and its tooltips explain OFF and GAME AUTO",function()
+    local view=minimumsPresetView(); local preset=view.roller_minimums_only
+    for _,size in ipairs({{320,260},{420,280},{760,700},{1200,800}}) do
+      view:applyLayout(require("layout").compute(size[1],size[2]))
+      eq(preset.container,view.roller_content); eq(preset.visible,true); eq(preset.x>=0,true)
+      eq(preset.y>=view.roller_action_buttons.roller_start.y+view.roller_action_buttons.roller_start.height,true)
+      eq(preset.y+preset.height<=view.roller_content.height,true)
+      eq(preset.x+preset.width<=view.roller_content.width,true)
+      eq(preset.y+preset.height<view.roller_alert_controls.heading.y,true)
+    end
+    assert(preset.message:find("MINIMUMS ONLY",1,true)); assert(preset.tooltip:find("Draft only until SAVE",1,true))
+    assert(view.roller_fields.target_total.input.tooltip:find("OFF disables normal qualification",1,true))
+    assert(view.roller_fields.hard_stop.input.tooltip:find("OFF disables the unconditional",1,true))
+    assert(view.roller_arrange_buttons.game_auto.tooltip:find("does not enforce individual stat minimums",1,true))
+    assert(View.validateReusable(view,view.settings)); local parent=preset.container; preset.container=view.root
+    eq(View.validateReusable(view,view.settings),nil); preset.container=parent
+    assert(View.validateReusable(view,view.settings)); view:hideRollerSettings(); eq(preset.visible,false)
+  end)
 end
 
 test("help and autoroller settings overlays are mutually exclusive",function()

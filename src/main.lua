@@ -610,8 +610,16 @@ function Main:applyMainInputAlignment(enabled,layout,retainBaseline)
     if enabled then return nil,"Input alignment requires Mudlet 5.0 or newer." end
     return true
   end
-  local called,applied,err=pcall(self.adapter.setMainInputAlignment,self.adapter,enabled,layout or self.current_layout,nil,retainBaseline)
+  local called,applied,err,pauseReason=pcall(self.adapter.setMainInputAlignment,self.adapter,enabled,layout or self.current_layout,nil,retainBaseline)
   if not called then return nil,tostring(applied) end
+  self.input_alignment_pause_reason=applied and pauseReason or nil
+  if self.view and self.view.setMainInputAligned then self.view:setMainInputAligned(self:mainInputAligned(),self.input_alignment_pause_reason) end
+  if self.input_alignment_pause_reason~=self.reported_input_alignment_pause then
+    self.reported_input_alignment_pause=self.input_alignment_pause_reason
+    if self.input_alignment_pause_reason and self.adapter.reportCommandError then
+      pcall(self.adapter.reportCommandError,self.adapter,self.input_alignment_pause_reason)
+    end
+  end
   return applied,err
 end
 function Main:setMainInputAligned(enabled)
@@ -637,7 +645,7 @@ function Main:setMainInputAligned(enabled)
   local root=rawget(_G,"DGHUD")
   if root then root.user_settings=type(root.user_settings)=="table" and root.user_settings or {}; root.user_settings.display=type(root.user_settings.display)=="table" and root.user_settings.display or {}; root.user_settings.display.align_input=enabled end
   self.input_alignment_error=nil
-  if self.view and self.view.setMainInputAligned then self.view:setMainInputAligned(enabled) end
+  if self.view and self.view.setMainInputAligned then self.view:setMainInputAligned(enabled,self.input_alignment_pause_reason) end
   self:applyResponsiveLayout(self.last_state)
   return enabled
 end
@@ -1647,7 +1655,7 @@ function Main:start()
   self:syncBaseUI()
   if self.view.setDisplayTextSize then self.view:setDisplayTextSize(displayTextPresetName(self.settings.display and self.settings.display.side_text_scale)) end
   if self.view.setMainConsoleAutoWrap then self.view:setMainConsoleAutoWrap(self:mainConsoleAutoWrapEnabled()) end
-  if self.view.setMainInputAligned then self.view:setMainInputAligned(self:mainInputAligned()) end
+  if self.view.setMainInputAligned then self.view:setMainInputAligned(self:mainInputAligned(),self.input_alignment_pause_reason) end
   if self.view.setMainSkillsEnabled then self.view:setMainSkillsEnabled(self:mainSkillsEnabled()) end
   if self.view.setCombinedSkillsRunes then self.view:setCombinedSkillsRunes(self:combinedSkillsRunesEnabled()) end
   if self.view.setSkillsRunesTab then self.view:setSkillsRunesTab(self:skillsRunesTab()) end

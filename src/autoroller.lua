@@ -749,6 +749,11 @@ function Roller:set(key,value)
   local note=requested~=key and " (formerly "..requested..")" or key=="MP" and " (legacy 12-stat screens only)" or ""
   self:echo("Set "..key.." to "..tostring(shown or "off")..note); return true
 end
+function Roller.minimumsOnlyPreset()
+  -- Explicit OFF values clear existing optional thresholds on SAVE.
+  return {target_total=1,hard_stop="off",use_min_stats=true,require_min_stats_to_stop=true,
+    minimum_greats="off",minimum_good_plus="off",arrange_mode="minimums"}
+end
 function Roller:configure(values,silent)
   values=type(values)=="table" and values or {}; local candidate=copy(self.cfg); candidate.reroll_command="reroll"
   if values.alerts~=nil then local alerts,err=Audio.validate(values.alerts); if not alerts then return nil,err end; candidate.alerts=alerts end
@@ -769,7 +774,7 @@ function Roller:configure(values,silent)
   for _,key in ipairs(supportedStats) do if values.min_stats and values.min_stats[key]~=nil then local raw=trim(values.min_stats[key]); local number=tonumber(raw); if raw=="" or raw:lower()=="off" then candidate.min_stats[key]=nil elseif not number or number<1 or number>7 or number~=math.floor(number) then return nil,key.." minimum must be 1-7 or off" else candidate.min_stats[key]=number end end end
   synchronizeMinimums(candidate.min_stats,values.min_stats)
   if not candidate.target_total and not candidate.hard_stop and not candidate.max_rolls then return nil,"enable a target, hard stop, or maximum rolls" end
-  if candidate.use_min_stats then local any=false; for _,key in ipairs(supportedStats) do if candidate.min_stats[key] then any=true; break end end; if not any then return nil,"enable at least one stat minimum or turn minimums off" end end
+  if candidate.use_min_stats then local any=false; for _,key in ipairs(supportedStats) do if candidate.min_stats[key] then any=true; break end end; if not any then return nil,"Set at least one stat minimum (1-7), or turn minimums off." end end
   if self.onConfig then local saved,err=self.onConfig(copy(candidate)); if saved==nil or saved==false then return nil,err or "could not save settings" end end
   self.cfg=candidate; if not silent then self:echo("Settings saved.") end; self:notifySession(); return true
 end
