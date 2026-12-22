@@ -352,3 +352,40 @@ test("World Map checks notice storage and falls back to a command notice if the 
   for _,word in ipairs({"preview","use","keep"}) do assert(f.message:find("dghud map world "..word,1,true)) end
   eq(f.files[marker],"directory")
 end)
+
+test("World Map credit fits both pickers and opens the site only on a deliberate click",function()
+  local picker=require("world_picker")
+  local oldGeyser,oldSize,oldUrl=Geyser,getMainWindowSize,openUrl
+  local ok,why=pcall(function()
+    local hud={started=true,view={},closeLargeMap=function() end}
+    local labels,opened
+    Geyser={Label={}}
+    function Geyser.Label:new(item)
+      labels[item.name:match("[^.]+$")]=item
+      function item:echo(s) self.html=s end
+      function item:setClickCallback(fn) self.click=fn end
+      function item:show() end
+      item.hide,item.raise,item.setStyleSheet=item.show,item.show,item.show
+      return item
+    end
+    openUrl=function(url) opened=url end
+    for _,size in ipairs({{280,300},{375,360},{496,340},{1440,900}}) do
+      getMainWindowSize=function() return size[1],size[2] end
+      for _,notice in ipairs({false,true}) do
+        labels,opened={},nil
+        assert(picker.open(hud,notice))
+        local panel,keep,credit,site=labels.panel,labels.keep,labels.credit,labels.website
+        local text=(credit.html.." "..site.html):gsub("<br>"," "):gsub("<[^>]+>","")
+        eq(text,"4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
+        assert(keep.y+keep.height<=credit.y and credit.y+credit.height<=site.y)
+        assert(site.y+site.height<=panel.y+panel.height and panel.y+panel.height<=size[2])
+        eq(opened,nil)
+        site.click(); eq(opened,"https://merlinclient.com/")
+        picker.close(hud); opened=nil
+        site.click(); eq(opened,nil)
+      end
+    end
+  end)
+  Geyser,getMainWindowSize,openUrl=oldGeyser,oldSize,oldUrl
+  assert(ok,why)
+end)

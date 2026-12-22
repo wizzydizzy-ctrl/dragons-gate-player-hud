@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.4.0**. Older screenshots and messages may use different labels.
+Applies to DGHUD **v0.4.2**. Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -23,6 +23,12 @@ dghud check
 - `dghud check` checks whether a newer release exists without installing it.
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
+
+## What's new in v0.4.2
+
+Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
+
+> 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## What's new in v0.4.0
 

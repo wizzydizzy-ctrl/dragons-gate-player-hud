@@ -69,7 +69,18 @@ function Picker.open(hud,notice)
   local count=active and active.snapshot and active.snapshot.room_count
   local ww,wh=getMainWindowSize()
   local width=math.min(496,math.max(260,ww-20))
-  local height=notice and 174 or 266
+  -- Reserve the credit before sizing the controls, including the first-run choice.
+  local narrow=width<420
+  local wrap=narrow and "<br>" or " "
+  local credit="<font color='#eab558'>4k+ rooms across 25 areas.</font><br>"..
+    "World Map layout and labels"..wrap.."are in large part from the<br>"..
+    "Merlin Client starter map,"..wrap.."mapped by <b>Daemon</b>.<br>Used with permission."
+  local creditH=(narrow and 6 or 4)*17+4
+  local rows=notice and 2 or 4
+  local top=wh<370 and 56 or 70
+  local step=math.min(46,math.max(24,math.floor((wh-top-creditH-34)/rows)))
+  local footer=top+rows*step
+  local height=footer+creditH+26
   local x,y=math.floor((ww-width)/2),math.max(0,math.floor((wh-height)/2))
   local widgets={}
   hud.world_widgets=widgets
@@ -89,25 +100,30 @@ function Picker.open(hud,notice)
     end
     item:show()
     item:raise()
+    return item
   end
   add("panel",0,0,width,height,"")
-  add("heading",8,8,width-16,25,"<b><font color='#eab558'>"..(notice and "Dragons Gate World Map is ready" or "Change Map").."</font></b>")
+  add("heading",8,5,width-16,23,"<b><font color='#eab558'>"..(notice and "Dragons Gate World Map is ready" or "Change Map").."</font></b>")
   local display=#name>36 and name:sub(1,33):gsub("[\194-\244][\128-\191]*$","").."…" or name
-  add("current",8,34,width-16,28,"Active · "..safe(display)..(count and " · "..count.." rooms" or ""))
+  add("current",8,28,width-16,top-32,"Active · "..safe(display)..(count and " · "..count.." rooms" or ""))
   local cell=math.floor((width-30)/2)
   local function pair(n,a,text,b,other)
-    local row=70+n*46
-    add(a,11,row,cell,37,text,a)
-    add(b,19+cell,row,cell,37,other,b)
+    local row=top+n*step
+    add(a,11,row,cell,step-5,text,a)
+    add(b,19+cell,row,cell,step-5,other,b)
   end
   pair(0,"preview","Preview World Map","use","<b>Use World Map</b>")
-  if notice then
-    add("keep",11,116,width-22,40,"Keep My Map","keep")
-  else
+  if not notice then
     pair(1,"collections","My Maps","library","Community Maps")
     pair(2,"blank","New Blank Map","editor",hud.native_map and "Embedded Map" or "Native Editor")
-    add("keep",11,208,width-22,40,"Keep My Map · Close","keep")
   end
+  add("keep",11,footer-step,width-22,step-5,notice and "Keep My Map" or "Keep My Map · Close","keep")
+  add("credit",8,footer,width-16,creditH,credit)
+  local site=add("website",math.floor((width-160)/2),footer+creditH,160,21,
+    "See <font color='#83d9bf'><u>merlinclient.com</u></font>.")
+  site:setClickCallback(function()
+    if hud.world_widgets==widgets and type(openUrl)=="function" then openUrl("https://merlinclient.com/") end
+  end)
   return true
 end
 return Picker

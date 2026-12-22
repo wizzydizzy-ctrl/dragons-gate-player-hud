@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-Applies to DGHUD **v0.4.1**.
+Applies to DGHUD **v0.4.2**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 

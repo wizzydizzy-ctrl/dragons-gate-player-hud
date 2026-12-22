@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.1**.
+Documentation covers **DGHUD v0.4.2**.
 
 ## Quick start
 
@@ -43,7 +43,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.1
+## Latest changes — v0.4.2
+
+Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
+
+> 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+
+## Previous changes — v0.4.1
 
 You can now use the World Map even if some or all of your rooms were created outside DGHUD. Run `dghud map world use` to save and verify the entire current Mudlet map before switching. Return through **Options → Change Map → My Maps**. DGHUD keeps your personal map separate and leaves its room ownership intact.
 

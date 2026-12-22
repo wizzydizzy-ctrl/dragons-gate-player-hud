@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.1. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.2. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -12,7 +12,11 @@ If a newer release exists, run `dghud update`. For an existing map problem, use 
 
 ## Choosing a map
 
-Every v0.4.1 installation includes the **Dragons Gate World Map** with 4,377 rooms across 25 areas. You can use it offline after installing the HUD. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+The **Dragons Gate World Map** comes with DGHUD.
+
+> 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+
+All 4,377 rooms are available offline after installation. The map is a starting point for exploring. Some exits may have changed since they were recorded.
 
 Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
 
