@@ -242,9 +242,147 @@ function Large:notice(data)
   self:display()
 end
 
+-- Use a real Mudlet user window. A top-level label is still clipped by
+-- MainFrame, even when it is raised above every other HUD control.
+local inset=9
+local minW,minH=360,216
+local function available()
+  return Geyser and Geyser.UserWindow and openUserWindow and getUserWindowSize
+    and moveWindow and resizeWindow and windowVisible and tempTimer and killTimer
+end
+
+local function detach(self)
+  local hud=self.hud
+  local name="DGHUD.LargeWindow."..(getProfileName and getProfileName() or "main")
+  if (Geyser.parentWindows and Geyser.parentWindows[name]) or (windowType and windowType(name)) then
+    return nil,"That window name is in use."
+  end
+  local size=hud.large_map_size
+  local sw,sh=hud.adapter:getWindowSize()
+  local w=size and size.w or math.max(540,math.min(1100,math.floor(sw*.84)))
+  local h=size and size.h or math.max(340,math.min(800,math.floor(sh*.84)))
+  self.popout=assert(Geyser.UserWindow:new({name=name,x=64,y=64,width=w,height=h,
+    autoDock=false,docked=false,restoreLayout=false,dockPosition="floating",scrollBar=false,
+    titleText=self.readOnly and "Dragons Gate · Map Preview" or "Dragons Gate · Large Map"}))
+  return true
+end
+
+-- The canvas is expensive to redraw. Collapse bursts of native resize events
+-- into a single redraw at the current client size, including the final event.
+local function refit(self)
+  if not active(self) or self.pendingSize then return end
+  self.pendingSize=tempTimer(.045,function()
+    self.pendingSize=nil
+    if active(self) then self:resize() end
+  end)
+end
+
+local function setSize(self,w,h)
+  if not active(self) or not self.popout then return end
+  resizeWindow(self.popout.name,math.max(minW,math.floor(w)),math.max(minH,math.floor(h)))
+  refit(self)
+end
+
+local function observe(self)
+  local name=self.popout.name
+  self.event=self.hud.adapter:addEvent("sysUserWindowResizeEvent",function(_,_,_,which)
+    if which==name then refit(self) end
+  end)
+  -- The operating system's Close button hides a user window without invoking
+  -- our Close callback. Retire the view too so a new map can reuse its name.
+  self.watch=tempTimer(.5,function()
+    if active(self) and windowVisible(name)==false then self.hud:closeLargeMap() end
+  end,true)
+  refit(self)
+end
+
+local function grip(self,label,dx,dy,cursor)
+  local start
+  if label.setCursor then label:setCursor(cursor) end
+  label:setClickCallback(function(e)
+    start=nil
+    if not active(self) or not e or not e.globalX or not e.globalY or (e.button and e.button~="LeftButton") then return end
+    local w,h=getUserWindowSize(self.popout.name)
+    if not w or not h then return end
+    -- Absolute pointer coordinates keep working when the grip moves underneath
+    -- the mouse and allow negative monitor coordinates.
+    start={x=e.globalX,y=e.globalY,w=w,h=h}
+  end)
+  local function drag(e)
+    if not start or not active(self) or not e or not e.globalX or not e.globalY then return end
+    local x,y=e.globalX-start.x,e.globalY-start.y
+    if x==0 and y==0 and not start.moved then return end
+    start.moved=true
+    self.restoreSize=nil
+    if dx==0 and dy==0 then
+      -- Use the mouse's offset within the header to locate the frame even
+      -- after a native title-bar drag. Move by the current local delta.
+      if not start.left then
+        start.left=e.globalX-(e.x or 0)-inset-5
+        start.top=e.globalY-(e.y or 0)-inset-5-20
+      end
+      moveWindow(self.popout.name,start.left+x,start.top+y)
+    else
+      setSize(self,start.w+x*dx,start.h+y*dy)
+    end
+  end
+  label:setMoveCallback(function(e)
+    if e and e.buttons and #e.buttons==0 then start=nil end
+    drag(e)
+  end)
+  label:setReleaseCallback(function(e) drag(e); start=nil end)
+end
+
+local function bindFloating(self)
+  grip(self,self.header,0,0,"OpenHand")
+  grip(self,self.rightEdge,1,0,"ResizeHorizontal")
+  grip(self,self.bottomEdge,0,1,"ResizeVertical")
+  grip(self,self.corner,1,1,"ResizeTopLeft")
+  self.header:setDoubleClickCallback(function()
+    if not active(self) then return end
+    local saved=self.restoreSize
+    if saved then
+      self.restoreSize=nil
+      moveWindow(self.popout.name,64,64)
+      setSize(self,saved.w,saved.h)
+    else
+      local w,h=self.hud.adapter:getWindowSize()
+      if w<=0 or h<=0 then return end
+      self.restoreSize={w=self.w+2*inset,h=self.h+2*inset}
+      moveWindow(self.popout.name,0,34)
+      setSize(self,w,h)
+    end
+  end)
+  local function change(delta)
+    if not active(self) then return end
+    self.restoreSize=nil
+    local w,h=getUserWindowSize(self.popout.name)
+    if w and h then setSize(self,w+delta*140,h+delta*90) end
+  end
+  self.smaller:setClickCallback(function() change(-1) end)
+  self.larger:setClickCallback(function() change(1) end)
+end
+
 local function clamp(n,limit) return math.max(0,math.min(n,limit)) end
 
 function Large:fit()
+  if self.popout then
+    local w,h=getUserWindowSize(self.popout.name)
+    if not w or not h or w<2 or h<2 then return nil,"Map window is unavailable." end
+    if w<minW or h<minH then
+      w,h=math.max(w,minW),math.max(h,minH)
+      resizeWindow(self.popout.name,w,h)
+    end
+    self.hud.large_map_size={w=w,h=h}
+    self.x,self.y=inset,inset
+    self.w,self.h=w-2*inset,h-2*inset
+    self.compact=self.w<520 or self.h<265
+    self.side=self.compact and 0 or math.min(300,math.max(170,math.floor(self.w*.28)))
+    self.width=self.w-(self.compact and 10 or self.side+16)
+    self.height=self.h-96
+    self.capacity=self.compact and 1 or math.min(32,math.floor((self.h-156)/38))
+    return true
+  end
   local a=self.hud.adapter
   local w,h
   if a and a.getWindowSize then w,h=a:getWindowSize() else w,h=getMainWindowSize() end
@@ -262,7 +400,7 @@ end
 
 local function widget(self,key,background,input)
   local class=input and Geyser.CommandLine or Geyser.Label
-  local obj=assert(class:new({name="DGHUD.LargeMap."..key,x=0,y=0,width=1,height=1,hidden=true}))
+  local obj=assert(class:new({name="DGHUD.LargeMap."..key,x=0,y=0,width=1,height=1,hidden=true},self.popout))
   self.widgets[#self.widgets+1]=obj
   obj:setStyleSheet("background:"..(background or "#20372f")..";color:#d5e9df;border:0px;border-radius:3px;")
   return obj
@@ -272,12 +410,37 @@ function Large:layout(size)
   if self.closed then return end
   local w,h,side=self.w,self.h,self.side
   self:put(self.panel,0,0,w,h)
-  self:put(self.header,5,5,w-211,28)
+  if self.popout then
+    local narrow=w<480
+    local button=narrow and 47 or 66
+    self:put(self.header,5,5,w-217-button*2,28)
+    self:put(self.smaller,w-209-button*2,5,button,28)
+    self:put(self.larger,w-206-button,5,button,28)
+    paint(self.smaller,narrow and "Less" or "Smaller","#b6e9d9","Shrink the map window")
+    paint(self.larger,narrow and "More" or "Larger","#b6e9d9","Enlarge the map window")
+    paint(self.header,narrow and "✥" or (self.readOnly and "✥  Preview" or "✥  Large Map"),
+      "#efdb9d","Drag to move the window · Double-click to enlarge or restore")
+    self:put(self.rightEdge,w,-inset,inset,h+inset-14)
+    self:put(self.bottomEdge,-inset,h,w+inset-14,inset)
+    self:put(self.corner,w-14,h-14,inset+14,inset+14)
+  else
+    self:put(self.header,5,5,w-211,28)
+  end
   self:put(self.zoomOut,w-203,5,32,28)
   self:put(self.zoomIn,w-168,5,32,28)
   self:put(self.center,w-133,5,65,28)
   self:put(self.close,w-65,5,60,28)
   self:put(self.image,5,38,self.width,self.height)
+  if self.compact then
+    for _,key in ipairs({"prompt","search","clear","legend","areas","prev","count","next"}) do self[key]:hide() end
+    for _,row in ipairs(self.rows) do row:hide() end
+    self:put(self.info,5,h-56,self.width,22)
+    footer(self)
+    self.pageSize=nil
+    self.visible=true
+    self.corner:raise()
+    return
+  end
   local x=w-side-5
   self:put(self.prompt,x,37,side,20)
   self:put(self.search,x,57,side-47,26)
@@ -300,6 +463,7 @@ function Large:layout(size)
   self:put(self.prev,x,h-34,34,28)
   self:put(self.count,x+38,h-34,side-76,28)
   self:put(self.next,x+side-34,h-34,34,28)
+  if self.corner then self.corner:raise() end
   self:put(self.info,5,h-56,self.width,22)
   footer(self)
   self.visible=true
@@ -343,25 +507,29 @@ function Large:bind()
     elseif self.action and self.selected then v:receive(self.action.." "..self.selected.."\n") end
   end)
   self.close:setClickCallback(function() if active(self) then self.hud:closeLargeMap() end end)
-  self.header:setClickCallback(function(e)
-    if e and not self.maximized and (not e.button or e.button=="LeftButton") then self.grip={x=e.x,y=e.y} end
-  end)
-  self.header:setMoveCallback(function(e)
-    if not self.grip or not active(self) then return end
-    self.left=clamp(self.x+e.x-self.grip.x,self.screenW-self.w)
-    self.top=clamp(self.y+e.y-self.grip.y,self.screenH-self.h)
-    self.x,self.y=self.left,self.top
-    self.draggingHeader=true
-    self:layout(self)
-    self.draggingHeader=nil
-  end)
-  self.header:setReleaseCallback(function() self.grip=nil end)
-  self.header:setOnLeave(function() self.grip=nil end)
-  self.header:setDoubleClickCallback(function()
-    self.grip=nil
-    self.maximized=not self.maximized
-    self:resize()
-  end)
+  if self.popout then
+    bindFloating(self)
+  else
+    self.header:setClickCallback(function(e)
+      if e and not self.maximized and (not e.button or e.button=="LeftButton") then self.grip={x=e.x,y=e.y} end
+    end)
+    self.header:setMoveCallback(function(e)
+      if not self.grip or not active(self) then return end
+      self.left=clamp(self.x+e.x-self.grip.x,self.screenW-self.w)
+      self.top=clamp(self.y+e.y-self.grip.y,self.screenH-self.h)
+      self.x,self.y=self.left,self.top
+      self.draggingHeader=true
+      self:layout(self)
+      self.draggingHeader=nil
+    end)
+    self.header:setReleaseCallback(function() self.grip=nil end)
+    self.header:setOnLeave(function() self.grip=nil end)
+    self.header:setDoubleClickCallback(function()
+      self.grip=nil
+      self.maximized=not self.maximized
+      self:resize()
+    end)
+  end
   for key,op in pairs({zoomIn="in",zoomOut="out",center="center"}) do
     self[key]:setClickCallback(function()
       local v=active(self)
@@ -398,21 +566,43 @@ function Large:hide()
   local hud=self.hud
   if self.window and hud.large_map_view_id==self.window then hud.large_map_view_id=nil end
   if self.event then pcall(hud.adapter.killEvent,hud.adapter,self.event) end
+  if self.pendingSize then pcall(killTimer,self.pendingSize) end
+  if self.watch then pcall(killTimer,self.watch) end
   for _,obj in ipairs(self.widgets) do
     pcall(obj.hide,obj)
     if obj.delete then pcall(obj.delete,obj) end
+  end
+  if self.popout then
+    pcall(self.popout.hide,self.popout)
+    pcall(self.popout.delete,self.popout)
+    self.popout=nil
   end
 end
 
 local function create(self,current,data)
   local hud=self.hud
+  if hud.large_map_view_id then hud:closeLargeMap() end
+  if self.floating then
+    local made,reason=detach(self)
+    if not made then return nil,reason end
+  end
   local ok,why=self:fit()
   if not ok then return nil,why end
-  if hud.large_map_view_id then hud:closeLargeMap() end
   self.panel=widget(self,"Panel","#0c1713")
   self.image=widget(self,"Image","transparent")
   self.header=widget(self,"Header","#18342c")
   paint(self.header,self.readOnly and "World Map · Preview" or "Large Map","#efdb9d","Drag to move · Double-click to maximize or restore")
+  if self.popout then
+    self.smaller=widget(self,"smaller")
+    self.larger=widget(self,"larger")
+    self.rightEdge=widget(self,"rightEdge","#28493f")
+    self.bottomEdge=widget(self,"bottomEdge","#28493f")
+    self.corner=widget(self,"corner","#376956")
+    paint(self.corner,"◢","#ffdc87","Drag to resize the window")
+    self.rightEdge:setToolTip("Drag to change width")
+    self.bottomEdge:setToolTip("Drag to change height")
+  end
+
   self.search=widget(self,"Search","#253d33",true)
   for _,key in ipairs({"prompt","count","info","status"}) do self[key]=widget(self,key,"transparent") end
   for key,title in pairs({caption="",zoomOut="−",zoomIn="+",center="Center",close="Close",clear="Clear",
@@ -429,19 +619,32 @@ local function create(self,current,data)
   hud.large_map_view_id=v
   if not self.visible then self:layout(self) end
   self:display()
-  if hud.adapter and hud.adapter.addEvent then
+  if self.popout then
+    observe(self)
+  elseif hud.adapter and hud.adapter.addEvent then
     self.event=hud.adapter:addEvent("sysWindowResizeEvent",function() self:resize() end)
   end
   return v
 end
 
-function Large.open(hud,current,previewData)
-  local self=setmetatable({hud=hud,large=true,readOnly=previewData~=nil,widgets={},rows={},query=""},Large)
+local function open(hud,current,previewData,floating)
+  local self=setmetatable({hud=hud,large=true,floating=floating,readOnly=previewData~=nil,widgets={},rows={},query=""},Large)
   local ok,v,err=pcall(create,self,current,previewData)
   if ok and v then return v end
   if self.window then pcall(self.window.close,self.window) end
   self:hide()
   return nil,ok and err or "Could not open Large Map in Mudlet."
+end
+
+function Large.open(hud,current,previewData)
+  if available() then
+    local view,err=open(hud,current,previewData,true)
+    if view then return view end
+    if hud.reportMapTransfer then
+      hud:reportMapTransfer("Separate window unavailable. Opening inside Mudlet. "..tostring(err),true)
+    end
+  end
+  return open(hud,current,previewData,false)
 end
 
 return Large

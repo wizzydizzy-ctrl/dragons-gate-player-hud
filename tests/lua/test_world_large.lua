@@ -4,7 +4,10 @@ local Window=require("world_window")
 local function widgetClass()
   local class={}
   class.__index=class
-  function class:new(spec) return setmetatable(spec,self) end
+  function class:new(spec,parent)
+    spec.parent=parent
+    return setmetatable(spec,self)
+  end
   function class:move(x,y) self.x,self.y=x,y end
   function class:resize(w,h) assert(w>0 and h>0); self.width,self.height=w,h end
   function class:raise() end
@@ -206,5 +209,275 @@ test("Large Map keeps route warnings visible and disables actions after selectio
     e:display()
     eq(e.items[1].id,99)
     e.search.Action("trainer"); eq(e.items[1].id,99)
+  end)
+end)
+
+-- Only these tests install the floating-window APIs. The other fixtures keep
+-- exercising the main-window overlay, even when run after a failed assertion.
+local function floating(fn)
+  fixture(function(h,data)
+    local saved,windows,timers,watches={},{},{},{}
+    local serial=0
+    local ui={resizes=0,moves=0,timers=timers}
+    local function mock(name,value)
+      saved[#saved+1]={name,_G[name]}
+      _G[name]=value
+    end
+    mock("openUserWindow",function(name)
+      windows[name]={w=840,h=540,visible=true}
+      return true
+    end)
+    local user=widgetClass()
+    function user:new(spec)
+      openUserWindow(spec.name)
+      local win=windows[spec.name]
+      win.w,win.h=tonumber(spec.width) or win.w,tonumber(spec.height) or win.h
+      ui.last=setmetatable(spec,self)
+      return ui.last
+    end
+    function user:hide() windows[self.name].visible=false; self.hidden=true end
+    function user:delete() windows[self.name].visible=false; self.deleted=true end
+    Geyser.UserWindow=user
+    mock("getUserWindowSize",function(name)
+      local win=assert(windows[name],name)
+      return win.w,win.h
+    end)
+    mock("windowVisible",function(name) return windows[name] and windows[name].visible or false end)
+    mock("resizeWindow",function(name,w,height)
+      local win=assert(windows[name],name)
+      assert(w>0 and height>0)
+      win.w,win.h=w,height
+      ui.resizes=ui.resizes+1
+      return true
+    end)
+    mock("moveWindow",function(name,x,y)
+      assert(windows[name],name)
+      assert(type(x)=="number" and type(y)=="number")
+      ui.x,ui.y=x,y
+      ui.moves=ui.moves+1
+      return true
+    end)
+    mock("tempTimer",function(delay,callback,repeating)
+      assert(delay>=0 and type(callback)=="function")
+      serial=serial+1
+      local slots=repeating and watches or timers
+      slots[serial]=callback
+      return serial
+    end)
+    mock("killTimer",function(id)
+      local pending=timers[id] or watches[id]
+      timers[id],watches[id]=nil,nil
+      return pending~=nil
+    end)
+    local event="sysUserWindowResizeEvent"
+    function h.adapter:addEvent(name,callback)
+      eq(name,event); eq(h.event,nil)
+      serial=serial+1
+      h.event,ui.eventID=callback,serial
+      return serial
+    end
+    function h.adapter:killEvent(id)
+      eq(id,ui.eventID)
+      h.event,ui.eventID=nil,nil
+    end
+    function ui:resize(name,w,height)
+      local win=assert(windows[name])
+      win.w,win.h=w,height
+      h.event(event,w,height,name)
+    end
+    function ui:watch()
+      local id,callback=next(watches)
+      assert(id,"expected a visibility timer")
+      eq(next(watches,id),nil)
+      return callback
+    end
+    function ui:pending()
+      local id,callback=next(timers)
+      assert(id,"expected a deferred resize")
+      eq(next(timers,id),nil)
+      return callback,id
+    end
+    function ui:flush()
+      local callback,id=self:pending()
+      timers[id]=nil
+      callback()
+      eq(next(timers),nil)
+    end
+    function ui:open(preview)
+      local v=assert(Large.open(h,1,preview))
+      eq(assert(v.embed.popout,"expected a native Large Map"),self.last)
+      if next(timers) then self:flush() end -- initial layout
+      return v
+    end
+    function ui:closed(pop)
+      eq(pop.deleted,true); eq(h.large_map_view_id,nil); eq(h.event,nil)
+      eq(next(timers),nil); eq(next(watches),nil)
+    end
+    local ok,err=pcall(fn,h,ui,data)
+    for _,entry in ipairs(saved) do _G[entry[1]]=entry[2] end
+    assert(ok,err)
+  end)
+end
+
+local function pointer(x,y)
+  return {globalX=x,globalY=y,button="LeftButton",x=2,y=2}
+end
+
+test("Floating Large Map parents every control and coalesces only its own resize events",function()
+  floating(function(h,ui)
+    local v=ui:open()
+    local e=v.embed
+    local pop=e.popout
+    assert(type(pop.name)=="string" and pop.name~="")
+    eq(pop.autoDock,false); eq(pop.docked,false); eq(pop.restoreLayout,false)
+    eq(e.search.parent,pop); eq(e.image.parent,pop)
+    for _,obj in ipairs(e.widgets) do eq(obj.parent,pop) end
+    local rows,sent=#e.rows,#v.sent
+    h.event("sysUserWindowResizeEvent",720,410,"another window")
+    eq(next(ui.timers),nil); eq(#v.sent,sent)
+    ui:resize(pop.name,900,620)
+    ui:resize(pop.name,1080,810)
+    ui:resize(pop.name,1180,940)
+    eq(#v.sent,sent)
+    ui:flush()
+    eq(#v.sent,sent+1); eq(v.sent[#v.sent].op,"size")
+    eq(e.panel.width+2*e.panel.x,1180); eq(e.panel.height+2*e.panel.y,940)
+    eq(e.image.width,v.frame.width); eq(e.image.height,v.frame.height)
+    assert(#e.rows>rows,"growing the popout should allocate more search rows")
+    for _,row in ipairs(e.rows) do eq(row.parent,pop) end
+    e.search.Action("gate"); eq(e.rows[1].item.id,20)
+    eq(#v.requests,0)
+    e.close.ClickCallback(); ui:closed(pop)
+  end)
+end)
+
+test("Floating Large Map buttons, corner and header use native window geometry",function()
+  floating(function(h,ui)
+    local v=ui:open()
+    local e=v.embed
+    local name=e.popout.name
+    local w,height=getUserWindowSize(name)
+    local calls=ui.resizes
+    e.smaller.ClickCallback()
+    local sw,sh=getUserWindowSize(name)
+    assert(ui.resizes>calls and sw<w and sh<height,"smaller did not shrink the native window")
+    ui:resize(name,sw,sh); ui:flush()
+    calls=ui.resizes
+    e.larger.ClickCallback()
+    w,height=getUserWindowSize(name)
+    assert(ui.resizes>calls and w>sw and height>sh,"larger did not grow the native window")
+    ui:resize(name,w,height); ui:flush()
+
+    -- Keep local coordinates fixed while the global pointer moves.
+    e.corner.ClickCallback(pointer(700,500))
+    e.corner.MoveCallback(pointer(730,520))
+    local mw,mh=getUserWindowSize(name)
+    eq(mw,w+30); eq(mh,height+20)
+    e.corner.ReleaseCallback(pointer(743,531))
+    local rw,rh=getUserWindowSize(name)
+    eq(rw,w+43); eq(rh,height+31)
+    calls=ui.resizes
+    e.corner.MoveCallback(pointer(790,550)); eq(ui.resizes,calls)
+    ui:flush()
+    local moves=ui.moves
+    e.header.ClickCallback(pointer(120,90))
+    e.header.MoveCallback(pointer(146,109))
+    assert(ui.moves>moves,"header drag did not move the native window")
+    local x,y=ui.x,ui.y
+    e.header.MoveCallback(pointer(158,102))
+    eq(ui.x,x+12); eq(ui.y,y-7)
+    e.header.ReleaseCallback(pointer(158,102))
+    moves=ui.moves
+    e.header.MoveCallback(pointer(200,140)); eq(ui.moves,moves)
+    eq(ui.resizes,calls); eq(#v.requests,0); eq(next(ui.timers),nil)
+    e.close.ClickCallback()
+  end)
+end)
+
+test("Floating Large Map discards stale events, timers and controls after replacement",function()
+  floating(function(h,ui)
+    local v=ui:open()
+    local e=v.embed
+    local pop,event,watch=e.popout,h.event,ui:watch()
+    ui:resize(pop.name,1010,760)
+    local pending,id=ui:pending()
+    local replacement=ui:open()
+    local nextMap=replacement.embed
+    local nextPop=nextMap.popout
+    assert(nextPop~=pop and h.event and h.event~=event)
+    eq(pop.deleted,true); eq(e.closed,true); eq(e.search.deleted,true)
+    eq(ui.timers[id],nil); assert(ui:watch()~=watch)
+    local resize,move,sent,registered=ui.resizes,ui.moves,#replacement.sent,h.event
+    event("sysUserWindowResizeEvent",1110,810,pop.name)
+    pending()
+    e.smaller.ClickCallback(); e.larger.ClickCallback()
+    for _,control in ipairs({e.corner,e.header}) do
+      control.ClickCallback(pointer(120,90)); control.MoveCallback(pointer(140,100))
+      control.ReleaseCallback(pointer(140,100))
+    end
+    e.close.ClickCallback(); e:hide()
+    eq(h.large_map_view_id,replacement); eq(h.event,registered)
+    eq(next(ui.timers),nil); eq(ui.resizes,resize); eq(ui.moves,move)
+    eq(#replacement.sent,sent); eq(#replacement.requests,0); assert(not nextPop.deleted)
+
+    ui:resize(nextPop.name,950,640); ui:pending()
+    nextPop:hide()
+    watch() -- A stale visibility check must not close the replacement by name.
+    eq(h.large_map_view_id,replacement)
+    nextMap.close.ClickCallback()
+    ui:closed(nextPop); eq(replacement.ready,false)
+  end)
+end)
+
+test("Floating Large Map releases a hidden native window, reopens and cleans up failed draws",function()
+  floating(function(h,ui,data)
+    local v=ui:open(data)
+    local pop=v.embed.popout
+    local watch=ui:watch()
+    watch(); eq(h.large_map_view_id,v)
+    ui:resize(pop.name,970,690); ui:pending()
+    pop:hide() -- OS close hides the window without clicking the map's Close label.
+    watch()
+    ui:closed(pop); eq(v.ready,false)
+    local reopened=ui:open()
+    local native=reopened.embed.popout
+    ui:resize(native.name,940,680); ui:pending()
+    reopened.embed:hide()
+    ui:closed(native)
+    h.fail=true
+    local failed,why=Large.open(h,1)
+    eq(failed,nil); eq(why,"No drawing"); assert(ui.last~=native)
+    ui:closed(ui.last)
+  end)
+end)
+
+test("Floating Large Map keeps the other axis fixed when dragging each edge",function()
+  floating(function(h,ui)
+    local v=ui:open()
+    local e=v.embed
+    local name=e.popout.name
+    local w,height=getUserWindowSize(name)
+    for _,edge in ipairs({e.rightEdge,e.bottomEdge}) do
+      edge.ClickCallback(pointer(740,532))
+      edge.MoveCallback(pointer(620,450))
+      edge.ReleaseCallback(pointer(600,430))
+      ui:flush()
+      if edge==e.rightEdge then w=w-140 else height=height-102 end
+      local rw,rh=getUserWindowSize(name)
+      eq(rw,w); eq(rh,height)
+      eq(e.image.width,v.frame.width); eq(e.image.height,v.frame.height)
+    end
+    e.search.Action("gate")
+    e.corner.ClickCallback(pointer(690,440))
+    e.corner.ReleaseCallback(pointer(-730,-720))
+    ui:flush()
+    assert(e.compact and e.search.hidden and not e.larger.hidden and not e.close.hidden)
+    assert(e.width>0 and e.height>0)
+    e.larger.ClickCallback(); ui:flush()
+    e.larger.ClickCallback(); ui:flush()
+    assert(not e.compact and not e.search.hidden)
+    eq(e.query,"gate"); eq(e.rows[1].item.id,20)
+    eq(#v.requests,0)
+    e.close.ClickCallback()
   end)
 end)

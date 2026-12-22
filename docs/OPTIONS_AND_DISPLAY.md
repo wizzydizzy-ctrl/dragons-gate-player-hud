@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-Applies to DGHUD **v0.4.2**.
+Applies to DGHUD **v0.4.3**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -193,7 +193,7 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md).
 
 ## Map Settings
 
-**Change Map** opens your maps and the included World Map. **Large Map** shows a larger view of the selected map. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
+**Change Map** opens your maps and the included World Map. **Large Map** opens a separate window when supported. Use **Smaller** and **Larger** to resize the window and **−** and **+** to zoom. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
 
 > 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 

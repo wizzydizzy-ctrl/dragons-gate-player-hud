@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-Applies to DGHUD **v0.4.2**.
+Applies to DGHUD **v0.4.3**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -182,6 +182,10 @@ Color matching uses specific safe wording. If a new game line remains uncolored,
 Version 0.4.0 blocked switching if it found even one room it did not manage. On v0.4.1 or later, finish moving and enter `dghud map world use`. To return, choose **Options → Change Map → My Maps**, select the original map and click **Use**.
 
 If the backup cannot be verified, leave the map open. Do not delete any rooms or change ownership tags. Use `dghud map world preview` for a read-only view and report the exact warning.
+
+## I can’t resize Large Map or find search
+
+Run `dghud check` and update to v0.4.3 or later. Open **↗ Large Map**. In the separate window, drag the green right or bottom edge, drag the gold lower-right corner, or use **Smaller** and **Larger**. If search is hidden, click **Larger** (or **More**) until it returns. If the map opens inside Mudlet, the separate window was unavailable. You can keep using the map there.
 
 ## Map movement creates an isolated room or wrong submap
 

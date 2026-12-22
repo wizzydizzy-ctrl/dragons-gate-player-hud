@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.4.2**. Older screenshots and messages may use different labels.
+Applies to DGHUD **v0.4.3**. Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.2
+## What's new in v0.4.3
+
+Click **↗ Large Map** or enter `dghud map large` to open a separate window on supported versions of Mudlet. Drag its title bar to move it to another screen.
+
+- Drag the green right or bottom edge to change one dimension, or the gold lower-right corner to change both.
+- Use **Smaller** or **Larger** to resize the window in steps. **−** and **+** control map zoom.
+- If Mudlet cannot open a separate window, the map opens inside the main window.
+
+## Previous changes in v0.4.2
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 

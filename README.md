@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.2**.
+Documentation covers **DGHUD v0.4.3**.
 
 ## Quick start
 
@@ -43,7 +43,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.2
+## Latest changes — v0.4.3
+
+Click **↗ Large Map** or enter `dghud map large` to open a separate window on supported versions of Mudlet. Drag its title bar to move it to another screen.
+
+- Drag the green right or bottom edge to change one dimension, or the gold lower-right corner to change both.
+- Use **Smaller** or **Larger** to resize the window in steps. **−** and **+** control map zoom.
+- If Mudlet cannot open a separate window, the map opens inside the main window.
+
+## Previous changes — v0.4.2
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 

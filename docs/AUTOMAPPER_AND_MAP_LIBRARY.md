@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.2. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.3. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -43,7 +43,10 @@ If a backup fails verification, keep the current map open. You can still browse 
 
 ## Finding a location and walking there
 
-1. Open **Large Map** using **↗** or `dghud map large`. Drag its title to move the window inside Mudlet. Double-click the title to maximize or restore it.
+1. Open **Large Map** using **↗** or `dghud map large`. Drag the window title bar to move it to another screen. If Mudlet cannot open a separate window, the map opens inside Mudlet.
+   - Drag the green right or bottom edge, or use the gold lower-right corner to resize both ways.
+   - **Smaller** and **Larger** (shown as **Less** and **More** in a narrow window) resize the window. **−** and **+** zoom the map.
+   - Double-click the green title to enlarge or restore the window. If search disappears, make the window wider or taller.
 2. Search by room name, room number or service. Try `bank` and press Enter. **Icon legend** filters the list by symbol. **Areas** lets you browse another area.
 3. Hover over a room to see its details. Click a destination to preview the route, distance and special commands from your current room. Short marks on a room show exits with unknown destinations.
 4. Check the return warning before choosing **Walk**. **Walk anyway?** means DGHUD could not confirm a route back. A mapped return can still be blocked in the game.

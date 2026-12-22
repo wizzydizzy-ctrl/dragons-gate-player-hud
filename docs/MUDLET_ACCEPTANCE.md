@@ -1,6 +1,8 @@
-# DGHUD v0.4.2 manual acceptance checklist
+# DGHUD v0.4.3 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.3, open **↗ Large Map** and `dghud map large` separately. Move the window beyond Mudlet, check that the right and bottom grips resize one axis each, then resize both with the gold corner. Try Smaller, Larger, title double-click, zoom and search at compact and full size. Close with each close control and reopen. Verify the embedded map stays usable, map previews stay read-only and the internal view works when separate windows are unavailable. Record the OS and Mudlet version for each live check.
 
 v0.3.111 input acceptance: in a disposable offline profile, record an original input stylesheet and compact-input preference. Test a saved ON choice with and without an existing durable recovery record. On Mudlet 5.1.0 or an unavailable/unreadable version, the native input must stay or return to that original state, Options must show ON (PAUSED), and typing the first and subsequent characters must not create an oversized DGHUD-aligned input. Repeat resize, reopen, reload, update handoff, and failed OFF persistence; none may reapply the margin. Check exact restoration from both compact values and older two-margin layouts. OFF clears the pause display. Restoration errors must remain visible and retain recovery data. A supported version may resume the saved ON choice; record the actual version used rather than claiming Windows/5.1 GUI tests from mock results.
 
@@ -56,7 +58,7 @@ Input alignment acceptance: turn **OPTIONS → ALIGN INPUT** on with an unsent d
 
 Mudlet starter UI acceptance: in a disposable Mudlet 5 profile that has the `mudlet-base-ui` package, install DGHUD while the starter dock has no saved show/hide choice. Confirm only the extra dock hides, leaving main game text, input, native toolbar, and DGHUD mapper usable. Choose **OPTIONS → MUDLET UI: OFF** to show it and **ON** to hide it; resize in MultiView and verify the Options button remains reachable. Show it again, reload/update DGHUD, and restart the profile; the explicit choice must survive. Remove the starter package in the disposable profile and confirm clicking the option reports unavailability without sending a command to the game.
 
-1. Build the v0.4.2 package locally and install it only into the disposable profile. Record the profile's existing personal triggers, aliases, scripts, packages, map data, and settings before installation.
+1. Build the v0.4.3 package locally and install it only into the disposable profile. Record the profile's existing personal triggers, aliases, scripts, packages, map data, and settings before installation.
    - Check the first-run map prompt and **Options → Change Map** at normal and narrow widths. Confirm that Daemon, Merlin Client, the permission statement and the website are visible below the buttons. Opening the panel must leave the current map selected and the browser closed.
 2. Confirm Identity and optional Equipment are left, Combat plus Inventory/Runes/Skills are right, Location/mapper/compass are lower-left, and Vitals span the center immediately above the input line. Enter a character and confirm exactly one sequential startup refresh.
 3. Compare inventory, weapon/shield readiness, attributes, physical details, armor, OR/DR, movement, damage bonus, stance, and novice protection with command output. Run each command manually and confirm its HUD section refreshes.
