@@ -151,6 +151,24 @@ local function runtime(world)
     function map:coordinates(id) local room=self.world.rooms[id]; return room and room.coordinates end
     function map:roomsAt(partition,x,y,z) local result={}; for id,room in pairs(self.world.rooms) do local p=room.coordinates; if room.owner=="DragonsGateHUD" and tostring(room.partition)==tostring(partition) and p and p.x==x and p.y==y and p.z==z then result[#result+1]=id end end; return result end
     function map:isOwned(id) return self.world.rooms[id] and self.world.rooms[id].owner=="DragonsGateHUD" end
+    -- Detours read the persisted exits directly, bypassing the usual route lookup.
+    function map.api.getRoomExits(id)
+      local exits={}
+      for _,direction in ipairs(directions) do exits[direction]=world.links[id..":"..direction] end
+      return exits
+    end
+    function map.api.getSpecialExits(id)
+      local exits={}
+      for key in pairs(world.special or {}) do
+        local source,destination,command=key:match("^(%d+):(%d+):(.*)$")
+        if tonumber(source)==id then
+          local to=tonumber(destination)
+          exits[to]=exits[to] or {}
+          exits[to][command]=0
+        end
+      end
+      return exits
+    end
     function map:route(from,to)
       from=tonumber(from); to=tonumber(to)
       if not self:isOwned(from) or not self:isOwned(to) then return nil,"no route" end
@@ -203,12 +221,20 @@ end
 local function observeCommand(f,command)
   fire(f,"sysDataSendRequest",command)
 end
+-- Advance only the walker's one-shot settle timer, never a movement timeout.
+local function settleStep(f,hud)
+  eq(hud.walker:active(),true); eq(hud.walker.expected,nil); eq(hud.walker.timeout,nil)
+  local id=assert(hud.walker.timer).id
+  local callback=assert(f.timers[id])
+  f.timers[id]=nil
+  callback()
+end
 local function submapSettings()
   return Settings.merge(Defaults,{mapper={transition_submaps={gate=true,portal=true,door=true,arch=true,path=true,other=true}}})
 end
 
-test("HUD release defaults are ready for version 0.3.111",function()
-  eq(Defaults.version,"0.3.111"); eq(Defaults.view_schema,5); eq(Defaults.mapper.enabled,true); eq(Defaults.mapper.walk_timeout,12)
+test("HUD release defaults are ready for version 0.4.0",function()
+  eq(Defaults.version,"0.4.0"); eq(Defaults.view_schema,5); eq(Defaults.mapper.enabled,true); eq(Defaults.mapper.walk_timeout,12)
   eq(Defaults.chat.all_sources.COMBAT,false); eq(Defaults.chat.all_sources.ROOM,true); eq(Defaults.chat.all_sources.STAFF,true); eq(Defaults.chat.all_sources.WORLD,true)
   eq(Defaults.theme.hp,"#ba5147"); eq(Defaults.theme.fatigue,"#b08f18")
   eq(Defaults.time.speed,2); eq(Defaults.time.sunrise_hour,6); eq(Defaults.time.sunset_hour,18)
@@ -288,6 +314,9 @@ test("special submaps persist canonical rooms zoom and mixed walking end to end"
 
   observeCommand(f,"Go Arch"); arrive(f,1200,{"out"})
   observeCommand(f,"out"); arrive(f,100,{"in"})
+  eq(world.links["1200:out"],100); eq(world.stubs["100:in"],true); eq(world.links["100:in"],nil)
+  observeCommand(f,"in"); arrive(f,1200,{"out"})
+  observeCommand(f,"out"); arrive(f,100,{"in"})
   eq(count(world.special),3); eq(world.links["1200:out"],100); eq(world.links["100:in"],1200)
 
   assert(hud:reload()); observeCommand(f,"Go Door"); arrive(f,900,{"north"})
@@ -307,8 +336,10 @@ test("special submaps persist canonical rooms zoom and mixed walking end to end"
   end
   local walk=assert(findAlias(f,"^walkto\\s+(\\d+)$")); local sentBefore=#world.sent
   assert(walk("100")); eq(#world.sent,sentBefore+1); eq(world.sent[#world.sent],"n")
-  observeCommand(f,"n"); arrive(f,901,{"south"}); eq(#world.sent,sentBefore+2); eq(world.sent[#world.sent],"go arch")
-  observeCommand(f,"go arch"); arrive(f,1200,{"out"}); eq(#world.sent,sentBefore+3); eq(world.sent[#world.sent],"out")
+  observeCommand(f,"n"); arrive(f,901,{"south"}); eq(#world.sent,sentBefore+1)
+  settleStep(f,hud); eq(#world.sent,sentBefore+2); eq(world.sent[#world.sent],"go arch")
+  observeCommand(f,"go arch"); arrive(f,1200,{"out"}); eq(#world.sent,sentBefore+2)
+  settleStep(f,hud); eq(#world.sent,sentBefore+3); eq(world.sent[#world.sent],"out")
   observeCommand(f,"out"); arrive(f,100,{"in"}); eq(hud.walker:active(),false); eq(#world.sent,sentBefore+3); eq(count(world.special),3)
 end)
 
@@ -316,12 +347,44 @@ test("mapping walking reload and shutdown preserve personal map and runtime",fun
   local world={rooms={[999]={name="Personal room",owner="personal",coordinates={x=9,y=9,z=0}}},stubs={},links={}}
   local f=runtime(world); local personal=f:addAlias("^personal$",function() end)
   local hud=Main.new(f,Defaults); assert(hud:start())
-  fire(f,"sysDataSendRequest","north"); f.gmcp.Room.Info={num=180,name="North",area=1,exits={"south"}}; fire(f,"gmcp.Room.Info")
-  local walk=findAlias(f,"^walkto\\s+(\\d+)$"); assert(walk("176")); eq(f.sent,"s")
-  f.gmcp.Room.Info={num=176,name="Start",area=1,exits={"north"}}; fire(f,"gmcp.Room.Info"); eq(hud.walker:active(),false)
+  observeCommand(f,"north"); arrive(f,180,{"south"})
+  eq(world.links["176:n"],180); eq(world.stubs["180:s"],true); eq(world.links["180:s"],nil)
+  local walk=assert(findAlias(f,"^walkto\\s+(\\d+)$"))
+  local ok,err=walk("176")
+  eq(ok,nil); eq(err,"no route"); eq(f.sent,nil); eq(hud.walker:active(),false)
+  observeCommand(f,"south"); arrive(f,176,{"north"}); eq(world.links["180:s"],176)
+  assert(walk("180")); eq(f.sent,"n"); observeCommand(f,"n"); arrive(f,180,{"south"})
+  assert(walk("176")); eq(f.sent,"s"); observeCommand(f,"s"); arrive(f,176,{"north"})
+  eq(hud.walker:active(),false); eq(table.concat(world.sent,","),"n,s")
   assert(hud:reload()); hud:shutdown()
   eq(world.rooms[999].name,"Personal room"); eq(world.rooms[999].owner,"personal"); eq(world.rooms[176].owner,"DragonsGateHUD")
   eq(f.aliases[personal]~=nil,true); eq(count(f.events),0); eq(count(f.triggers),0); eq(count(f.timers),0)
+end)
+
+test("blocked walk previews a detour without retrying or removing the learned exit",function()
+  local world={rooms={},stubs={},links={},special={},sent={}}
+  local f=runtime(world); local hud=Main.new(f,Defaults); assert(hud:start())
+  observeCommand(f,"north"); arrive(f,180,{"south"})
+  observeCommand(f,"south"); arrive(f,176,{"north"})
+  observeCommand(f,"go gate"); arrive(f,177,{"north"})
+  observeCommand(f,"north"); arrive(f,180,{"south"})
+  observeCommand(f,"south"); arrive(f,176,{"north"})
+
+  assert(hud:walkTo(180)); eq(f.sent,"n"); observeCommand(f,"n")
+  fire(f,"gmcp.Room.WrongDir","north")
+  eq(hud.walker:active(),false); eq(hud.automapper.pending,nil)
+  local block=assert(hud.walker.last_interruption)
+  eq(block.from,176); eq(block.command,"n"); eq(block.destination,180)
+  local plan=assert(require("world_preview").alternate(hud,block.destination,block.from,block.command))
+  eq(table.concat(plan.rooms,","),"176,177,180"); eq(table.concat(plan.commands,","),"go gate,n")
+  eq(plan.returnable,true); eq(#world.sent,1); eq(world.links["176:n"],180)
+
+  assert(hud:walkTo(block.destination,plan)); eq(hud.walker.last_interruption,nil); eq(f.sent,"go gate")
+  observeCommand(f,"go gate"); arrive(f,177,{"north"}); eq(#world.sent,2)
+  settleStep(f,hud); eq(f.sent,"n"); observeCommand(f,"n"); arrive(f,180,{"south"})
+  eq(hud.walker:active(),false); eq(hud.automapper:currentRoom(),180)
+  eq(table.concat(world.sent,","),"n,go gate,n"); eq(world.links["176:n"],180)
+  hud:shutdown()
 end)
 
 test("mapstatus reports bounded mapper diagnostics without personal map data",function()
@@ -389,7 +452,9 @@ test("cleanup preview cancellation expiry and success preserve personal map byte
   eq(world.rooms[900].coordinates.x,0); eq(world.rooms[900].coordinates.y,0); eq(world.rooms[900].coordinates.z,0)
   eq(world.rooms[901].coordinates.x,0); eq(world.rooms[901].coordinates.y,1); eq(world.rooms[901].coordinates.z,0)
   eq(stable(world.rooms[901].coordinates)~=stable(world.rooms[900].coordinates),true)
-  eq(world.links["900:n"],901); eq(world.links["901:s"],900); eq(world.special["1:900:go gate"],true); eq(personalBytes(world),before)
+  eq(world.links["900:n"],901); eq(world.stubs["901:s"],true); eq(world.links["901:s"],nil)
+  observeCommand(f,"south"); arrive(f,900,{"north"})
+  eq(world.links["901:s"],900); eq(world.special["1:900:go gate"],true); eq(personalBytes(world),before)
 end)
 
 test("cleanup confirmation rejects stale ownership and membership without touching personal map bytes",function()

@@ -1,0 +1,334 @@
+local World = require("world_map")
+local Collections = require("map_collections")
+local SHA = require("sha256")
+local null = {}
+local title = "Dragons Gate World Map"
+local path = "/test profile/DragonsGateHUD/WorldMap.json"
+local dir = "/test profile/DGHUDData/map-collections"
+local marker = "world-map-introduced-v1"
+
+local function document()
+  return {format="dghud-world", version=1, game="dragons-gate", zones={
+    {id="west", zone="Market", rooms={
+      {id="20", x=1, y=-2, z=1, name="Bank", area=9, services={"bank"},
+        exits={east=30,northeast=null,down=null,northwest=null}, special={{cmd="go door",to=10}}},
+      {id=30, x=2, y=-2, z=1, name="", exits={west=20}},
+    }, labels={{id="one",text="Market",x=0,y=0,z=1,align="right"}}},
+    {id="east", zone="Gate", rooms={{id=10,x=1,y=-2,z=1,name="Gate"}}},
+  }}
+end
+
+local function packageFor(f, raw)
+  f.bytes = raw or '{"test":1}'
+  f.digest = SHA.hex(f.bytes)
+  return World.new({
+    digest=f.digest, home=function() return "/test profile/" end,
+    fs=f.fs, json_null=null,
+    read=function(file) f.path=file; return f.bytes end,
+    decode=function(bytes)
+      f.decodes=f.decodes+1
+      if f.malformed then error("bad JSON") end
+      return f.document
+    end,
+  })
+end
+
+local function snapshot(id, rooms)
+  return {path=dir.."/"..id..".dat", sha256=string.rep("a",64), bytes=42, room_count=rooms}
+end
+
+local function fixture()
+  local f = {files={["collections.json"]="file"},fs={},document=document(),decodes=0,
+    scheduled={}, rooms={},owners={},metadata={},areas={},labels={},installs=0,switches=0,shown=0,
+    enabled=true,started=true,world_new_profile=true,map_collection_unsafe=false,
+    automapper={},walker={},adapter={},map={api={}},special_transition={}}
+  local count=0
+  f.map_collections=assert(Collections.new(nil, {clock=function() return 123 end,
+    id_factory=function() count=count+1; return "m"..count end}))
+  local manager=f.map_collections
+  f.original=assert(manager:create("My Maps"))
+  assert(manager:setActive(f.original.id))
+  function f:save() f.saved=manager:exportState() end
+  f:save()
+  function f.fs.dir(directory)
+    assert(directory==dir)
+    local value
+    return function() value=next(f.files,value); return value end
+  end
+  function f.fs.attributes(file, key)
+    assert(file==dir.."/"..marker and key=="mode")
+    return f.files[marker]
+  end
+  function f.fs.mkdir(file)
+    assert(file==dir.."/"..marker)
+    if f.full or f.files[marker] then return nil end
+    f.files[marker]="directory"
+    return true
+  end
+  function f.adapter:mapCollectionDirectory() return dir end
+  function f.adapter:loadMapCollectionIndex() return f.saved, f.indexError end
+  function f.adapter:schedule(delay, fn)
+    assert(delay>=0); f.scheduled[#f.scheduled+1]=fn
+    return #f.scheduled
+  end
+  function f:flush()
+    local jobs=f.scheduled; f.scheduled={}
+    for _,job in ipairs(jobs) do job() end
+  end
+  function f:worldPicker(first) eq(first,true); self.shown=self.shown+1; return true end
+  function f:mapperEnabled() return self.enabled end
+  function f.walker:active() return f.walking==true end
+  function f.special_transition:pending() return f.transition end
+  function f.map.api.getRooms() return f.rooms end
+  function f.map.api.getAllMapUserData() return f.metadata end
+  function f.map.api.getAreaTable() return f.areas end
+  function f.map.api.getMapLabels(id) return f.labels end
+  function f.map:isOwned(id) return f.owners[id]==true end
+  function f:installMapCollection(name,source,model,details)
+    self.installs=self.installs+1
+    if self.failInstall then return nil,"backup failed" end
+    self.model,self.details=model,details
+    local previous=manager:active()
+    if not previous.snapshot then assert(manager:updateSnapshot(previous.id,snapshot(previous.id,0))) end
+    local item=assert(manager:create(name,source,true))
+    assert(manager:updateSnapshot(item.id,snapshot(item.id,#model.rooms)))
+    assert(manager:setActive(item.id))
+    self.rooms,self.owners={},{}
+    for _,room in ipairs(model.rooms) do self.rooms[room.id]=room.name; self.owners[room.id]=true end
+    self:save()
+    return manager:active()
+  end
+  function f:switchMapCollection(id)
+    self.switches=self.switches+1
+    if self.failSwitch then return nil,"snapshot failed" end
+    assert(manager:setActive(id)); self:save()
+    return manager:active()
+  end
+  local world=packageFor(f)
+  return f,world,manager
+end
+
+local function rejected(value,err)
+  eq(value,nil); assert(type(err)=="string" and #err>0)
+  assert(not err:lower():find("chart",1,true),err)
+end
+
+test("World Map preview uses converted geometry and labels without reading or changing the current map",function()
+  local f,w,m=fixture()
+  f.enabled=false; f.map=nil; f.map_collections=nil; f.map_collection_unsafe=true
+  eq(w.available(f),true); eq(f.path,path)
+  local data=assert(w.preview(f))
+  eq(data.current,nil); eq(#data.rooms,3); eq(data.rooms[1].id,10)
+  local bank=data.rooms[2]
+  eq(bank.id,20); eq(bank.name,"Bank"); eq(bank.x,3); eq(bank.y,6); eq(bank.z,1)
+  eq(bank.symbol,"$"); eq(bank.detail,"Bank"); eq(data.areas[tostring(bank.area)],"Market")
+  eq(data.areas[tostring(data.rooms[1].area)],"Gate"); eq(data.rooms[3].name,"Room")
+  eq(table.concat(bank.exits,","),"30"); eq(table.concat(bank.special,","),"10")
+  eq(table.concat(bank.stubs,","),"2,3,10"); eq(bank.special_exits,nil)
+  local label=data.labels[1]
+  eq(label.area,bank.area); eq(label.text,"Market"); eq(label.align,"right")
+  assert(label.width>0 and label.height>0)
+  bank.name="edited"; label.text="edited"
+  local again=assert(w.preview(f))
+  eq(again.rooms[2].name,"Bank"); eq(again.labels[1].text,"Market")
+  eq(m:active().id,f.original.id); eq(f.installs,0); eq(f.switches,0); eq(f.files[marker],nil)
+end)
+
+test("World Map verifies the exact package bytes before decoding, including after a successful preview",function()
+  local f,w=fixture()
+  local calls=0
+  function f.adapter:verifyWorldData(file,bytes,digest)
+    calls=calls+1
+    return file==path and digest==f.digest and SHA.hex(bytes)==digest
+  end
+  assert(w.preview(f)); eq(calls,1)
+  f.bytes="other"; eq(w.available(f),false); eq(calls,2); eq(f.decodes,1)
+  rejected(w.preview(f)); rejected(w.use(f)); eq(f.installs,0)
+  for _,bad in ipairs({"",string.rep("x",10*1024*1024+1),false}) do
+    f.bytes=bad; eq(w.available(f),false)
+  end
+  f.bytes=nil; eq(w.available(f),false); eq(f.decodes,1)
+  eq(World.new({digest="not configured"}).available(f),false)
+end)
+
+test("World Map rejects malformed, empty, ambiguous or unsafe package content before any transaction",function()
+  for _,damage in ipairs({
+    function(f) f.malformed=true end,
+    function(f) f.document.game="other" end,
+    function(f) f.document.owner="private" end,
+    function(f) f.document.zones[1].rooms[1].notes="private" end,
+    function(f) f.document.zones[1].rooms[1].services={[2]="bank"} end,
+    function(f) f.document.zones[1].rooms[1].walked={east="yes"} end,
+    function(f) f.document.zones={} end,
+    function(f) f.document.zones[1].rooms[1].id=10 end,
+    function(f) f.document.zones[1].rooms[1].special[1].cmd="go door;quit" end,
+    function(f) f.document.zones[1].rooms[1].special[2]={cmd="go door",to=30} end,
+    function(f) f.document.zones[1].rooms[1].exits.east=999 end,
+    function(f) f.document.zones[1].labels[1].text="bad\0label" end,
+    function(f) f.adapter.verifyWorldData=function() error("unavailable") end end,
+  }) do
+    local f,w=fixture(); damage(f)
+    eq(w.available(f),false); rejected(w.preview(f)); rejected(w.use(f))
+    w.start(f); f:flush(); eq(f.shown,0); eq(f.installs,0); eq(f.files[marker],nil)
+  end
+end)
+
+test("World Map defers first install, preserves the blank collection and reuses the working copy",function()
+  local f,w,m=fixture()
+  f.metadata["dghud.legacy_room_names_schema"]="1"; f.areas.Default=-1
+  w.start(f); w.start(f); eq(f.installs,0); eq(f.decodes,0)
+  f:flush()
+  eq(f.installs,1); eq(f.shown,0); eq(#m:list(),2); eq(f.files[marker],"directory")
+  local item=m:active()
+  eq(item.editable,true); eq(item.name,title); eq(item.source.kind,"library")
+  eq(item.source.publisher,"DGHUD"); eq(item.source.slug,"dghud-world-map")
+  eq(item.source.artifact_id,f.digest); eq(f.model.provenance.artifact_id,f.digest)
+  eq(f.model.provenance.publisher,"DGHUD"); eq(f.model.provenance.slug,"dghud-world-map")
+  eq(f.model.provenance.verified,false); eq(f.details.stats.rooms,3); eq(#f.details.stubs,3)
+  eq(m:get(f.original.id).snapshot.room_count,0)
+  eq(assert(w.use(f)).id,item.id); eq(f.installs,1); eq(f.switches,0)
+  assert(m:setActive(f.original.id)); f:save()
+  w.start(f); f:flush(); eq(m:active().id,f.original.id); eq(f.shown,0)
+  eq(assert(w.use(f)).id,item.id); eq(f.switches,1)
+end)
+
+test("World Map shows the choice once per profile without resetting a saved selection on new revisions",function()
+  local f,w,m=fixture()
+  f.world_new_profile=false
+  w.start(f); f:flush(); eq(f.shown,1); eq(f.installs,0); eq(m:active().id,f.original.id)
+  local nextVersion=packageFor(f,'{"test":2}')
+  nextVersion.start(f); f:flush(); eq(f.shown,1); eq(f.installs,0)
+  local other,second=fixture()
+  other.world_new_profile=false
+  second.start(other); other:flush(); eq(other.shown,1)
+  local third,thirdWorld=fixture()
+  thirdWorld.start(third); assert(thirdWorld.keep(third)); third:flush()
+  eq(third.shown,0); eq(third.installs,0); eq(third.switches,0)
+end)
+
+test("World Map never guesses a profile is fresh from a blank room list",function()
+  for _,change in ipairs({
+    function(f) f.world_new_profile=nil end,
+    function(f) f.files["orphan.dat"]="file" end,
+    function(f) f.metadata.personal="notes" end,
+    function(f) f.areas.Home=9 end,
+    function(f) f.areas.Default=-1; f.labels[1]="old" end,
+    function(f) f.rooms[1]="Home"; f.owners[1]=true end,
+    function(f,m) assert(m:create("Second")) end,
+    function(f,m) assert(m:updateSnapshot(f.original.id,snapshot(f.original.id,0))) end,
+    function(f,m) assert(m:rename(f.original.id,"Personal")) end,
+  }) do
+    local f,w,m=fixture(); w.start(f); change(f,m); f:save(); f:flush()
+    eq(f.installs,0); eq(f.switches,0); eq(m:active().id,f.original.id); eq(f.shown,1)
+  end
+end)
+
+test("World Map rejects unsafe, stale, busy and mixed native profiles even after the timer is queued",function()
+  for _,change in ipairs({
+    function(f) f.enabled=false end,
+    function(f) f.started=false end,
+    function(f) f.update_handoff=true end,
+    function(f) f.map_collection_unsafe=true end,
+    function(f) f.canChangeMap=function() return nil,"blocked" end end,
+    function(f) f.map_collections=nil end,
+    function(f) f.rooms={[1]="Mine",[2]="Other"}; f.owners[1]=true end,
+    function(f) f.rooms={[3]="Foreign"} end,
+    function(f) f.rooms=nil end,
+    function(f) f.map.api.getRooms=function() error("unavailable") end end,
+    function(f) f.walking=true end,
+    function(f) f.walker.expected=77 end,
+    function(f) f.automapper.pending={} end,
+    function(f) f.automapper.direction_queue={"s"} end,
+    function(f) f.automapper.queue={{}} end,
+    function(f) f.transition={} end,
+    function(f) f.cleanup={busy=true} end,
+    function(f) f.pending_map_import={} end,
+    function(f) f.saved=nil end,
+    function(f) f.saved.schema=2 end,
+    function(f) f.indexError="recovered from backup" end,
+    function(f) f.saved.collections[1].name="Changed on disk" end,
+    function(f,m) assert(m:updateSnapshot(f.original.id,snapshot(f.original.id,2))); f:save() end,
+  }) do
+    local f,w,m=fixture(); w.start(f); change(f,m); f:flush()
+    rejected(w.use(f)); eq(f.installs,0); eq(f.switches,0); eq(f.shown,0)
+    eq(f.files[marker],nil); eq(m:active().id,f.original.id)
+  end
+end)
+
+test("World Map acknowledges only a displayed notice and ignores a cancelled startup",function()
+  local f,w=fixture()
+  f.world_new_profile=false
+  local open=f.worldPicker
+  f.worldPicker=function() return nil end
+  w.start(f); f:flush(); eq(f.files[marker],nil)
+  f.worldPicker=open
+  w.start(f); f:flush(); eq(f.shown,1); eq(f.files[marker],"directory")
+  local other,world=fixture()
+  world.start(other)
+  other.map_collections=assert(Collections.new(other.saved))
+  other:flush(); eq(other.shown,0); eq(other.installs,0)
+  other.enabled=false; world.start(other); eq(#other.scheduled,0)
+end)
+
+test("World Map refuses changed bytes during native verification and an unloaded active copy",function()
+  local f,w=fixture()
+  function f.adapter:verifyWorldData() f.bytes="replacement"; return true end
+  rejected(w.use(f)); eq(f.decodes,0); eq(f.installs,0)
+  local other,world=fixture()
+  local selected=assert(world.use(other))
+  function other.adapter:mapCollectionMarker() return "wrong" end
+  rejected(world.use(other)); eq(other.installs,1); eq(other.switches,0)
+  function other.adapter:mapCollectionMarker() return selected.id end
+  eq(assert(world.use(other)).id,selected.id)
+end)
+
+test("World Map keeps edited revisions and named forks independent, including when the original is gone",function()
+  local f,w,m=fixture()
+  local root=assert(w.use(f))
+  assert(m:rename(root.id,"Personal discoveries"))
+  local edited=snapshot(root.id,59); edited.sha256=string.rep("f",64)
+  assert(m:updateSnapshot(root.id,edited))
+  local fork=assert(m:fork(root.id,title)); assert(m:setActive(fork.id)); f:save()
+  eq(assert(w.use(f)).id,root.id); eq(f.switches,1); eq(f.installs,1)
+  assert(m:setActive(fork.id)); f:save()
+  local newer=packageFor(f,'{"test":2}')
+  newer.start(f); f:flush(); eq(m:active().id,fork.id); eq(f.installs,1)
+  local item=assert(newer.use(f))
+  assert(item.id~=root.id and item.id~=fork.id and item.name~=title)
+  eq(item.source.artifact_id,f.digest); eq(m:get(root.id).snapshot.sha256,edited.sha256)
+  eq(m:get(root.id).name,"Personal discoveries"); eq(m:get(fork.id).name,title)
+  eq(assert(newer.use(f)).id,item.id); eq(f.installs,2)
+  local copy=assert(m:fork(item.id,"Copy")); assert(m:setActive(copy.id))
+  assert(m:remove(item.id)); f:save()
+  local replacement=assert(newer.use(f))
+  assert(replacement.id~=copy.id); eq(f.installs,3); eq(m:get(copy.id).name,"Copy")
+end)
+
+test("World Map fails closed on duplicate identities, full collections and failed transactions",function()
+  local f,w,m=fixture()
+  f.failInstall=true
+  local value,err=w.use(f); eq(value,nil); eq(err,"backup failed")
+  eq(m:active().id,f.original.id); eq(f.files[marker],nil)
+  f.failInstall=false; local root=assert(w.use(f))
+  assert(m:setActive(f.original.id)); f:save(); f.failSwitch=true
+  value,err=w.use(f); eq(value,nil); eq(err,"snapshot failed"); eq(m:active().id,f.original.id)
+  assert(m:create("Another",root.source)); f:save()
+  rejected(w.use(f)); eq(f.installs,2); eq(f.switches,1)
+  local full,world,manager=fixture()
+  for i=2,100 do assert(manager:create("Other "..i)) end
+  full:save(); rejected(world.use(full)); eq(full.installs,0); eq(#manager:list(),100)
+end)
+
+test("World Map checks notice storage and falls back to a command notice if the panel is absent",function()
+  local f,w=fixture(); f.world_new_profile=false
+  f.files[marker]="file"; rejected(w.keep(f)); w.start(f); f:flush(); eq(f.shown,0)
+  f.files[marker]=nil; f.full=true; rejected(w.keep(f)); eq(f.files[marker],nil)
+  f.full=false; f.worldPicker=nil
+  function f:reportMapTransfer(message)
+    self.message=message
+    return true
+  end
+  w.start(f); f:flush()
+  for _,word in ipairs({"preview","use","keep"}) do assert(f.message:find("dghud map world "..word,1,true)) end
+  eq(f.files[marker],"directory")
+end)

@@ -560,14 +560,14 @@ end)
 test("legacy mutable data migrates without moving package resources",function()
   local oldLfs,oldOpen,oldRename,oldRemove=lfs,io.open,os.rename,os.remove
   local directories={['/profile/DragonsGateHUD']=true,['/profile/DragonsGateHUD/map-collections']=true}
-  local files={['/profile/DragonsGateHUD/roller-settings.lua']='legacy roller',['/profile/DragonsGateHUD/map-collections/collections.json']='legacy index',['/profile/DGHUDData/mapper-settings.lua']='new mapper'}
+  local files={['/profile/DragonsGateHUD/WorldMap.json']='bundled map',['/profile/DragonsGateHUD/roller-settings.lua']='legacy roller',['/profile/DragonsGateHUD/map-collections/collections.json']='legacy index',['/profile/DGHUDData/mapper-settings.lua']='new mapper'}
   local renames={}
   local ok,err=pcall(function()
     lfs={
       symlinkattributes=function(path,field) local value=directories[path] and "directory" or (files[path]~=nil and "file" or nil); return field=="mode" and value or value end,
       mkdir=function(path) directories[path]=true; return true end,
       dir=function(path)
-        local listed={['/profile/DragonsGateHUD']={".","..","DragonsGateHUD.xml","DGHUDRuntime.lua","config.lua","map-collections","roller-settings.lua","mapper-settings.lua"},['/profile/DragonsGateHUD/map-collections']={".","..","collections.json"}}
+        local listed={['/profile/DragonsGateHUD']={".","..","DragonsGateHUD.xml","DGHUDRuntime.lua","WorldMap.json","config.lua","map-collections","roller-settings.lua","mapper-settings.lua"},['/profile/DragonsGateHUD/map-collections']={".","..","collections.json"}}
         local names=listed[path] or {".",".."}; local index=0
         return function() index=index+1; return names[index] end
       end,
@@ -580,6 +580,7 @@ test("legacy mutable data migrates without moving package resources",function()
     os.rename=function(source,destination) renames[#renames+1]={source,destination}; if files[source]==nil then return nil,"missing" end; files[destination]=files[source]; files[source]=nil; return true end
     eq(Adapter.prepareDataDirectory("/profile"),true)
     eq(directories['/profile/DGHUDData'],true)
+    eq(files['/profile/DGHUDData/WorldMap.json'],nil)
     eq(files['/profile/DGHUDData/roller-settings.lua'],'legacy roller')
     eq(files['/profile/DGHUDData/map-collections/collections.json'],'legacy index')
     eq(files['/profile/DGHUDData/mapper-settings.lua'],'new mapper')
@@ -594,7 +595,7 @@ test("normal update preflight never reads persistent map data",function()
     lfs={
       symlinkattributes=function(path) if path=='/profile/DragonsGateHUD' or path=='/profile/DGHUDData' then return 'directory' elseif path=='/profile/DGHUDData/maps/huge.dat' then return 'file' end end,
       mkdir=function() return true end,
-      dir=function(path) local names={'.','..','DragonsGateHUD.xml','DGHUDRuntime.lua','config.lua'}; local index=0; return function() index=index+1; return names[index] end end,
+      dir=function(path) local names={'.','..','DragonsGateHUD.xml','DGHUDRuntime.lua','WorldMap.json','config.lua'}; local index=0; return function() index=index+1; return names[index] end end,
     }
     io.open=function() reads=reads+1; return nil,'persistent data must not be opened' end
     eq(Adapter.prepareDataDirectory('/profile'),true); eq(reads,0)

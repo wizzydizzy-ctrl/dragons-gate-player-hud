@@ -989,6 +989,24 @@ test("mapper minus and plus clicks stop at their configured zoom limits",functio
   eq(api.zoom[7],3); eq(api.refreshed,5)
 end)
 
+test("developer minimap zooms the displayed area offline and returns from wheel zoom without reversing",function()
+  local api=fakeMapApi()
+  api.zoom[7],api.zoom[8]=20,80
+  function api.getMapZoom(area)
+    eq(area,nil)
+    return api.zoom[8]
+  end
+  function api.setMapZoom(value,area)
+    eq(area,nil)
+    api.zoom[8]=value
+    return true
+  end
+  local map=Adapter.new(api)
+  eq(map:zoom(nil,"smaller",2.5,3,60,true),80)
+  eq(map:zoom(nil,"larger",2.5,3,60,true),77.5)
+  eq(api.zoom[7],20)
+end)
+
 test("invalid mapper zoom inputs leave the native zoom untouched",function()
   local api=fakeMapApi(); api.rooms[100]={area=7,user={["dghud.owner"]="DragonsGateHUD"}}; api.areaUser[7]={["dghud.owner"]="DragonsGateHUD"}; api.zoom[7]=20
   local map=Adapter.new(api)

@@ -280,6 +280,55 @@ test("first map collection startup defers the native map snapshot",function()
   assert(hud:saveActiveMapCollection()); eq(snapshots,1)
   hud.update_handoff=true; assert(hud:shutdown()); eq(snapshots,1)
 end)
+test("a damaged map index leaves the rest of the HUD working and never rewrites the map",function()
+  local f=fake()
+  local writes=0
+  function f:loadMapCollectionIndex() return nil,"damaged index" end
+  function f:saveMapCollection() writes=writes+1 end
+  function f:saveMapCollectionIndex() writes=writes+1 end
+  local hud=Main.new(f,{layout={},world_map=true})
+  assert(hud:start())
+  eq(hud.started,true)
+  eq(hud.map_collection_unsafe,true)
+  eq(hud:mapperEnabled(),false)
+  eq(hud:canChangeMap(),nil)
+  assert(hud:shutdown())
+  eq(writes,0)
+end)
+
+test("World Map recovery refuses a foreign native map and a damaged saved copy",function()
+  local f=fake()
+  local loads,checks,writes=0,0,0
+  local active={id="world-1",source={kind="library",publisher="DGHUD",slug="dghud-world-map"},
+    snapshot={room_count=150}}
+  local hud=Main.new(f,{layout={},world_map=true})
+  hud.world_runtime=true
+  hud.map_collections={active=function() return active end}
+  function f:mapCollectionMarker() return "foreign" end
+  function f:checkRoomCount(n) return n==self.count end
+  function f:verifyCollection() checks=checks+1; return nil,"bad checksum" end
+  function f:loadMapCollection() loads=loads+1 end
+  function f:saveMapCollection() writes=writes+1 end
+  f.count=7
+  eq(hud:restoreActiveChart(),nil)
+  eq(hud:saveActiveMapCollection(),nil)
+  eq(checks,0)
+  f.count=0
+  local value,why=hud:restoreActiveChart()
+  eq(value,nil); eq(why,"bad checksum")
+  eq(checks,1); eq(loads,0); eq(writes,0)
+end)
+
+test("a walking profile cannot replace its existing map",function()
+  local hud=Main.new(fake(),{layout={},world_map=true})
+  hud.map_collections={}
+  hud.walker={active=function() return true end}
+  eq(hud:newPersonalMap(),nil)
+  hud.walker=nil
+  hud.automapper={pending={from=10}}
+  eq(hud:newPersonalMap(),nil)
+end)
+
 test("Mudlet adapter suppresses the Short and Full default map information",function()
   local disabled={}; local updates=0
   local adapter=MudletAdapter.new(); eq(adapter:suppressDefaultMapInfo({
@@ -4309,4 +4358,93 @@ test("Skill Settings failed save keeps filter draft open without changing runtim
       eq(hud:skillFilterEnabled(),false); eq(view.settings.display.skill_filter,false)
     end)
   end)
+end)
+
+
+test("developer walker leaves a known edge intact when GMCP reports a different room",function()
+  local f=fake(); f.gmcp=gmcpRoom(175); f.route={rooms={175,176},commands={"n"}}
+  local hud=Main.new(f,{layout={},developer_build=5})
+  assert(hud:start())
+  eq(hud.special_transition,nil)
+  assert(hud.map:ensureRoom({id=176,area_key="1",exits={}}, {x=0,y=1,z=0},"1"))
+  assert(hud.map:connect(175,176,"n",false))
+  assert(hud:walkTo(176))
+  f.callbacks["sysDataSendRequest"](nil,"n")
+  f.gmcp=gmcpRoom(999)
+  f.callbacks["gmcp.Room.Info"]()
+  eq(hud.walker:active(),false)
+  eq(hud.last_mapper_error,"Walk stopped: unexpected room 999")
+  eq(#hud.map.links,1)
+  eq(hud.map.links[1].to,176)
+  assert(hud:shutdown())
+end)
+
+test("developer walker waits for the previous movement acknowledgment after Stop",function()
+  local f=fake(); f.gmcp=gmcpRoom(175); f.route={rooms={175,176},commands={"n"}}
+  local hud=Main.new(f,{layout={},developer_build=5})
+  assert(hud:start())
+  assert(hud.map:ensureRoom({id=176,area_key="1",exits={}}, {x=0,y=1,z=0},"1"))
+  assert(hud:walkTo(176))
+  f.callbacks["sysDataSendRequest"](nil,"n")
+  assert(hud.walker:stop("requested"))
+  local started,err=hud:walkTo(176)
+  eq(started,nil)
+  eq(err,"Wait for the current move to finish before starting another walk.")
+  eq(#f.sentCommands,1)
+  f.gmcp=gmcpRoom(176)
+  f.callbacks["gmcp.Room.Info"]()
+  eq(hud.automapper:currentRoom(),176)
+  eq(hud.automapper.pending,nil)
+  eq(#f.sentCommands,1)
+  assert(hud:shutdown())
+end)
+
+test("developer walking survives read-only status commands while a move is awaiting confirmation",function()
+  local f=fake(); f.gmcp=gmcpRoom(175); f.route={rooms={175,176},commands={"n"}}
+  local hud=Main.new(f,{layout={},developer_build=9})
+  assert(hud:start())
+  assert(hud.map:ensureRoom({id=176,area_key="1",exits={}}, {x=0,y=1,z=0},"1"))
+  assert(hud.map:connect(175,176,"n",false))
+  assert(hud:walkTo(176))
+  f.callbacks["sysDataSendRequest"](nil,"n")
+  for _,command in ipairs({"look","TIME","delay","info magic","who","who all","  WHO   ALL  "}) do
+    f.callbacks["sysDataSendRequest"](nil,command)
+    assert(hud.walker:active(),command)
+    eq(hud.walker.expected,176)
+    assert(hud.automapper.pending,command)
+  end
+  f.gmcp=gmcpRoom(176)
+  f.callbacks["gmcp.Room.Info"]()
+  eq(hud.walker:active(),false)
+  eq(hud.last_mapper_status,"Arrived at 176")
+  assert(hud:shutdown())
+end)
+
+test("developer walking retires the rejected mapping intent before a bounded movement-limit retry",function()
+  local f=fake(); f.gmcp=gmcpRoom(175); f.route={rooms={175,176},commands={"n"}}
+  local hud=Main.new(f,{layout={},developer_build=9})
+  assert(hud:start())
+  assert(hud.map:ensureRoom({id=176,area_key="1",exits={}}, {x=0,y=1,z=0},"1"))
+  assert(hud.map:connect(175,176,"n",false))
+  assert(hud:walkTo(176))
+  f.callbacks["sysDataSendRequest"](nil,"n")
+  for _,fn in pairs(f.triggers) do fn("You cannot move more than 5 UDs per turn!") end
+  eq(hud.automapper.pending,nil)
+  eq(hud.walker.expected,nil)
+  eq(hud.walker:active(),true)
+  eq(#f.sentCommands,1)
+  local timer=assert(hud.walker.timer).id
+  eq(f.timer_delays[timer],2)
+  f.timers[timer]()
+  eq(#f.sentCommands,2)
+  f.callbacks["sysDataSendRequest"](nil,"n")
+  eq(hud.automapper.pending.from,175)
+  eq(#hud.automapper.queue,0)
+  f.gmcp=gmcpRoom(176)
+  f.callbacks["gmcp.Room.Info"]()
+  eq(hud.walker:active(),false)
+  eq(hud.last_mapper_status,"Arrived at 176")
+  eq(hud.automapper.pending,nil)
+  eq(#hud.map.links,2)
+  assert(hud:shutdown())
 end)

@@ -3430,6 +3430,28 @@ test("vitals span the center bottom and carry is not a gauge",function()
   eq(view.room.y,layout.lower_panel_padding)
 end)
 
+test("standard Mudlet dev map collapses the floor buttons and keeps the area picker and zoom",function()
+  local settings=chatView().settings
+  settings.developer_build=12
+  local previous,style,native=Geyser,setProfileStyleSheet,setMapFloorControlsVisible
+  local applied
+  Geyser=fakeGeyser()
+  setMapFloorControlsVisible=nil
+  setProfileStyleSheet=function(css) applied=css end
+  local ok,err=pcall(function()
+    local view=View.new(settings)
+    view:applyLayout(require("layout").compute(1920,1080))
+    assert(applied:find("#widget_panControls",1,true))
+    assert(applied:find("#toolButton_shiftZup",1,true) and applied:find("#toolButton_shiftZdown",1,true))
+    assert(not applied:find("showArea",1,true))
+    assert(view.map_zoom_in.visible and view.map_zoom_out.visible)
+    view:delete()
+    eq(applied,"")
+  end)
+  Geyser,setProfileStyleSheet,setMapFloorControlsVisible=previous,style,native
+  assert(ok,err)
+end)
+
 test("mapper owns visible minus center and plus controls without covering compass",function()
   local view=chatView(); local layout=require("layout").compute(1920,1080); view:applyLayout(layout)
   eq(view.map_zoom_out.visible,true); eq(view.map_center.visible,true); eq(view.map_zoom_in.visible,true)

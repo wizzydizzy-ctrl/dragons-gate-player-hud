@@ -75,6 +75,19 @@ moduleNames[#moduleNames+1]="chat_channels"
 moduleNames[#moduleNames+1]="chat_outgoing"; moduleNames[#moduleNames+1]="visibility_tracker"
 moduleNames[#moduleNames+1]="chat_size"
 moduleNames[#moduleNames+1]="wealth_display"
+moduleNames[#moduleNames+1]="world_import"
+moduleNames[#moduleNames+1]="world_mapper"
+moduleNames[#moduleNames+1]="world_walker"
+moduleNames[#moduleNames+1]="world_label_layout"
+moduleNames[#moduleNames+1]="world_places"
+moduleNames[#moduleNames+1]="world_preview"
+moduleNames[#moduleNames+1]="world_window"
+moduleNames[#moduleNames+1]="world_embed"
+moduleNames[#moduleNames+1]="world_map"
+moduleNames[#moduleNames+1]="world_drawing"
+moduleNames[#moduleNames+1]="world_canvas"
+moduleNames[#moduleNames+1]="world_large"
+moduleNames[#moduleNames+1]="world_picker"
 for _,name in ipairs(moduleNames) do package.loaded[name]=nil end
 local defaults=require("defaults")
 local Settings=require("settings")
@@ -150,7 +163,16 @@ local adapter=Adapter.new()
 if type(keybindingRetiredIds)=="table" then adapter._dghudRetiredKeyIds=keybindingRetiredIds end
 DGHUD.controller=Main.new(adapter,DGHUD.settings,viewHandoff,chatHandoff,roundtimeHandoff)
 if tonumber(mainWrapBaseline) and tonumber(mainWrapBaseline)>=1 then DGHUD.controller.original_main_console_wrap=math.floor(tonumber(mainWrapBaseline)) end
-DGHUD.updater=Updater.new(DGHUD.controller.adapter,DGHUD.settings)
+if defaults.developer_build then
+  local function reportDeveloperBuild()
+    local client=type(setMapFloorControlsVisible)=="function" and "Mudlet DGHUD Dev" or "standard Mudlet"
+    cecho("\n<gold>[DGHUD DEV]<reset> "..defaults.edition.." "..defaults.version.." in "..client..".\n")
+    return true
+  end
+  DGHUD.updater={check=reportDeveloperBuild,update=reportDeveloperBuild}
+else
+  DGHUD.updater=Updater.new(DGHUD.controller.adapter,DGHUD.settings)
+end
 DGHUD.controller.updater=DGHUD.updater
 Main.installChatApi(DGHUD)
 function DGHUD.start() return DGHUD.controller:start() end
@@ -177,4 +199,6 @@ local function maintainRecoveryCompanion()
 end
 -- Recovery maintenance is independent of HUD readiness. Let package import and
 -- Mudlet's mandatory profile save finish before doing any companion I/O.
-if type(rawget(_G,"tempTimer"))=="function" then tempTimer(0,maintainRecoveryCompanion) else maintainRecoveryCompanion() end
+if not defaults.developer_build then
+  if type(rawget(_G,"tempTimer"))=="function" then tempTimer(0,maintainRecoveryCompanion) else maintainRecoveryCompanion() end
+end

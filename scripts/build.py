@@ -3,6 +3,7 @@ import argparse, hashlib, html, json, re, zipfile
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
+DEVELOPER_PACKAGE='DragonsGateHUDDev'
 MODULES=['defaults','keybindings','command_parser','command_collector','game_clock','chat_parser','chat_history','chat_storage','chat_controller','chat_sounds','color_styles','color_preferences','travel_highlights','output_colorizer','posture_tracker','needs_tracker','autoroller','navigation','mapper_model','map_adapter','map_transfer','map_catalog','map_collections','map_cleanup','map_diagnostics','failure_report','automapper','special_transition','map_walker','state','settings','sha256','release','events','layout','view','mudlet_adapter','main','updater']
 def source_version():
     match=re.search(r'\bversion\s*=\s*["\']([^"\']+)["\']',(ROOT/'src/defaults.lua').read_text())
@@ -23,6 +24,8 @@ MODULES.append('chat_channels')
 MODULES.extend(('chat_outgoing','visibility_tracker'))
 MODULES.append('chat_size')
 MODULES.append('wealth_display')
+MODULES.extend(('world_map', 'world_drawing', 'world_canvas', 'world_large', 'world_picker'))
+MODULES.extend(('world_import','world_mapper','world_walker','world_label_layout','world_places','world_preview','world_window','world_embed'))
 VIEW_CONTRACT_FILES=('view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
 def view_contract():
     digest=hashlib.sha256()
@@ -36,7 +39,7 @@ def script_node(name,code,package_name='DragonsGateHUD'):
     return f'''<Script isActive="yes" isFolder="no"><name>{html.escape(name)}</name><packageName>{html.escape(package_name)}</packageName><script>{html.escape(code)}</script><eventHandlerList/></Script>'''
 def recovery_script_node(code):
     return f'''<Script isActive="yes" isFolder="no"><name>DGHUD Recovery Runtime</name><packageName>DGHUDRecovery</packageName><script>{html.escape(code)}</script><eventHandlerList/></Script>'''
-def runtime_source():
+def runtime_source(developer_build=None, version=None):
     readiness='DGHUD = DGHUD or {}\nDGHUD.healthCheck = function() return nil, "HUD startup is still loading" end'
     module_loaders=[]
     for module in MODULES:
@@ -45,12 +48,35 @@ def runtime_source():
             marker='__DGHUD_VIEW_CONTRACT__'
             if code.count(marker)!=1: raise ValueError('defaults.view_contract marker is missing or ambiguous')
             code=code.replace(marker,view_contract())
+            if developer_build is not None:
+                code=(
+                    'local defaults = (function()\n'+code+'\nend)()\n'
+                    'defaults.world_map = false\n'
+                    f'defaults.developer_build = {developer_build}\n'
+                    f'defaults.package_name = {json.dumps(DEVELOPER_PACKAGE)}\n'
+                    f'defaults.version = {json.dumps(version)}\n'
+                    'return defaults'
+                )
         module_loaders.append(f'package.preload["{module}"] = function(...)\n{code}\nend')
     return '\n'.join([readiness,*module_loaders,(ROOT/'src/entry.lua').read_text()])
-def bootstrap_code():
-    return '''DGHUD = DGHUD or {}
+def bootstrap_code(package_name='DragonsGateHUD', test_profile=None):
+    guard=''
+    if test_profile is not None:
+        guard=f'''local testProfile = {json.dumps(test_profile)}
+if type(getProfileName) ~= "function" or getProfileName() ~= testProfile then
+  cecho("\\n<yellow>[DGHUD DEV]<reset> Open the " .. testProfile .. " profile to use this test build.\\n")
+  return
+end
+for _, name in ipairs(getPackages()) do
+  if name == "DragonsGateHUD" or name == "DGHUDRecovery" or name == "DGHUDMigration" then
+    cecho("\\n<yellow>[DGHUD DEV]<reset> Use a test profile without the live HUD or its recovery packages.\\n")
+    return
+  end
+end
+'''
+    return guard+('''DGHUD = DGHUD or {}
 DGHUD.healthCheck = function() return nil, "HUD startup is still loading" end
-local path=getMudletHomeDir().."/DragonsGateHUD/DGHUDRuntime.lua"
+local path=getMudletHomeDir().."/__DGHUD_PACKAGE__/DGHUDRuntime.lua"
 local file,openErr=io.open(path,"rb")
 if not file then error("DGHUD runtime resource is unavailable: "..tostring(openErr),0) end
 local payload=file:read("*a"); file:close()
@@ -59,7 +85,7 @@ local loader=loadstring or load
 local chunk,loadErr=loader(payload,"@"..path)
 if not chunk then error("DGHUD runtime could not be loaded: "..tostring(loadErr),0) end
 local ok,runErr=pcall(chunk)
-if not ok then error("DGHUD runtime failed: "..tostring(runErr),0) end'''
+if not ok then error("DGHUD runtime failed: "..tostring(runErr),0) end''').replace('__DGHUD_PACKAGE__',package_name)
 def recovery_code(owner,repository,version):
     url=f'https://github.com/{owner}/{repository}/releases/latest/download/DragonsGateHUD.mpackage'
     return f'''local previous=rawget(_G,"DGHUDRecovery")
@@ -132,7 +158,7 @@ end
 runtime.alias=alias
 DGHUDRecovery=runtime
 if type(previous)=="table" and type(previous.alias)=="number" and previous.alias~=alias then pcall(killAlias,previous.alias) end'''
-def build(output,owner,repository,version):
+def build(output,owner,repository,version,developer_build=None):
     expected=source_version()
     if version != expected: raise ValueError(f'build version {version} does not match defaults.version {expected}')
     output.mkdir(parents=True,exist_ok=True)
@@ -140,14 +166,38 @@ def build(output,owner,repository,version):
     # otherwise force Mudlet to serialize more than half a megabyte of script
     # source during install. The small registered loader reads the runtime from
     # this package's own extracted, update-verified resource directory.
-    runtime=runtime_source()
-    nodes=[script_node('DGHUD Bootstrap',bootstrap_code())]
-    xml=('''<?xml version="1.0" encoding="UTF-8"?><MudletPackage version="1.001"><PackageInfo><packageName>DragonsGateHUD</packageName><title>Dragons Gate GMCP HUD</title><version>'''+html.escape(version)+'''</version><author>Dragons Gate HUD contributors</author></PackageInfo><ScriptPackage><ScriptGroup isActive="yes" isFolder="yes"><name>DragonsGateHUD</name><packageName>DragonsGateHUD</packageName>'''+''.join(nodes)+'''</ScriptGroup></ScriptPackage></MudletPackage>''')
-    package=output/'DragonsGateHUD.mpackage'
+    package_name='DragonsGateHUD'
+    title='Dragons Gate GMCP HUD'
+    test_profile=None
+    if developer_build is not None:
+        if developer_build < 1: raise ValueError('developer build number must be positive')
+        edition=re.search(r'\bedition\s*=\s*"(player|staff)"',(ROOT/'src/defaults.lua').read_text())
+        if edition is None: raise ValueError('could not determine HUD edition for the developer profile')
+        test_profile=f'DGHUD Dev {edition.group(1).title()}'
+        title=f'Dragons Gate HUD Dev ({edition.group(1).title()})'
+        package_name=DEVELOPER_PACKAGE
+        version=f'{version}-dev.{developer_build}'
+    runtime=runtime_source(developer_build,version)
+    if developer_build is None:
+        world=(ROOT/'data'/'WorldMap.json').read_bytes()
+        if len(world)>10*1024*1024 or not isinstance(json.loads(world),dict) or runtime.count('__WORLD_MAP_SHA256__')!=1:
+            raise ValueError('missing or invalid World Map data')
+        runtime=runtime.replace('__WORLD_MAP_SHA256__', hashlib.sha256(world).hexdigest())
+    if len(runtime.encode())>2097152:
+        raise ValueError('runtime exceeds the bootstrap limit')
+    node=script_node('DGHUD Bootstrap',bootstrap_code(package_name,test_profile),package_name)
+    xml=f'''<?xml version="1.0" encoding="UTF-8"?><MudletPackage version="1.001"><PackageInfo><packageName>{package_name}</packageName><title>{title}</title><version>{html.escape(version)}</version><author>Dragons Gate HUD contributors</author></PackageInfo><ScriptPackage><ScriptGroup isActive="yes" isFolder="yes"><name>{package_name}</name><packageName>{package_name}</packageName>{node}</ScriptGroup></ScriptPackage></MudletPackage>'''
+    package=output/f'{package_name}.mpackage'
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
-        info=zipfile.ZipInfo('DragonsGateHUD.xml',(2026,1,1,0,0,0)); info.compress_type=zipfile.ZIP_DEFLATED; z.writestr(info,xml)
+        info=zipfile.ZipInfo(f'{package_name}.xml',(2026,1,1,0,0,0)); info.compress_type=zipfile.ZIP_DEFLATED; z.writestr(info,xml)
         info=zipfile.ZipInfo('DGHUDRuntime.lua',(2026,1,1,0,0,0)); info.compress_type=zipfile.ZIP_DEFLATED; z.writestr(info,runtime)
-        info=zipfile.ZipInfo('config.lua',(2026,1,1,0,0,0)); info.compress_type=zipfile.ZIP_DEFLATED; z.writestr(info,'mpackage = "DragonsGateHUD"\n')
+        if developer_build is None:
+            z.writestr(zipfile.ZipInfo('WorldMap.json',(2026,1,1,0,0,0)),world,compress_type=zipfile.ZIP_DEFLATED)
+        info=zipfile.ZipInfo('config.lua',(2026,1,1,0,0,0)); info.compress_type=zipfile.ZIP_DEFLATED; z.writestr(info,f'mpackage = "{package_name}"\n')
+    if developer_build is not None:
+        return
+    if package.stat().st_size>10485760:
+        raise ValueError('package exceeds updater size limit')
     digest=hashlib.sha256(package.read_bytes()).hexdigest()
     defaults_text=(ROOT/'src/defaults.lua').read_text()
     view_schema_match=re.search(r'\bview_schema\s*=\s*(\d+)',defaults_text)
@@ -166,5 +216,13 @@ def build(output,owner,repository,version):
         info=zipfile.ZipInfo('DGHUDMigration.xml',(2026,1,1,0,0,0)); info.compress_type=zipfile.ZIP_DEFLATED; z.writestr(info,migration_xml)
         info=zipfile.ZipInfo('config.lua',(2026,1,1,0,0,0)); info.compress_type=zipfile.ZIP_DEFLATED; z.writestr(info,'mpackage = "DGHUDMigration"\n')
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--output',type=Path,default=ROOT/'dist'); p.add_argument('--owner',default='wizzydizzy-ctrl'); p.add_argument('--repository',default='dragons-gate-player-hud'); p.add_argument('--version',default=source_version()); a=p.parse_args(); build(a.output,a.owner,a.repository,a.version)
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--output',type=Path)
+    parser.add_argument('--owner',default='wizzydizzy-ctrl')
+    parser.add_argument('--repository',default='dragons-gate-player-hud')
+    parser.add_argument('--version',default=source_version())
+    parser.add_argument('--dev-build',type=int,help='build a local developer package with this build number')
+    args=parser.parse_args()
+    output=args.output or ROOT/('dist-dev' if args.dev_build is not None else 'dist')
+    build(output,args.owner,args.repository,args.version,args.dev_build)
 if __name__=='__main__': main()

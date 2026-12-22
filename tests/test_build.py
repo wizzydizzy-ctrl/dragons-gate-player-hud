@@ -5,11 +5,32 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.3.111'
+EXPECTED_VERSION='0.4.0'
 class BuildTest(unittest.TestCase):
     def run_lua(self, source, cwd):
         completed=subprocess.run(['lua','-'],input=source,text=True,cwd=cwd,capture_output=True)
         self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
+
+    def test_reviewed_world_map(self):
+        payload=(ROOT/'data'/'WorldMap.json').read_bytes()
+        # Change the pin only after reviewing the next public data revision.
+        self.assertEqual(hashlib.sha256(payload).hexdigest(),
+                         'e7132f3f8fe4fe9de66704d8727fc1409a8e1714096f164b8a346cfb5cd65147')
+        doc=json.loads(payload)
+        self.assertEqual((doc['format'],doc['game'],doc['version']),('dghud-world','dragons-gate',1))
+        self.assertEqual(len(doc['zones']),25)
+        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),414)
+        rooms=[r for z in doc['zones'] for r in z['rooms']]
+        ids={str(r['id']) for r in rooms}
+        self.assertEqual((len(rooms),len(ids)),(4377,4377))
+        for room in rooms:
+            for dest in room.get('exits',{}).values():
+                if dest is not None:
+                    self.assertIn(str(dest),ids)
+            for edge in room.get('special',[]):
+                self.assertIn(str(edge['to']),ids)
+                self.assertFalse(edge.get('guess'))
+                self.assertNotRegex(edge['cmd'],r'[;|\r\n]')
 
     def test_build_emits_verified_owned_package(self):
         with tempfile.TemporaryDirectory() as td:
@@ -88,12 +109,17 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(manifest['view_contract'],expected_contract.hexdigest())
             self.assertEqual(manifest['sha256'],hashlib.sha256(package.read_bytes()).hexdigest())
             with zipfile.ZipFile(package) as z:
-                names=z.namelist(); self.assertEqual(names,['DragonsGateHUD.xml','DGHUDRuntime.lua','config.lua'])
+                names=z.namelist(); self.assertEqual(names,['DragonsGateHUD.xml','DGHUDRuntime.lua','WorldMap.json','config.lua'])
                 self.assertEqual(z.read('config.lua'),b'mpackage = "DragonsGateHUD"\n')
                 xml=z.read(names[0]).decode(); self.assertIn('<name>DragonsGateHUD</name>',xml)
                 runtime=z.read('DGHUDRuntime.lua').decode()
                 self.assertIn(f'view_contract = "{manifest["view_contract"]}"',runtime)
                 self.assertNotIn('__DGHUD_VIEW_CONTRACT__',runtime)
+                world=z.read('WorldMap.json')
+                self.assertEqual(world,(ROOT/'data'/'WorldMap.json').read_bytes())
+                self.assertIn(hashlib.sha256(world).hexdigest(),runtime)
+                self.assertNotIn('__WORLD_MAP_SHA256__',runtime)
+                self.assertLessEqual(len(z.read('DGHUDRuntime.lua')),2097152)
                 self.assertIn('DGHUD.start',runtime)
                 self.assertNotIn('package.preload[&quot;layout&quot;]',xml)
                 self.assertIn('package.preload["layout"]',runtime)
@@ -174,6 +200,58 @@ assert(DGHUD.controller.wealth.generation==2,"entry retained stale wealth_displa
             self.assertIn(f'https://github.com/{owner}/{repository}/releases/latest/download/DragonsGateHUD.mpackage',readme)
             self.assertIn(f'gh attestation verify DragonsGateHUD.mpackage --repo {owner}/{repository}',readme)
             self.assertIn(f'gh attestation verify DGHUDMigration.mpackage --repo {owner}/{repository}',readme)
+
+    def test_developer_package_has_its_own_identity_and_profile(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output=Path(temp_dir)
+            subprocess.run(
+                [sys.executable,str(ROOT/'scripts/build.py'),'--dev-build','7','--output',temp_dir],
+                check=True,
+            )
+            self.assertEqual({path.name for path in output.iterdir()},{'DragonsGateHUDDev.mpackage'})
+            with zipfile.ZipFile(output/'DragonsGateHUDDev.mpackage') as archive:
+                self.assertEqual(archive.read('config.lua'),b'mpackage = "DragonsGateHUDDev"\n')
+                package=ElementTree.fromstring(archive.read('DragonsGateHUDDev.xml'))
+                self.assertEqual(package.findtext('./PackageInfo/version'),f'{EXPECTED_VERSION}-dev.7')
+                self.assertEqual({node.text for node in package.findall('.//packageName')},{'DragonsGateHUDDev'})
+                runtime=archive.read('DGHUDRuntime.lua').decode()
+                bootstrap=package.findtext('.//Script/script')
+            (output/'bootstrap.lua').write_text(bootstrap)
+            fake_home=output/'DragonsGateHUDDev'
+            fake_home.mkdir()
+            (fake_home/'DGHUDRuntime.lua').write_text('loaded = true\n')
+            expected_profile=f'DGHUD Dev {EXPECTED_EDITION.title()}'
+            self.run_lua(f'''
+local profile = "Live profile"
+local installed = {{"DragonsGateHUDDev"}}
+getMudletHomeDir = function() return {json.dumps(temp_dir)} end
+getProfileName = function() return profile end
+getPackages = function() return installed end
+cecho = function(message) assert(message:find("DGHUD DEV",1,true)) end
+local launch = assert(loadfile("bootstrap.lua"))
+launch()
+assert(not loaded and not DGHUD)
+profile = {json.dumps(expected_profile)}
+for _, live in ipairs({{"DragonsGateHUD","DGHUDRecovery","DGHUDMigration"}}) do
+  installed[2] = live
+  launch()
+  assert(not loaded and not DGHUD)
+end
+installed[2] = nil
+launch()
+assert(loaded)
+''',temp_dir)
+            (output/'dev-modules.lua').write_text(runtime.removesuffix((ROOT/'src/entry.lua').read_text()))
+            self.run_lua(f'''
+dofile("dev-modules.lua")
+local defaults = require("defaults")
+local settings, user = require("settings").resolve(defaults,{{schema=1,developer_build=99,update={{auto_apply=true}}}})
+assert(settings.developer_build == 7)
+assert(settings.version == {json.dumps(EXPECTED_VERSION+'-dev.7')})
+assert(settings.package_name == "DragonsGateHUDDev")
+assert(settings.update.auto_apply == false)
+assert(user.update.auto_apply == true)
+''',temp_dir)
 
     def test_build_rejects_version_different_from_defaults(self):
         with tempfile.TemporaryDirectory() as td:

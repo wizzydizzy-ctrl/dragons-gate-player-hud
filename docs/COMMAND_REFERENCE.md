@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.3.111.
+Applies to DGHUD v0.4.0.
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -122,6 +122,13 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md) for what each feature highlights
 | `dghud mapper off` | Pause and hide mapping without deleting maps. |
 | `dghud mapper toggle` | Reverse the mapper state. |
 | `dghud mapper status` | Report whether the mapper is enabled. |
+| `dghud map change` or `dghud map world` | Choose a map for this profile. |
+| `dghud map world preview` | Browse the included map without switching or walking. |
+| `dghud map world use` | Save the current map and use the local World Map copy. |
+| `dghud map world keep` | Keep the current map and dismiss the first-run choice. |
+| `dghud map large` / `dghud map close` | Open or close Large Map. |
+| `dghud map zoom in` / `dghud map zoom out` | Change the zoom in Large Map. |
+| `dghud map native` / `dghud map embedded` | Show the native editor or return to the embedded drawing. |
 | `dghud mapstatus` | Report current room, managed count, walk target, latest status, and latest error. |
 | `mapcenter` | Center the native map on the current canonical room. |
 | `walkto <room number>` | Walk to a known mapped room. |

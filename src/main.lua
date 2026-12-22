@@ -45,18 +45,56 @@ function Main:saveMapCollectionIndex()
   if not self.map_collections or not self.adapter.saveMapCollectionIndex then return nil,"map collections are unavailable" end
   return self.adapter:saveMapCollectionIndex(self.map_collections:exportState())
 end
+local function trackedCollection(item)
+  local s=item and item.source
+  return s and s.kind=="library" and s.publisher=="DGHUD" and s.slug=="dghud-world-map"
+end
 function Main:saveActiveMapCollection()
   local active=self.map_collections and self.map_collections:active(); if not active then return nil,"active map collection is unavailable" end
+  local marker=self.world_runtime and self.adapter.mapCollectionMarker and self.adapter:mapCollectionMarker()
+  if self.map_collection_unsafe or (self.world_runtime and trackedCollection(active) and marker~=active.id)
+      or (marker and marker~="" and marker~=active.id) then
+    return nil,"The selected map has not loaded. Its saved map is protected."
+  end
   local metadata,err=self.adapter:saveMapCollection(active.id); if not metadata then self:captureFailure("map_collection",err,{operation="save",collection=active.id}); return nil,err end
   local updated,updateErr=self.map_collections:updateSnapshot(active.id,metadata); if not updated then return nil,updateErr end
   local saved,indexErr=self:saveMapCollectionIndex(); if not saved then return nil,indexErr end; return updated
 end
+function Main:restoreActiveChart()
+  local item=self.map_collections and self.map_collections:active()
+  if not self.world_runtime or not item or not trackedCollection(item) or not item.snapshot then return true end
+  if self.adapter:mapCollectionMarker()==item.id then return true end
+  -- Only restore into a genuinely empty view. A different map may have
+  -- been opened from Mudlet while the HUD was not running.
+  if not self.adapter.checkRoomCount or not self.adapter:checkRoomCount(0) then
+    return nil,"A different map is open. Both saved maps have been kept."
+  end
+  local verified,why=self.adapter:verifyCollection(item.id,item.snapshot)
+  if not verified then return nil,why end
+  local loaded,err=self.adapter:loadMapCollection(item.id)
+  if not loaded then return nil,err end
+  if not self.adapter:checkRoomCount(item.snapshot.room_count) or self.adapter:mapCollectionMarker()~=item.id then
+    return nil,"Could not confirm the selected map. Its saved copy has been kept."
+  end
+  if self.map.resetMapContext then self.map:resetMapContext() end
+  if self.automapper then
+    self.automapper:onDisconnect()
+    local data=self.adapter:getGMCP()
+    local info=data and data.Room and data.Room.Info
+    if self:mapperEnabled() and info then self:callAutomapper("onRoom",info) end
+  end
+  if self.world_runtime then require("world_embed").schedule(self,true) end
+  self:refresh()
+  return true
+end
+
 function Main:initializeMapCollections()
   if not self.adapter.loadMapCollectionIndex or not self.adapter.saveMapCollection then return true end
   self.map_collection_counter=0
   local function idFactory() self.map_collection_counter=self.map_collection_counter+1; return "map-"..tostring(os.time()).."-"..tostring(self.map_collection_counter) end
   self.map_collection_options={clock=function() return os.time() end,id_factory=idFactory}
   local state,indexErr=self.adapter:loadMapCollectionIndex(); if not state and indexErr~="map collection index was not found" then return nil,indexErr end
+  self.world_new_profile=not state and indexErr=="map collection index was not found"
   local manager,err=MapCollections.new(state,self.map_collection_options); if not manager then return nil,err end
   self.map_collections=manager
   if #manager:list()==0 then
@@ -77,10 +115,31 @@ function Main:presentMapCollections(status)
   for _,item in ipairs(self:listMapCollections()) do rows[#rows+1]={id=item.id,name=item.name,creator=item.source and item.source.publisher or "You",room_count=item.snapshot and item.snapshot.room_count or 0,active=active and active.id==item.id,editable=item.editable,version=item.source and item.source.artifact_id} end
   return self.view:setMapCollections(rows,status)
 end
+function Main:canChangeMap()
+  if not self.map_collections or self.map_collection_unsafe then return nil,"Check the current map before switching." end
+  if self.walker and self.walker:active() then return nil,"Stop the walk before switching maps." end
+  local mapper=self.automapper
+  if mapper and mapper.expirePending then mapper:expirePending() end
+  if mapper and (mapper.pending or (mapper.queue and next(mapper.queue))) then return nil,"Finish moving before switching maps." end
+  return true
+end
+
 function Main:switchMapCollection(id)
   local target=self.map_collections and self.map_collections:get(id); if not target then return nil,"map collection does not exist" end
   local current=self.map_collections:active(); if current and current.id==target.id then return target end
+  local allowed,reason=self:canChangeMap()
+  if not allowed then return nil,reason end
+  if self.adapter.verifyCollection and target.snapshot then
+    local ok,why=self.adapter:verifyCollection(target.id,target.snapshot)
+    if not ok then return nil,why end
+  end
   local saved,saveErr=self:saveActiveMapCollection(); if not saved then return nil,"current map could not be saved: "..tostring(saveErr) end
+  if self.adapter.verifyCollection then
+    local ok,why=self.adapter:verifyCollection(current.id,saved.snapshot)
+    if not ok then return nil,why end
+  end
+  self:closeLargeMap()
+  if self.world_runtime then require("world_embed").schedule(self,true) end
   local function restore(message)
     local restored,restoreErr=current and self.adapter:loadMapCollection(current.id); self.map_collections:setActive(current and current.id or nil)
     if restored and self.map and self.map.resetMapContext then self.map:resetMapContext() end
@@ -88,9 +147,17 @@ function Main:switchMapCollection(id)
     return nil,message
   end
   local loaded,loadErr=self.adapter:loadMapCollection(target.id); if not loaded then self:captureFailure("map_collection",loadErr,{operation="switch",collection=target.id}); return restore(loadErr) end
+  if target.snapshot and self.adapter.checkRoomCount and not self.adapter:checkRoomCount(target.snapshot.room_count) then
+    return restore("The selected map did not load completely.")
+  end
+  local marker=self.world_runtime and self.adapter.mapCollectionMarker and self.adapter:mapCollectionMarker()
+  if self.world_runtime and (trackedCollection(target) or (marker and marker~="")) then
+    local marked,markErr=self.adapter:markMapCollection(target.id)
+    if not marked then return restore(markErr) end
+  end
   if self.map and self.map.resetMapContext then self.map:resetMapContext() end
   self.map_collections:setActive(target.id); local indexed,indexErr=self:saveMapCollectionIndex(); if not indexed then return restore(indexErr) end
-  if self.automapper then self.automapper:onDisconnect(); local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; if info then self.automapper:onRoom(info) end end
+  if self.automapper then self.automapper:onDisconnect(); local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; if self:mapperEnabled() and info then self.automapper:onRoom(info) end end
   self:syncMapSpecialLines(true); self:refresh(); return self.map_collections:active()
 end
 function Main:createMapCollection(name,source)
@@ -104,8 +171,23 @@ function Main:forkMapCollection(id,name)
   local source=self.map_collections and self.map_collections:get(id); if not source then return nil,"source collection does not exist" end
   local active=self.map_collections:active(); if not active or active.id~=id then local switched,err=self:switchMapCollection(id); if not switched then return nil,err end end
   local before=self.map_collections:exportState(); local fork,err=self.map_collections:fork(id,name); if not fork then return nil,err end
-  local metadata,saveErr=self.adapter:saveMapCollection(fork.id); if not metadata then self.map_collections:remove(fork.id); return nil,saveErr end
-  self.map_collections:updateSnapshot(fork.id,metadata); self.map_collections:setActive(fork.id); local indexed,indexErr=self:saveMapCollectionIndex(); if not indexed then self.adapter:deleteMapCollection(fork.id); self:restoreMapCollectionState(before); return nil,indexErr end; return fork
+  local markedChart=self.world_runtime and trackedCollection(fork)
+  local function rollback(message)
+    self:restoreMapCollectionState(before)
+    if markedChart then self.adapter:markMapCollection(id) end
+    return nil,message
+  end
+  if markedChart then
+    local marked,markErr=self.adapter:markMapCollection(fork.id)
+    if not marked then return rollback(markErr) end
+  end
+  local metadata,saveErr=self.adapter:saveMapCollection(fork.id)
+  if not metadata then return rollback(saveErr) end
+  self.map_collections:updateSnapshot(fork.id,metadata)
+  self.map_collections:setActive(fork.id)
+  local indexed,indexErr=self:saveMapCollectionIndex()
+  if not indexed then self.adapter:deleteMapCollection(fork.id); return rollback(indexErr) end
+  return fork
 end
 function Main:renameMapCollection(id,name)
   name=tostring(name or ""):match("^%s*(.-)%s*$"); if name=="" then return nil,"enter the new map name in the NAME box first" end
@@ -124,24 +206,82 @@ function Main:deleteMapCollection(id)
   local indexed,indexErr=self:saveMapCollectionIndex(); if not indexed then self:restoreMapCollectionState(before); self.adapter:rollbackDeleteMapCollection(token); return nil,indexErr end
   local committed,commitErr=self.adapter:commitDeleteMapCollection(token); if not committed then return nil,"collection index was saved but snapshot cleanup failed: "..tostring(commitErr) end; self:presentMapCollections("Deleted "..removed.name.."."); return removed
 end
-function Main:installDownloadedCollection(entry,model,name)
+function Main:newPersonalMap()
+  local item,err=self:installMapCollection("Personal Map "..os.date("%Y-%m-%d %H%M"),{kind="local_map"})
+  if item and self.automapper then
+    self.automapper:onDisconnect()
+    local data=self.adapter:getGMCP()
+    if self:mapperEnabled() and data and data.Room and data.Room.Info then self:callAutomapper("onRoom",data.Room.Info) end
+    self:refresh()
+  end
+  return item,err
+end
+
+function Main:installMapCollection(name,source,model,chart)
+  local allowed,reason=self:canChangeMap()
+  if not allowed then return nil,reason end
+  if not model and (source.kind~="local_map" or chart) then return nil,"Missing map data." end
   local current=self.map_collections:active(); local saved,saveErr=self:saveActiveMapCollection(); if not saved then return nil,saveErr end
+  if self.adapter.verifyCollection then
+    local verified,why=self.adapter:verifyCollection(current.id,saved.snapshot)
+    if not verified then return nil,why end
+  end
   local before=self.map_collections:exportState()
+  self:closeLargeMap()
+  if self.world_runtime then require("world_embed").schedule(self,true) end
   local function rollback(message)
     self:restoreMapCollectionState(before); local restored,restoreErr=current and self.adapter:loadMapCollection(current.id)
     if restored and self.map and self.map.resetMapContext then self.map:resetMapContext() end
-    if current and not restored then message=tostring(message).."; CRITICAL: previous map restore failed: "..tostring(restoreErr) end
+    if current and not restored then self.map_collection_unsafe=true; message=tostring(message).."; previous map restore failed: "..tostring(restoreErr) end
     return nil,message
   end
-  local source={kind="library",artifact_id=model.provenance.artifact_id,publisher=model.provenance.publisher,slug=model.provenance.slug}
-  local item,createErr=self.map_collections:create(name or entry.name,source,true); if not item then return nil,createErr end
-  local cleared,clearErr=self.adapter:clearCurrentMap(); if not cleared then self.map_collections:remove(item.id); return nil,clearErr end
-  if self.map and self.map.resetMapContext then self.map:resetMapContext() end
-  local policies={default="use_imported",rooms={}}; local plan,previewErr=self.map_transfer:preview(model,policies); local result,applyErr=plan and self.map_transfer:apply(plan,self:mapTransferCreator())
-  if not result then return rollback(previewErr or applyErr) end
-  local metadata,snapshotErr=self.adapter:saveMapCollection(item.id); if not metadata then return rollback(snapshotErr) end
-  self.map_collections:updateSnapshot(item.id,metadata); self.map_collections:setActive(item.id); local indexed,indexErr=self:saveMapCollectionIndex(); if not indexed then self.adapter:deleteMapCollection(item.id); return rollback(indexErr) end; self:syncMapSpecialLines(true); self:presentMapCollections("Downloaded as a separate editable map: "..item.name); return item
+  local item,createErr=self.map_collections:create(name,source,true); if not item then return nil,createErr end
+  local function install()
+    local cleared,why=self.adapter:clearCurrentMap()
+    if not cleared then return nil,why end
+    if self.map.resetMapContext then self.map:resetMapContext() end
+    if model then
+      local plan,err=self.map_transfer:preview(model,{default="use_imported",rooms={}})
+      if not plan then return nil,err end
+      local applied,applyErr=self.map_transfer:apply(plan,self:mapTransferCreator())
+      if not applied then return nil,applyErr end
+    end
+    if chart then
+      local applied,err=self.map:applyChartDetails(chart,model)
+      if not applied then return nil,err end
+      local marked,markErr=self.adapter:markMapCollection(item.id)
+      if not marked then return nil,markErr end
+    end
+    local metadata,err=self.adapter:saveMapCollection(item.id)
+    if not metadata then return nil,err end
+    if chart and chart.stats and metadata.room_count~=chart.stats.rooms then return nil,"The World Map did not load completely." end
+    if self.adapter.verifyCollection then
+      local verified,why=self.adapter:verifyCollection(item.id,metadata)
+      if not verified then return nil,why end
+    end
+    local snapshot,snapshotErr=self.map_collections:updateSnapshot(item.id,metadata)
+    if not snapshot then return nil,snapshotErr end
+    self.map_collections:setActive(item.id)
+    return self:saveMapCollectionIndex()
+  end
+  local ok,result,why=pcall(install)
+  if not ok or not result then
+    local _,err=rollback(ok and why or result)
+    if not self.map_collection_unsafe then pcall(self.adapter.deleteMapCollection,self.adapter,item.id) end
+    return nil,err
+  end
+  return self.map_collections:get(item.id)
 end
+
+function Main:installDownloadedCollection(entry,model,name)
+  local source={kind="library",artifact_id=model.provenance.artifact_id,publisher=model.provenance.publisher,slug=model.provenance.slug}
+  local item,err=self:installMapCollection(name or entry.name,source,model)
+  if not item then return nil,err end
+  self:syncMapSpecialLines(true)
+  self:presentMapCollections("Downloaded as a separate editable map: "..item.name)
+  return item
+end
+
 function Main:downloadLibraryCollection(entry,replaceCurrent)
   if type(entry)~="table" then return nil,"select a shared map first" end
   local replaced=self.map_collections and self.map_collections:active(); local backup
@@ -331,6 +471,9 @@ function Main:refreshClock()
   local clock=self:clockDisplay()
   if self.last_state then self.last_state.clock=clock end
   if self.view and type(self.view.updateClock)=="function" then self.view:updateClock(clock) end
+  if self.world_mini and not self.world_mini:isRunning() then
+    require("world_embed").close(self)
+  end
   if self.visibility and self.last_state and self.last_state.visibility then
     local visibility=self.visibility:status()
     if visibility.stale~=self.last_state.visibility.stale then self:refresh() end
@@ -1016,9 +1159,11 @@ function Main:applyResponsiveLayout(state)
       if applied and result then self.main_console_wrap_columns=columns end
     end
   end
-  if self.view and self.view.applyLayout then self.view:applyLayout(layout) end; return layout
+  if self.view and self.view.applyLayout then self.view:applyLayout(layout) end
+  if self.world_runtime then require("world_embed").schedule(self) end
+  return layout
 end
-function Main:mapperEnabled() return not (self.settings.mapper and self.settings.mapper.enabled==false) end
+function Main:mapperEnabled() return not self.map_collection_unsafe and not (self.settings.mapper and self.settings.mapper.enabled==false) end
 function Main:syncMapSpecialLines(force)
   -- Decorative lines must never stop the HUD or rewrite the travel graph.
   if not self:mapperEnabled() or self.map_collection_unsafe or not self.map or type(self.map.syncSpecialExitLines)~="function" then return true end
@@ -1055,6 +1200,7 @@ function Main:setMapperEnabled(enabled)
   local root=rawget(_G,"DGHUD")
   if root then root.user_settings=type(root.user_settings)=="table" and root.user_settings or {}; root.user_settings.mapper=type(root.user_settings.mapper)=="table" and root.user_settings.mapper or {}; root.user_settings.mapper.enabled=enabled end
   if not enabled then
+    self:closeLargeMap()
     self:callSpecialTransition("cancel","disabled")
     if self.automapper then self.automapper:onWrongDirection() end
     if self.walker and self.walker:active() then self.walker:stop("mapper disabled") end
@@ -1076,7 +1222,15 @@ function Main:configureMapper(values)
   candidate.enabled=values.enabled~=false; candidate.transition_submaps={}; for _,key in ipairs({"gate","portal","door","arch","path","other"}) do candidate.transition_submaps[key]=values.transition_submaps and values.transition_submaps[key]==true or false end
   if self.adapter.saveMapperSettings then local ok,err=self.adapter:saveMapperSettings(candidate); if not ok then return nil,"Could not save mapper settings: "..tostring(err) end end
   self.settings.mapper=candidate; local root=rawget(_G,"DGHUD"); if root then root.user_settings=root.user_settings or {}; root.user_settings.mapper=candidate end
-  if self.automapper then self.automapper.transition_submaps=candidate.transition_submaps end; if self.special_transition then self.special_transition.timeout_seconds=candidate.special_timeout end; if self.walker then self.walker.timeout_seconds=candidate.walk_timeout end
+  if self.automapper then
+    self.automapper.transition_submaps=candidate.transition_submaps
+    if self.world_runtime then
+      self.automapper.move_timeout=candidate.walk_timeout
+      self.automapper.special_timeout=candidate.special_timeout
+    end
+  end
+  if self.special_transition then self.special_transition.timeout_seconds=candidate.special_timeout end
+  if self.walker then self.walker.timeout_seconds=candidate.walk_timeout end
   if wasEnabled and not candidate.enabled then self:callSpecialTransition("cancel","disabled"); if self.automapper then self.automapper:onWrongDirection() end; if self.walker and self.walker:active() then self.walker:stop("mapper disabled") end; self:removeMapClickHook()
   elseif not wasEnabled and candidate.enabled then self:installMapClickHook(); local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; if self.automapper and info then self:callAutomapper("onRoom",info) end end
   self:applyResponsiveLayout(); self:refresh(); return true,nil,candidate
@@ -1086,15 +1240,80 @@ function Main:mapperStatus(kind,message,isError)
   if kind=="invalid_room" or kind=="ownership_conflict" or kind=="error" or isError==true then self.last_mapper_error=tostring(message or "unknown mapper error") end
   if self.map_diagnostics then self.map_diagnostics:record(kind,message) end
   if self.adapter.reportMapperStatus then self.adapter:reportMapperStatus(kind,message) end
+  if kind=="walking" or kind=="paused" or kind=="stopped" or kind=="arrived" or isError then
+    local blocked=self.walker and self.walker.last_interruption
+    local notice={op="status",kind=kind,status=self.last_mapper_status,blocked=blocked and blocked.destination}
+    if kind=="walking" and self.walker and self.walker.route then notice.route=self.walker.route.rooms end
+    if kind=="stopped" and blocked then notice.status="#"..blocked.from.." · "..blocked.command.." · "..blocked.reason.." · Goal #"..blocked.destination end
+    local function update(view)
+      if type(view)~="table" then return end
+      if kind=="arrived" or kind=="stopped" then view.preview=nil end
+      if view.notice then view:notice(notice) else view:send(notice) end
+    end
+    update(self.large_map_view_id)
+    update(self.world_mini)
+  end
+end
+function Main:worldPicker(notice)
+  return require("world_picker").open(self,notice)
+end
+
+function Main:openLargeMap(previewData)
+  if not previewData and not self:mapperEnabled() then return nil,"Enable the mapper to open the large map." end
+  if type(self.adapter.openLargeMap)~="function" then return nil,"Large Map is unavailable." end
+  local roomID=self.automapper and self.automapper:currentRoom()
+  local called,viewID,err
+  if self.settings.world_map then
+    called,viewID,err=pcall(require("world_large").open,self,roomID,previewData)
+  else
+    called,viewID,err=pcall(self.adapter.openLargeMap,self.adapter,roomID,self.large_map_view_id)
+  end
+  if not called then return nil,"Could not open the large map: "..tostring(viewID) end
+  if not viewID then return nil,err end
+  self.large_map_view_id=viewID
+  if type(viewID)=="number" and type(setMapFloorControlsVisible)~="function" and not self.stock_large_map_notice then
+    self.stock_large_map_notice=true
+    self:reportMapTransfer("Use LARGE MAP − and + above the embedded map, or scroll over Large Map to zoom.",false)
+  end
+  return viewID
+end
+function Main:closeLargeMap()
+  local viewID=self.large_map_view_id
+  if not viewID then return end
+  self.large_map_view_id=nil
+  if type(viewID)=="table" then viewID:close(); return end
+  if self.adapter.closeLargeMap then pcall(self.adapter.closeLargeMap,self.adapter,viewID) end
+end
+function Main:zoomLargeMap(direction)
+  if type(self.large_map_view_id)=="table" then
+    if direction~="in" and direction~="out" then return nil,"Choose zoom in or zoom out." end
+    return self.large_map_view_id:send({op=direction})
+  end
+  local ok,err=self.adapter:zoomLargeMap(self.large_map_view_id,direction)
+  if not ok and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
+  return ok,err
 end
 function Main:mapToolbarAction(action)
+  if action=="world_picker" then return self:worldPicker() end
+  if action=="large_in" or action=="large_out" then return self:zoomLargeMap(action=="large_in" and "in" or "out") end
+  if action=="large" then
+    local viewID,err=self:openLargeMap()
+    if not viewID and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
+    return viewID,err
+  end
+  local mini=self.world_mini
+  if mini and mini.ready and mini.frame then
+    local op=({larger="in",smaller="out",center="center"})[action]
+    if op and mini:send({op=op}) then return true end
+  end
+  local displayed=self.world_runtime and (action=="larger" or action=="smaller")
   local current=self.automapper and self.automapper:currentRoom()
-  if not current then local err="current room is unavailable"; self:mapperStatus("error",err,true); return nil,err end
+  if not current and not displayed then local err="current room is unavailable"; self:mapperStatus("error",err,true); return nil,err end
   local callOk,result,err=pcall(function()
     if action=="center" then self:syncMapSpecialLines(true); return self.map:center(current) end
     if action=="larger" or action=="smaller" then
       local settings=self.settings.mapper or {}
-      return self.map:zoom(current,action,settings.zoom_step,settings.zoom_min,settings.zoom_max)
+      return self.map:zoom(current,action,settings.zoom_step,settings.zoom_min,settings.zoom_max,displayed)
     end
     return nil,"unknown map toolbar action "..tostring(action)
   end)
@@ -1106,7 +1325,10 @@ function Main:mapToolbarAction(action)
 end
 function Main:callSpecialTransition(method,...)
   local tracker=self.special_transition
-  if not tracker then return nil end
+  if not tracker then
+    if self.world_runtime and (method=="cancel" or method=="shutdown") then return true end
+    return nil
+  end
   local callOk,result,err=pcall(tracker[method],tracker,...)
   if not callOk then err=result; result=nil end
   if err then self:mapperStatus("error",err,true) end
@@ -1186,7 +1408,12 @@ function Main:safetySnapshot()
   local info=ok and type(data)=="table" and type(data.Room)=="table" and type(data.Room.Info)=="table" and data.Room.Info or nil
   local current=info and positiveRoom(info.num) or nil
   if not current and self.automapper and type(self.automapper.currentRoom)=="function" then local currentOK,fallback=pcall(self.automapper.currentRoom,self.automapper); if currentOK then current=positiveRoom(fallback) end end
-  if not current or not self.walker or type(self.walker.active)~="function" or not self.automapper or not self.special_transition then return nil,"cleanup safety state is unavailable" end
+  if not current or not self.walker or type(self.walker.active)~="function" or not self.automapper
+    or not (self.world_runtime or self.special_transition) then return nil,"cleanup safety state is unavailable" end
+  if self.automapper.expirePending then self.automapper:expirePending() end
+  local specialOK,special=true,nil
+  if self.special_transition then specialOK,special=pcall(self.special_transition.pending,self.special_transition) end
+  if not specialOK then return nil,"cleanup safety state is unavailable" end
   local activeOK,walkerActive=pcall(self.walker.active,self.walker); if not activeOK or type(walkerActive)~="boolean" then return nil,"cleanup safety state is unavailable" end
   local route={}
   if walkerActive then
@@ -1201,8 +1428,6 @@ function Main:safetySnapshot()
     -- not deliver the matching outgoing-command event.  With no active walker,
     -- automapper move, or special transition it is stale and must not wedge map
     -- cleanup forever.
-    local specialOK,special=pcall(self.special_transition.pending,self.special_transition)
-    if not specialOK then return nil,"cleanup safety state is unavailable" end
     if self.automapper.pending~=nil and type(self.automapper.pending)~="table" then self.automapper.pending=nil end
     if self.automapper.pending~=nil or special~=nil then
       return {current_room=current,walking=false,route_rooms=route,pending_automap=self.automapper.pending~=nil,pending_special=special~=nil}
@@ -1230,7 +1455,6 @@ function Main:safetySnapshot()
       appendRooms(route,globalPath,1,pathCount)
     end
   end
-  local specialOK,special=pcall(self.special_transition.pending,self.special_transition); if not specialOK then return nil,"cleanup safety state is unavailable" end
   if self.automapper.pending~=nil and type(self.automapper.pending)~="table" then
     if walkerActive then return nil,"cleanup safety state is unavailable" end
     self.automapper.pending=nil
@@ -1249,6 +1473,7 @@ function Main:beforeCleanupDelete()
   return true
 end
 function Main:afterCleanupDelete(result)
+  if self.world_runtime then self:closeLargeMap(); require("world_embed").schedule(self,true) end
   local deleted={}
   for _,roomID in ipairs(result.deleted or {}) do deleted[roomID]=true; self.managed_rooms[roomID]=nil end
   local refreshed,refreshErr=true,nil
@@ -1385,6 +1610,7 @@ function Main:confirmMapTransfer()
   end
   local result,err=self.map_transfer:apply(pending.plan,self:mapTransferCreator()); if not result then self:reportMapTransfer(err,true); return nil,err end
   self:syncMapSpecialLines(true)
+  if self.world_runtime then self:closeLargeMap(); require("world_embed").schedule(self,true) end
   if combined then local saved,saveErr=self:saveActiveMapCollection(); if not saved then self:reportMapTransfer("Combined map was applied but could not be saved: "..tostring(saveErr),true); return nil,saveErr end end
   self.pending_map_import=nil; if self.view and self.view.setMapLibraryImportPending then self.view:setMapLibraryImportPending(false) end
   local message=(combined and ("Combined map saved as '"..combined.name.."': ") or "Map installed: ")..result.applied.." rooms added or updated, "..result.kept.." of your rooms kept, "..result.skipped.." skipped."
@@ -1408,6 +1634,9 @@ function Main:walkTo(destination,providedRoute)
   if not destination or destination<=0 or destination%1~=0 then return nil,"destination room must be a positive integer" end
   local current=self.automapper and self.automapper:currentRoom()
   if not current then return nil,"current room is unavailable" end
+  if self.world_runtime and self.automapper:expirePending() then
+    return nil,"Wait for the current move to finish before starting another walk."
+  end
   local route,routeErr=providedRoute,nil; if not route then route,routeErr=self.map:route(current,destination) end
   if not route then return nil,routeErr or "route unavailable" end
   local shaped,shapeErr=self:routeShape(current,destination,route); if not shaped then return nil,shapeErr end
@@ -1417,6 +1646,9 @@ end
 function Main:installMapClickHook()
   if not self:mapperEnabled() then return true end
   if self.speed_walk_hook and rawget(_G,"doSpeedWalk")==self.speed_walk_hook then return true end
+  if self.world_runtime and self.map and self.map.api then
+    self.remove_world_details=require("world_places").install(self.map)
+  end
   self.previous_speed_walk=rawget(_G,"doSpeedWalk")
   local controller=self
   self.speed_walk_hook=function()
@@ -1432,6 +1664,7 @@ function Main:installMapClickHook()
     local owned=destination~=nil and controller.map and type(controller.map.isOwned)=="function"
     if owned then for _,roomID in ipairs(path) do if not controller.map:isOwned(tonumber(roomID)) then owned=false; break end end end
     if not owned then
+      if controller.world_runtime then return nil,"The selected route is outside the active map." end
       if type(controller.previous_speed_walk)=="function" then return controller.previous_speed_walk() end
       return nil,"clicked route is not owned by DragonsGateHUD"
     end
@@ -1440,6 +1673,10 @@ function Main:installMapClickHook()
   _G.doSpeedWalk=self.speed_walk_hook
 end
 function Main:removeMapClickHook()
+  if self.remove_world_details then
+    pcall(self.remove_world_details)
+    self.remove_world_details=nil
+  end
   if self.speed_walk_hook and rawget(_G,"doSpeedWalk")==self.speed_walk_hook then _G.doSpeedWalk=self.previous_speed_walk end
   self.speed_walk_hook=nil; self.previous_speed_walk=nil
 end
@@ -1461,28 +1698,51 @@ function Main:start()
   if not map then self:shutdown(); return nil,mapErr or "map adapter construction failed" end
   self.map=map
   self.map_transfer=MapTransfer.new(self.map)
-  local collectionsOK,collectionsErr=self:initializeMapCollections()
-  if not collectionsOK then self:captureFailure("map_collection",collectionsErr,{operation="initialize"}); self:shutdown(); return nil,collectionsErr end
+  self.map_collections=nil
   self.map_collection_unsafe=false
+  local called,collectionsOK,collectionsErr=pcall(self.initializeMapCollections,self)
+  if not called or not collectionsOK then
+    local reason=called and collectionsErr or collectionsOK
+    self:captureFailure("map_collection",reason,{operation="initialize"})
+    if not self.settings.world_map then self:shutdown(); return nil,reason end
+    self.map_collections=nil
+    self.map_collection_unsafe=true
+    if self.adapter.reportCommandError then
+      self.adapter:reportCommandError("The saved map list could not be read. Your files are unchanged. Open the native map to check it.")
+    end
+  end
   if self.adapter.suppressDefaultMapInfo then
     local infoOk,infoResult,infoErr=pcall(self.adapter.suppressDefaultMapInfo,self.adapter)
     if not infoOk then self:mapperStatus("warning","Map information cleanup failed: "..tostring(infoResult),true)
     elseif infoResult==nil then self:mapperStatus("warning","Map information cleanup failed: "..tostring(infoErr),true) end
   end
-  if type(self.map.migrateLegacyRoomNames)=="function" then
+  if not self.map_collection_unsafe and type(self.map.migrateLegacyRoomNames)=="function" then
     local cleanupOk,cleanupResult,cleanupErr=pcall(self.map.migrateLegacyRoomNames,self.map)
     if not cleanupOk then self:mapperStatus("warning","Map label cleanup failed: "..tostring(cleanupResult),true)
     elseif cleanupResult==nil then self:mapperStatus("warning","Map label cleanup failed: "..tostring(cleanupErr),true) end
   end
   local mapperSettings=self.settings.mapper or {}
-  local factory=self.createAutomapper or function(_,model,adapter,status,policies) return Automapper.new(model,adapter,status,policies) end
+  self.world_runtime=self.settings.developer_build~=nil or self.settings.world_map==true
+  local factory=self.createAutomapper or function(_,model,adapter,status,policies)
+    if self.world_runtime then
+      return require("world_mapper").new(model,adapter,status,policies,{
+        move_timeout=mapperSettings.walk_timeout,special_timeout=mapperSettings.special_timeout,
+      })
+    end
+    return Automapper.new(model,adapter,status,policies)
+  end
   local automapperOk,automapper,automapperErr=pcall(factory,self,MapperModel,self.map,function(kind,message) self:mapperStatus(kind,message) end,mapperSettings.transition_submaps)
   if not automapperOk then self:shutdown(); return nil,automapper end
   if not automapper then self:shutdown(); return nil,automapperErr or "automapper construction failed" end
   self.automapper=automapper
-  self.special_transition=SpecialTransition.new(MapperModel,self.adapter,mapperSettings.special_timeout or 12,nil,mapperSettings.special_patterns)
+  if not self.world_runtime then
+    self.special_transition=SpecialTransition.new(MapperModel,self.adapter,mapperSettings.special_timeout or 12,nil,mapperSettings.special_patterns)
+  end
   local walkerAdapter={owner=self}
   function walkerAdapter:sendCommand(command)
+    local large,mini=self.owner.large_map_view_id,self.owner.world_mini
+    if type(large)=="table" and large.progress then pcall(large.progress,large,self.owner.walker,command) end
+    if mini then pcall(mini.progress,mini,self.owner.walker,command) end
     self.owner.generated_command=command
     local ok,err=self.owner.adapter:sendCommand(command)
     if ok==false or err~=nil then self.owner.generated_command=nil; return nil,err or "movement command failed" end
@@ -1492,7 +1752,14 @@ function Main:start()
   function walkerAdapter:schedule(delay,callback) return self.owner.adapter:schedule(delay,callback) end
   function walkerAdapter:cancelTimer(id) return self.owner.adapter:cancelTimer(id) end
   function walkerAdapter:clearGenerated() self.owner.generated_command=nil end
-  self.walker=MapWalker.new(walkerAdapter,function(kind,message,isError) self:mapperStatus(kind,message,isError) end,(self.settings.mapper and self.settings.mapper.walk_timeout) or 12)
+  local walkerFactory=self.world_runtime and require("world_walker") or MapWalker
+  self.walker=walkerFactory.new(walkerAdapter,function(kind,message,isError)
+    if self.world_runtime and kind=="stopped" and self.walker and self.walker.last_interruption and self.automapper:expirePending() then
+      self.automapper:onWrongDirection()
+    end
+    self:mapperStatus(kind,message,isError)
+    if self.world_runtime and isError and self.adapter.reportCommandError then self.adapter:reportCommandError(message) end
+  end,mapperSettings.walk_timeout or 12)
   local initialVitals=self.adapter:getGMCP(); initialVitals=initialVitals and initialVitals.Char and initialVitals.Char.Vitals
   if not self.roundtime_initialized then
     self.roundtime:reset(); self.roundtime_display=self.roundtime:gmcp(initialVitals and initialVitals.roundtime); self.roundtime_initialized=true
@@ -1625,7 +1892,10 @@ function Main:start()
     if action=="roller_settings" then if self.roller then self.roller:notifySession(); return self.roller.cfg end; return nil end
     if action=="keybindings_settings" then return self.keybindings and self.keybindings:snapshot() end
     if action=="base_ui_toggle" then return self:setBaseUIVisible(not self:baseUIStatus().visible) end
+    if action=="world_picker" then return self:worldPicker() end
+    if action=="large_map" then return self:mapToolbarAction("large") end
     if action=="auto_update" then
+      if self.settings.developer_build then return nil,"Install the next developer package from your computer." end
       local enabled=not (self.settings.update and self.settings.update.auto_apply==true); self.settings.update=self.settings.update or {}; self.settings.update.auto_apply=enabled
       local root=rawget(_G,"DGHUD"); if root then root.user_settings=type(root.user_settings)=="table" and root.user_settings or {}; root.user_settings.update=type(root.user_settings.update)=="table" and root.user_settings.update or {}; root.user_settings.update.auto_apply=enabled end
       if self.adapter.saveUpdateSettings then local saved,saveErr=self.adapter:saveUpdateSettings({auto_apply=enabled}); if not saved then self.settings.update.auto_apply=not enabled; if root and root.user_settings and root.user_settings.update then root.user_settings.update.auto_apply=not enabled end; return nil,"Could not save automatic update setting: "..tostring(saveErr) end end
@@ -1696,6 +1966,10 @@ function Main:start()
       self.view.map_library_status="Sending privacy-safe diagnostic…"
       return self.failure_reports:submitReport(nil,function(result,sendErr) self.view.map_library_status=sendErr and ("Could not send report: "..tostring(sendErr)) or ("Report sent. Reference: "..tostring(result.report_id or result.number or "received")); if self.view.layout then self.view:layoutMapLibrary(self.view.layout) end end)
     elseif action:match("^publish_") then
+      local active=self.map_collections and self.map_collections:active()
+      if active and trackedCollection(active) then
+        return nil,"This map is kept in your local collections."
+      end
       local scope=action:gsub("^publish_",""); local selection,selectionErr=self:currentMapSelection(scope); if not selection then self.view.map_library_status="Share failed: "..tostring(selectionErr); return nil,selectionErr end
       local stamp=os.date("%Y%m%d-%H%M%S"); local author=self:mapTransferCreator(); local publisher=author:lower():gsub("[^%w]+","-"):gsub("^%-+",""):gsub("%-+$",""):sub(1,39); if publisher=="" then publisher="anonymous" end
       local friendly=selection.subarea_name or selection.area_name or scope; local slug=(friendly.."-"..stamp):lower():gsub("[^%w]+","-"):gsub("^%-+",""):gsub("%-+$",""):sub(1,64); local data,buildErr=self.map_transfer:exportData({artifact_id="submission:"..stamp..":"..slug,author=author,publisher=publisher,slug=slug},selection)
@@ -1720,6 +1994,7 @@ function Main:start()
   if self.view.setMapClearAllCallback then self.view:setMapClearAllCallback(function() if self.view.showMapSettings then return self.view:showMapSettings(self.settings.mapper) end; return self:clearAllMapsAction() end) end
   if self.view.setMapSettingsCallback then self.view:setMapSettingsCallback(function(values) return self:configureMapper(values) end) end
   if self.view.setMapSettingsActionCallback then self.view:setMapSettingsActionCallback(function(action,value)
+    if action=="world_picker" then return self:worldPicker() end
     if action=="map_library" then self:presentMapCollections(); return self.view:showMapLibrary() end
     if action=="clear_all" then return self:clearAllMapsAction() end
     if action=="clear_current" then local current=self.automapper and self.automapper:currentRoom(); return self:previewCleanup("previewCurrent",current) end
@@ -1795,8 +2070,32 @@ function Main:start()
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysInstallPackage",function(_,packageName)
     if packageName=="mudlet-base-ui" then self:syncBaseUI() end
   end)
+  local active=self.map_collections and self.map_collections:active()
+  if self.world_runtime and trackedCollection(active) then
+    local function restoreChart()
+      if not self.started then return end
+      local called,restored,err=pcall(self.restoreActiveChart,self)
+      if not called or not restored then
+        self.map_collection_unsafe=true
+        require("world_embed").close(self)
+        if self.adapter.reportCommandError then
+          self.adapter:reportCommandError("Could not restore the selected map: "..tostring(called and err or restored))
+        end
+      end
+    end
+    self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysLoadEvent",restoreChart)
+    self.world_restore_timer=self.adapter:schedule(0,function()
+      self.world_restore_timer=nil
+      restoreChart()
+    end)
+  end
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.room,function()
     local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; local ok,err
+    local arrived=info and tonumber(info.num)
+    if self.world_runtime and self.walker:active() and arrived and arrived~=self.walker.origin and arrived~=self.walker.expected then
+      self.walker:onRoom(arrived)
+      self.automapper:onWrongDirection()
+    end
     if self:mapperEnabled() then
       local transition=self:callSpecialTransition("onRoom",info and info.num)
       if transition then self:callAutomapper("onSpecialTransition",transition) end
@@ -1804,7 +2103,14 @@ function Main:start()
     else self:callSpecialTransition("cancel","disabled"); ok=true end
     if self.walker and self.walker:active() then
       if not ok then self.walker:stop(err or "room mapping failed",true) else self.walker:onRoom(info and info.num) end
-    end; self:refresh()
+    end
+    local view=self.large_map_view_id
+    if ok and arrived and type(view)=="table" then pcall(view.move,view,arrived) end
+    if ok and arrived and self.world_runtime then
+      if self.world_mini then pcall(self.world_mini.move,self.world_mini,arrived)
+      else require("world_embed").schedule(self) end
+    end
+    self:refresh()
   end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(); self:refresh() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
@@ -1817,15 +2123,19 @@ function Main:start()
     if self.roller and self.roller.onOutgoing then self.roller:onOutgoing(command) end
     local canonical=MapperModel.direction(command); local generated=command==self.generated_command
     if generated then self.generated_command=nil end
-    self.walker:onManualMovement(command,generated)
+    if not self.world_runtime or not self.automapper.isReadOnlyCommand(command) then
+      self.walker:onManualMovement(command,generated)
+    end
     if self:mapperEnabled() then
       self.automapper:onOutgoing(command)
       if canonical then self:callSpecialTransition("cancel","direction") else self:callSpecialTransition("onOutgoing",command,self.automapper:currentRoom()) end
     else self:callSpecialTransition("cancel","disabled") end
   end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.disconnect,function()
+    if type(self.large_map_view_id)=="table" then self:closeLargeMap() end
     self:onCharacterExit("disconnected")
     self:callSpecialTransition("cancel","disconnect"); self.automapper:onDisconnect(); self:refresh()
+    if self.world_runtime then require("world_embed").schedule(self,true) end
   end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysWindowResizeEvent",function() self:applyResponsiveLayout() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysUninstallPackage",function(_,packageName)
@@ -1856,6 +2166,29 @@ function Main:start()
     return ok,err
   end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud mapstatus$",function() return self:reportMapStatus() end)
+  if self.world_runtime then
+    if self.settings.world_map then
+      self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map (?:world|change)$",function() return self:worldPicker() end)
+      self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map world (preview|use|keep)$",function(value)
+        return require("world_picker").action(self,aliasArgument(value))
+      end)
+    end
+    if self.settings.world_map then
+      self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysMapAreaChanged",function(_,area)
+        local mini=self.world_mini
+        if mini and mini.ready and tonumber(area) then mini:send({op="area",area=tonumber(area)}) end
+      end)
+      self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map (native|embedded)$",function(value)
+        self.native_map=aliasArgument(value)=="native"
+        require("world_embed").schedule(self,true)
+      end)
+    end
+    self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map large$",function() return self:mapToolbarAction("large") end)
+    self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map close$",function() return self:closeLargeMap() end)
+    self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map zoom (in|out)$",function(value)
+      return self:zoomLargeMap(aliasArgument(value))
+    end)
+  end
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear$",function() return self:clearVisibleChat() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved$",function() if self.adapter.reportCommandError then self.adapter:reportCommandError("This permanently deletes saved DGHUD chat logs. Run: dghud chat clear saved confirm") end; return nil,"confirmation required" end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved confirm$",function() return self:clearSavedChat(true) end)
@@ -1919,9 +2252,18 @@ function Main:start()
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud refresh$",function() return self:refreshCharacterData() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud text(?:\\s+(.*))?$",function(value) return self:setDisplayTextSize(aliasArgument(value) or "status") end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^rr(?:\\s+(.*))?$",function(value) return self.roller:command(aliasArgument(value) or "help") end)
-  self.runtime_registration_complete=true; self.started=true; local data=self.adapter:getGMCP(); if self:mapperEnabled() and data and data.Room and data.Room.Info then local mapped=self.automapper:onRoom(data.Room.Info); if mapped and tonumber(data.Room.Info.num) then self.managed_rooms[tonumber(data.Room.Info.num)]=true end end; self:refresh(); self:scheduleRoundtimeTick(); self:scheduleClockTick(); self:scheduleKeybindingRetry()
+  self.runtime_registration_complete=true; self.started=true
+  if self.world_runtime then require("world_embed").schedule(self) end
+  local data=self.adapter:getGMCP(); if self:mapperEnabled() and data and data.Room and data.Room.Info then local mapped=self.automapper:onRoom(data.Room.Info); if mapped and tonumber(data.Room.Info.num) then self.managed_rooms[tonumber(data.Room.Info.num)]=true end end; self:refresh(); self:scheduleRoundtimeTick(); self:scheduleClockTick(); self:scheduleKeybindingRetry()
   local chatStarted,chatErr=self:startChat(); if not chatStarted then error(chatErr,0) end
-  self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line) self:callSpecialTransition("onLine",line) end)
+  self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
+    if self.world_runtime then
+      local outcome=self:callAutomapper("onLine",line)
+      if self.walker and self.walker.onLine then self.walker:onLine(line,outcome=="movement_limit") end
+    else
+      self:callSpecialTransition("onLine",line)
+    end
+  end)
   self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
     -- These consumers are independent. One optional tracker must never stop
     -- the autoroller from receiving the same game output.
@@ -1938,6 +2280,10 @@ function Main:start()
   end)
   end)
   if not startupOk then pcall(function() self:shutdown() end); return nil,startupErr end
+  if self.settings.world_map then
+    local ok,timer=pcall(function() return require("world_map").start(self) end)
+    if ok then self.world_intro_timer=timer end
+  end
   return true
 end
 function Main:restoreMainInputAlignment()
@@ -1949,6 +2295,14 @@ function Main:restoreMainInputAlignment()
   return restored,err
 end
 function Main:shutdown()
+  if self.world_intro_timer then pcall(self.adapter.cancelTimer,self.adapter,self.world_intro_timer); self.world_intro_timer=nil end
+  if self.world_widgets then require("world_picker").close(self) end
+  if self.world_runtime then require("world_embed").close(self) end
+  self:closeLargeMap()
+  if self.world_restore_timer then
+    self.adapter:cancelTimer(self.world_restore_timer)
+    self.world_restore_timer=nil
+  end
   local wealthDisplay=self.wealth_display; self.wealth_display=nil; if wealthDisplay then wealthDisplay:shutdown() end
   if self.quick_actions then self.quick_actions:shutdown(); self.quick_actions=nil end
   if self.rune_variables then self.rune_variables:clear(); self.rune_variables=nil end
@@ -1998,13 +2352,14 @@ function Main:shutdown()
 end
 function Main:reload() self:shutdown(); return self:start() end
 function Main:healthCheck()
+  local mapCaptureReady=self.world_runtime or self.special_transition
   local chatEnabled=not (self.settings.chat and self.settings.chat.enabled==false)
   if chatEnabled and not (self.settings.chat and self.settings.chat.capture_outgoing==false)
     and self.chat and (type(self.chat.outgoingEvent)~="number" or self.chat.outgoingEvent<1 or self.chat.outgoingEvent~=math.floor(self.chat.outgoingEvent)) then
     return nil,"Outgoing chat observer is unavailable"
   end
   local function validRegistrations(items) if type(items)~="table" or #items<1 then return false end; for _,id in ipairs(items) do if id==nil or id==false then return false end end; return true end
-  if not self.started or not self.runtime_registration_complete or not self.view or not self.view.root or not self.collector or not self.collector.started or not self.colorizer or not self.colorizer.started or not self.colorizer.trigger or not self.roller or not self.automapper or not self.special_transition or not self.map_transfer or (chatEnabled and (not self.chat or not self.chat.started or not self.chat.trigger)) or not validRegistrations(self.runtime.events) or not validRegistrations(self.runtime.aliases) or not validRegistrations(self.runtime.triggers) then return nil,"HUD is not healthy" end
+  if not self.started or not self.runtime_registration_complete or not self.view or not self.view.root or not self.collector or not self.collector.started or not self.colorizer or not self.colorizer.started or not self.colorizer.trigger or not self.roller or not self.automapper or not mapCaptureReady or not self.map_transfer or (chatEnabled and (not self.chat or not self.chat.started or not self.chat.trigger)) or not validRegistrations(self.runtime.events) or not validRegistrations(self.runtime.aliases) or not validRegistrations(self.runtime.triggers) then return nil,"HUD is not healthy" end
   local validator=self.view and self.view.validateReusable
   if type(validator)~="function" then return nil,"HUD view validation is unavailable" end
   local checked,reusable,why=pcall(validator,self.view,self.settings); if not checked or not reusable then return nil,(not checked and reusable) or why or "HUD view is not healthy" end

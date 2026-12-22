@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-Applies to DGHUD **v0.3.111**.
+Applies to DGHUD **v0.4.0**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -192,6 +192,8 @@ All highlights are enabled by default. Turning a highlight off changes only DGHU
 See [Color Highlighting](COLOR_HIGHLIGHTING.md).
 
 ## Map Settings
+
+**Change Map** opens your maps and the included World Map. **Large Map** shows a larger view of the selected map. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
 
 **MAP SETTINGS** contains:
 

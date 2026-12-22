@@ -313,6 +313,70 @@ function MapAdapter:putRoom(room)
   return true
 end
 
+function MapAdapter:applyChartDetails(chart,model)
+  local areas,err=read(self.api,"getAreaTable")
+  if not areas then return nil,err end
+  local layout=require("world_label_layout")
+  local first,firstErr=self:ensureArea(chart.zones[1].key)
+  if not first then return nil,firstErr end
+  local measured,labelsByZone=pcall(layout.place,model.rooms,chart.zones,layout.nativeMeasure(self.api,first))
+  if not measured then return nil,"Chart label measurement failed: "..tostring(labelsByZone) end
+  local names={}
+  for name in pairs(areas) do names[name:lower()]=true end
+  for _,zone in ipairs(chart.zones) do
+    local area,areaErr=self:ensureArea(zone.key)
+    if not area then return nil,areaErr end
+    local name=zone.name
+    if names[name:lower()] or #name>100 then name=zone.display_name end
+    local renamed,renameErr=invoke(self.api,"setAreaName",area,name)
+    if not renamed then return nil,renameErr end
+    names[name:lower()]=true
+    local saved,saveErr=invoke(self.api,"setMapUserData",labelKey("subarea",zone.key),name)
+    if not saved then return nil,saveErr end
+    for index,label in ipairs(labelsByZone[zone.key]) do
+      local labelID,labelErr=invoke(self.api,"createMapLabel",area,label.text,label.x,label.y,label.z,
+        235,207,153,22,30,26,layout.label_zoom,layout.font_size,false,false,"",255,0)
+      if type(labelID)~="number" or labelID<0 then return nil,labelErr or "Could not add an chart label." end
+      local align=zone.labels[index].align
+      if align and type(self.api.setAreaUserData)=="function" then
+        local ok,why=invoke(self.api,"setAreaUserData",area,"dghud.align."..labelID,align)
+        if not ok then return nil,why end
+      end
+    end
+  end
+  for _,stub in ipairs(chart.stubs or {}) do
+    local applied,stubErr=self:ensureStub(stub.room,stub.direction)
+    if not applied then return nil,stubErr end
+  end
+  if type(self.api.setExitWeight)=="function" then
+    for _,inferred in ipairs(chart.inferred or {}) do
+      invoke(self.api,"setExitWeight",inferred.room,inferred.direction,3)
+    end
+  end
+  for room,values in pairs(chart.callouts or {}) do
+    local saved,saveErr=invoke(self.api,"setRoomUserData",room,"dghud.chart.callouts",table.concat(values,"\n"))
+    if not saved then return nil,saveErr end
+  end
+  local marked,markerErr=require("world_places").apply(self,chart.places)
+  if not marked then return nil,markerErr end
+  local byID,drawn={},{}
+  for _,room in ipairs(model.rooms) do byID[room.id]=room end
+  for _,room in ipairs(model.rooms) do
+    for _,exit in ipairs(room.special_exits) do
+      local destination=byID[exit.to]
+      if destination and destination.partition==room.partition and destination.z==room.z then
+        local pair=math.min(room.id,destination.id)..":"..math.max(room.id,destination.id)
+        if not drawn[pair] then
+          local added=invoke(self.api,"addCustomLine",room.id,destination.id,exit.command,"dot line",{80,180,190},false)
+          if added then drawn[pair]=true end
+        end
+      end
+    end
+  end
+  if type(self.api.updateMap)=="function" then invoke(self.api,"updateMap") end
+  return true
+end
+
 function MapAdapter:deleteTransferRoom(roomID)
   local id=positiveInteger(roomID); if not id then return nil,"room ID must be a positive integer" end
   local exists,existsErr=read(self.api,"roomExists",id); if exists==nil then return nil,existsErr end; if not exists then return true end
@@ -798,6 +862,11 @@ end
 
 function MapAdapter:ensureStub(roomID,direction)
   if not self:isOwned(roomID) then return nil,"room "..tostring(roomID).." is not owned by DragonsGateHUD" end
+  if type(self.api.getRoomExits)=="function" then
+    local exits,err=readRoomExits(self.api,roomID)
+    if not exits then return nil,err end
+    if exits[ordinaryDirection(direction)] then return true end
+  end
   local ok,err=invoke(self.api,"setExitStub",roomID,direction,true)
   if ok==nil then return nil,err end
   return true
@@ -1200,24 +1269,33 @@ function MapAdapter:currentZoom(roomID)
   return zoom,area
 end
 
-function MapAdapter:zoom(roomID,visualDirection,step,minimum,maximum)
+function MapAdapter:zoom(roomID,visualDirection,step,minimum,maximum,displayed)
   if visualDirection~="larger" and visualDirection~="smaller" then return nil,"map zoom direction must be larger or smaller" end
   local amount=finiteNumber(step); local lower=finiteNumber(minimum); local upper=finiteNumber(maximum)
   if not amount or amount<=0 then return nil,"map zoom step must be positive" end
   if not lower or not upper then return nil,"map zoom bounds are invalid" end
   lower=math.max(3.0,lower)
   if lower>upper then return nil,"map zoom bounds are invalid" end
-  local current,area=self:currentZoom(roomID)
+  local current,area
+  if displayed then current,area=read(self.api,"getMapZoom") else current,area=self:currentZoom(roomID) end
   if current==nil then return nil,area end
   current=finiteNumber(current)
   if not current then return nil,"current map zoom is invalid" end
-  local applied=visualDirection=="larger" and current-amount or current+amount
-  applied=math.max(lower,math.min(upper,applied))
-  local setOk,setErr=invoke(self.api,"setMapZoom",applied,area)
+  local applied
+  if visualDirection=="larger" then
+    applied=math.min(current,math.max(lower,current-amount))
+  else
+    applied=math.max(current,math.min(upper,current+amount))
+  end
+  local function setZoom(value)
+    if displayed then return invoke(self.api,"setMapZoom",value) end
+    return invoke(self.api,"setMapZoom",value,area)
+  end
+  local setOk,setErr=setZoom(applied)
   if setOk==nil then return nil,setErr end
   local refreshOk,refreshErr=invoke(self.api,"updateMap")
   if refreshOk==nil then
-    local rollbackOk,rollbackErr=invoke(self.api,"setMapZoom",current,area)
+    local rollbackOk,rollbackErr=setZoom(current)
     if rollbackOk==nil then return nil,tostring(refreshErr).."; zoom rollback failed: "..tostring(rollbackErr) end
     return nil,refreshErr
   end
@@ -1257,6 +1335,15 @@ function MapAdapter.mudletApi(globals)
       end
     end
   end
+  api.createMapLabel=function(...) return read(globals,"createMapLabel",...) end
+  for _,name in ipairs({"getExitStubs","getExitWeights","hasExitLock","roomLocked","getRoomChar","setRoomChar","setRoomCharColor","getConfig","setConfig","getMapInfo","registerMapInfo","enableMapInfo","killMapInfo"}) do
+    if type(globals[name])=="function" then api[name]=globals[name] end
+  end
+  if globals.getMapLabel and globals.deleteMapLabel then
+    api.getMapLabel=globals.getMapLabel
+    api.deleteMapLabel=wrapper("deleteMapLabel")
+  end
+  if type(globals.setExitWeight)=="function" then api.setExitWeight=wrapper("setExitWeight") end
   api.addCustomLine=wrapper("addCustomLine")
   api.removeCustomLine=wrapper("removeCustomLine")
   api.getCustomLines=function(...) return read(globals,"getCustomLines",...) end

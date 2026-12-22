@@ -34,7 +34,7 @@ function Adapter.prepareDataDirectory(home)
   local legacyMode,legacyErr=mode(legacy); if legacyErr then return nil,"could not inspect legacy HUD data: "..legacyErr end
   if legacyMode==nil then return true end
   if legacyMode~="directory" then return nil,"legacy HUD data path is not a directory" end
-  local packageFiles={['DragonsGateHUD.xml']=true,['DGHUDRuntime.lua']=true,['config.lua']=true}
+  local packageFiles={['DragonsGateHUD.xml']=true,['DGHUDRuntime.lua']=true,['WorldMap.json']=true,['config.lua']=true}
   local function readChunk(file)
     local ok,chunk,readErr=pcall(file.read,file,65536)
     if not ok then return nil,tostring(chunk),false end
@@ -856,19 +856,66 @@ function Adapter:mapCollectionPath(id)
   local directory,dirErr=self:mapCollectionDirectory(); if not directory then return nil,dirErr end
   return directory.."/"..slug..".dat",slug
 end
+local function mapSnapshotDigest(path,payload,preferNative)
+  -- Use a system SHA-256 implementation for big native maps where available.
+  -- The portable implementation remains the fallback and uses the same digest.
+  if (preferNative or #payload>=262144) and package.config:sub(1,1)=="/" and not path:find("%c") and type(io.popen)=="function" then
+    local utility
+    if lfs.attributes("/usr/bin/sha256sum","mode")=="file" then utility="/usr/bin/sha256sum -- "
+    elseif lfs.attributes("/usr/bin/shasum","mode")=="file" then utility="/usr/bin/shasum -a 256 -- " end
+    if utility then
+      local quoted="'"..path:gsub("'","'\\''").."'"
+      local opened,pipe=pcall(io.popen,utility..quoted.." 2>/dev/null","r")
+      if opened and pipe then
+        local line=pipe:read("*l")
+        local closed=pipe:close()
+        local digest=line and line:match("^([0-9a-fA-F]+)%s")
+        if closed and digest and #digest==64 then return digest:lower() end
+      end
+    end
+  end
+  return sha256Hex(payload)
+end
+
+function Adapter:verifyWorldData(path,bytes,digest)
+  return mapSnapshotDigest(path,bytes,true)==digest
+end
+
 function Adapter:saveMapCollection(id)
   if type(saveMap)~="function" then return nil,"Mudlet saveMap support is unavailable" end
   local path,err=self:mapCollectionPath(id); if not path then return nil,err end
   local temporary=path..".tmp"; os.remove(temporary)
   local called,saved,saveErr=pcall(saveMap,temporary); if not called then os.remove(temporary); return nil,tostring(saved) end
   if saved~=true then os.remove(temporary); return nil,tostring(saveErr or "Mudlet could not save the map") end
+  local size=lfs.attributes(temporary,"size")
+  if not size or size<1 or size>20000000 then os.remove(temporary);return nil,"Map snapshot is empty or too large." end
   local backup=path..".bak"; os.remove(backup)
   if lfs.attributes(path,"mode")=="file" then local ok,moveErr=os.rename(path,backup); if not ok then os.remove(temporary); return nil,"could not preserve previous collection: "..tostring(moveErr) end end
   local installed,installErr=os.rename(temporary,path); if not installed then if lfs.attributes(backup,"mode")=="file" then os.rename(backup,path) end; os.remove(temporary); return nil,"could not install collection snapshot: "..tostring(installErr) end
   os.remove(backup)
   local file,openErr=io.open(path,"rb"); if not file then return nil,tostring(openErr) end; local payload=file:read("*a"); file:close()
   local rooms=type(getRooms)=="function" and getRooms() or {}; local roomCount=0; for _ in pairs(type(rooms)=="table" and rooms or {}) do roomCount=roomCount+1 end
-  return {path=path,sha256=sha256Hex(payload),room_count=roomCount,bytes=#payload}
+  return {path=path,sha256=mapSnapshotDigest(path,payload),room_count=roomCount,bytes=#payload}
+end
+function Adapter:checkRoomCount(expected)
+  local rooms=type(getRooms)=="function" and getRooms()
+  if type(rooms)~="table" then return false end
+  local n=0
+  for _ in pairs(rooms) do n=n+1 end
+  return n==expected
+end
+function Adapter:verifyCollection(id,meta)
+  local path=self:mapCollectionPath(id)
+  if not path or not meta or not meta.bytes or meta.bytes<1 or meta.bytes>20000000 or
+      lfs.attributes(path,"size")~=meta.bytes then return nil,"The saved map is missing or incomplete." end
+  local f=io.open(path,"rb")
+  if not f then return nil,"Could not open the saved map." end
+  local bytes=f:read(meta.bytes+1)
+  f:close()
+  if not bytes or #bytes~=meta.bytes or mapSnapshotDigest(path,bytes)~=meta.sha256 then
+    return nil,"The saved map could not be verified. Kept the current map."
+  end
+  return true
 end
 function Adapter:loadMapCollection(id)
   if type(loadMap)~="function" then return nil,"Mudlet loadMap support is unavailable" end
@@ -878,6 +925,74 @@ function Adapter:loadMapCollection(id)
   if loaded~=true then return nil,tostring(loadErr or "Mudlet could not load the map collection") end
   if type(updateMap)=="function" then pcall(updateMap) end; return path
 end
+function Adapter:mapCollectionMarker()
+  return type(getMapUserData)=="function" and getMapUserData("dghud.active_collection") or nil
+end
+
+function Adapter:markMapCollection(id)
+  if type(setMapUserData)~="function" then return nil,"Map identity storage is unavailable." end
+  return setMapUserData("dghud.active_collection",id)
+end
+
+function Adapter:openLargeMap(roomID,viewID)
+  if type(createMapView)~="function" or type(getMapViewInfo)~="function" or type(closeMapView)~="function" then
+    return nil,"Large Map requires Mudlet's secondary map views."
+  end
+  if roomID and (type(roomExists)~="function" or not roomExists(roomID)) then roomID=nil end
+  local existing=viewID and getMapViewInfo(viewID)
+  local area
+  if roomID and type(getRoomArea)=="function" then area=getRoomArea(roomID) end
+  if not area and type(getAreaTable)=="function" then
+    local areas=getAreaTable()
+    if type(areas)=="table" then
+      area=areas["Training Grounds"]
+      if not area then
+        local first
+        for name,id in pairs(areas) do
+          if type(id)=="number" and id>0 and (not first or name<first) then first=name; area=id end
+        end
+      end
+    end
+  end
+  if not existing then
+    local err
+    if area and area>0 then viewID,err=createMapView(area) else viewID,err=createMapView() end
+    if type(viewID)~="number" or viewID<1 then return nil,err or "Could not open the large map." end
+  end
+  if roomID and type(centerview)=="function" then
+    local centered,err=centerview(roomID,viewID)
+    if not centered then
+      if not existing then closeMapView(viewID) end
+      return nil,err or "Could not center the large map."
+    end
+  end
+  return viewID
+end
+
+function Adapter:closeLargeMap(viewID)
+  if viewID and type(getMapViewInfo)=="function" and type(closeMapView)=="function" and getMapViewInfo(viewID) then
+    return closeMapView(viewID)
+  end
+  return true
+end
+
+function Adapter:zoomLargeMap(viewID,direction)
+  local factor=({["in"]=0.8,out=1.25})[direction]
+  if not factor then return nil,"Choose zoom in or zoom out." end
+  if not viewID or type(getMapViewInfo)~="function" or type(setMapZoom)~="function" then
+    return nil,"Open Large Map first."
+  end
+  local view=getMapViewInfo(viewID)
+  if not view then return nil,"Open Large Map first." end
+  local zoom=view.zoom
+  if type(setMapFloorControlsVisible)~="function" and type(getMapZoom)=="function" then
+    -- Stock Mudlet reports the last painted zoom for a secondary view.
+    zoom=getMapZoom(view.areaId) or zoom
+  end
+  if not zoom or zoom<=0 then return nil,"Large Map zoom is unavailable." end
+  return setMapZoom(math.max(3,math.min(math.max(zoom,160),zoom*factor)),0,viewID)
+end
+
 function Adapter:clearCurrentMap()
   if type(deleteMap)~="function" then return nil,"Mudlet deleteMap support is unavailable" end
   local called,ok,err=pcall(deleteMap); if not called then return nil,tostring(ok) end; if ok~=true then return nil,tostring(err or "Mudlet could not clear the current map") end; return true

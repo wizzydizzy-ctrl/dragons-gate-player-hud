@@ -101,6 +101,7 @@ test("safe upgrade copies and verifies nested mutable data but excludes package 
     files={
       ['/profile/DragonsGateHUD/DragonsGateHUD.xml']='package',
       ['/profile/DragonsGateHUD/config.lua']='package config',
+      ['/profile/DragonsGateHUD/WorldMap.json']='package map',
       ['/profile/DragonsGateHUD/mapper-settings.lua']='return {enabled=true}',
       ['/profile/DragonsGateHUD/map-collections/collections.json']='{"active":"mine"}',
       ['/profile/DragonsGateHUD/map-collections/mine.dat']=string.rep('map',30000),
@@ -110,6 +111,7 @@ test("safe upgrade copies and verifies nested mutable data but excludes package 
     eq(result.files,3); eq(fs.files['/profile/DGHUDData/mapper-settings.lua'],'return {enabled=true}')
     eq(fs.files['/profile/DGHUDData/map-collections/mine.dat'],string.rep('map',30000))
     eq(fs.files['/profile/DGHUDData/DragonsGateHUD.xml'],nil)
+    eq(fs.files['/profile/DGHUDData/WorldMap.json'],nil)
     assert(fs.files[marker]:find('state=prepared',1,true)); eq(bridge.migrationComplete('/profile'),false)
   end)
 end)

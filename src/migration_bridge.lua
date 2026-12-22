@@ -1,6 +1,6 @@
 local previous=rawget(_G,"DGHUDMigration")
 local Bridge={version="1.1.0",running=false}
-local packageFiles={['DragonsGateHUD.xml']=true,['DGHUDRuntime.lua']=true,['config.lua']=true}
+local packageFiles={['DragonsGateHUD.xml']=true,['DGHUDRuntime.lua']=true,['WorldMap.json']=true,['config.lua']=true}
 
 local function announce(color,message)
   if type(cecho)=="function" then cecho("\n<"..color..">[DGHUD Safe Upgrade]<reset> "..tostring(message).."\n") end

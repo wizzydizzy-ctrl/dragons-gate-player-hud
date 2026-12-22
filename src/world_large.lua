@@ -1,0 +1,447 @@
+-- Floating Geyser surface for the shared map renderer and route controller.
+local Embed=require("world_embed")
+local Large=setmetatable({},{__index=Embed})
+Large.__index=Large
+
+-- Match world_places, including services hidden behind a room's primary icon.
+local icons={
+  {"$","Bank"},{"¤","Shop"},{"G","General store"},{"P","Pawnshop"},{"U","Tavern"},
+  {"◊","Gems"},{"H","Herbalist"},{"+","Healer"},{"T","Trainer"},{"X","Martial arts"},
+  {"*","Magick"},{"π","Psionics"},{"R","Runes"},{"i","Sign"},{"‡","Religion"},
+  {"†","Altar of Taath"},{"S","Altar of Sa"},{"§","Altar of Set"},{"E","Altar of Elindale"},
+  {"∞","Altar of Rinanni"},{"Ω","Altar of Odarous"},{"?","Altar of Unknown"},
+  {"~","Water"},{"o","Drinking water"},{"F","Fountain"},{"W","Well"},{"O","Pond or pool"},
+  {"≈","Stream"},{"=","Stairs"},{"#","Ladder"},{"V","Trapdoor"},{"@","Hole"},{"!","Drop"}
+}
+local names,symbols={},{}
+for _,pair in ipairs(icons) do names[pair[1]]=pair[2]; symbols[pair[2]:lower()]=pair[1] end
+
+local function service(text)
+  if symbols[text] then return symbols[text] end
+  if text:find("fountain") then return "F" end
+  if text:find("well") then return "W" end
+  if text:find("pond") or text:find("pool") then return "O" end
+  if text:find("brook") or text:find("stream") then return "≈" end
+  if text:find("water") or text:find("spring") then return "o" end
+end
+
+local function escape(s)
+  return (tostring(s or ""):gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;"):gsub('"',"&quot;"):gsub("'","&#39;"))
+end
+
+local function paint(label,text,color,tip,second)
+  local html='<center><span style="font-size:12px;color:'..(color or "#d5e9df")..';">'..escape(text)..'</span>'
+  if second then html=html..'<br><span style="font-size:10px;color:#a2bcb0;">'..escape(second)..'</span>' end
+  label:echo(html..'</center>')
+  label:setToolTip(escape(tip or text))
+end
+
+local function areas(v)
+  return v.areas or (v.snapshot and v.snapshot.areas) or {}
+end
+
+local function areaName(v,id)
+  local list=areas(v)
+  return list[tostring(id)] or list[id] or ("Area "..tostring(id))
+end
+
+local function describe(v,r)
+  local title=(r.symbol and r.symbol~="" and r.symbol.."  " or "").."#"..r.id.."  "..(r.name or "Room")
+  local detail=areaName(v,r.area).." · Floor "..r.z
+  if r.detail and r.detail~="" then detail=r.detail.." · "..detail end
+  return title,detail
+end
+
+local function matches(v,r,icon,terms,query)
+  local found=not icon or r.symbol==icon
+  local direct=#terms==0 or query==r.symbol
+  if direct and found then return true end
+  local detail=(r.detail or ""):lower()
+  local words={detail,names[r.symbol] or ""}
+  for part in (detail.."·"):gmatch("(.-)·") do
+    local key=service(part:match("^%s*(.-)%s*$"))
+    if key then
+      if key==icon then found=true end
+      words[#words+1]=names[key]
+    end
+  end
+  if not found then return false end
+  if direct then return true end
+  words[#words+1]=r.name or ""
+  words[#words+1]=areaName(v,r.area)
+  local text=table.concat(words," "):lower()
+  for _,term in ipairs(terms) do
+    if not text:find(term,1,true) then return false end
+  end
+  return true
+end
+
+local function active(self)
+  local v=self.hud.large_map_view_id
+  if not self.closed and v==self.window and v and v.ready and self.hud.started then return v end
+end
+
+function Large:filter()
+  local v=active(self)
+  if not v then return end
+  local list={}
+  if self.menu=="icons" then
+    list[1]={title="All icons"}
+    for _,pair in ipairs(icons) do
+      list[#list+1]={title=pair[1].."   "..pair[2],icon=pair[1]}
+    end
+  elseif self.menu=="areas" then
+    for id,name in pairs(areas(v)) do list[#list+1]={title=name,area=tonumber(id)} end
+    table.sort(list,function(a,b) return a.title<b.title end)
+    table.insert(list,1,{title="All areas"})
+  else
+    local number=tonumber(self.query:match("^#?(%d+)$"))
+    local terms={}
+    if not number then
+      for word in self.query:lower():gmatch("%S+") do terms[#terms+1]=word end
+    end
+    for id,r in pairs(v.known) do
+      if (not self.area or self.area==r.area) and (not number or number==id)
+          and matches(v,r,self.icon,terms,self.query) then
+        list[#list+1]={id=id,key=(r.name or ""):lower(),marked=(r.symbol or "")~=""}
+      end
+    end
+    table.sort(list,function(a,b)
+      if a.marked~=b.marked then return a.marked end
+      if a.key==b.key then return a.id<b.id end
+      return a.key<b.key
+    end)
+  end
+  self.items=list
+  self:page(1)
+end
+
+function Large:page(n)
+  local v=active(self)
+  if not v or not self.items then return end
+  local pages=math.max(1,math.ceil(#self.items/self.capacity))
+  self.pageNumber=math.max(1,math.min(pages,n))
+  paint(self.legend,self.menu=="icons" and "Back" or self.icon and names[self.icon] or "Icon legend","#91e4c1")
+  paint(self.areas,self.menu=="areas" and "Back" or self.area and areaName(v,self.area) or "Areas","#91e4c1")
+  paint(self.count,#self.items.."   ·   "..self.pageNumber.." / "..pages)
+  paint(self.prompt,self.query~="" and self.query or "Name, #ID or service · Enter","#a2bcb0")
+  for i,row in ipairs(self.rows) do
+    local item=i<=self.capacity and self.items[(self.pageNumber-1)*self.capacity+i]
+    row.item=item
+    if item and item.id then
+      local title,detail=describe(v,v.known[item.id])
+      paint(row,title,nil,title.." · "..detail,detail)
+    elseif item then paint(row,item.title)
+    else paint(row,i==1 and "No matching rooms" or "","#abbfb6") end
+  end
+end
+
+function Large:choose(item)
+  local v=active(self)
+  if not v or not item then return end
+  if self.menu then
+    if self.menu=="icons" then self.icon=item.icon
+    else
+      self.area=item.area
+      if item.area and self.readOnly and not self.hud.walker then
+        -- With no mapper the area operation cannot consult walk state.
+        for _,r in ipairs(v.snapshot.rooms) do
+          if r.area==item.area then v:send({op="focus",id=r.id}); break end
+        end
+      elseif item.area then v:send({op="area",area=item.area}) end
+    end
+    self.menu=nil
+    self:filter()
+    return
+  end
+  local id=item.id
+  if not id or not v.known[id] then return end
+  -- Focus may change floor and reset selection. Preview only after it succeeds.
+  local ok,err=v:send({op="focus",id=id})
+  if ok==false or err or not active(self) then return end
+  self:reset()
+  self.selected=id
+  if not self.action then
+    if self.readOnly or not v.current or id==v.current then
+      v.preview=nil
+      v:send({op="preview",destination=id})
+    else
+      v:receive("preview "..id.."\n")
+    end
+  end
+  self:display()
+end
+
+function Large:put(label,x,y,w,h)
+  label:move(self.x+x,self.y+y)
+  if self.draggingHeader then return end -- position only
+  label:resize(w,h)
+  label:show()
+  label:raise()
+end
+
+local function footer(self)
+  self.hasAction=self.action~=nil and not self.readOnly
+  self:put(self.status,5,self.h-32,self.width-(self.hasAction and 110 or 0),27)
+  if self.hasAction then self:put(self.caption,self.width-101,self.h-32,106,27)
+  else self.caption:hide() end
+end
+
+local actions={walk="Walk",confirm="Walk anyway?",stop="Stop",detour="Find detour"}
+function Large:display()
+  local v=active(self)
+  if not v then return end
+  local count=v.snapshot and v.snapshot.rooms and #v.snapshot.rooms or v.room_count
+  if not self.items or self.roomCount~=count or self.known~=v.known then
+    self.known,self.roomCount=v.known,count
+    self:filter()
+  end
+  local r=v.known[self.hover or self.selected or v.current]
+  local info=v.frame and areaName(v,v.frame.area).." · Floor "..v.frame.z or "Large Map"
+  if r and (not v.frame or (r.area==v.frame.area and r.z==v.frame.z)) then
+    local title,detail=describe(v,r)
+    info=title.." · "..detail
+  end
+  paint(self.info,info,"#e9d6a2")
+  self.image:setToolTip(escape(info))
+  local color=self.warning and "#ffb152" or "#91e4c1"
+  local status=self.readOnly and "Read-only preview · Drag to pan · Scroll to zoom"
+    or self.note or self.message or "Click a room to preview a route · Drag to pan · Scroll to zoom"
+  local brief=status
+  if self.action=="confirm" and #status*7>self.width-110 then
+    brief=v.preview and v.preview.returnable==false and "No mapped return!" or "Return unknown!"
+  end
+  if self.hasAction~=(self.action~=nil) then footer(self) end
+  paint(self.status,brief,color,status)
+  paint(self.caption,actions[self.action] or "",color,status)
+end
+
+function Large:reset()
+  self.hover,self.selected,self.action,self.message,self.note,self.warning=nil,nil,nil,nil,nil,nil
+  if not self.readOnly and self.hud.walker and self.hud.walker:active() then
+    self.action,self.message="stop","Walking"
+  end
+end
+
+function Large:notice(data)
+  if self.readOnly or self.closed then return end
+  self.note,self.warning,self.action,self.message=data.status,data.warning,nil,nil
+  if data.op=="preview" and data.route then
+    self.selected=data.destination
+    self.action=data.warning and "confirm" or "walk"
+    self.message=data.warning and "Check the return route" or "Route to #"..data.destination
+  elseif data.kind=="walking" or data.kind=="paused" or data.kind=="step" then
+    self.action="stop"
+    self.message=data.short or (data.kind=="paused" and "Paused" or "Walking")
+  elseif data.blocked then
+    self.selected,self.action,self.warning=data.blocked,"detour",true
+    self.message="Route blocked"
+  elseif self.hud.walker and self.hud.walker:active() then
+    self.action="stop"
+  end
+  self:display()
+end
+
+local function clamp(n,limit) return math.max(0,math.min(n,limit)) end
+
+function Large:fit()
+  local a=self.hud.adapter
+  local w,h
+  if a and a.getWindowSize then w,h=a:getWindowSize() else w,h=getMainWindowSize() end
+  if w<360 or h<240 then return nil,"Enlarge the Mudlet window to show Large Map." end
+  self.screenW,self.screenH=w,h
+  self.w=self.maximized and w or math.min(w,math.max(560,math.floor(w*0.88)))
+  self.h=self.maximized and h or math.min(h,math.max(380,math.floor(h*0.86)))
+  self.x=self.maximized and 0 or clamp(self.left or math.floor((w-self.w)/2),w-self.w)
+  self.y=self.maximized and 0 or clamp(self.top or math.floor((h-self.h)/2),h-self.h)
+  self.side=math.min(300,math.max(170,math.floor(self.w*0.28)))
+  self.width,self.height=self.w-self.side-16,self.h-96
+  self.capacity=math.min(32,math.floor((self.h-156)/38))
+  return true
+end
+
+local function widget(self,key,background,input)
+  local class=input and Geyser.CommandLine or Geyser.Label
+  local obj=assert(class:new({name="DGHUD.LargeMap."..key,x=0,y=0,width=1,height=1,hidden=true}))
+  self.widgets[#self.widgets+1]=obj
+  obj:setStyleSheet("background:"..(background or "#20372f")..";color:#d5e9df;border:0px;border-radius:3px;")
+  return obj
+end
+
+function Large:layout(size)
+  if self.closed then return end
+  local w,h,side=self.w,self.h,self.side
+  self:put(self.panel,0,0,w,h)
+  self:put(self.header,5,5,w-211,28)
+  self:put(self.zoomOut,w-203,5,32,28)
+  self:put(self.zoomIn,w-168,5,32,28)
+  self:put(self.center,w-133,5,65,28)
+  self:put(self.close,w-65,5,60,28)
+  self:put(self.image,5,38,self.width,self.height)
+  local x=w-side-5
+  self:put(self.prompt,x,37,side,20)
+  self:put(self.search,x,57,side-47,26)
+  self:put(self.clear,x+side-44,57,44,26)
+  local half=math.floor(side/2)
+  self:put(self.legend,x,87,half-2,26)
+  self:put(self.areas,x+half+2,87,side-half-2,26)
+  for i=1,self.capacity do
+    if not self.rows[i] then
+      local row=widget(self,"Place"..i,"#172720")
+      self.rows[i]=row
+      row:setClickCallback(function() self:choose(row.item) end)
+      row:setWheelCallback(function(e)
+        if active(self) and e and e.angleDeltaY and e.angleDeltaY~=0 then self:page(self.pageNumber+(e.angleDeltaY>0 and -1 or 1)) end
+      end)
+    end
+    self:put(self.rows[i],x,117+(i-1)*38,side,36)
+  end
+  for i=self.capacity+1,#self.rows do self.rows[i]:hide() end
+  self:put(self.prev,x,h-34,34,28)
+  self:put(self.count,x+38,h-34,side-76,28)
+  self:put(self.next,x+side-34,h-34,34,28)
+  self:put(self.info,5,h-56,self.width,22)
+  footer(self)
+  self.visible=true
+  if self.pageSize~=self.capacity then
+    self.pageSize=self.capacity
+    self:page(self.pageNumber or 1)
+  end
+end
+
+function Large:resize()
+  local v=active(self)
+  if not v then return end
+  local w,h=self.width,self.height
+  self.grip=nil
+  if not self:fit() then return end -- minimized
+  self:layout(self)
+  if self.width~=w or self.height~=h then v:send({op="size",width=self.width,height=self.height}) end
+end
+
+function Large:bind()
+  Embed.bind(self)
+  -- The shared click bindings offer walking. In preview mode inspection must
+  -- also work with no active mapper, walker, or current room.
+  if self.readOnly then
+    self.image:setDoubleClickCallback(function() self.drag=nil end)
+    self.image:setReleaseCallback(function(e)
+      local drag=self.drag
+      self.drag=nil
+      local v=active(self)
+      if drag and not drag.moved and v then
+        self.selected=self:hit(e)
+        v:send({op="preview",destination=self.selected})
+        self:display()
+      end
+    end)
+  end
+  self.caption:setClickCallback(function()
+    local v=active(self)
+    if not v or self.readOnly then return end
+    if self.action=="stop" then v:receive("stop\n")
+    elseif self.action and self.selected then v:receive(self.action.." "..self.selected.."\n") end
+  end)
+  self.close:setClickCallback(function() if active(self) then self.hud:closeLargeMap() end end)
+  self.header:setClickCallback(function(e)
+    if e and not self.maximized and (not e.button or e.button=="LeftButton") then self.grip={x=e.x,y=e.y} end
+  end)
+  self.header:setMoveCallback(function(e)
+    if not self.grip or not active(self) then return end
+    self.left=clamp(self.x+e.x-self.grip.x,self.screenW-self.w)
+    self.top=clamp(self.y+e.y-self.grip.y,self.screenH-self.h)
+    self.x,self.y=self.left,self.top
+    self.draggingHeader=true
+    self:layout(self)
+    self.draggingHeader=nil
+  end)
+  self.header:setReleaseCallback(function() self.grip=nil end)
+  self.header:setOnLeave(function() self.grip=nil end)
+  self.header:setDoubleClickCallback(function()
+    self.grip=nil
+    self.maximized=not self.maximized
+    self:resize()
+  end)
+  for key,op in pairs({zoomIn="in",zoomOut="out",center="center"}) do
+    self[key]:setClickCallback(function()
+      local v=active(self)
+      if v then v:send({op=op}) end
+    end)
+  end
+  self.search:setAction(function(value)
+    if active(self) then
+      self.query=tostring(value or ""):match("^%s*(.-)%s*$")
+      self.menu=nil
+      self:filter()
+    end
+    return true
+  end)
+  self.clear:setClickCallback(function()
+    if not active(self) then return end
+    self.search:clear()
+    self.query,self.icon,self.area,self.menu="",nil,nil,nil
+    self:filter()
+  end)
+  for key,menu in pairs({legend="icons",areas="areas"}) do
+    self[key]:setClickCallback(function()
+      if self.menu==menu then self.menu=nil else self.menu=menu end
+      self:filter()
+    end)
+  end
+  self.prev:setClickCallback(function() if active(self) then self:page(self.pageNumber-1) end end)
+  self.next:setClickCallback(function() if active(self) then self:page(self.pageNumber+1) end end)
+end
+
+function Large:hide()
+  if self.closed then return end
+  self.closed,self.visible,self.drag,self.grip=true,false,nil,nil
+  local hud=self.hud
+  if self.window and hud.large_map_view_id==self.window then hud.large_map_view_id=nil end
+  if self.event then pcall(hud.adapter.killEvent,hud.adapter,self.event) end
+  for _,obj in ipairs(self.widgets) do
+    pcall(obj.hide,obj)
+    if obj.delete then pcall(obj.delete,obj) end
+  end
+end
+
+local function create(self,current,data)
+  local hud=self.hud
+  local ok,why=self:fit()
+  if not ok then return nil,why end
+  if hud.large_map_view_id then hud:closeLargeMap() end
+  self.panel=widget(self,"Panel","#0c1713")
+  self.image=widget(self,"Image","transparent")
+  self.header=widget(self,"Header","#18342c")
+  paint(self.header,self.readOnly and "World Map · Preview" or "Large Map","#efdb9d","Drag to move · Double-click to maximize or restore")
+  self.search=widget(self,"Search","#253d33",true)
+  for _,key in ipairs({"prompt","count","info","status"}) do self[key]=widget(self,key,"transparent") end
+  for key,title in pairs({caption="",zoomOut="−",zoomIn="+",center="Center",close="Close",clear="Clear",
+      legend="Icon legend",areas="Areas",prev="‹",next="›"}) do
+    self[key]=widget(self,key)
+    paint(self[key],title)
+  end
+  self:reset()
+  self:bind()
+  if self.readOnly then current=nil end
+  local v,err=require("world_window").open(hud,current,self,data)
+  if not v then return nil,err or "No mapped rooms to show yet." end
+  self.window=v
+  hud.large_map_view_id=v
+  if not self.visible then self:layout(self) end
+  self:display()
+  if hud.adapter and hud.adapter.addEvent then
+    self.event=hud.adapter:addEvent("sysWindowResizeEvent",function() self:resize() end)
+  end
+  return v
+end
+
+function Large.open(hud,current,previewData)
+  local self=setmetatable({hud=hud,large=true,readOnly=previewData~=nil,widgets={},rows={},query=""},Large)
+  local ok,v,err=pcall(create,self,current,previewData)
+  if ok and v then return v end
+  if self.window then pcall(self.window.close,self.window) end
+  self:hide()
+  return nil,ok and err or "Could not open Large Map in Mudlet."
+end
+
+return Large

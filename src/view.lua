@@ -44,7 +44,7 @@ local function chatEntryEqual(left,right)
   end
   return true
 end
-local function chatLastLine(output)
+local function lastChatLine(output)
   local ok,line=pcall(function() return output:getLastLineNumber() end)
   line=ok and tonumber(line) or nil
   if line and line>=0 and line<math.huge and line==math.floor(line) then return line end
@@ -526,9 +526,11 @@ function View:ensureVersionLabel()
 end
 function View:renderVersion()
   local versionLabel=self:ensureVersionLabel(); if not versionLabel then return nil end
-  local version=tostring(self.settings and self.settings.version or "—"):gsub("^[vV]","")
+  local settings=self.settings or {}
+  local version=tostring(settings.version or "—"):gsub("^[vV]","")
   local font=self.version_font or (self.layout and math.max(8,(self.layout.color_toggle_font or 11)-1)) or 10
-  versionLabel:echo(View.withFont("<center><b>v"..safeText(version).."</b></center>",font))
+  local labelText=settings.developer_build and "DEV "..settings.developer_build or "v"..version
+  versionLabel:echo(View.withFont("<center><b>"..safeText(labelText).."</b></center>",font))
   return true
 end
 function View.new(settings)
@@ -575,6 +577,12 @@ function View.new(settings)
   end
   self.option_action_order={"command_help","refresh_data","auto_update","base_ui_toggle","text_size","auto_main_wrap","align_main_input","main_skills","chat_settings","keybindings_settings","color_settings","map_settings","roller_settings","support"}
   local actionLabels={command_help="HELP & COMMANDS…",refresh_data="REFRESH CHARACTER DATA",auto_update="AUTOMATIC UPDATES: OFF",base_ui_toggle="MUDLET UI: UNAVAILABLE",text_size="HUD TEXT: NORMAL",auto_main_wrap="AUTO MAIN WRAP: ON",align_main_input="ALIGN INPUT: OFF",chat_settings="CHAT SETTINGS…",keybindings_settings="KEYBINDINGS…",color_settings="COLOR SETTINGS…",map_settings="MAP SETTINGS…",roller_settings="AUTOROLLER…",support="SUPPORT…"}
+  if self.settings.world_map then
+    table.insert(self.option_action_order,#self.option_action_order,"world_picker")
+    table.insert(self.option_action_order,#self.option_action_order,"large_map")
+    actionLabels.world_picker="CHANGE MAP…"
+    actionLabels.large_map="LARGE MAP…"
+  end
   actionLabels.main_skills="MAIN SKILLS: ON"
   actionLabels.visibility_status="HIDDEN / VISIBLE: ON"
   table.insert(self.option_action_order,8,"visibility_status")
@@ -746,18 +754,47 @@ function View.new(settings)
   self.room=label("DGHUD.Room",self.right,"background:#101a16;border:1px solid #385044;border-radius:6px;color:"..t.text..";padding:10px 12px;")
   self.mapper_frame=label("DGHUD.MapperFrame",self.right,"background:#101713;border:1px solid "..t.border..";border-radius:7px;")
   self.mapper=self.geyser.Mapper:new({name="DGHUD.Mapper",x=4,y=4,width="100%-8",height="100%-8"},self.mapper_frame)
+  if self.settings.developer_build and type(setMapFloorControlsVisible)=="function" then
+    setMapFloorControlsVisible(false)
+  elseif self.settings.developer_build and type(setProfileStyleSheet)=="function" then
+    -- Mudlet 5.1 groups the two floor buttons separately from the area picker.
+    self.floor_controls_styled=pcall(setProfileStyleSheet,[[
+      #MainFrame QWidget#widget_panControls,
+      #MainFrame QToolButton#toolButton_shiftZup,
+      #MainFrame QToolButton#toolButton_shiftZdown {
+        min-width: 0px; max-width: 0px;
+        min-height: 0px; max-height: 0px;
+        border: none; margin: 0px; padding: 0px;
+      }
+    ]])
+  end
   local mapButtonStyle="background:#17231c;border:1px solid #385044;border-radius:4px;color:"..t.jade..";font-weight:700;"
   self.map_zoom_out=label("DGHUD.Mapper.ZoomOut",self.mapper_frame,mapButtonStyle)
   self.map_center=label("DGHUD.Mapper.Center",self.mapper_frame,mapButtonStyle)
   self.map_zoom_in=label("DGHUD.Mapper.ZoomIn",self.mapper_frame,mapButtonStyle)
+  self.map_large=label("DGHUD.Mapper.Large",self.mapper_frame,mapButtonStyle)
+  if self.settings.world_map then
+    self.map_change=label("DGHUD.Mapper.Change",self.mapper_frame,mapButtonStyle)
+    self.map_change:setToolTip("Change Map · World Map, My Maps and Community Maps")
+    self.map_change:setClickCallback(function() return self.map_zoom_callback("world_picker") end)
+  end
   self.map_clear_all=label("DGHUD.Mapper.ClearAll",self.mapper_frame,"background:#17231c;border:1px solid "..t.jade..";border-radius:4px;color:"..t.jade..";font-weight:700;")
   if self.map_clear_all.setToolTip then pcall(self.map_clear_all.setToolTip,self.map_clear_all,"Open Map Settings") end
   self.map_clear_all:setClickCallback(function() if self.map_clear_all_callback then return self.map_clear_all_callback() end end)
-  for _,control in ipairs({
-    {self.map_zoom_out,"−","Show more rooms","smaller"},
+  local mapControls={
+    {self.map_zoom_out,"−","Zoom out","smaller"},
     {self.map_center,"◎","Center current room","center"},
-    {self.map_zoom_in,"+","Make rooms larger","larger"},
-  }) do
+    {self.map_zoom_in,"+","Zoom in","larger"},
+    {self.map_large,"↗","Open Large Map","large"},
+  }
+  if self.settings.developer_build and type(setMapFloorControlsVisible)~="function" then
+    local largeZoomStyle="background:#273023;border:1px solid "..t.accent..";border-radius:4px;color:"..t.accent..";font-weight:700;"
+    self.map_large_zoom_out=label("DGHUD.Mapper.LargeZoomOut",self.mapper_frame,largeZoomStyle)
+    self.map_large_zoom_in=label("DGHUD.Mapper.LargeZoomIn",self.mapper_frame,largeZoomStyle)
+    mapControls[#mapControls+1]={self.map_large_zoom_out,"−","Zoom out Large Map","large_out"}
+    mapControls[#mapControls+1]={self.map_large_zoom_in,"+","Zoom in Large Map","large_in"}
+  end
+  for _,control in ipairs(mapControls) do
     local button,symbol,tooltip,action=control[1],control[2],control[3],control[4]
     button:echo("<center><b>"..symbol.."</b></center>")
     if button.setToolTip then pcall(button.setToolTip,button,tooltip) end
@@ -843,6 +880,11 @@ function View.new(settings)
   self.map_settings_save:setClickCallback(function() return self:saveMapSettings() end); self.map_settings_cancel:setClickCallback(function() return self:hideMapSettings() end); self.map_settings_overlay:setClickCallback(function() return self:hideMapSettings() end)
   self.map_settings_clear_current:setClickCallback(function() if self.map_settings_action_callback then return self.map_settings_action_callback("clear_current") end end)
   self.map_settings_clear_all:setClickCallback(function() if self.map_settings_action_callback then return self.map_settings_action_callback("clear_all") end end)
+  if self.settings.world_map then
+    self.map_settings_change=label("DGHUD.MapSettings.Change",self.map_settings_content,"background:#193024;border:1px solid #66957e;border-radius:4px;color:#edf5ee;")
+    self.map_settings_change:echo("<center><b>CHANGE MAP…</b></center>")
+    self.map_settings_change:setClickCallback(function() return self.map_settings_action_callback("world_picker") end)
+  end
   self.map_settings_library:setClickCallback(function() if self.map_settings_action_callback then return self.map_settings_action_callback("map_library") end end)
   local function renameMapPart(action,input,key)
     if not self.map_settings_action_callback then return nil,"map naming is unavailable" end
@@ -1222,7 +1264,16 @@ function View:layoutCompactLists(layout,top)
   local raised={self.compact,self.inventory,self.inventory_output,self.inventory_content,self.inventory_footer,self.runes,self.runes_output,self.runes_content,self.skills,self.skills_title,self.skills_output,self.skills_content}; for _,button in pairs(self.right_list_tabs or {}) do raised[#raised+1]=button end; View.raiseCards(raised)
   return true
 end
+function View:chartLayers()
+  if not self.world_image then
+    self.world_image=label("DGHUD.Chart.Image",self.mapper_frame,"background:#0b1315;border:0px;padding:0px;")
+    self.world_caption=label("DGHUD.Chart.Caption",self.mapper_frame,"background:#162522;border:0px;color:#a1e5cf;")
+  end
+  return self.world_image,self.world_caption
+end
+
 function View:applyLayout(layout)
+  self.world_size=nil
   self.layout=layout; local top,bottom=layout.header_height or layout.top,0; local t=self.settings.theme; local p=layout.panel_padding; local lp=layout.lower_panel_padding
   local was_inventory_footer_scrolling=self.inventory_footer_scrolling
   self.right_lists_presentation="hidden"
@@ -1482,7 +1533,9 @@ function View:applyLayout(layout)
     -- sibling labels remain clickable instead of ending up behind the card.
     if self.right_lists_presentation=="combined" then for _,button in pairs(self.skills_runes_tabs or {}) do button:raise() end end
   else
-    self.left_bg:hide(); self.identity:hide(); self.details:hide(); self.left:hide(); self.equipment:hide(); self.mapper_frame:hide(); self.mapper:hide(); self.map_zoom_out:hide(); self.map_center:hide(); self.map_zoom_in:hide(); self.map_clear_all:hide(); self.roundtime_bar:hide(); self.right:hide(); self.attribute_strip:hide(); self:layoutCompactLists(layout,top)
+    self.left_bg:hide(); self.identity:hide(); self.details:hide(); self.left:hide(); self.equipment:hide(); self.mapper_frame:hide(); self.mapper:hide(); self.map_zoom_out:hide(); self.map_center:hide(); self.map_zoom_in:hide(); self.map_large:hide(); self.map_clear_all:hide(); self.roundtime_bar:hide(); self.right:hide(); self.attribute_strip:hide(); self:layoutCompactLists(layout,top)
+    if self.map_change then self.map_change:hide() end
+      if self.map_large_zoom_out then self.map_large_zoom_out:hide(); self.map_large_zoom_in:hide() end
   end
   do
     local vitals=self.last_state and self.last_state.vitals or {}; local bars={self.hp,self.fatigue}
@@ -1510,15 +1563,56 @@ function View:applyLayout(layout)
     if layout.mapper_visible and mapper_h>0 then
       place(self.mapper_frame,inset,mapper_y,"100%-"..(inset*2),mapper_h)
       local toolbar=layout.lower_mapper_toolbar_height or 0; local button_h=math.max(16,toolbar-6)
-      local frame_w=math.max(1,layout.left-inset*2); local clear_w=math.max(54,math.min(110,frame_w-60))
-      local zoom_w=math.max(12,math.min(24,math.floor((frame_w-clear_w-8)/3)))
+      local frame_w=math.max(1,layout.left-inset*2)
+      local large_w=self.settings.developer_build and (frame_w>=180 and 65 or 19) or 0
+      local change_w=0
+      if self.map_change then
+        large_w=frame_w>=252 and 69 or 21
+        change_w=frame_w>=252 and 79 or 28
+      end
+      local stockZoomW=self.map_large_zoom_out and (frame_w>=180 and 18 or 13) or 0
+      local large_group_w=large_w+stockZoomW*2+change_w
+      local clear_w=math.max(48,math.min(110,frame_w-large_group_w-48))
+      self.map_settings_compact_caption=false
+      if stockZoomW>0 or self.map_change then
+        local available=frame_w-large_group_w-52
+        self.map_settings_compact_caption=available<94
+        clear_w=self.map_settings_compact_caption and 22 or math.min(110,available)
+      end
+      local zoom_w=math.max(10,math.min(24,math.floor((frame_w-clear_w-large_group_w-10)/3)))
       place(self.map_zoom_out,4,3,zoom_w,button_h); place(self.map_center,4+zoom_w,3,zoom_w,button_h); place(self.map_zoom_in,4+zoom_w*2,3,zoom_w,button_h)
       place(self.map_clear_all,frame_w-clear_w-4,3,clear_w,button_h)
+      if large_w>0 then
+        local large_x=frame_w-clear_w-large_group_w-6
+        if self.map_change then
+          place(self.map_change,large_x,3,change_w-2,button_h)
+          self.map_change:echo(View.withFont("<center><b>"..(change_w>30 and "CHANGE MAP" or "⇄").."</b></center>",10))
+          self.map_change:raise()
+          large_x=large_x+change_w
+        end
+        place(self.map_large,large_x,3,large_w,button_h)
+        if stockZoomW>0 then
+          place(self.map_large_zoom_out,large_x+large_w,3,stockZoomW,button_h)
+          place(self.map_large_zoom_in,large_x+large_w+stockZoomW,3,stockZoomW,button_h)
+          self.map_large_zoom_out:raise(); self.map_large_zoom_in:raise()
+        end
+        local large_text=large_w>24 and "LARGE MAP" or "↗"
+        self.map_large:echo(View.withFont("<center><b>"..large_text.."</b></center>",math.min(10,layout.lower_utility_font or 10)))
+        self.map_large:raise()
+      else self.map_large:hide() end
       self.map_zoom_out:echo(View.withFont("<center><b>−</b></center>",layout.lower_utility_font)); self.map_center:echo(View.withFont("<center><b>◎</b></center>",layout.lower_utility_font)); self.map_zoom_in:echo(View.withFont("<center><b>+</b></center>",layout.lower_utility_font))
       self:setMapClearPending(self.map_clear_pending)
       place(self.mapper,4,toolbar,"100%-8","100%-"..toolbar); self.mapper:raise()
+      -- Keep Mudlet's native area selector below the embedded drawing.
+      local chart_h=math.floor(mapper_h-toolbar-61)
+      if (self.settings.developer_build or self.settings.world_map) and chart_h>=56 and frame_w>=100 then
+        self.world_size={width=math.floor(frame_w-8),height=chart_h,top=toolbar}
+        if self.world_image and not self.world_image.hidden then self.world_image:raise(); self.world_caption:raise() end
+      end
       self.map_zoom_out:raise(); self.map_center:raise(); self.map_zoom_in:raise(); self.map_clear_all:raise()
-    else self.mapper_frame:hide(); self.mapper:hide(); self.map_zoom_out:hide(); self.map_center:hide(); self.map_zoom_in:hide(); self.map_clear_all:hide() end
+    else self.mapper_frame:hide(); self.mapper:hide(); self.map_zoom_out:hide(); self.map_center:hide(); self.map_zoom_in:hide(); self.map_large:hide(); self.map_clear_all:hide()
+      if self.map_large_zoom_out then self.map_large_zoom_out:hide(); self.map_large_zoom_in:hide() end
+    end
     place(self.compass_area,inset,compass_y,"100%-"..(inset*2),compass_h); self.compass_area:raise()
     local cell_width=33.333; for _,entry in ipairs(self.direction_buttons) do local d=entry.direction; place(entry.label,(d.col-1)*cell_width.."%",(d.row-1)*layout.lower_compass_cell,cell_width.."%",layout.lower_compass_cell) end
     place(self.compass_center,cell_width.."%",layout.lower_compass_cell,cell_width.."%",layout.lower_compass_cell)
@@ -2950,7 +3044,8 @@ function View:layoutMapSettings(layout)
   place(self.map_settings_area_name,0,namesY,cw,30); place(self.map_settings_rename_area,columns==2 and cw+gap or 0,namesY+((columns==1) and 34 or 0),cw,30)
   place(self.map_settings_subarea_name,0,namesY+((columns==1) and 70 or 36),cw,30); place(self.map_settings_rename_subarea,columns==2 and cw+gap or 0,namesY+((columns==1) and 104 or 36),cw,30)
   self.map_settings_area_name:setStyleSheet(inputStyle); self.map_settings_subarea_name:setStyleSheet(inputStyle)
-  local libraryY=namesY+((columns==1) and 142 or 74); place(self.map_settings_library,0,libraryY,pw-28,38); local dangerY=libraryY+44; place(self.map_settings_clear_current,0,dangerY,cw,38); place(self.map_settings_clear_all,columns==2 and cw+gap or 0,dangerY+((columns==1) and 44 or 0),cw,38); self.map_settings_content.content_height=dangerY+((columns==1) and 90 or 46)
+  local libraryY=namesY+((columns==1) and 142 or 74); place(self.map_settings_library,0,libraryY,self.map_settings_change and (pw-38)/2 or pw-28,38)
+  if self.map_settings_change then place(self.map_settings_change,(pw-38)/2+10,libraryY,(pw-38)/2,38) end; local dangerY=libraryY+44; place(self.map_settings_clear_current,0,dangerY,cw,38); place(self.map_settings_clear_all,columns==2 and cw+gap or 0,dangerY+((columns==1) and 44 or 0),cw,38); self.map_settings_content.content_height=dangerY+((columns==1) and 90 or 46)
   place(self.map_settings_status,14,ph-footer+5,pw-300,28); local bw=120; place(self.map_settings_cancel,pw-14-bw*2-10,ph-42,bw,32); place(self.map_settings_save,pw-14-bw,ph-42,bw,32); self.map_settings_cancel:echo(View.withFont("<center><b>CANCEL</b></center>",font)); self.map_settings_save:echo(View.withFont("<center><b>SAVE</b></center>",font)); self:renderMapSettings(false); View.raiseCards(widgets); return true
 end
 function View:layoutHelp(layout)
@@ -3021,7 +3116,9 @@ function View:setBaseUIStatusCallback(callback) self.base_ui_status_callback=typ
 function View:setAutoUpdateEnabled(enabled)
   self.auto_update_enabled=enabled==true
   local button=self.option_action_buttons and self.option_action_buttons.auto_update
-  if button then button.option_text="AUTOMATIC UPDATES: "..(self.auto_update_enabled and "ON" or "OFF") end
+  if button then
+    button.option_text=self.settings.developer_build and "DEVELOPER BUILD: LOCAL UPDATES" or "AUTOMATIC UPDATES: "..(self.auto_update_enabled and "ON" or "OFF")
+  end
   if self.color_menu_visible then self:renderColorOptions() end
   return self.auto_update_enabled
 end
@@ -3387,7 +3484,8 @@ function View:setMapClearAllCallback(callback) self.map_clear_all_callback=type(
 function View:setMapClearPending(pending)
   self.map_clear_pending=pending==true
   local font=self.layout and self.layout.lower_utility_font or 12
-  self.map_clear_all:echo(View.withFont("<center><b>MAP SETTINGS</b></center>",font))
+  local caption=self.map_settings_compact_caption and "⚙" or "MAP SETTINGS"
+  self.map_clear_all:echo(View.withFont("<center><b>"..caption.."</b></center>",font))
   if self.map_settings_draft then self:renderMapSettings(false) end
   return true
 end
@@ -3476,7 +3574,7 @@ function View:chatDisplayMatches(entries,categories,activeFilter)
   if #self.chat_entries~=count or #self.chat_categories~=#categories or #self.chat_line_ranges~=count then return false end
   if self.chat_active_filter~=Channels.category(activeFilter or "ALL") then return false end
   for index,value in ipairs(categories) do if value~=self.chat_categories[index] then return false end end
-  local last=chatLastLine(self.chat_output); if last==nil then return false end
+  local last=lastChatLine(self.chat_output); if last==nil then return false end
   local previous=0
   for index,entry in ipairs(self.chat_entries) do
     if not chatEntryEqual(entry,entries[first+index-1]) then return false end
@@ -3506,18 +3604,18 @@ function View:renderChat(entries,categories,activeFilter,savedScroll)
   local chatSettings=self.settings.chat or {}
   self.chat_line_ranges={}; self.chat_display_complete=true
   for index,entry in ipairs(self.chat_entries) do
-    local before=chatLastLine(self.chat_output)
+    local before=lastChatLine(self.chat_output)
     local prefix,message,style=View.chatLine(entry,self.settings.theme,chatSettings.timestamps,self.color_styles_config or {},self.color_options)
     self.chat_output:hecho(prefix)
     applyChatStyle(self.chat_output,style)
     self.chat_output:echo(message)
     if style and type(self.chat_output.resetFormat)=="function" then pcall(self.chat_output.resetFormat,self.chat_output) end
-    local after=chatLastLine(self.chat_output)
+    local after=lastChatLine(self.chat_output)
     if before==nil or after==nil or after<=before then self.chat_display_complete=false end
     before=before or 0; after=after or before
     self.chat_line_ranges[index]={entry=entry,first=before+1,last=math.max(before+1,after)}
   end
-  self.chat_last_line=chatLastLine(self.chat_output)
+  self.chat_last_line=lastChatLine(self.chat_output)
   if self.chat_last_line==nil then self.chat_display_complete=false end
   restoreChatScroll(self.chat_output,state,self.chat_line_ranges)
   if not self:isChatVisible() then self:applyChatVisibility() end
@@ -3600,7 +3698,7 @@ local reusableWidgetNames={
   "chat_sound_caption","chat_sound_explanation","chat_sound_volume","chat_sound_volume_down","chat_sound_volume_up","chat_sound_status",
   "keybindings_overlay","keybindings_panel","keybindings_bg","keybindings_title","keybindings_content","keybindings_text","keybindings_enable","keybindings_defaults","keybindings_status","keybindings_save","keybindings_cancel",
   "left_bg","identity","details","left","equipment","inventory","inventory_title","inventory_output","inventory_content","inventory_footer","inventory_scroll_footer","runes","runes_title","runes_output","runes_content","skills","skills_title","skills_output","skills_content","list_measure",
-  "right","right_bg","right_title","vitals_right","hp","fatigue","carry","psi","web","room","mapper_frame","mapper","map_zoom_out","map_center","map_zoom_in","map_clear_all","compass_area","compass_center","utility_area","roundtime_bar","bottom","compact",
+  "right","right_bg","right_title","vitals_right","hp","fatigue","carry","psi","web","room","mapper_frame","mapper","map_zoom_out","map_center","map_zoom_in","map_large","map_clear_all","compass_area","compass_center","utility_area","roundtime_bar","bottom","compact",
   "help_overlay","help_panel","help_bg","help_title","help_close","help_copy","help_output","help_content",
   "roller_overlay","roller_panel","roller_bg","roller_content","roller_title","roller_status","roller_save","roller_cancel","roller_arrange_caption","roller_session_best","roller_minimums_only",
   "latent_alert_overlay","latent_alert_panel","latent_alert_bg","latent_alert_title","latent_alert_text","latent_alert_close",
@@ -3639,6 +3737,15 @@ function View.validateReusable(candidate,settings)
     elseif plainReusableWidgets[name] then valid=reusableWidget(candidate[name])
     else valid=reusableLabel(candidate[name]) end
     if not valid then return nil,"preserved HUD view is missing "..name end
+  end
+  if settings.developer_build and type(setMapFloorControlsVisible)~="function" then
+    for _,name in ipairs({"map_large_zoom_out","map_large_zoom_in"}) do
+      local button=candidate[name]
+      local children=candidate.mapper_frame.windowList
+      if not reusableLabel(button) or button.container~=candidate.mapper_frame or not children or children[button.name]~=button then
+        return nil,"preserved HUD view is missing "..name
+      end
+    end
   end
   if candidate.chat_resize_handle.container~=candidate.chat_container or type(candidate.chat_resize_handle.setClickCallback)~="function" then return nil,"preserved HUD chat_resize_handle is incomplete" end
   local releaseMode=candidate.chat_resize_release_mode
@@ -3792,6 +3899,10 @@ function View:delete()
   -- Native deletion may deliver callbacks before it returns. Retire this view
   -- first so retained closures cannot save preferences or repaint old labels.
   self.disposed=true; self.chat_settings_visible=false; self.chat_resize_drag=nil; self.chat_size_binding=nil
+  if self.floor_controls_styled then
+    pcall(setProfileStyleSheet,"")
+    self.floor_controls_styled=nil
+  end
   pcall(self.stopRollerAlertPreview,self)
   pcall(self.hideRollerResultAlert,self)
   self.roller_settings_visible=false; self.roller_draft=nil; self.roller_alert_status=nil

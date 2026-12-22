@@ -1,6 +1,6 @@
 # DGHUD Color Highlighting Guide
 
-Applies to DGHUD **v0.3.111**.
+Applies to DGHUD **v0.4.0**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 

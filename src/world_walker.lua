@@ -1,0 +1,336 @@
+local ChartMapper = require("world_mapper")
+local Walker = {}
+Walker.__index = Walker
+
+local DEFAULT_TIMEOUT = 12
+local SETTLE_SECONDS = 0.20
+local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
+
+-- Main supplies a native route as {rooms = {origin, ..., destination},
+-- commands = {...}} and verifies that the origin is the current GMCP room.
+-- Read-only state for Main: route, index (current origin's position), origin,
+-- destination, expected (only while a send is outstanding), waiting_roundtime.
+-- On a blocked or timed-out step, last_interruption holds {destination, reason,
+-- from, command} until the next accepted walk, explicit stop or manual move.
+--
+-- Adapter methods (called with self):
+--   validateStep(from, to, command) -> true [, stored command] or nil, reason.
+--     Confirm the precise, persisted and owned edge. An optional replacement
+--     is the validated spelling of the same command, e.g. "n" for "north".
+--   sendCommand(command, true) -> true or nil, reason. Mark as HUD-generated
+--     before sending. This call may deliver outgoing or GMCP events inline.
+--   schedule(seconds, callback) -> timer ID or nil, reason. One-shot and async.
+--   cancelTimer(id) and optional clearGenerated() -> success or false/nil, reason.
+--     A canceled timer's queued callback may still run.
+--
+-- Main forwards GMCP room IDs, nonnegative roundtime remaining (including an
+-- explicit zero), wrong-direction events, and outgoing movement with its
+-- generated flag. onLine accepts raw game output for movement errors. For an
+-- explicit movement-limit rejection, its second argument must be true only
+-- when Main has retired the outstanding mapper intent for that same rejection.
+-- onStatus(kind, message, isError) reports walking, paused, arrived, stopped,
+-- or error (a start request was rejected).
+-- start accepts a replacement only between sends. After each intermediate
+-- arrival, or after roundtime clears, the next send waits for the settle timer.
+
+local function roomID(value)
+  local id = tonumber(value)
+  if id and id > 0 and id % 1 == 0 then return id end
+end
+
+local function timeoutSeconds(value)
+  local seconds = tonumber(value)
+  if seconds and seconds > 0 and seconds < math.huge then return seconds end
+  return DEFAULT_TIMEOUT
+end
+
+local function singleCommand(command)
+  return ChartMapper.isMovementCommand(command)
+end
+
+Walker.validCommand=singleCommand
+
+local function arraySize(array)
+  if type(array) ~= "table" then return nil end
+  local count, last = 0, 0
+  for key in next, array do
+    if type(key) ~= "number" or not roomID(key) then return nil end
+    count = count + 1
+    last = math.max(last, key)
+  end
+  if count == last then return count end
+end
+
+local function copyRoute(route, destination)
+  if type(route) ~= "table" then return nil, "invalid route" end
+  local rooms, commands = rawget(route, "rooms"), rawget(route, "commands")
+  local roomCount, commandCount = arraySize(rooms), arraySize(commands)
+  if not roomCount or not commandCount then return nil, "invalid route arrays" end
+  if roomCount ~= commandCount + 1 then return nil, "route rooms and commands do not match" end
+  if commandCount == 0 then return nil, "route has no movement commands" end
+
+  local copy = {rooms = {}, commands = {}}
+  for index = 1, roomCount do
+    local value = rooms[index]
+    local id = roomID(value)
+    if not id then return nil, "invalid route room " .. tostring(value) end
+    if id == copy.rooms[index - 1] then return nil, "route step returns to its origin " .. id end
+    copy.rooms[index] = id
+  end
+  if destination ~= nil and roomID(destination) ~= copy.rooms[roomCount] then
+    return nil, "route destination does not match " .. tostring(destination)
+  end
+  for index = 1, commandCount do
+    local command = commands[index]
+    if not singleCommand(command) then return nil, "invalid route command at step " .. index end
+    copy.commands[index] = command
+  end
+  return copy
+end
+
+local function callAdapter(self, method, ...)
+  if type(self.adapter[method]) ~= "function" then return nil, method .. " is unavailable" end
+  local called, value, err = pcall(self.adapter[method], self.adapter, ...)
+  if not called then return nil, tostring(value) end
+  return value, err
+end
+
+local function validateStep(self, route, index)
+  local from, to, command = route.rooms[index], route.rooms[index + 1], route.commands[index]
+  local confirmed, validated = callAdapter(self, "validateStep", from, to, command)
+  if confirmed ~= true then return nil, validated or ("exit is not confirmed from " .. from .. " to " .. to) end
+  if validated == nil then validated = command end
+  if not singleCommand(validated) then return nil, "invalid stored route command at step " .. index end
+  return validated
+end
+
+function Walker.new(adapter, onStatus, timeout)
+  return setmetatable({
+    adapter = adapter,
+    onStatus = onStatus or function() end,
+    timeout_seconds = timeoutSeconds(timeout),
+    roundtime = 0,
+  }, Walker)
+end
+
+function Walker:active()
+  return self.route ~= nil
+end
+
+local function status(self, kind, message, isError)
+  pcall(self.onStatus, kind, message, isError == true)
+end
+
+local function clearTimer(self)
+  local ticket = self.timer
+  self.timer, self.timeout = nil, nil
+  if not ticket or not ticket.id then return true end
+  local canceled, err = callAdapter(self, "cancelTimer", ticket.id)
+  if canceled == false or err then return nil, err or "movement timer cancellation failed" end
+  return true
+end
+
+local function clearGenerated(self)
+  if not self.adapter.clearGenerated then return true end
+  local cleared, err = callAdapter(self, "clearGenerated")
+  if cleared == false or err then return nil, err or "generated movement marker could not be cleared" end
+  return true
+end
+
+local function finish(self, kind, message, isError)
+  self.route, self.origin, self.expected, self.index, self.destination, self.waiting_roundtime = nil, nil, nil, nil, nil, nil
+  self.retried_step, self.backing_off, self.sent_command = nil, nil, nil
+  local _, timerError = clearTimer(self)
+  local _, generatedError = clearGenerated(self)
+  local err = timerError or generatedError
+  if err then
+    status(self, "stopped", message .. " (" .. tostring(err) .. ")", true)
+    return nil, err
+  end
+  status(self, kind, message, isError)
+  return true
+end
+
+function Walker:stop(reason, isError)
+  self.last_interruption = nil
+  if not self.route then return true end
+  return finish(self, "stopped", "Walk stopped: " .. tostring(reason or "stopped"), isError)
+end
+
+local function abort(self, reason)
+  self:stop(reason, true)
+  return nil, reason
+end
+
+local function interrupt(self, reason)
+  -- Snapshot the validated spelling before cleanup and the status callback.
+  self.last_interruption = {
+    destination = self.destination, reason = reason, from = self.origin, command = self.sent_command,
+  }
+  finish(self, "stopped", "Walk stopped: " .. reason .. " (destination " .. self.destination .. ")", true)
+  return nil, reason
+end
+
+local function armTimer(self, delay, callback)
+  -- A ticket belongs to one scheduling operation, even if timer IDs get reused
+  -- or cancellation fails. Drop ownership before canceling or firing it.
+  local ticket, inline = {}, false
+  self.timer = ticket
+  local id, err = callAdapter(self, "schedule", delay, function()
+    if self.timer ~= ticket then return end
+    if not ticket.id then
+      inline = true
+      return
+    end
+    self.timer, self.timeout = nil, nil
+    return callback()
+  end)
+  ticket.id = id
+  if not id or err then return nil, err or "movement timer could not be created" end
+  if inline then return nil, "movement timer fired during scheduling" end
+  return id
+end
+
+local function pause(self)
+  if self.waiting_roundtime then return true end
+  local ok, err = clearTimer(self)
+  if not ok then return abort(self, err) end
+  self.waiting_roundtime = true
+  status(self, "paused", "Walk paused for roundtime " .. tostring(self.roundtime))
+  return true
+end
+
+local function sendNext(self)
+  if self.roundtime > 0 then return pause(self) end
+  local route = self.route
+  local timeout, timerError = armTimer(self, timeoutSeconds(self.timeout_seconds), function()
+    return interrupt(self, "movement timed out")
+  end)
+  if not timeout then return abort(self, timerError) end
+  self.timeout = timeout
+
+  local command, validationError = validateStep(self, route, self.index)
+  if not command then return abort(self, validationError) end
+  self.expected, self.sent_command = route.rooms[self.index + 1], command
+  local sent, sendError = callAdapter(self, "sendCommand", command, true)
+  if sent ~= true or sendError then
+    local err = sendError or "movement command failed"
+    if self.route == route then return abort(self, err) end
+    return nil, err
+  end
+  return true
+end
+
+local function settle(self)
+  if self.roundtime > 0 then return pause(self) end
+  self.waiting_roundtime = nil
+  local timer, err = armTimer(self, SETTLE_SECONDS, function() return sendNext(self) end)
+  if not timer then return abort(self, err) end
+  return true
+end
+
+local function backOff(self)
+  self.expected = nil
+  self.retried_step, self.backing_off = true, true
+  local canceled, timerError = clearTimer(self)
+  if not canceled then return abort(self, timerError) end
+  local cleared, generatedError = clearGenerated(self)
+  if not cleared then return abort(self, generatedError) end
+
+  local timer, err = armTimer(self, MOVEMENT_LIMIT_BACKOFF_SECONDS, function()
+    self.backing_off = nil
+    return sendNext(self)
+  end)
+  if not timer then return abort(self, err) end
+  status(self, "paused", "Walk paused after movement limit")
+  return true
+end
+
+local function reject(self, reason)
+  status(self, "error", reason, true)
+  return nil, reason
+end
+
+function Walker:start(route, destination)
+  if self.closed then return reject(self, "walker is shut down") end
+  if self.expected then return reject(self, "a movement command is still awaiting its room update") end
+
+  local copy, err = copyRoute(route, destination)
+  if not copy then return reject(self, err) end
+  for index = 1, #copy.commands do
+    local confirmed, validationError = validateStep(self, copy, index)
+    if not confirmed then return reject(self, validationError) end
+  end
+  if self.route then
+    local stopped, stopError = self:stop("replaced")
+    if not stopped then return nil, stopError end
+    if self.closed or self.route then return nil, "walker changed while replacing the route" end
+  end
+
+  self.last_interruption = nil
+  self.route, self.index = copy, 1
+  self.origin, self.destination = copy.rooms[1], copy.rooms[#copy.rooms]
+  status(self, "walking", "Walking to " .. self.destination)
+  if self.route ~= copy then return true end
+  if self.timer or self.waiting_roundtime then return true end
+  return sendNext(self)
+end
+
+function Walker:onRoom(value)
+  if not self.route then return true end
+  local actual = roomID(value)
+  if actual == self.origin then return true end
+  if not self.expected or actual ~= self.expected then return abort(self, "unexpected room " .. tostring(value)) end
+
+  if actual == self.destination and self.index == #self.route.commands then
+    return finish(self, "arrived", "Arrived at " .. actual)
+  end
+  self.origin, self.expected, self.index = actual, nil, self.index + 1
+  self.retried_step, self.sent_command = nil, nil
+  local canceled, timerError = clearTimer(self)
+  if not canceled then return abort(self, timerError) end
+  local cleared, generatedError = clearGenerated(self)
+  if not cleared then return abort(self, generatedError) end
+  return settle(self)
+end
+
+function Walker:onRoundtime(value)
+  local remaining = tonumber(value)
+  if not remaining or not (remaining >= 0 and remaining < math.huge) then return true end
+  self.roundtime = remaining
+  if not self.route or self.expected or self.backing_off then return true end
+  if remaining > 0 then return pause(self) end
+  if self.waiting_roundtime then return settle(self) end
+  return true
+end
+
+function Walker:onWrongDirection()
+  if self.sent_command then return interrupt(self, "wrong direction") end
+  if self.route then return abort(self, "wrong direction") end
+  return true
+end
+
+function Walker:onLine(line, rejectedMoveCleared)
+  if not self.sent_command then return true end
+  local message, kind = ChartMapper.movementFailure(line)
+  if kind == "blocked" then return interrupt(self, message) end
+  -- A distinct block cancels even a deferred retry. Duplicate limit lines
+  -- during the delay cannot authorize a send or consume another retry.
+  if kind == "movement_limit" and self.expected then
+    if rejectedMoveCleared == true and not self.retried_step then return backOff(self) end
+    return interrupt(self, message)
+  end
+  return true
+end
+
+function Walker:onManualMovement(_, generated)
+  if generated ~= true then return self:stop("manual movement") end
+  return true
+end
+
+function Walker:shutdown()
+  self.closed = true
+  return self:stop("shutdown")
+end
+
+return Walker

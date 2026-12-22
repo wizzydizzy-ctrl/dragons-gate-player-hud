@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.3.111**. Older screenshots and messages may use different labels.
+Applies to DGHUD **v0.4.0**. Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.3.111
+## What's new in v0.4.0
+
+The **Dragons Gate World Map** comes with the HUD. New profiles with an empty map start with it. Existing profiles keep their selected map. Open **Options → Change Map** to preview the included map, use an editable copy, or switch back under **My Maps**.
+
+The embedded map and **Large Map** share their room symbols, labels and route previews. Search for a shop or bank, check whether a return route is mapped and stop a walk if an entrance is blocked. Routes have been checked offline. Conditions in the game can change.
+
+[World Map and walking guide](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map)
+
+## Previous changes in v0.3.111
 
 - Input alignment pauses safely on Mudlet 5.1.0, preventing DGHUD from applying the margin involved in the oversized-input bug. Existing original input settings are restored without clearing a saved ON choice; Options shows **ON (PAUSED)** with an explanation. An unknown Mudlet version also pauses alignment.
 - The Autoroller settings now include **MINIMUMS ONLY (DRAFT)**. It requires your characteristic minimums, removes the unconditional score override and optional pool-count requirements, and selects **MY MINIMUMS + AUTO** for arranged pools. Click **SAVE** to apply; Cancel leaves saved settings unchanged.

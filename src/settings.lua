@@ -80,7 +80,11 @@ function Settings.resolve(defaults,input)
   end
   -- Release identity and compatibility values belong to the installed package,
   -- never to a persisted user override from an older release.
-  for _,key in ipairs({"view_schema","view_contract","edition","package_name","version","github"}) do resolved[key]=copy(defaults and defaults[key]) end
+  for _,key in ipairs({"view_schema","view_contract","edition","package_name","version","github","developer_build","world_map"}) do resolved[key]=copy(defaults and defaults[key]) end
+  if resolved.developer_build then
+    resolved.update=type(resolved.update)=="table" and resolved.update or {}
+    resolved.update.auto_apply=false
+  end
   resolved.view_settings_contract=Settings.viewSettingsContract(resolved)
   return resolved,migrated,changed
 end

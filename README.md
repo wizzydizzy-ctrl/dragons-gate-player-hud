@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.3.111**.
+Documentation covers **DGHUD v0.4.0**.
 
 ## Quick start
 
@@ -43,7 +43,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.3.111
+## Latest changes — v0.4.0
+
+The **Dragons Gate World Map** comes with the HUD. New profiles with an empty map start with it. Existing profiles keep their selected map. Open **Options → Change Map** to preview the included map, use an editable copy, or switch back under **My Maps**.
+
+The embedded map and **Large Map** share their room symbols, labels and route previews. Search for a shop or bank, check whether a return route is mapped and stop a walk if an entrance is blocked. Routes have been checked offline. Conditions in the game can change.
+
+[Choosing a map and walking to a destination](docs/AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map)
+
+## Previous changes — v0.3.111
 
 - Input alignment is safely paused on Mudlet 5.1.0, where horizontal input margins can make the command line grow while typing. The prior native input layout is restored, and a saved ON preference stays saved as **ON (PAUSED)**.
 - If Mudlet's version cannot be checked, alignment also pauses instead of applying an unverified margin. The rest of the HUD remains available; updates do not reset your preference.
@@ -422,7 +430,7 @@ Walking sends exactly one command at a time and waits for the expected GMCP room
 
 The HUD's optional **OPTIONS → Keybindings** panel can create temporary, HUD-owned number-pad controls. It starts off, never replaces personal Mudlet keys, and removes only the temporary keys it created. On macOS, use the numeric keypad normally; on Windows, keep Num Lock on.
 
-The mapper toolbar owns four controls: `−` zooms out, the center control recenters on the current canonical room, `+` zooms in, and `MAP SETTINGS` opens the mapper controls. Guarded current-map and clear-all actions live inside that settings box. Zoom uses Mudlet's native area-specific value, so each normal area and special sub-map retains its own level across room changes, HUD reloads, updates, and profile restarts. Configured steps and bounds are enforced independently for the current saved area.
+Use **−**, **Center** and **+** to adjust the embedded map. **Change Map** (⇄) switches collections. **Large Map** (↗) opens a searchable view. **Map Settings** includes naming, mapping and cleanup controls.
 
 The HUD tags only its own rooms and areas with `dghud.owner=DragonsGateHUD`. It refuses to rewrite an existing unowned room or area and never deletes personal map data. Successfully owned map data is eligible for deletion only through the explicit, confirmed cleanup controls described below; failed creations may also be rolled back transactionally. Discovered canonical rooms, partitions, observed exits, coordinates, and native per-area zoom otherwise remain when the HUD reloads, updates, or is uninstalled. `dghud mapstatus` reports only whether mapping is enabled, the current room, the number of rooms managed during the HUD session, an active walking destination, the latest mapper status, and the latest actual mapper error. Routine stops such as `walkstop`, manual movement, route replacement, and shutdown update the status but do not overwrite the last error. It does not dump room names, routes, personal map records, or unrelated data.
 

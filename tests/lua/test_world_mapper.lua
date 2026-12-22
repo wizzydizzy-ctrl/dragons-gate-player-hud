@@ -1,0 +1,410 @@
+local ChartMapper = require("world_mapper")
+local Model = require("mapper_model")
+
+local function info(id, exits, area, name)
+  return {num=id, name=name or "Synthetic room " .. id, area=area or "test", exits=exits or {}}
+end
+
+local function fixture(submaps, options)
+  local map = {rooms={}, links={}, specials={}, statuses={}, now=100}
+  function map:roomRecord(id)
+    return self.rooms[id] or {exists=false, placement_needed=true}
+  end
+  function map:effectivePartition(id)
+    return assert(self.rooms[id].native_partition)
+  end
+  function map:roomsAt(partition, x, y, z, source)
+    if self.occupancy_error then return nil, self.occupancy_error end
+    local ids = {}
+    local nativePartition = source and self:effectivePartition(source) or partition
+    for id, room in pairs(self.rooms) do
+      local p = room.coordinates
+      if room.native_partition == nativePartition and p.x == x and p.y == y and p.z == z then
+        ids[#ids + 1] = id
+      end
+    end
+    return ids
+  end
+  function map:ensureRoom(room, coordinates, partition, source)
+    local record = self.rooms[room.id]
+    if record then
+      assert(record.owned, "tried to modify a personal room")
+      if not record.placement_needed then
+        eq(coordinates, record.coordinates)
+        eq(partition, record.partition)
+        eq(source, nil)
+        record.name = room.name
+        return true
+      end
+    end
+    self.rooms[room.id] = {
+      exists=true, owned=true, coordinates=coordinates, partition=partition,
+      native_partition=source and self:effectivePartition(source) or partition,
+      game_area=room.area_key, name=room.name, stubs={}, source=source,
+    }
+    return true
+  end
+  function map:ensureStub(id, direction)
+    assert(self.rooms[id].owned)
+    self.rooms[id].stubs[direction] = true
+    return true
+  end
+  function map:connect(from, to, direction, reverse)
+    assert(self.rooms[from].owned and self.rooms[to].owned)
+    eq(reverse, false)
+    if self.connect_error then return nil, self.connect_error end
+    self.links[#self.links + 1] = {from=from, to=to, command=direction}
+    return true
+  end
+  function map:connectSpecial(from, to, command)
+    assert(self.rooms[from].owned and self.rooms[to].owned)
+    self.specials[#self.specials + 1] = {from=from, to=to, command=command}
+    return true
+  end
+  function map:setCurrent(id)
+    assert(self.rooms[id].owned)
+    self.current = id
+    return true
+  end
+  options = options or {}
+  options.clock = function() return map.now end
+  local controller = ChartMapper.new(Model, map, function(kind) map.statuses[#map.statuses + 1] = kind end, submaps, options)
+  return controller, map
+end
+
+local function edge(record, from, to, command)
+  eq(record.from, from)
+  eq(record.to, to)
+  eq(record.command, command)
+end
+
+test("WHO ALL only preserves movement for an exact roster lookup", function()
+  for _, command in ipairs({"who all;west", "who all\nn", "who all west", "west"}) do
+    eq(ChartMapper.isReadOnlyCommand(command), false)
+  end
+end)
+
+test("Chart exploration aligns new rooms to the imported grid and keeps floor spacing", function()
+  local chart, map = fixture()
+  assert(chart:onRoom(info(10)))
+  map.rooms[10].native_partition = "dghud:test"
+  map.rooms[10].coordinates = {x=3, y=-6, z=2}
+  assert(chart:onOutgoing("ne"))
+  assert(chart:onRoom(info(11)))
+  local p = map.rooms[11].coordinates
+  eq(p.x, 6)
+  eq(p.y, -3)
+  eq(p.z, 2)
+  assert(chart:onOutgoing("up"))
+  assert(chart:onRoom(info(12)))
+  p = map.rooms[12].coordinates
+  eq(p.x, 6)
+  eq(p.y, -3)
+  eq(p.z, 3)
+end)
+
+test("Chart learns observed directional arrivals in order across duplicate GMCP updates", function()
+  local chart, map = fixture()
+  assert(chart:onRoom(info(10, {"north", "east"})))
+  eq(chart:onOutgoing("  SWIM  North  "), "n")
+  eq(chart:onOutgoing("e"), "e")
+  eq(chart:onOutgoing("info magic"), nil)
+  assert(chart:onRoom(info(10, {"north"}, nil, "Refreshed")))
+  eq(map.rooms[10].name, "Refreshed")
+  eq(chart.pending.from, 10)
+  eq(#map.links, 0)
+  assert(chart:onRoom(info(11, {"south", "east"})))
+  assert(chart:onRoom(info(11, {"south", "east"})))
+  eq(chart.pending.from, 11)
+  eq(chart.pending.direction, "e")
+  eq(#map.links, 1)
+  eq(map.rooms[11].stubs.s, true)
+  edge(map.links[1], 10, 11, "n")
+  assert(chart:onRoom(info(12, {"west"})))
+  edge(map.links[2], 11, 12, "e")
+  eq(chart.pending, nil)
+  eq(chart:currentRoom(), 12)
+  eq(map.current, 12)
+  assert(chart:onOutgoing("west"))
+  assert(chart:onRoom(info(11)))
+  edge(map.links[3], 12, 11, "w")
+end)
+
+test("Chart learns exact normalized special commands and honors each submap category", function()
+  for _, sample in ipairs({
+    {"  GO   2 Door  ", "go 2 door", "door"}, {"go gate", "go gate", "gate"},
+    {"enter portal", "enter portal", "portal"}, {"go arch", "go arch", "arch"},
+    {"go path", "go path", "path"}, {"go tav", "go tav", "other"},
+  }) do
+    local chart, map = fixture({[sample[3]]=true})
+    assert(chart:onRoom(info(10)))
+    assert(chart:onOutgoing(sample[1]))
+    eq(chart.pending.category, sample[3])
+    assert(chart:onRoom(info(10)))
+    eq(#map.specials, 0)
+    assert(chart:onRoom(info(11, {"north"})))
+    edge(map.specials[1], 10, 11, sample[2])
+    eq(map.rooms[11].partition, "special:11")
+    eq(map.rooms[11].coordinates.y, 0)
+    assert(chart:onOutgoing("north"))
+    assert(chart:onRoom(info(12, {}, "another game area")))
+    eq(map.rooms[12].source, 11)
+    eq(map.rooms[12].native_partition, "special:11")
+    eq(map.rooms[12].coordinates.y, 1)
+    chart.transition_submaps.other = true
+    assert(chart:onOutgoing("leave"))
+    assert(chart:onRoom(info(10)))
+    eq(map.rooms[10].partition, "test")
+    edge(map.specials[2], 12, 10, "leave")
+  end
+end)
+
+test("Chart placement follows the live native area and leaves every existing room in place", function()
+  local chart, map = fixture()
+  assert(chart:onRoom(info(10)))
+  local origin = map.rooms[10]
+  origin.native_partition = "custom native area"
+  origin.coordinates = {x=10, y=12, z=2}
+  local personal = {exists=true, owned=false, native_partition=origin.native_partition, coordinates={x=10,y=13,z=2}}
+  map.rooms[90] = personal
+  assert(chart:onOutgoing("n"))
+  assert(chart:onRoom(info(11, {"north", "south"}, "different zone")))
+  eq(map.rooms[11].native_partition, origin.native_partition)
+  eq(map.rooms[11].source, 10)
+  local p = map.rooms[11].coordinates
+  assert(p.x ~= 10 or p.y ~= 13)
+  eq(p.z, 2)
+  eq(origin.coordinates.y, 12)
+  eq(personal.coordinates.y, 13)
+  assert(chart:onOutgoing("go store"))
+  assert(chart:onRoom(info(12)))
+  eq(map.rooms[12].native_partition, origin.native_partition)
+  eq(math.abs(map.rooms[12].coordinates.x - p.x), 1)
+  eq(map.rooms[12].coordinates.y, p.y)
+  assert(chart:onOutgoing("go exit"))
+  assert(chart:onRoom(info(10, {"north"})))
+  eq(map.rooms[10].coordinates.x, 10)
+  eq(map.rooms[10].partition, "test")
+  eq(map.rooms[10].native_partition, "custom native area")
+end)
+
+test("Chart rejects arbitrary commands, malformed tokens, controls, and command chains", function()
+  for _, command in ipairs({
+    "say north", "cast portal", "open door", "walkto 90", "dghud map", "go", "go2", "enter",
+    "go gate;;n", "n;s", "n\r", "go gate\nwest", "go\tdoor", "go door\0", "go door\127",
+    "go café", "go gate | n", "#go gate", "go " .. string.rep("a", 160),
+  }) do
+    local chart, map = fixture()
+    assert(chart:onRoom(info(10)))
+    assert(chart:onOutgoing("n"))
+    eq(chart:onOutgoing(command), nil)
+    eq(chart.pending, nil)
+    eq(chart:onOutgoing("s"), nil)
+    assert(chart:onRoom(info(11, {"south"}, "other area")))
+    eq(#map.specials, 0)
+    eq(#map.links, 0)
+    eq(map.rooms[11].partition, "isolated:11")
+  end
+end)
+
+test("Chart keeps original deadlines across duplicates and a mixed queue", function()
+  local chart, map = fixture(nil, {move_timeout=6, special_timeout=3})
+  assert(chart:onRoom(info(10)))
+  assert(chart:onOutgoing("n"))
+  assert(chart:onOutgoing("go tav"))
+  map.now = 103
+  assert(chart:onRoom(info(11)))
+  edge(map.links[1], 10, 11, "n")
+  eq(chart.pending, nil)
+  assert(chart:onRoom(info(12)))
+  eq(#map.specials, 0)
+
+  assert(chart:onOutgoing("go gate"))
+  map.now = 105
+  assert(chart:onRoom(info(12)))
+  chart:onOutgoing("look")
+  eq(chart.pending.deadline, 106)
+  map.now = 106
+  eq(chart:expirePending(), nil)
+  assert(chart:onRoom(info(13)))
+  eq(#map.specials, 0)
+
+  assert(chart:onOutgoing("n"))
+  assert(chart:onOutgoing("go store"))
+  assert(chart:onRoom(info(14)))
+  eq(chart.pending.from, 14)
+  eq(chart.pending.kind, "special")
+  assert(chart:onRoom(info(15)))
+  edge(map.specials[1], 14, 15, "go store")
+end)
+
+test("Chart discards the queue when a missing head leaves later sends unaligned", function()
+  local chart, map = fixture(nil, {move_timeout=6, special_timeout=3})
+  assert(chart:onRoom(info(10)))
+  assert(chart:onOutgoing("go gate"))
+  map.now = 102
+  assert(chart:onOutgoing("n"))
+  map.now = 103
+  eq(chart:currentRoom(), 10)
+  eq(chart.pending, nil)
+  eq(chart:onOutgoing("s"), nil)
+  assert(chart:onRoom(info(11)))
+  eq(#map.links, 0)
+  eq(#map.specials, 0)
+  map.now = 109
+  assert(chart:onOutgoing("e"))
+  assert(chart:onRoom(info(12)))
+  edge(map.links[1], 11, 12, "e")
+end)
+
+test("Chart stops attributing movement during an overflowing burst", function()
+  local chart, map = fixture(nil, {max_pending=2, move_timeout=2, special_timeout=2})
+  assert(chart:onRoom(info(10)))
+  assert(chart:onOutgoing("n"))
+  assert(chart:onOutgoing("e"))
+  eq(chart:onOutgoing("s"), nil)
+  eq(chart.pending, nil)
+  eq(chart:onOutgoing("w"), nil)
+  assert(chart:onRoom(info(11)))
+  assert(chart:onRoom(info(12)))
+  eq(#map.links, 0)
+  map.now = 102
+  assert(chart:onOutgoing("go exit"))
+  assert(chart:onRoom(info(13)))
+  edge(map.specials[1], 12, 13, "go exit")
+end)
+
+test("Chart drops failed, disconnected, logged out, or malformed movement sequences", function()
+  for _, invalidate in ipairs({
+    function(chart) chart:onWrongDirection() end,
+    function(chart) assert(chart:onLine("\27[31m[1] 20/20 hp, 15/15 ftg > You can't go that way.\27[0m")) end,
+    function(chart) chart:onDisconnect(); eq(chart:currentRoom(), nil) end,
+    function(chart) chart:onOutgoing("QUIT"); eq(chart:currentRoom(), nil) end,
+    function(chart) eq(chart:onRoom({num="invalid"}), nil); eq(chart:currentRoom(), nil) end,
+  }) do
+    local chart, map = fixture()
+    assert(chart:onRoom(info(10)))
+    assert(chart:onOutgoing("go tav"))
+    assert(chart:onOutgoing("n"))
+    eq(chart:onLine("Someone says, 'You can't go that way.'"), nil)
+    assert(chart.pending)
+    invalidate(chart)
+    eq(chart.pending, nil)
+    assert(chart:onRoom(info(11)))
+    assert(chart:onRoom(info(12)))
+    eq(#map.links, 0)
+    eq(#map.specials, 0)
+  end
+end)
+
+test("Chart retires blocked moves and drains younger sends without learning a false exit", function()
+  for _, line in ipairs({
+    "\27[31m[1] 20/20 HP, 15/15 FTG > The iron gate is closed.\27[0m",
+    "> That door is locked!", "There is no door here.", "You must open the gate first.",
+    "The 2nd fighting puppet blocks you from leaving!", "The way is blocked.",
+  }) do
+    local chart, map = fixture()
+    assert(chart:onRoom(info(10)))
+    assert(chart:onOutgoing("go gate"))
+    assert(chart:onOutgoing("n"))
+    eq(chart:onLine(line), true)
+    eq(chart.pending, nil)
+    eq(#chart.queue, 0)
+    eq(chart:onLine(line), nil)
+    eq(chart:onOutgoing("s"), nil)
+    assert(chart:onRoom(info(11)))
+    assert(chart:onRoom(info(12)))
+    eq(#map.specials, 0)
+    eq(#map.links, 0)
+    map.now = 112
+    assert(chart:onOutgoing("go door"))
+    assert(chart:onRoom(info(13)))
+    edge(map.specials[1], 12, 13, "go door")
+  end
+end)
+
+test("Chart ignores quoted failures and door descriptions and expires an unanswered move", function()
+  local chart, map = fixture()
+  assert(chart:onRoom(info(10)))
+  assert(chart:onOutgoing("go door"))
+  local pending = chart.pending
+  for _, line in ipairs({
+    'The guard says, "The door is locked."', "A closed iron gate is here.",
+    "The guard says the gate is locked.", "The sign reads the iron gate is closed.",
+    "The door is closed behind you.", "The chest is locked.", "The gate is open.",
+    "The sign reads: The gate is closed.", "The door is closed.\nYou head north.",
+  }) do
+    eq(chart:onLine(line), nil)
+    eq(chart.pending, pending)
+  end
+  map.now = pending.deadline
+  eq(chart:onLine("The door is closed."), nil)
+  eq(chart.pending, nil)
+  assert(chart:onRoom(info(11)))
+  eq(#map.specials, 0)
+end)
+
+test("Chart only authorizes a movement-limit retry for one live aligned send", function()
+  local limit = "You cannot move more than 5 UDs per turn!"
+  local chart, map = fixture()
+  assert(chart:onRoom(info(10)))
+  eq(chart:onLine(limit), nil)
+  assert(chart:onOutgoing("n"))
+  eq(chart:onLine("> " .. limit), "movement_limit")
+  eq(chart.pending, nil)
+  eq(chart:onLine(limit), nil)
+  assert(chart:onOutgoing("n"))
+  map.now = chart.pending.deadline
+  eq(chart:onLine(limit), nil)
+  assert(chart:onOutgoing("n"))
+  assert(chart:onOutgoing("e"))
+  eq(chart:onLine(limit), nil)
+  eq(chart.pending, nil)
+  eq(#chart.queue, 0)
+  assert(chart:onRoom(info(11)))
+  eq(#map.links, 0)
+end)
+
+test("Chart leaves a personal room untouched and refuses to link from it", function()
+  local chart, map = fixture()
+  assert(chart:onRoom(info(10)))
+  local personal = {exists=true, owned=false, name="Private", coordinates={x=7,y=8,z=9}, stubs={}}
+  map.rooms[11] = personal
+  assert(chart:onOutgoing("e"))
+  eq(chart:onRoom(info(11, {"west"})), nil)
+  eq(map.statuses[#map.statuses], "ownership_conflict")
+  eq(chart:currentRoom(), nil)
+  eq(chart.pending, nil)
+  eq(personal.name, "Private")
+  eq(personal.coordinates.x, 7)
+  eq(next(personal.stubs), nil)
+  eq(chart:onOutgoing("n"), nil)
+  assert(chart:onRoom(info(12)))
+  eq(#map.links, 0)
+end)
+
+test("Chart never reuses an arrival after adapter errors or shutdown", function()
+  local chart, map = fixture()
+  assert(chart:onRoom(info(10)))
+  assert(chart:onOutgoing("n"))
+  assert(chart:onOutgoing("e"))
+  map.connect_error = "injected connection failure"
+  local ok, err = chart:onRoom(info(11))
+  eq(ok, nil); eq(err, map.connect_error)
+  eq(chart:currentRoom(), 11)
+  eq(chart.pending, nil)
+  map.connect_error = nil
+  assert(chart:onRoom(info(11)))
+  assert(chart:onRoom(info(12)))
+  eq(#map.links, 0)
+  assert(chart:onOutgoing("n"))
+  map.occupancy_error = "injected occupancy failure"
+  ok, err = chart:onRoom(info(13))
+  eq(ok, nil); eq(err, map.occupancy_error)
+  eq(map.rooms[13], nil)
+  eq(chart.pending, nil)
+  assert(chart:shutdown())
+  eq(chart:currentRoom(), nil)
+  eq(chart:onRoom(info(14)), nil)
+  eq(map.rooms[14], nil)
+end)

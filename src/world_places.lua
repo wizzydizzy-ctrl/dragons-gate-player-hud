@@ -1,0 +1,201 @@
+-- Local chart annotations. A marker never grants permission to walk an edge.
+local Places = {name="DGHUD Room Details"}
+local priority = {"heal","bank","religion","magick","psi","martial","train","runes","shop","sign"}
+-- Keep glyphs legible with the fonts bundled by Mudlet. Store a full text
+-- description too, so a single symbol never hides a second service.
+local symbols = {
+  heal={"+","Healer"}, bank={"$","Bank"}, religion={"‡","Religion"}, magick={"*","Magick"},
+  psi={"π","Psionics"}, martial={"X","Martial arts"}, train={"T","Trainer"}, runes={"R","Runes"},
+  shop={"¤","Shop"}, store={"G","General store"}, pawnshop={"P","Pawnshop"}, tavern={"U","Tavern"},
+  gems={"◊","Gems"}, herbalist={"H","Herbalist"}, sign={"i","Sign"}, altar={"†","Altar"},
+  water={"~","Water"}, fountain={"F","Fountain"}, pond={"O","Pond or pool"}, well={"W","Well"},
+  stream={"≈","Stream"}, drink={"o","Drinking water"}, stairs={"=","Stairs"}, ladder={"#","Ladder"},
+  trapdoor={"V","Trapdoor"}, hole={"@","Hole"}, fall={"!","Drop"},
+}
+local function text(value,limit)
+  if type(value)=="string" and #value<=limit and value:find("%S") and not value:find("[%z\1-\31\127]") then
+    return value:match("^%s*(.-)%s*$")
+  end
+end
+
+local function shopType(name)
+  if name:find("pawn") then return "pawnshop" end
+  if name:find("tavern") or name:find("%f[%a]inn%f[%A]") then return "tavern" end
+  if name:find("gem ?shop") then return "gems" end
+  if name:find("%f[%a]store%f[%A]") then return "store" end
+  if name:find("herbalist") then return "herbalist" end
+  return "shop"
+end
+
+local function drinkType(value)
+  local name=value:lower()
+  if name:find("fountain") then return "fountain" end
+  if name:find("well") then return "well" end
+  if name:find("pool") or name:find("pond") then return "pond" end
+  if name:find("stream") or name:find("brook") then return "stream" end
+  return "drink"
+end
+
+local deities={"Taath","Sa","Set","Elindale","Rinanni","Odarous","Unknown"}
+local templeMarks={temple_taath="†",temple_sa="S",temple_set="§",temple_elindale="E",
+  temple_rinanni="∞",temple_odarous="Ω",temple_unknown="?"}
+local function temple(name)
+  name=name:lower()
+  if not name:find("%f[%a]temple%f[%A]") then return end
+  for _,deity in ipairs(deities) do
+    if name:find("%f[%a]"..deity:lower().."%f[%A]") then return deity end
+  end
+end
+
+local function crossing(command)
+  if command:find("portal") then return end
+  if command:find("trap ?door") then return "trapdoor" end
+  if command:find("stair") then return "stairs" end
+  if command:find("ladder") then return "ladder" end
+  if command:find("hole") then return "hole" end
+end
+
+local function place(room,source,callouts,incoming,deity,transition)
+  local flags,parts,primary={},{},nil
+  for _,key in ipairs(callouts or {}) do flags[key]=true end
+  if type(source.services)=="table" then
+    for i=1,32 do
+      local key=source.services[i]
+      if key==nil then break end
+      if type(key)=="string" then flags[key=="trainer" and "train" or key]=true end
+    end
+  end
+  if incoming then flags.shop=true end
+  local function add(key,description)
+    primary=primary or key
+    parts[#parts+1]=description or symbols[key][2]
+  end
+  for _,key in ipairs(priority) do
+    if flags[key] then
+      if key=="shop" then key=incoming or shopType(room.name:lower()) end
+      add(key)
+    end
+  end
+  if deity then add("altar","Altar of "..deity) end
+  local drink=text(source.drink,120)
+  if drink then add(drinkType(drink),drink:gsub("^%l",string.upper))
+  elseif transition then add(transition)
+  elseif flags.water or source.water==true then add("water") end
+  if not primary then return end
+  local kind=primary=="altar" and "temple_"..deity:lower() or primary
+  return {kind=kind,symbol=templeMarks[kind] or symbols[primary][1],detail=table.concat(parts," · ")}
+end
+
+function Places.collect(rooms,sources,callouts)
+  local indexed,temples,reverse,entrances,altar,queue={},{},{},{},{},{}
+  local incoming,transition,result={},{},{}
+  for _,room in ipairs(rooms) do
+    local id=room.id
+    indexed[id]=room
+    temples[id]=temple(room.name)
+    for _,tag in ipairs(callouts[id] or {}) do
+      if tag=="altar" and temples[id] then altar[id]=true; queue[#queue+1]=id; break end
+    end
+  end
+  -- Mark a temple entrance only if that wing has no reachable named altar.
+  -- Walk the reverse edges once, even for large cyclic maps.
+  for _,room in ipairs(rooms) do
+    local id=room.id
+    for _,list in ipairs({room.exits,room.special_exits}) do
+      for _,edge in ipairs(list) do
+        local to=edge.to
+        if temples[id] then
+          if not temples[to] then entrances[id]=true
+          elseif temples[to]==temples[id] then
+            reverse[to]=reverse[to] or {}
+            table.insert(reverse[to],id)
+          end
+        end
+        if edge.command then
+          local kind=shopType(edge.command)
+          if kind~="shop" and not incoming[to] then incoming[to]=kind end
+          if room.partition~=indexed[to].partition then
+            transition[id]=transition[id] or crossing(edge.command)
+          end
+        elseif edge.direction=="up" or edge.direction=="down" then
+          transition[id]="ladder"
+        end
+      end
+    end
+    -- A fall is a warning only. It never enters the walking graph.
+    local special=sources[id].special
+    if type(special)=="table" then
+      for _,edge in ipairs(special) do
+        if type(edge)=="table" and edge.cmd=="fall" and not edge.guess then
+          local to=indexed[tonumber(edge.to)]
+          if to and room.partition~=to.partition then transition[id]="fall" end
+        end
+      end
+    end
+  end
+  local reachable={}
+  for id in pairs(altar) do reachable[id]=true end
+  local index=1
+  while index<=#queue do
+    for _,from in ipairs(reverse[queue[index]] or {}) do
+      if not reachable[from] then reachable[from]=true; queue[#queue+1]=from end
+    end
+    index=index+1
+  end
+  for _,room in ipairs(rooms) do
+    local id=room.id
+    local deity=text(sources[id].altarOf,60)
+    if temples[id] then
+      deity=(altar[id] or entrances[id] and not reachable[id]) and temples[id] or nil
+    end
+    result[id]=place(room,sources[id],callouts[id],incoming[id],deity,transition[id])
+  end
+  return result
+end
+
+function Places.apply(map,places)
+  local api=map.api
+  for id,item in pairs(places or {}) do
+    if not map:isOwned(id) then return nil,"Chart marker belongs to an unrelated room." end
+    local ok,err=api.setRoomUserData(id,"dghud.chart.detail",item.detail)
+    if not ok then return nil,err end
+    if api.getRoomChar and api.setRoomChar and api.getRoomChar(id)=="" then
+      local set,why=api.setRoomChar(id,item.symbol)
+      if not set then return nil,why end
+      if api.setRoomCharColor then
+        local color=item.kind=="bank" and {255,221,84} or item.kind=="heal" and {127,255,179}
+          or item.kind=="shop" and {255,240,184} or {181,235,255}
+        api.setRoomCharColor(id,color[1],color[2],color[3])
+      end
+    end
+  end
+  return true
+end
+
+-- The native 2D renderer supplies its own selection in each view. Read only
+-- the named room, with no polling, mouse overlay, or commands sent to the game.
+function Places.describe(map,id,count)
+  if count~=1 or not id or not map:isOwned(id) then return "" end
+  local read=map.api.getRoomUserData
+  local name=text(read(id,"dghud.room_name"),512) or "Room"
+  local detail=text(read(id,"dghud.chart.detail"),512)
+  return name:gsub("%.$","").." ("..id..")"..(detail and "\n"..detail or ""),true,false,255,226,159
+end
+
+function Places.install(map)
+  local api=map.api
+  if not (api.registerMapInfo and api.enableMapInfo and api.killMapInfo and api.getMapInfo) then return end
+  local existing=api.getMapInfo()
+  if not existing or existing[Places.name]~=nil then return end
+  if not api.registerMapInfo(Places.name,function(...) return Places.describe(map,...) end) then return end
+  if not api.enableMapInfo(Places.name) then api.killMapInfo(Places.name); return end
+  -- A one-step increase over Mudlet's default leaves custom sizes alone.
+  local resized=api.getConfig and api.setConfig and api.getConfig("mapRoomSize")==5
+  if resized then api.setConfig("mapRoomSize",6) end
+  return function()
+    api.killMapInfo(Places.name)
+    if resized and api.getConfig("mapRoomSize")==6 then api.setConfig("mapRoomSize",5) end
+  end
+end
+
+return Places

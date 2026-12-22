@@ -2,13 +2,44 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.3.111. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.0. To check for an update without installing it, enter:
 
 ```text
 dghud check
 ```
 
 If a newer release exists, run `dghud update`. For an existing map problem, use the specific steps below rather than reinstalling the HUD.
+
+## Choosing a map
+
+Every v0.4.0 installation includes the **Dragons Gate World Map** with 4,377 rooms across 25 areas. You can use it offline after installing the HUD. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+
+Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
+
+| What you want | What to choose |
+| --- | --- |
+| Look around without moving or replacing your map | **Preview World Map**. Search and browse, then close the preview. |
+| Start using the included map | **Use World Map**. DGHUD saves your current map and opens an editable copy in this profile. |
+| Return to a map you already use | **My Maps**, select your map, then choose **Use**. |
+| Explore from scratch | **New Blank Map**. Your previous map stays under **My Maps**. |
+| Download a map another player shared | **Community Maps** to open the shared library. |
+| Edit rooms in Mudlet | **Native Editor**. Choose **Embedded Map** to bring back the HUD view. |
+
+**Existing maps stay selected.** Choose **Keep My Map** to dismiss the introduction. New profiles with an empty map and mapping enabled start on the World Map. If you turned mapping off, it stays off. Run `dghud mapper on` when you want to resume.
+
+The HUD remembers the active map for this profile. Using the same World Map revision again opens your working copy, including your edits. If a later release offers a new revision, selecting it creates a separate copy. You can still choose your older one in **My Maps**.
+
+Finish moving before changing maps. If a saved map fails verification or the current map includes rooms managed outside DGHUD, keep the native map open and check your files. Avoid using any clear or delete command to resolve a switching problem.
+
+## Finding a location and walking there
+
+1. Open **Large Map** using **↗** or `dghud map large`. Drag its title to move the window inside Mudlet. Double-click the title to maximize or restore it.
+2. Search by room name, room number or service. Try `bank` and press Enter. **Icon legend** filters the list by symbol. **Areas** lets you browse another area.
+3. Hover over a room to see its details. Click a destination to preview the route, distance and special commands from your current room. Short marks on a room show exits with unknown destinations.
+4. Check the return warning before choosing **Walk**. **Walk anyway?** means DGHUD could not confirm a route back. A mapped return can still be blocked in the game.
+5. Click **Stop** or enter `walkstop` to cancel. If the HUD offers **Find detour**, check the alternate path before starting again.
+
+A single click previews a route on an active map. Double-clicking a selected room can start a walk. Use **Preview World Map** for browsing with movement disabled. The game must report your location before the HUD can plan a walk from it.
 
 ## Using the automapper
 
@@ -47,7 +78,9 @@ The controls above and below the embedded map are:
 - **+** — Zoom in.
 - **Compass buttons** — Move in an available direction.
 - **MAP SETTINGS** — Open all mapper controls.
-- **Click a known room** — Automatically walk to it.
+- **Click a known room** — Preview a route on your active map.
+- **Change Map** — Switch maps or open a read-only preview.
+- **Large Map** — Browse locations, search by service and view the icon legend.
 
 You can also enter:
 
