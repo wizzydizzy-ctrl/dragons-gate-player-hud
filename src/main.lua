@@ -49,16 +49,46 @@ local function trackedCollection(item)
   local s=item and item.source
   return s and s.kind=="library" and s.publisher=="DGHUD" and s.slug=="dghud-world-map"
 end
-function Main:saveActiveMapCollection()
+function Main:saveActiveMapCollection(beforeChange)
   local active=self.map_collections and self.map_collections:active(); if not active then return nil,"active map collection is unavailable" end
   local marker=self.world_runtime and self.adapter.mapCollectionMarker and self.adapter:mapCollectionMarker()
   if self.map_collection_unsafe or (self.world_runtime and trackedCollection(active) and marker~=active.id)
       or (marker and marker~="" and marker~=active.id) then
     return nil,"The selected map has not loaded. Its saved map is protected."
   end
-  local metadata,err=self.adapter:saveMapCollection(active.id); if not metadata then self:captureFailure("map_collection",err,{operation="save",collection=active.id}); return nil,err end
-  local updated,updateErr=self.map_collections:updateSnapshot(active.id,metadata); if not updated then return nil,updateErr end
-  local saved,indexErr=self:saveMapCollectionIndex(); if not saved then return nil,indexErr end; return updated
+  local adapter=self.adapter
+  if beforeChange and (not adapter.verifyCollection or not adapter.checkRoomCount or not adapter.loadMapCollection) then
+    return nil,"Cannot verify a full map backup. Your current map is still open."
+  end
+  local before=self.map_collections:exportState()
+  local metadata,err,finish=adapter:saveMapCollection(active.id,true)
+  if not metadata then self:captureFailure("map_collection",err,{operation="save",collection=active.id}); return nil,err end
+  local function commit()
+    if beforeChange then
+      local verified,why=adapter:verifyCollection(active.id,metadata)
+      if not verified then return nil,why or "The map backup could not be verified." end
+      if metadata.room_count==0 and active.snapshot and active.snapshot.room_count>0 then
+        return nil,"The active map appears empty. Your saved map was kept."
+      end
+      if not adapter:checkRoomCount(metadata.room_count) then return nil,"The map changed during backup. Try again." end
+    end
+    local updated,why=self.map_collections:updateSnapshot(active.id,metadata)
+    if not updated then return nil,why end
+    local saved,indexErr=self:saveMapCollectionIndex()
+    if not saved then return nil,indexErr end
+    return updated
+  end
+  local ok,updated,why=pcall(commit)
+  if not ok or not updated then
+    self:restoreMapCollectionState(before)
+    if finish and not finish(false) then
+      self.map_collection_unsafe=true
+      return nil,"Could not restore the previous backup. Keep this map open."
+    end
+    return nil,ok and (why or "The map backup was not saved.") or tostring(updated)
+  end
+  if finish then finish(true) end
+  return updated
 end
 function Main:restoreActiveChart()
   local item=self.map_collections and self.map_collections:active()
@@ -124,30 +154,51 @@ function Main:canChangeMap()
   return true
 end
 
+-- A failed load must not become the next automatic save. Keep the verified
+-- source file protected if Mudlet could only restore part of it.
+local function restorePreviousMap(hud,saved,message)
+  local adapter=hud.adapter
+  local function restore()
+    if not adapter:verifyCollection(saved.id,saved.snapshot) then return false end
+    if not adapter:loadMapCollection(saved.id) or not adapter:checkRoomCount(saved.snapshot.room_count) then return false end
+    if hud.world_runtime and trackedCollection(saved) and adapter:mapCollectionMarker()~=saved.id then return false end
+    if hud.map and hud.map.resetMapContext then hud.map:resetMapContext() end
+    return true
+  end
+  local ok,restored=pcall(restore)
+  if not ok or not restored then
+    hud.map_collection_unsafe=true
+    return nil,"Could not restore the full map. The saved backup is protected. Keep this profile open."
+  end
+  if hud.world_runtime then require("world_embed").schedule(hud,true) end
+  return nil,message
+end
+
+local function showSelectedMap(hud)
+  -- The previous map may have required the native editor. Re-evaluate the
+  -- selected map before drawing so its view also works without a resize.
+  hud.native_map=nil
+  if hud.world_runtime then require("world_embed").schedule(hud,true) end
+end
+
 function Main:switchMapCollection(id)
   local target=self.map_collections and self.map_collections:get(id); if not target then return nil,"map collection does not exist" end
   local current=self.map_collections:active(); if current and current.id==target.id then return target end
   local allowed,reason=self:canChangeMap()
   if not allowed then return nil,reason end
-  if self.adapter.verifyCollection and target.snapshot then
-    local ok,why=self.adapter:verifyCollection(target.id,target.snapshot)
-    if not ok then return nil,why end
-  end
-  local saved,saveErr=self:saveActiveMapCollection(); if not saved then return nil,"current map could not be saved: "..tostring(saveErr) end
-  if self.adapter.verifyCollection then
-    local ok,why=self.adapter:verifyCollection(current.id,saved.snapshot)
-    if not ok then return nil,why end
-  end
+  if not target.snapshot or not self.adapter.verifyCollection then return nil,"The selected map has no verifiable backup." end
+  local verified,why=self.adapter:verifyCollection(target.id,target.snapshot)
+  if not verified then return nil,why end
+  local saved,saveErr=self:saveActiveMapCollection(true)
+  if not saved then return nil,"Map switch stopped. "..tostring(saveErr) end
   self:closeLargeMap()
-  if self.world_runtime then require("world_embed").schedule(self,true) end
+  if self.world_runtime then require("world_embed").close(self) end
   local function restore(message)
-    local restored,restoreErr=current and self.adapter:loadMapCollection(current.id); self.map_collections:setActive(current and current.id or nil)
-    if restored and self.map and self.map.resetMapContext then self.map:resetMapContext() end
-    if current and not restored then self.map_collection_unsafe=true; message=tostring(message).."; CRITICAL: previous map restore failed: "..tostring(restoreErr) end
-    return nil,message
+    self.map_collections:setActive(saved.id)
+    return restorePreviousMap(self,saved,message)
   end
   local loaded,loadErr=self.adapter:loadMapCollection(target.id); if not loaded then self:captureFailure("map_collection",loadErr,{operation="switch",collection=target.id}); return restore(loadErr) end
-  if target.snapshot and self.adapter.checkRoomCount and not self.adapter:checkRoomCount(target.snapshot.room_count) then
+  if not self.adapter:checkRoomCount(target.snapshot.room_count) then
     return restore("The selected map did not load completely.")
   end
   local marker=self.world_runtime and self.adapter.mapCollectionMarker and self.adapter:mapCollectionMarker()
@@ -157,6 +208,7 @@ function Main:switchMapCollection(id)
   end
   if self.map and self.map.resetMapContext then self.map:resetMapContext() end
   self.map_collections:setActive(target.id); local indexed,indexErr=self:saveMapCollectionIndex(); if not indexed then return restore(indexErr) end
+  showSelectedMap(self)
   if self.automapper then self.automapper:onDisconnect(); local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; if self:mapperEnabled() and info then self.automapper:onRoom(info) end end
   self:syncMapSpecialLines(true); self:refresh(); return self.map_collections:active()
 end
@@ -221,21 +273,16 @@ function Main:installMapCollection(name,source,model,chart)
   local allowed,reason=self:canChangeMap()
   if not allowed then return nil,reason end
   if not model and (source.kind~="local_map" or chart) then return nil,"Missing map data." end
-  local current=self.map_collections:active(); local saved,saveErr=self:saveActiveMapCollection(); if not saved then return nil,saveErr end
-  if self.adapter.verifyCollection then
-    local verified,why=self.adapter:verifyCollection(current.id,saved.snapshot)
-    if not verified then return nil,why end
-  end
+  local saved,saveErr=self:saveActiveMapCollection(true)
+  if not saved then return nil,"Map switch stopped. "..tostring(saveErr) end
   local before=self.map_collections:exportState()
-  self:closeLargeMap()
-  if self.world_runtime then require("world_embed").schedule(self,true) end
-  local function rollback(message)
-    self:restoreMapCollectionState(before); local restored,restoreErr=current and self.adapter:loadMapCollection(current.id)
-    if restored and self.map and self.map.resetMapContext then self.map:resetMapContext() end
-    if current and not restored then self.map_collection_unsafe=true; message=tostring(message).."; previous map restore failed: "..tostring(restoreErr) end
-    return nil,message
-  end
   local item,createErr=self.map_collections:create(name,source,true); if not item then return nil,createErr end
+  self:closeLargeMap()
+  if self.world_runtime then require("world_embed").close(self) end
+  local function rollback(message)
+    self:restoreMapCollectionState(before)
+    return restorePreviousMap(self,saved,message)
+  end
   local function install()
     local cleared,why=self.adapter:clearCurrentMap()
     if not cleared then return nil,why end
@@ -270,6 +317,7 @@ function Main:installMapCollection(name,source,model,chart)
     if not self.map_collection_unsafe then pcall(self.adapter.deleteMapCollection,self.adapter,item.id) end
     return nil,err
   end
+  showSelectedMap(self)
   return self.map_collections:get(item.id)
 end
 

@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-Applies to DGHUD **v0.4.0**.
+Applies to DGHUD **v0.4.1**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -176,6 +176,12 @@ dghud colors illumination on
 ```
 
 Color matching uses specific safe wording. If a new game line remains uncolored, submit the exact copied line, not only a paraphrase.
+
+## “This map includes rooms outside DGHUD”
+
+Version 0.4.0 blocked switching if it found even one room it did not manage. On v0.4.1 or later, finish moving and enter `dghud map world use`. To return, choose **Options → Change Map → My Maps**, select the original map and click **Use**.
+
+If the backup cannot be verified, leave the map open. Do not delete any rooms or change ownership tags. Use `dghud map world preview` for a read-only view and report the exact warning.
 
 ## Map movement creates an isolated room or wrong submap
 

@@ -307,7 +307,7 @@ test("transfer backend lists only owned canonical rooms and snapshots complete s
   assert(map:ensureRoom(source,{x=2,y=3,z=1},"A")); assert(map:ensureRoom(descriptor(11,"A","North"),{x=2,y=4,z=1},"A")); assert(map:connect(10,11,"n",false)); assert(map:connectSpecial(10,11,"go arch"))
   api.rooms[99]={name="Personal",area=7,x=9,y=9,z=0,user={},exits={},stubs={}}
   assert(api.setRoomUserData(10,"dghud.poi_tags","bank,trainer")); assert(api.setRoomUserData(10,"dghud.stash_owner","Deklan")); assert(api.setRoomUserData(10,"dghud.derived_from_artifact","sha256:abc")); assert(api.setRoomUserData(10,"dghud.derived_from_author","Gia"))
-  local ids=assert(map:listRooms()); eq(table.concat(ids,","),"10,11")
+  local ids,err,other=map:listRooms(); eq(err,nil); eq(other,true); eq(table.concat(ids,","),"10,11")
   local room=assert(map:getRoom(10)); eq(room.id,10); eq(room.area,"A"); eq(room.partition,"A"); eq(room.x,2); eq(room.y,3); eq(room.z,1); eq(room.name,"Market"); eq(table.concat(room.flags,","),"safe,shop"); eq(table.concat(room.poi,","),"bank,trainer"); eq(room.exits[1].direction,"n"); eq(room.exits[1].to,11); eq(room.special_exits[1].command,"go arch"); eq(room.stash_owner,"Deklan"); eq(room.derived_from.author,"Gia")
   eq(assert(map:getRoom(99)).owner,"personal")
 end)

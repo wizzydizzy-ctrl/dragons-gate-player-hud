@@ -223,7 +223,7 @@ test("World Map never guesses a profile is fresh from a blank room list",functio
   end
 end)
 
-test("World Map rejects unsafe, stale, busy and mixed native profiles even after the timer is queued",function()
+test("World Map rejects unsafe, stale, busy and malformed profiles even after the timer is queued",function()
   for _,change in ipairs({
     function(f) f.enabled=false end,
     function(f) f.started=false end,
@@ -231,8 +231,10 @@ test("World Map rejects unsafe, stale, busy and mixed native profiles even after
     function(f) f.map_collection_unsafe=true end,
     function(f) f.canChangeMap=function() return nil,"blocked" end end,
     function(f) f.map_collections=nil end,
-    function(f) f.rooms={[1]="Mine",[2]="Other"}; f.owners[1]=true end,
-    function(f) f.rooms={[3]="Foreign"} end,
+    function(f) f.rooms={[0]="Bad ID"} end,
+    function(f) f.rooms={["1"]="Bad key"} end,
+    function(f) f.rooms={[7]=false} end,
+    function(f) f.map.api.getRooms=function() return {},"failed" end end,
     function(f) f.rooms=nil end,
     function(f) f.map.api.getRooms=function() error("unavailable") end end,
     function(f) f.walking=true end,
@@ -252,6 +254,24 @@ test("World Map rejects unsafe, stale, busy and mixed native profiles even after
     local f,w,m=fixture(); w.start(f); change(f,m); f:flush()
     rejected(w.use(f)); eq(f.installs,0); eq(f.switches,0); eq(f.shown,0)
     eq(f.files[marker],nil); eq(m:active().id,f.original.id)
+  end
+end)
+
+test("World Map only leaves native and mixed maps on explicit request, including a repeat switch",function()
+  for _,mixed in ipairs({true,false}) do
+    local f,w,m=fixture()
+    f.rooms={[7]="Personal"}
+    if mixed then f.rooms[8]="Mine"; f.owners[8]=true end
+    w.start(f); f:flush()
+    eq(f.shown,0); eq(f.installs,0); eq(f.switches,0); eq(f.files[marker],nil)
+    local rooms,owners=f.rooms,f.owners
+    f.failInstall=true
+    rejected(w.use(f)); eq(m:active().id,f.original.id); eq(f.rooms,rooms); eq(f.owners[7],nil)
+    f.failInstall=false
+    local item=assert(w.use(f))
+    eq(item.name,title); eq(owners[7],nil)
+    assert(m:setActive(f.original.id)); f.rooms,f.owners=rooms,owners; f:save()
+    eq(assert(w.use(f)).id,item.id); eq(f.switches,1); eq(#m:list(),2)
   end
 end)
 

@@ -319,6 +319,69 @@ test("World Map recovery refuses a foreign native map and a damaged saved copy",
   eq(checks,1); eq(loads,0); eq(writes,0)
 end)
 
+test("native snapshot failures leave the full map, previous backup and selection together",function()
+  local oldIO,oldOS,oldFS,oldGet,oldSave=io,os,lfs,getRooms,saveMap
+  local ok,err=pcall(function()
+    local files,rooms,mode={}, {[10]="Personal",[20]="DGHUD"}, "ok"
+    local f=MudletAdapter.new()
+    function f:loadMapCollectionIndex() return nil,"map collection index was not found" end
+    function f:saveMapCollectionIndex(value)
+      if mode=="index" then return nil,"disk full" end
+      self.index=value; return true
+    end
+    function f:mapCollectionPath(id) return id..".dat" end
+    function f:clearCurrentMap() error("unexpected clear") end
+    function f:loadMapCollection() error("unexpected load") end
+    local hud=Main.new(f,{layout={}})
+    assert(hud:initializeMapCollections())
+    local id=hud.map_collections:active().id
+    local path=f:mapCollectionPath(id)
+    getRooms=function()
+      if mode=="missing" then return nil,"unavailable" end
+      if mode=="bad id" then return {[0]="invalid"} end
+      return rooms
+    end
+    saveMap=function(name)
+      if mode=="write" then return false end
+      files[name]="complete native snapshot "..mode
+      if mode=="changed" then rooms[30]="New room" end
+      return true
+    end
+    lfs={attributes=function(name,key)
+      if files[name] then return key=="size" and #files[name] or "file" end
+    end}
+    os={time=oldOS.time,date=oldOS.date,remove=function(name) files[name]=nil; return true end,
+      rename=function(a,b)
+        if not files[a] then return nil end
+        files[b],files[a]=files[a],nil
+        if mode=="corrupt" and a==path..".tmp" then files[b]="X"..files[b]:sub(2) end
+        return true
+      end}
+    io={open=function(name)
+      assert(files[name])
+      return {read=function() return files[name] end,close=function() return true end}
+    end}
+    local first=assert(hud:saveActiveMapCollection(true))
+    eq(first.snapshot.room_count,2)
+    local prior,index=files[path],f.index
+    for _,failure in ipairs({"missing","bad id","write","corrupt","changed","index"}) do
+      mode=failure; rooms[30]=nil
+      local result,why=hud:newPersonalMap()
+      eq(result,nil); assert(why:find("Map switch stopped",1,true),why)
+      eq(files[path],prior); eq(files[path..".bak"],nil); eq(files[path..".tmp"],nil)
+      eq(f.index,index); eq(hud.map_collections:active().id,id)
+      eq(hud.map_collections:active().snapshot.sha256,first.snapshot.sha256)
+      eq(#hud:listMapCollections(),1); assert(not hud.map_collection_unsafe)
+    end
+    mode="latest"; rooms[30]="Third"
+    local saved=assert(hud:saveActiveMapCollection(true))
+    eq(saved.snapshot.room_count,3); assert(saved.snapshot.sha256~=first.snapshot.sha256)
+    eq(files[path..".bak"],nil)
+  end)
+  io,os,lfs,getRooms,saveMap=oldIO,oldOS,oldFS,oldGet,oldSave
+  assert(ok,err)
+end)
+
 test("a walking profile cannot replace its existing map",function()
   local hud=Main.new(fake(),{layout={},world_map=true})
   hud.map_collections={}

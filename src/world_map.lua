@@ -172,7 +172,7 @@ local function same(a, b)
   return true
 end
 
-local function safety(hud)
+local function safety(hud, explicit)
   if hud.started ~= true or hud.update_handoff or hud.map_collection_unsafe or not hud.map_collections then
     return nil, UNSAFE
   end
@@ -204,10 +204,11 @@ local function safety(hud)
   -- listRooms filters out foreign rooms, so it cannot prove emptiness.
   local rooms, readErr = hud.map.api.getRooms()
   if type(rooms) ~= "table" or readErr then return nil, UNSAFE end
-  for id in pairs(rooms) do
-    if type(id) ~= "number" or id < 1 or id % 1 ~= 0 or hud.map:isOwned(id) ~= true then
-      return nil, "This map includes rooms outside DGHUD. Keep using the native map."
-    end
+  for id, name in pairs(rooms) do
+    if type(id) ~= "number" or id < 1 or id % 1 ~= 0 or type(name) ~= "string" then return nil, UNSAFE end
+    -- Only a player request can leave a mixed/native map. Main saves and
+    -- verifies Mudlet's complete binary snapshot before replacing the view.
+    if not explicit and not hud.map:isOwned(id) then return nil, UNSAFE end
   end
   if not next(rooms) and current.snapshot and current.snapshot.room_count > 0 then return nil, UNSAFE end
   return current, next(rooms) == nil
@@ -341,7 +342,7 @@ local function new(options)
   end
 
   function World.use(hud)
-    local current, err = guarded(UNSAFE, safety, hud)
+    local current, err = guarded(UNSAFE, safety, hud, true)
     if not current then return nil, err end
     return guarded("Could not open the World Map.", activate, hud, current)
   end

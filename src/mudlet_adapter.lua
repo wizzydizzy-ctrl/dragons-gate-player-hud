@@ -881,28 +881,65 @@ function Adapter:verifyWorldData(path,bytes,digest)
   return mapSnapshotDigest(path,bytes,true)==digest
 end
 
-function Adapter:saveMapCollection(id)
+-- Count every native room, including hand-drawn and other mappers' rooms.
+-- A missing/malformed room inventory must never be interpreted as an empty map.
+local function nativeRoomCount()
+  local ok,rooms,err=pcall(getRooms)
+  if not ok or type(rooms)~="table" or err then return nil end
+  local n=0
+  for id,name in pairs(rooms) do
+    if type(id)~="number" or id<1 or id%1~=0 or type(name)~="string" then return nil end
+    n=n+1
+  end
+  return n
+end
+
+function Adapter:saveMapCollection(id,stage)
   if type(saveMap)~="function" then return nil,"Mudlet saveMap support is unavailable" end
   local path,err=self:mapCollectionPath(id); if not path then return nil,err end
-  local temporary=path..".tmp"; os.remove(temporary)
-  local called,saved,saveErr=pcall(saveMap,temporary); if not called then os.remove(temporary); return nil,tostring(saved) end
-  if saved~=true then os.remove(temporary); return nil,tostring(saveErr or "Mudlet could not save the map") end
+  local count=nativeRoomCount()
+  if not count then return nil,"Could not read the current map. Keep it open and try again." end
+  local temporary=path..".tmp"
+  os.remove(temporary)
+  local function reject(why) os.remove(temporary); return nil,why end
+  local called,saved=pcall(saveMap,temporary)
+  if not called or saved~=true then return reject("Mudlet could not save the map backup.") end
   local size=lfs.attributes(temporary,"size")
-  if not size or size<1 or size>20000000 then os.remove(temporary);return nil,"Map snapshot is empty or too large." end
-  local backup=path..".bak"; os.remove(backup)
-  if lfs.attributes(path,"mode")=="file" then local ok,moveErr=os.rename(path,backup); if not ok then os.remove(temporary); return nil,"could not preserve previous collection: "..tostring(moveErr) end end
-  local installed,installErr=os.rename(temporary,path); if not installed then if lfs.attributes(backup,"mode")=="file" then os.rename(backup,path) end; os.remove(temporary); return nil,"could not install collection snapshot: "..tostring(installErr) end
-  os.remove(backup)
-  local file,openErr=io.open(path,"rb"); if not file then return nil,tostring(openErr) end; local payload=file:read("*a"); file:close()
-  local rooms=type(getRooms)=="function" and getRooms() or {}; local roomCount=0; for _ in pairs(type(rooms)=="table" and rooms or {}) do roomCount=roomCount+1 end
-  return {path=path,sha256=mapSnapshotDigest(path,payload),room_count=roomCount,bytes=#payload}
+  if not size or size<1 or size>20000000 then return reject("Map snapshot is empty or too large.") end
+  local file=io.open(temporary,"rb")
+  if not file then return reject("Could not open the map backup.") end
+  local payload=file:read(size+1)
+  if not file:close() or not payload or #payload~=size then return reject("The map backup is incomplete.") end
+  local meta={path=path,sha256=mapSnapshotDigest(temporary,payload),room_count=count,bytes=size}
+
+  -- Keep the previous file until Main verifies the installed bytes and saves
+  -- the matching collection index. On failure, put the old pair back together.
+  local backup=path..".bak"
+  local previous=lfs.attributes(path,"mode")=="file"
+  if previous then
+    os.remove(backup)
+    if not os.rename(path,backup) then return reject("Could not preserve the previous map backup.") end
+  end
+  local function finish(commit)
+    if commit then
+      if previous then os.remove(backup) end
+      return true
+    end
+    if lfs.attributes(path,"mode")=="file" and not os.remove(path) then return nil end
+    if previous then return os.rename(backup,path) end
+    return true
+  end
+  if not os.rename(temporary,path) then
+    if previous then os.rename(backup,path) end
+    return reject("Could not install the map backup.")
+  end
+  if stage then return meta,nil,finish end
+  finish(true)
+  return meta
 end
+
 function Adapter:checkRoomCount(expected)
-  local rooms=type(getRooms)=="function" and getRooms()
-  if type(rooms)~="table" then return false end
-  local n=0
-  for _ in pairs(rooms) do n=n+1 end
-  return n==expected
+  return type(expected)=="number" and nativeRoomCount()==expected
 end
 function Adapter:verifyCollection(id,meta)
   local path=self:mapCollectionPath(id)
@@ -1012,12 +1049,21 @@ function Adapter:saveMapCollectionIndex(index)
   local directory,err=self:mapCollectionDirectory(); if not directory then return nil,err end
   local ok,payload=pcall(yajl.to_string,index); if not ok or type(payload)~="string" then return nil,"could not encode map collection index" end
   local path=directory.."/collections.json"; local temporary=path..".tmp"; local file,openErr=io.open(temporary,"wb"); if not file then return nil,tostring(openErr) end
-  local wrote,writeErr=file:write(payload.."\n"); if not wrote then file:close(); os.remove(temporary); return nil,tostring(writeErr) end; file:close()
+  local wrote,writeErr=file:write(payload.."\n"); if not wrote then file:close(); os.remove(temporary); return nil,tostring(writeErr) end
+  if not file:close() then os.remove(temporary); return nil,"Could not finish saving the map index." end
   local function valid(candidate) local input=io.open(candidate,"rb"); if not input then return false end; local raw=input:read("*a"); input:close(); local parsed,value=pcall(yajl.to_value,raw); return parsed and type(value)=="table" end
+  if not valid(temporary) then os.remove(temporary); return nil,"The new map index could not be verified." end
   local backup=path..".bak"; local previous=path..".previous"; os.remove(previous); local hadPrimary=lfs.attributes(path,"mode")=="file"; local primaryValid=hadPrimary and valid(path)
   if hadPrimary then local moved,moveErr=os.rename(path,previous); if not moved then os.remove(temporary); return nil,tostring(moveErr) end end
   local installed,installErr=os.rename(temporary,path); if not installed then if hadPrimary then os.rename(previous,path) end; return nil,tostring(installErr) end
-  if primaryValid then os.remove(backup); local preserved,preserveErr=os.rename(previous,backup); if not preserved then return nil,"new index installed but previous index backup failed: "..tostring(preserveErr) end else os.remove(previous) end
+  if primaryValid then
+    os.remove(backup)
+    if not os.rename(previous,backup) then
+      os.remove(path)
+      if not os.rename(previous,path) then return nil,"Could not restore the map index. Keep this map open." end
+      return nil,"Could not preserve the previous map index."
+    end
+  else os.remove(previous) end
   return true
 end
 function Adapter:loadMapCollectionIndex()

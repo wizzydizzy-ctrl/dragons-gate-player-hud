@@ -27,12 +27,20 @@ local function room(api,id)
     stubs=#stubs>0 and stubs or nil,exits=#ordinary>0 and ordinary or nil,special=#special>0 and special or nil}
 end
 
-local function snapshot(hud,current)
+local function snapshot(hud,current,large)
   local map=hud.map
   local api=map.api
   local data={rooms={},areas={},labels={}}
   local areas,known={},{}
-  for _,id in ipairs(assert(map:listRooms())) do
+  local ids,err,hasOther=map:listRooms()
+  if not ids then return nil,err end
+  -- The drawing only has HUD rooms. Leave the complete native view visible
+  -- for a personal map unless the player specifically chose Embedded Map.
+  if hasOther and not large and hud.native_map==nil then
+    hud.native_map=true
+    return nil,"Showing the complete map in Mudlet.",true
+  end
+  for _,id in ipairs(ids) do
     local r=room(api,id)
     if r then
       data.rooms[#data.rooms+1]=r
@@ -183,7 +191,7 @@ function Window.open(hud,current,embed,previewData)
     data,known=previewData,{}
     for _,r in ipairs(data.rooms) do known[r.id]=r end
   else
-    data,known,empty=snapshot(hud,current)
+    data,known,empty=snapshot(hud,current,embed.large)
   end
   if not data then
     if empty and not embed.large then return nil end

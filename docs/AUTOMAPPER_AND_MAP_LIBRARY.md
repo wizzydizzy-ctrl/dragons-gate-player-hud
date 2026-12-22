@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.0. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.1. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -12,7 +12,7 @@ If a newer release exists, run `dghud update`. For an existing map problem, use 
 
 ## Choosing a map
 
-Every v0.4.0 installation includes the **Dragons Gate World Map** with 4,377 rooms across 25 areas. You can use it offline after installing the HUD. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+Every v0.4.1 installation includes the **Dragons Gate World Map** with 4,377 rooms across 25 areas. You can use it offline after installing the HUD. The map is a starting point for exploring. Some exits may have changed since they were recorded.
 
 Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
 
@@ -29,7 +29,13 @@ Open **Options → Change Map** or type `dghud map change`. You can also use **M
 
 The HUD remembers the active map for this profile. Using the same World Map revision again opens your working copy, including your edits. If a later release offers a new revision, selecting it creates a separate copy. You can still choose your older one in **My Maps**.
 
-Finish moving before changing maps. If a saved map fails verification or the current map includes rooms managed outside DGHUD, keep the native map open and check your files. Avoid using any clear or delete command to resolve a switching problem.
+### Switching from a hand-drawn or imported map
+
+1. Finish moving. Choose **Use World Map** or enter `dghud map world use`.
+2. DGHUD saves the full Mudlet map in this profile, including rooms created outside the HUD. It checks the saved file and room count before switching. Your map stays separate from the World Map.
+3. To go back, choose **Options → Change Map → My Maps**, select your original map and click **Use**. Mudlet's native view shows all your rooms. The HUD drawing and walker still use only DGHUD rooms.
+
+If a backup fails verification, keep the current map open. You can still browse with `dghud map world preview`. Do not clear or delete a map to fix a switching problem.
 
 ## Finding a location and walking there
 

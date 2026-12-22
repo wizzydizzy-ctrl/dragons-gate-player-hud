@@ -193,6 +193,18 @@ test("read-only canvas can inspect rooms without live movement, progress or stop
   end)
 end)
 
+test("mixed maps default to the complete native view without disabling an explicit embedded choice",function()
+  fixture(function(h,large)
+    h.map.listRooms=function() return {1},nil,true end
+    eq(Window.open(h,1,surface(h,false)),nil)
+    eq(h.native_map,true); eq(h.world_mini,nil); eq(h.large_map_view_id,large)
+    h.native_map=false
+    local mini=assert(Window.open(h,1,surface(h,false)))
+    assert(mini.known[1]); eq(mini.known[2],nil)
+    mini:close()
+  end)
+end)
+
 test("scheduled mini draws, selects, resizes, and exposes the native map when disabled",function()
   fixture(function(h,large)
     local nextTimer=0

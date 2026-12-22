@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.0**.
+Documentation covers **DGHUD v0.4.1**.
 
 ## Quick start
 
@@ -43,7 +43,11 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.0
+## Latest changes — v0.4.1
+
+You can now use the World Map even if some or all of your rooms were created outside DGHUD. Run `dghud map world use` to save and verify the entire current Mudlet map before switching. Return through **Options → Change Map → My Maps**. DGHUD keeps your personal map separate and leaves its room ownership intact.
+
+## Previous changes — v0.4.0
 
 The **Dragons Gate World Map** comes with the HUD. New profiles with an empty map start with it. Existing profiles keep their selected map. Open **Options → Change Map** to preview the included map, use an editable copy, or switch back under **My Maps**.
 

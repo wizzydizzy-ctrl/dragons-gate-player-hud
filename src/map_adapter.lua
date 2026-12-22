@@ -198,13 +198,13 @@ end
 function MapAdapter:listRooms()
   local rooms,roomsErr=read(self.api,"getRooms"); if rooms==nil then return nil,roomsErr end
   if type(rooms)~="table" then return nil,"Mudlet mapper API getRooms returned invalid data" end
-  local ids={}
+  local ids,hasOther={},false
   for key in pairs(rooms) do
     local id=type(key)=="number" and positiveInteger(key) or nil; if not id then return nil,"Mudlet mapper API getRooms returned invalid data" end
     local owner,ownerErr=read(self.api,"getRoomUserData",id,"dghud.owner"); if owner==nil and ownerErr~=nil and not absentUserData(ownerErr) then return nil,ownerErr end
-    if owner==self.owner then ids[#ids+1]=id end
+    if owner==self.owner then ids[#ids+1]=id else hasOther=true end
   end
-  table.sort(ids); return ids
+  table.sort(ids); return ids,nil,hasOther
 end
 
 function MapAdapter:mapLabel(kind,key)
