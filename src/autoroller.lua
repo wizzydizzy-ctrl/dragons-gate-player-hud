@@ -10,12 +10,22 @@ local creatorFirst={"STR","INT","WIS","DEX","AGI","CON"}
 local creatorSecond={"CHA","WIL","VOI","PER","APP","MP"}
 local legacyCreatorSecond={"CHA","WIL","VOI","PER","APP"}
 local currentCreatorSecond={"CHA","WIL","PRE","PER","LUK"}
-local ranks={awful=1,poor=2,low=3,aver=4,average=4,fair=5,good=6,great=7,excel=7,superb=7}
-local rankLabels={[1]="Awful",[2]="Poor",[3]="Low",[4]="Aver",[5]="Fair",[6]="Good",[7]="Great"}
+-- The index is the score. Use the creator's short labels for pool commands.
+local rankLabels={"Awful","Poor","Low","Aver","Fair","Good","Great","Excel","Superb"}
+local ranks,legend={},{}
+for score,label in ipairs(rankLabels) do
+  ranks[label:lower()]=score
+  legend[score]=score.." "..label
+end
+ranks.average=ranks.aver
+ranks.excellent=ranks.excel
+ranks.super=ranks.superb
+Roller.rankLegend=table.concat(legend," · ")
+Roller.maximumRank=#rankLabels
 -- MP was removed from the live creator. Keep the old 12-value tables only so
 -- archived/partially-updated screens cannot confuse capture, but all current
 -- limits and defaults are based on the eleven live characteristics.
-local maximumTotal=#order*7
+local maximumTotal=#order*Roller.maximumRank
 local observationWarningInterval=100
 local arrangeOrders={[11]=order,[12]=oldOrder}
 local captureLineLimit=8
@@ -276,7 +286,7 @@ function Roller:assignmentPlan(pool,activeOrder)
 end
 function Roller:poolFailures(pool,activeOrder)
   local out={}; local greats,goodPlus=0,0
-  for _,value in ipairs(pool or {}) do if value>=7 then greats=greats+1 end; if value>=6 then goodPlus=goodPlus+1 end end
+  for _,value in ipairs(pool or {}) do if value>=ranks.great then greats=greats+1 end; if value>=ranks.good then goodPlus=goodPlus+1 end end
   local neededGreats=limit(self.cfg.minimum_greats); if neededGreats and greats<neededGreats then out[#out+1]="Greats "..greats.."<"..neededGreats end
   local neededGoodPlus=limit(self.cfg.minimum_good_plus); if neededGoodPlus and goodPlus<neededGoodPlus then out[#out+1]="Good+ "..goodPlus.."<"..neededGoodPlus end
   local mode=self.cfg.arrange_mode or "manual"
@@ -410,9 +420,9 @@ function Roller:settingsText()
   lines[#lines+1]=""
   lines[#lines+1]="[Roll-and-arrange only]"
   lines[#lines+1]="Qualifying-pool action: "..arrangeModeText(cfg.arrange_mode)
-  lines[#lines+1]="Minimum Great values: "..optionalValue(cfg.minimum_greats)
-  lines[#lines+1]="Minimum Good-or-Great values: "..optionalValue(cfg.minimum_good_plus)
-  lines[#lines+1]="Note: Great and Good-or-Great counts apply only to Roll-and-arrange pools."
+  lines[#lines+1]="Minimum Great or better: "..optionalValue(cfg.minimum_greats)
+  lines[#lines+1]="Minimum Good or better: "..optionalValue(cfg.minimum_good_plus)
+  lines[#lines+1]="Note: Great+ and Good+ counts apply only to Roll-and-arrange pools."
   lines[#lines+1]=""
   lines[#lines+1]="[Startup, output, and logs]"
   lines[#lines+1]="Auto-start: "..onOff(autoStartEnabled(cfg),false)
@@ -427,7 +437,7 @@ function Roller:record(stats,protocol,names)
   if type(stats)~="table" or type(names)~="table" or (#names~=11 and #names~=12) then return false end
   local total=0; for _,name in ipairs(names) do local value=stats[name]; if not rankLabels[value] then return false end; total=total+value end
   local s=self.state; s.rolls=s.rolls+1; s.sum=s.sum+total
-  local roll={roll=s.rolls,total=total,maximum=#names*7,stats=copy(stats),order=copy(names),protocol=protocol}; s.last=roll
+  local roll={roll=s.rolls,total=total,maximum=#names*Roller.maximumRank,stats=copy(stats),order=copy(names),protocol=protocol}; s.last=roll
   if not s.best or total>s.best.total then s.best=roll end; if not s.worst or total<s.worst.total then s.worst=roll end
   s.protocol=protocol; s.fresh_roll=true; s.expected=nil; s.partial=nil; s.capture_lines=0; s.awaiting_new_roll=false; s.phase="awaiting_prompt"; local text=self:rollText(roll); if self.cfg.show_every_roll~=false then self:echo(text) end; self:log(text); self:notifySession(); return true
 end
@@ -438,7 +448,7 @@ function Roller:recordPool(pool)
   if not activeOrder then return false end
   local total=0; for _,value in ipairs(pool or {}) do if not rankLabels[value] then return false end; total=total+value end
   local s=self.state; s.rolls=s.rolls+1; s.sum=s.sum+total
-  local roll={roll=s.rolls,total=total,maximum=#activeOrder*7,pool=copy(pool),order=copy(activeOrder),protocol="arrange"}; s.last=roll
+  local roll={roll=s.rolls,total=total,maximum=#activeOrder*Roller.maximumRank,pool=copy(pool),order=copy(activeOrder),protocol="arrange"}; s.last=roll
   if not s.best or total>s.best.total then s.best=roll end; if not s.worst or total<s.worst.total then s.worst=roll end
   s.protocol="arrange"; s.fresh_roll=true; s.expected=nil; s.partial=nil; s.pending_pool=nil; s.capture_lines=0; s.awaiting_new_roll=false; s.phase="awaiting_prompt"; local text=self:rollText(roll); if self.cfg.show_every_roll~=false then self:echo(text) end; self:log(text); self:notifySession(); return true
 end
@@ -771,10 +781,18 @@ function Roller:configure(values,silent)
   for _,key in ipairs({"auto_start_on_name","use_min_stats","require_min_stats_to_stop","show_every_roll","logging_enabled"}) do if values[key]~=nil then if type(values[key])~="boolean" then return nil,key.." must be true or false" end; candidate[key]=values[key] end end
   for _,key in ipairs({"log_folder","master_file"}) do if values[key]~=nil then local value=trim(values[key]); if value=="" or value=="." or value==".." or not value:match("^[%w%._%-]+$") then return nil,key.." must be a safe name without a path" end; candidate[key]=value end end
   candidate.min_stats=copy(candidate.min_stats or {})
-  for _,key in ipairs(supportedStats) do if values.min_stats and values.min_stats[key]~=nil then local raw=trim(values.min_stats[key]); local number=tonumber(raw); if raw=="" or raw:lower()=="off" then candidate.min_stats[key]=nil elseif not number or number<1 or number>7 or number~=math.floor(number) then return nil,key.." minimum must be 1-7 or off" else candidate.min_stats[key]=number end end end
+  for _,key in ipairs(supportedStats) do
+    if values.min_stats and values.min_stats[key]~=nil then
+      local raw=trim(values.min_stats[key])
+      local number=tonumber(raw)
+      if raw=="" or raw:lower()=="off" then candidate.min_stats[key]=nil
+      elseif not rankLabels[number] then return nil,key.." minimum must be 1-"..Roller.maximumRank.." or off"
+      else candidate.min_stats[key]=number end
+    end
+  end
   synchronizeMinimums(candidate.min_stats,values.min_stats)
   if not candidate.target_total and not candidate.hard_stop and not candidate.max_rolls then return nil,"enable a target, hard stop, or maximum rolls" end
-  if candidate.use_min_stats then local any=false; for _,key in ipairs(supportedStats) do if candidate.min_stats[key] then any=true; break end end; if not any then return nil,"Set at least one stat minimum (1-7), or turn minimums off." end end
+  if candidate.use_min_stats then local any=false; for _,key in ipairs(supportedStats) do if candidate.min_stats[key] then any=true; break end end; if not any then return nil,"Set at least one stat minimum (1-"..Roller.maximumRank.."), or turn minimums off." end end
   if self.onConfig then local saved,err=self.onConfig(copy(candidate)); if saved==nil or saved==false then return nil,err or "could not save settings" end end
   self.cfg=candidate; if not silent then self:echo("Settings saved.") end; self:notifySession(); return true
 end

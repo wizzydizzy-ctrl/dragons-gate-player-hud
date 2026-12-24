@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.3**.
+Documentation covers **DGHUD v0.4.4**.
 
 ## Quick start
 
@@ -43,7 +43,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.3
+## Latest changes — v0.4.4
+
+The [autoroller](docs/AUTOROLLER.md#current-characteristics-and-score) now scores **Great as 7**, **Excel or Excellent as 8**, and **Super or Superb as 9**. Both rolling methods use the corrected values for totals, session highs and stopping rules.
+
+You can set individual minimums up to 9 and total targets up to 99 across 11 stats. Existing settings stay the same. Run `rr show` to check your thresholds.
+
+## Previous changes — v0.4.3
 
 Click **↗ Large Map** or enter `dghud map large` to open a separate window on supported versions of Mudlet. Drag its title bar to move it to another screen.
 
@@ -246,7 +252,13 @@ The compact `OPTIONS ▾` control includes Automatic Updates, a **MUDLET UI** to
 
 The HUD tracks posture from confirmed game output using the mutually exclusive global variables `standing` and `sitting`. Both begin unknown. Standing messages set `standing=true`; seated, lying, fallen, fainted, and passed-out messages set `sitting=true`. Merely being off balance, knocked back, seeing `You fall...`, or being told to stand does not change posture. The separate `unconscious` variable follows confirmed loss and recovery of consciousness. Matching is substring-safe so command echo and optional social wording do not prevent updates.
 
-The Dragons Gate autoroller is built into DGHUD. It supports both current Character Creator rolling methods: split 11-characteristic rolls in place and 11-value Roll-and-arrange pools. It scores `Awful` through `Great`, `Excel`, and `Superb` as ranks 1–7 across STR, INT, WIS, DEX, AGI, CON, CHA, WIL, PRE, PER, and LUK (77 maximum). Rejected sets use only the fixed safe command `reroll`. For a qualifying arranged pool, choose **Let Me Place**, **Game Auto**, or **My Minimums + Auto** in Options → Autoroller. Manual mode verifies that enabled per-stat minimums can be placed. Game Auto uses the total and optional minimum-Great/minimum-Good-or-Great pool counts, because the game's placement is its own choice. Minimums mode places the configured raw pool labels first and lets Dragon's Gate auto-fill all remaining values; racial or profession modifiers may change the final displayed ranks. Every placement is confirmed by its acknowledgment, reduced pool, and next exact prompt before another command is sent. DGHUD never sends `done`; final acceptance always remains with the player. A qualifying result stays held through `reset` or legacy `clear` display redraws until the player explicitly rerolls or enters a new Step 7 session. The old body-selection flow remains compatible. Initial settings remain target 53, hard stop 62, 0.1-second rerolls, minimum rank 5 for every characteristic, and session plus master logs under the profile's `DGHUDData/og_dg_roller` directory. Options → Autoroller provides a responsive settings form, and Save persists values changed to `off` without editing scripts. Typed commands remain available: `rr start|stop|stats|last|reset|help`; adjust settings with `rr set total 60`, `rr set hard 70`, `rr set max 10000`, `rr set delay .5`, `rr set greats 2`, `rr set goodplus 6`, `rr set arrange manual|auto|minimums`, or `rr set STR 5`. A hard stop intentionally overrides normal pool filters and per-characteristic minimums.
+The built-in [Dragons Gate autoroller](docs/AUTOROLLER.md#current-characteristics-and-score) scores all 11 characteristics (STR, INT, WIS, DEX, AGI, CON, CHA, WIL, PRE, PER and LUK) across both rows in **Roll in place** and all 11 pool values in **Roll and arrange**. With the scoring fix, Great remains 7, Excel/Excellent scores 8 and Super/Superb scores 9. The theoretical maximum is **99** (11 × 9).
+
+For example, if the other ten stats total 38, Great DEX gives **45**, Excel DEX gives **46** and Superb DEX gives **47**. Characteristic minimums accept 1–9 or `off`. Your saved thresholds stay unchanged.
+
+Rejected sets use only the fixed safe command `reroll`. For a qualifying arranged pool, choose **Let Me Place**, **Game Auto**, or **My Minimums + Auto** in Options → Autoroller. Manual mode verifies that enabled per-stat minimums can be placed. Game Auto uses the total and optional pool counts. The `greats` count includes Great or better (7–9), and `goodplus` includes Good or better (6–9). A value of 7 or higher counts toward both. Minimums mode places the configured raw pool labels first and lets Dragon's Gate auto-fill all remaining values; racial or profession modifiers may change the final displayed ranks. Every placement is confirmed by its acknowledgment, reduced pool, and next exact prompt before another command is sent. DGHUD never sends `done`; final acceptance always remains with the player. A qualifying result stays held through `reset` or legacy `clear` display redraws until the player explicitly rerolls or enters a new Step 7 session. The old body-selection flow remains compatible.
+
+Initial settings remain target 53, hard stop 62, 0.1-second rerolls, minimum rank 5 for every characteristic, and session plus master logs under the profile's `DGHUDData/og_dg_roller` directory. Options → Autoroller provides a responsive settings form, and Save persists values changed to `off` without editing scripts. Typed commands remain available: `rr start|stop|stats|last|reset|help`; adjust settings with `rr set total 60`, `rr set hard 70`, `rr set max 10000`, `rr set delay .5`, `rr set greats 2`, `rr set goodplus 6`, `rr set arrange manual|auto|minimums`, or `rr set STR 5`. A hard stop intentionally overrides normal pool filters and per-characteristic minimums.
 
 ```text
 dghud colors

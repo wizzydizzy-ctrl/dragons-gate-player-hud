@@ -436,7 +436,7 @@ local help_entries={
   {command="dghud text small|normal|large|status",description="Adjust persistent HUD text sizing while leaving the main game-console font unchanged."},
   {command="dghud layout",description="Show safe window, rail, font, list-mode, and wrap diagnostics for layout troubleshooting."},
   {command="rr start|stop|status|show|stats|last|reset|help",description="Control both 11-characteristic rolling methods; status explains what it is waiting for, and show lists every saved setting."},
-  {command="rr set total|hard|max|delay|greats|goodplus|STAT <value>",description="Adjust totals, arranged-pool counts, or 1-7 minimums for the 11 current stats."},
+  {command="rr set total|hard|max|delay|greats|goodplus|STAT <value>",description="Adjust totals, arranged-pool counts, or 1-"..Roller.maximumRank.." minimums for the 11 current stats."},
   {command="rr set arrange manual|auto|minimums",description="Choose whether a qualifying arranged pool waits, uses game auto, or places your raw pool-label minimums before auto."},
   {command="dghud config",description="Open the DGHUD settings location."},
   {command="dghud purge",description="Remove DGHUD-owned installed data.",warning=true},
@@ -830,8 +830,8 @@ function View.new(settings)
   self.roller_save=label("DGHUD.RollerSettings.Save",self.roller_panel,"background:#193024;border:1px solid "..t.jade..";border-radius:5px;color:"..t.jade..";font-weight:700;")
   self.roller_cancel=label("DGHUD.RollerSettings.Cancel",self.roller_panel,"background:#171b18;border:1px solid "..t.border..";border-radius:5px;color:"..t.text..";font-weight:700;")
   self.roller_fields={}; self.roller_field_order={"target_total","hard_stop","max_rolls","reroll_delay","minimum_greats","minimum_good_plus","log_folder","master_file","STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}
-  local fieldLabels={target_total="Normal target total (1-77/off)",hard_stop="Keep any roll at/above (1-77/off; bypasses normal rules)",max_rolls="Stop safely after this many rolls (off=unlimited)",reroll_delay="Pause between rerolls (seconds)",minimum_greats="Arranged pools: minimum Great values (1-11/off)",minimum_good_plus="Arranged pools: minimum Good-or-Great values (1-11/off)",log_folder="Log folder name",master_file="Master log filename"}
-  for _,key in ipairs(self.roller_field_order) do local caption=label("DGHUD.RollerSettings.Caption."..key,self.roller_content,"background:transparent;color:"..t.text..";"); local edit=input("DGHUD.RollerSettings.Input."..key,self.roller_content,self.geyser); self.roller_fields[key]={caption=caption,input=edit,label=fieldLabels[key] or (key.." minimum (1-7/off)")} end
+  local fieldLabels={target_total="Normal target total (1-"..Roller.maximumTotal.."/off)",hard_stop="Keep any roll at/above (1-"..Roller.maximumTotal.."/off; bypasses normal rules)",max_rolls="Stop safely after this many rolls (off=unlimited)",reroll_delay="Pause between rerolls (seconds)",minimum_greats="Arranged pools: minimum Great or better (1-11/off)",minimum_good_plus="Arranged pools: minimum Good or better (1-11/off)",log_folder="Log folder name",master_file="Master log filename"}
+  for _,key in ipairs(self.roller_field_order) do local caption=label("DGHUD.RollerSettings.Caption."..key,self.roller_content,"background:transparent;color:"..t.text..";"); local edit=input("DGHUD.RollerSettings.Input."..key,self.roller_content,self.geyser); self.roller_fields[key]={caption=caption,input=edit,label=fieldLabels[key] or (key.." minimum (1-"..Roller.maximumRank.."/off)")} end
   local rollerTips={target_total="OFF disables normal qualification, including minimums. Use MINIMUMS ONLY for a total target of 1 with stat minimums required.",hard_stop="OFF disables the unconditional keep override. A number here can keep a roll even when stat minimums are missing."}
   for key,text in pairs(rollerTips) do for _,widget in ipairs({self.roller_fields[key].caption,self.roller_fields[key].input}) do if widget.setToolTip then widget:setToolTip(text) end end end
   self.roller_minimums_only=label("DGHUD.RollerSettings.MinimumsOnly",self.roller_content)
@@ -2649,7 +2649,7 @@ function View.rollerSessionContent(summary,theme,font,width)
   local showRoll=(tonumber(width) or 700)>=480
   local bodyWidth=math.max(1,(tonumber(width) or 700)-16)
   local lineHeight=math.ceil(font*1.6); local rowHeight=lineHeight+6
-  local metrics="Confirmed rolls: "..groupedNumber(rollerNumber(summary.rolls) or 0).."    Best total: "..tostring(rollerNumber(summary.best_total) or "—").."/"..tostring(rollerNumber(summary.maximum) or 77)
+  local metrics="Confirmed rolls: "..groupedNumber(rollerNumber(summary.rolls) or 0).."    Best total: "..tostring(rollerNumber(summary.best_total) or "—").."/"..tostring(rollerNumber(summary.maximum) or Roller.maximumTotal)
   local status=(summary.active==true and "Active" or "Stopped")..(summary.phase~=nil and " · "..tostring(summary.phase) or "").." · Stat rolls: "..groupedNumber(rollerNumber(summary.stat_rolls) or 0).." · Pool rolls: "..groupedNumber(rollerNumber(summary.pool_rolls) or 0)
   local caution="Observed highs are not confirmed race/class limits; targets never auto lowered. Each high can come from a different roll."
   -- Reserve the full late warning before it appears, at the current width and
@@ -2661,7 +2661,7 @@ function View.rollerSessionContent(summary,theme,font,width)
   local height=rollerTextHeight("SESSION BEST",bodyWidth,font+3)+metricsHeight+statusHeight+rollerTextHeight(caution,bodyWidth,font)+warningHeight+lineHeight+20
   local parts={"<span style='color:"..theme.accent..";font-size:"..(font+3).."px'><b>SESSION BEST</b></span><br>",
     "<b>Confirmed rolls: "..safeText(groupedNumber(rollerNumber(summary.rolls) or 0)).." &nbsp; Best total: "..
-    safeText(rollerNumber(summary.best_total) or "—").."/"..safeText(rollerNumber(summary.maximum) or 77).."</b><br>",
+    safeText(rollerNumber(summary.best_total) or "—").."/"..safeText(rollerNumber(summary.maximum) or Roller.maximumTotal).."</b><br>",
     "<span style='color:"..theme.muted.."'>"..(summary.active==true and "Active" or "Stopped")..
     (summary.phase~=nil and " · "..safeText(summary.phase) or "").." · Stat rolls: "..
     safeText(groupedNumber(rollerNumber(summary.stat_rolls) or 0)).." · Pool rolls: "..
@@ -2947,7 +2947,7 @@ function View:showRollerResultAlert(event)
     instruction="Result held at the game prompt. Review the pool. Place the pool values yourself first, then manually type "..tostring(command).." to accept, or reroll yourself."
   end
   self.roller_result_lines={"Reason: "..tostring(event.reason or "Target reached"),
-    "Score: "..tostring(event.score or event.total or roll.total or "—").." / "..tostring(event.maximum or roll.maximum or 77),
+    "Score: "..tostring(event.score or event.total or roll.total or "—").." / "..tostring(event.maximum or roll.maximum or Roller.maximumTotal),
     "Confirmed rolls: "..tostring(event.roll_count or event.rolls or event.count or roll.roll or "—"),
     instruction,
     "DGHUD never accepts the result for you. Dismiss / Silence only acknowledges this alert."}
@@ -3426,7 +3426,7 @@ function View:renderRollerSettings(populate)
   local note
   if self.roller_draft.auto_start_on_name~=true then note="Auto-start is OFF. Use START ROLLER or rr start at the rolling screen."
   elseif mode=="minimums" and self.roller_draft.use_min_stats~=true then note="Minimums are disabled; this choice will behave like Game Auto."
-  else note="Ranks: 1 Awful · 2 Poor · 3 Low · 4 Aver · 5 Fair · 6 Good · 7 Great" end
+  else note="Ranks: "..Roller.rankLegend end
   self.roller_status:echo(View.withFont(self.roller_error and ("<span style='color:"..t.hp.."'><b>"..safeText(self.roller_error).."</b></span>") or note,font))
   return true
 end
@@ -3436,8 +3436,8 @@ function View:rollerSettingsValues()
   for _,key in ipairs(self.roller_toggle_order) do values[key]=self.roller_draft[key]==true end
   if values.use_min_stats and values.arrange_mode=="minimums" then
     local any=false
-    for _,raw in pairs(values.min_stats) do local value=tonumber(raw); if value and value>=1 and value<=7 and value==math.floor(value) then any=true; break end end
-    if not any then return nil,"Set at least one stat minimum (1-7), then SAVE." end
+    for _,raw in pairs(values.min_stats) do local value=tonumber(raw); if value and value>=1 and value<=Roller.maximumRank and value==math.floor(value) then any=true; break end end
+    if not any then return nil,"Set at least one stat minimum (1-"..Roller.maximumRank.."), then SAVE." end
   end
   return values
 end

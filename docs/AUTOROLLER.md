@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.0.
+DGHUD v0.4.4 introduced nine-rank scoring. Run `rr show` and look for `/ 99` on the **Target total** line to check whether your HUD uses this scale.
 
 The DGHUD autoroller watches the current Dragons Gate Character Creator, scores each complete set of 11 characteristics, and sends one `reroll` when the set does not meet your saved rules.
 
@@ -56,7 +56,7 @@ The current creator has exactly 11 characteristics:
 STR INT WIS DEX AGI CON CHA WIL PRE PER LUK
 ```
 
-Each characteristic is worth 1 through 7 points:
+Each characteristic contributes 1–9 points. Add all 11 ranks for the total. The theoretical maximum is **99** (11 × 9) for both Roll in place and Roll and arrange.
 
 | Displayed label | Score |
 | --- | ---: |
@@ -67,12 +67,20 @@ Each characteristic is worth 1 through 7 points:
 | Fair | 5 |
 | Good | 6 |
 | Great | 7 |
-| Excel | 7 |
-| Superb | 7 |
+| Excel or Excellent | 8 |
+| Super or Superb | 9 |
 
-`Excel` and `Superb` are accepted as top-rank aliases and score the same as `Great`. The maximum total is therefore 77.
+**How DEX changes the total**
 
-MP was removed from the current creator and is not part of the 77-point score. DGHUD can recognize an older 12-value screen only so an outdated or partially updated display does not confuse capture; current settings and limits use 11 characteristics.
+Suppose the other ten characteristics total 54 points (six Fair and four Good). Only DEX changes between rolls.
+
+- Great DEX gives 54 + 7 = **61**.
+- Excel or Excellent DEX gives 54 + 8 = **62**.
+- Super or Superb DEX gives 54 + 9 = **63**.
+
+With the default hard stop of 62, Excel DEX reaches the cutoff and Superb DEX exceeds it. With Great DEX, the normal rules still apply. The scoring fix leaves your saved target total, hard stop, characteristic minimums and pool counts unchanged.
+
+The current creator excludes MP. DGHUD still recognizes older 12-value screens, but current settings and limits use 11 characteristics.
 
 The game now shows **PRE** and **LUK** in the positions previously labeled **VOI** and **APP**. Existing saved VOI/APP minimums carry over to those positions once; review the PRE/LUK values in **Options → Autoroller** after updating. Older screens can still be read. Typed `rr set VOI` and `rr set APP` remain aliases for PRE and LUK; use the new names going forward.
 
@@ -114,7 +122,7 @@ Racial and profession adjustments may change the final labels shown after raw po
 4. Set a **Target total**.
 5. Set a **Maximum rolls** value while testing.
 6. Enable or disable characteristic minimums.
-7. If minimums are enabled, set each characteristic to `1`–`7` or `off`.
+7. If minimums are enabled, set each characteristic to `1`–`9` or `off`.
 8. Review the hard stop carefully.
 9. Click **SAVE**.
 10. Click **START ROLLER**, or close the panel and enter `rr start`.
@@ -127,7 +135,7 @@ Before starting a long run, enter `rr show`. It prints every current roller sett
 
 ### Target total
 
-The normal minimum total a roll must reach. Valid values are 1 through 77, or `off`.
+The normal minimum total a roll must reach. Valid values are 1–99 or `off`.
 
 A target is not the only rule. Enabled minimums and arranged-pool counts may still reject a roll that reaches the target.
 
@@ -144,7 +152,7 @@ The preset sets:
 - Normal target total: **1**, so the total gate does not block a valid minimum-based result.
 - Keep any roll at/above (hard stop): **OFF**, so a high total cannot bypass your minimums.
 - Enable stat minimums and Require minimums to stop: **ON**.
-- Arranged-pool Great and Good-or-Great count filters: **OFF**.
+- Both arranged-pool counts (`greats` and `goodplus`) are **OFF**.
 - Arranged-pool placement: **MY MINIMUMS + AUTO**, so your raw pool-label minimums are placed before the game fills the remaining positions.
 
 Your individual stat targets, sounds, maximum-roll safety cap, delay, and logging preferences remain unchanged. The cap and other safety checks may still stop the session without a qualifying result. Racial/profession modifiers can change the final displayed ranks after raw pool values are assigned.
@@ -153,7 +161,7 @@ Turning **hard stop OFF alone** only removes the unconditional high-total shortc
 
 ### Hard stop
 
-An emergency score threshold. A roll at or above this total qualifies immediately before normal minimum and pool-count filters are considered.
+Set a hard stop of 1–99 or `off`. A roll at or above this total qualifies immediately before normal minimum and pool-count filters are considered.
 
 Use this when you would rather keep an unusually high total even if its distribution is not ideal. If **MY MINIMUMS + AUTO** cannot actually place the configured minimums, DGHUD still leaves the pool untouched instead of sending an impossible sequence.
 
@@ -177,32 +185,23 @@ Default: `0.1` seconds.
 
 Raise this slightly if the connection is lagging or the game is producing incomplete-looking redraws. A delay around `0.2` to `0.5` is easier on a slow connection.
 
-### Minimum Great values
+### Minimum Great or better
 
-For Roll-and-arrange pools only. Requires at least this many top-rank values. `Great`, `Excel`, and `Superb` all count as top-rank values. Use `off` to disable it.
+In Roll and arrange, `greats` counts every value ranked **Great or better** (7–9). Set the required count to 1–11 or `off`.
 
-### Minimum Good-or-Great values
+### Minimum Good or better
 
-For Roll-and-arrange pools only. Requires at least this many values ranked Good or higher. Top-rank values also count toward this number. Use `off` to disable it.
+In Roll and arrange, `goodplus` counts every value ranked **Good or better** (6–9). Set the required count to 1–11 or `off`.
 
-Example: a pool with two Great values and four Good values has two Greats and six Good-or-Great values.
+Both counts are inclusive. A pool with one Great, one Excel, one Superb, two Good and six Fair has **3** values toward `greats` and **5** toward `goodplus`. The same three values count toward both requirements.
 
 ### Characteristic minimums
 
-Each of the 11 characteristic fields accepts:
-
-- `1` Awful
-- `2` Poor
-- `3` Low
-- `4` Aver
-- `5` Fair
-- `6` Good
-- `7` Great or another top-rank label
-- `off` for no minimum on that characteristic
+Each of the 11 fields accepts a numeric minimum of **1–9** from the [score table](#current-characteristics-and-score) or `off`. A minimum of `7` still means Great or better. For example, `rr set DEX 8` requires Excel or better, while `rr set DEX 9` requires Super or Superb.
 
 These apply directly to Roll-in-place results. For Roll-and-arrange, they are used by **LET ME PLACE** to test whether the pool is capable of satisfying them, and by **MY MINIMUMS + AUTO** to make the placements.
 
-Use `off` when you do not want a minimum for that characteristic. `1` is not OFF: it is an enabled Awful minimum. In **MY MINIMUMS + AUTO**, an enabled field reserves a qualifying pool value and may receive a higher rank, including Great.
+Use `off` to disable a minimum. A value of `1` enables an Awful minimum. In **MY MINIMUMS + AUTO**, an enabled field reserves a qualifying pool value and may receive a higher rank.
 
 Presence (**PRE**, formerly VOI) and Luck (**LUK**, formerly APP) now keep their current and older saved names in sync. Setting either field to `off` clears both names, so an older target cannot turn it back on after saving or restarting. Numeric settings and old `rr set VOI` / `rr set APP` commands remain supported.
 
@@ -282,12 +281,12 @@ Requiring Fair in all 11 positions means the minimum possible matching total is 
 ### Hunt for a strong arranged pool
 
 - Target total: `55`
-- Minimum Great values: `2`
-- Minimum Good-or-Great values: `5`
+- At least `2` values ranked Great or better (`greats`).
+- At least `5` values ranked Good or better (`goodplus`).
 - Maximum rolls: `10000`
 - Arrange mode: **LET ME PLACE**
 
-Adjust the counts gradually. Requiring many Great values and a high total at the same time can take a very long time.
+Raise the counts gradually. Combining strict pool counts with a high target total can make qualifying rolls rare.
 
 ### Place a few priorities, then auto-fill
 
@@ -352,7 +351,7 @@ Safety: DGHUD never sends done; final acceptance is always manual.
 
 - **Roll rules** — target total, hard stop, maximum rolls, reroll delay, and the fixed reroll command.
 - **Characteristic minimums** — whether minimums are enabled, whether they are required to stop, and every current STR-through-LUK minimum with its label.
-- **Roll-and-arrange only** — the qualifying-pool action and the Great and Good-or-Great pool-count requirements. Those two count settings do not affect Roll-in-place results.
+- **Roll-and-arrange only** — the qualifying-pool action and the counts for Great or better (`greats`) and Good or better (`goodplus`). These counts do not affect Roll-in-place results.
 - **Startup, output, and logs** — auto-start, per-roll output, logging, and profile-local log names. Full filesystem paths are not printed.
 
 Use `rr show` after changing settings to verify what was actually saved. It only reports information: it does not start, stop, reset, reroll, or save anything.
@@ -405,13 +404,13 @@ Use the settings panel when you want to change many minimums or toggle the maste
 Roll in place:
 
 ```text
-[DGHUD Roller] Roll #24  Total=56/77  STR 5  INT 6 ... LUK 4
+[DGHUD Roller] Roll #24  Total=62/99  STR 5  INT 6  WIS 5  DEX 8  AGI 6  CON 5  CHA 5  WIL 6  PRE 5  PER 6  LUK 5
 ```
 
 Roll and arrange:
 
 ```text
-[DGHUD Roller] Roll #24  Total=56/77  Pool: Great Good Good Fair ...
+[DGHUD Roller] Roll #24  Total=66/99  Pool: Great Excel Superb Good Good Fair Fair Fair Fair Fair Fair
 ```
 
 `TARGET HIT` means DGHUD has stopped sending rerolls. It does not mean the character was accepted. Inspect the game screen and enter `done` yourself only when satisfied.
@@ -431,7 +430,7 @@ Each characteristic's high may come from a different roll. These highs are not o
 - Start broad, then tighten one rule at a time. This makes it obvious which setting makes a search too rare.
 - Use `rr stats` to judge whether a target is realistic for the rolls you are seeing.
 - A high total does not guarantee the values are in useful positions.
-- In arranged mode, use Good-or-Great counts when you care about overall pool quality and characteristic minimums when you care about exact placements.
+- In arranged mode, use `greats` and `goodplus` for overall pool quality and characteristic minimums for specific placements.
 - Keep **LET ME PLACE** selected while testing new arranged-pool settings.
 - Use **Print every roll** when diagnosing capture; turn it off for long unattended-looking sessions.
 - Increase the reroll delay when connected through a slow or unstable network.
@@ -504,10 +503,10 @@ Only one roller should be active. Disable or uninstall the older standalone `og-
 ### Settings are impossible or extremely rare
 
 - Every characteristic minimum applies at the same time.
-- Good-or-Great includes Great values; it is not an additional separate set.
+- Every value counted by `greats` also counts toward `goodplus`.
 - Eleven Fair minimums already require at least 55 points.
 - Eleven Good minimums require at least 66 points.
-- Eleven Great minimums require the perfect total of 77.
+- Eleven Great minimums require at least 77 points. Higher ranks can raise the total to 99.
 
 Add a maximum-roll limit, lower one requirement, and test again.
 

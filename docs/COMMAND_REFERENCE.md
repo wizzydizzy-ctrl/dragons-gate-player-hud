@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.3.
+Applies to DGHUD v0.4.4.
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -193,6 +193,8 @@ Tokens expire after 30 seconds. There is no force-delete command.
 
 ## Autoroller commands
 
+The score ranges below apply to the [nine-rank scale](AUTOROLLER.md#current-characteristics-and-score). Check for `/ 99` on the **Target total** line in `rr show`. Your saved thresholds stay unchanged.
+
 | Command | What it does |
 | --- | --- |
 | `rr start` | Reset and start a rolling session. |
@@ -203,16 +205,16 @@ Tokens expire after 30 seconds. There is no force-delete command.
 | `rr last` | Show the newest captured roll. |
 | `rr reset` | Clear the current roller session state and counters. |
 | `rr help` | Show the short roller command list. |
-| `rr set total <1-77|off>` | Set or disable the normal total target. |
-| `rr set hard <1-77|off>` | Set or disable the hard-stop total. |
-| `rr set max <number|off>` | Set or disable the maximum roll count. |
+| `rr set total <1-99\|off>` | Set or disable the normal total target. |
+| `rr set hard <1-99\|off>` | Set or disable the hard-stop total. |
+| `rr set max <number\|off>` | Set or disable the maximum roll count. |
 | `rr set delay <seconds>` | Set a zero-or-greater reroll delay. |
-| `rr set greats <1-11|off>` | Set or disable the arranged-pool top-rank count. |
-| `rr set goodplus <1-11|off>` | Set or disable the arranged-pool Good-or-better count. |
+| `rr set greats <1-11\|off>` | Require at least this many pool values ranked Great or better (7–9). |
+| `rr set goodplus <1-11\|off>` | Require at least this many pool values ranked Good or better (6–9), including all values counted by `greats`. |
 | `rr set arrange manual` | Leave a qualifying pool for manual placement. |
 | `rr set arrange auto` | Ask the game to place a qualifying pool. |
 | `rr set arrange minimums` | Place configured minimums, then ask the game to fill the rest. |
-| `rr set <STAT> <1-7|off>` | Set or disable one characteristic minimum. |
+| `rr set <STAT> <1-9\|off>` | Set or disable one characteristic minimum. Great is 7, Excel/Excellent is 8 and Super/Superb is 9. |
 
 Valid current stat names:
 

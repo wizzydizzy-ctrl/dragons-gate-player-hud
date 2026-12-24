@@ -31,10 +31,64 @@ local function updatedRoll(r,first,second)
   assert(r:onLine(firstHeader)); assert(r:onLine(first)); r:onLine(""); assert(r:onLine(updatedSecondHeader)); assert(r:onLine(second))
 end
 
+test("RuneMage rolls 123-125 distinguish Great from Superb DEX in totals and session highs",function()
+  local f=fake(); local r=Roller.new(f,{target_total=99,reroll_delay=0})
+  assert(r:start())
+  local samples={
+    {"Aver Low Aver Great Good Good","Good Aver Good Low Aver",7,53},
+    {"Awful Poor Aver Superb Aver Good","Fair Low Aver Good Low",9,47},
+    {"Poor Aver Poor Great Great Good","Aver Low Low Good Good",7,50},
+  }
+  for index,sample in ipairs(samples) do
+    updatedRoll(r,sample[1],sample[2])
+    r:onLine("Fit for a RuneMage: Awful    primes: INT CON WIL")
+    assert(r:onLine(creatorPrompt))
+    local roll=r.state.last
+    eq(roll.stats.DEX,sample[3]); eq(roll.total,sample[4])
+    assert(r:rollText(roll):find("Total="..sample[4].."/99",1,true))
+    assert(r:rollText(roll):find("DEX "..sample[3],1,true))
+    if index<#samples then f.timers[r.state.timer].fn(); eq(f.sent[index],"reroll") end
+  end
+  local summary=r:sessionSummary()
+  eq(summary.stats[4].label,"Superb"); eq(summary.stats[4].roll,2)
+  eq(summary.best_total,53); eq(summary.average,50); eq(#f.sent,2)
+end)
+
+test("DEX minimums, normal targets and hard stops use the higher ranks",function()
+  for _,sample in ipairs({{"Great",7},{"Excel",8},{"Excellent",8},{"Superb",9},{"Super",9}}) do
+    local label,score=sample[1],sample[2]
+    local f=fake(); local result
+    local r=Roller.new(f,{target_total=68,use_min_stats=true,min_stats={DEX=8}},nil,nil,nil,function(event) result=event end)
+    updatedRoll(r,"Good Good Good "..label.." Good Good","Good Good Good Good Good")
+    assert(r:onLine(creatorPrompt)); eq(r.state.last.total,60+score)
+    eq(r.state.result_held,score>=8); eq(#f.sent,0)
+    if score>=8 then eq(result.roll.total,60+score); eq(result.roll.maximum,99) end
+    assert(r:configure({target_total=1,min_stats={DEX=9}}))
+    eq(r:qualified(r.state.last),score==9)
+    assert(r:configure({target_total=99,hard_stop=68}))
+    eq(r:qualified(r.state.last),score>=8)
+  end
+end)
+
+test("minimum placements use Superb and Excel and verify the remaining pool",function()
+  local f=fake(); local r=Roller.new(f,{target_total=72,arrange_mode="minimums",use_min_stats=true,
+    min_stats={DEX=9,INT=8},minimum_greats=3,minimum_good_plus=11})
+  assert(r:onLine("Pool: Superb Excel Great Good Good Good Good Good Good Good Good"))
+  assert(r:onLine(arrangeResetPrompt)); eq(r.state.last.total,72); eq(r.state.last.maximum,99)
+  eq(f.sent[1],"dex superb")
+  assert(r:onLine("DEX placed: Superb.")); assert(r:onLine("Pool: Excel Great Good Good Good Good Good Good Good Good"))
+  assert(r:onLine(arrangeResetPrompt)); eq(f.sent[2],"int excel")
+  assert(r:onLine("INT placed: Excellent.")); assert(r:onLine("Pool: Great Good Good Good Good Good Good Good Good"))
+  assert(r:onLine(arrangeResetPrompt)); eq(f.sent[3],"auto")
+  updatedRoll(r,"Good Excel Good Superb Good Good","Great Good Good Good Good")
+  assert(r:onLine("Pool: (empty)")); assert(r:onLine(arrangeResetPrompt))
+  eq(r.state.active,false); eq(r.state.result_notified,true); eq(#f.sent,3)
+end)
+
 test("updated roll in place captures PRE and LUK and sends only one confirmed reroll",function()
   local f=fake(); local r=Roller.new(f,{target_total=60,reroll_delay=0,auto_start_on_name=true})
   updatedRoll(r,"Good Excel Fair Aver Fair Fair","Low Fair Fair Aver Awful")
-  assert(r:onLine(creatorPrompt)); eq(r.state.rolls,1); eq(r.state.last.total,50)
+  assert(r:onLine(creatorPrompt)); eq(r.state.rolls,1); eq(r.state.last.total,51)
   eq(r.state.last.stats.PRE,5); eq(r.state.last.stats.LUK,1)
   eq(r.state.last.stats.VOI,nil); eq(r.state.last.stats.APP,nil)
   local timer=r.state.timer; assert(timer and f.timers[timer]); eq(r:onLine(creatorPrompt),false)
@@ -97,10 +151,10 @@ test("old minimum commands update the renamed current stat slots",function()
   assert(r:set("PRE","off")); eq(r.cfg.min_stats.PRE,nil); eq(r.cfg.min_stats.VOI,nil)
 end)
 
-test("current eleven-stat roll in place auto-starts and scores 77",function()
+test("eleven-stat roll in place auto-starts and scores above 77",function()
   local f=fake(); local r=Roller.new(f,{target_total=77,auto_start_on_name=true})
   currentRoll(r,"Great Great Excel Superb Great Great","Great Great Great Great Great")
-  assert(r:onLine(creatorPrompt)); eq(r.state.rolls,1); eq(r.state.last.total,77); eq(r.state.last.maximum,77); eq(r.state.last.stats.APP,7); eq(r.state.last.stats.MP,nil); eq(r.state.active,false); eq(#f.sent,0)
+  assert(r:onLine(creatorPrompt)); eq(r.state.rolls,1); eq(r.state.last.total,80); eq(r.state.last.maximum,99); eq(r.state.last.stats.APP,7); eq(r.state.last.stats.MP,nil); eq(r.state.active,false); eq(#f.sent,0)
 end)
 
 test("manual start captures the current eleven-stat roll in place",function()
@@ -112,7 +166,7 @@ test("step seven banner does not cancel an explicit manual start",function()
   local f=fake(); local r=Roller.new(f,{target_total=77,reroll_delay=0,auto_start_on_name=false}); assert(r:start())
   eq(r:onLine("Step 7 of 10 - Characteristics"),false); eq(r.state.active,true); eq(r.state.rolls,0); eq(r.state.phase,"observing")
   currentRoll(r,"Great Fair Good Aver Good Aver","Fair Fair Aver Low Aver")
-  eq(r.state.rolls,1); eq(r.state.last.maximum,77)
+  eq(r.state.rolls,1); eq(r.state.last.maximum,99)
 end)
 
 test("manual reroll redetects roll in place after a stale arrange protocol",function()
@@ -120,7 +174,7 @@ test("manual reroll redetects roll in place after a stale arrange protocol",func
   r.state.protocol="arrange"; r.state.phase="waiting_new_roll"; r.state.awaiting_new_roll=true
   assert(r:onOutgoing("reroll")); eq(r.state.protocol,nil)
   currentRoll(r,"Great Fair Good Aver Good Aver","Fair Fair Aver Low Aver")
-  eq(r.state.rolls,1); eq(r.state.last.protocol,"creator"); eq(r.state.last.maximum,77)
+  eq(r.state.rolls,1); eq(r.state.last.protocol,"creator"); eq(r.state.last.maximum,99)
   assert(r:onLine(creatorPrompt)); local timer=r.state.timer; assert(timer and f.timers[timer]); f.timers[timer].fn(); eq(f.sent[1],"reroll")
 end)
 
@@ -155,14 +209,14 @@ test("current pool capture ignores the placeholder assignment board",function()
   local f=fake(); local r=Roller.new(f,{target_total=77,reroll_delay=0,auto_start_on_name=true,use_min_stats=false,arrange_mode="manual"})
   assert(r:onLine(firstHeader)); eq(r:onLine("-- -- -- -- -- --"),false); r:onLine(""); eq(r:onLine(currentSecondHeader),false); eq(r:onLine("-- -- -- -- --"),false)
   assert(r:onLine("Pool: Superb Excel Good Fair Aver Low Poor Good Fair Aver Low")); r:onLine("Fit for a Fighter: Awful    primes: STR DEX")
-  assert(r:onLine(arrangeResetPrompt)); eq(r.state.rolls,1); eq(r.state.last.maximum,77); eq(r.state.last.total,52); eq(r.state.active,true); eq(r.state.timer~=nil,true)
+  assert(r:onLine(arrangeResetPrompt)); eq(r.state.rolls,1); eq(r.state.last.maximum,99); eq(r.state.last.total,55); eq(r.state.active,true); eq(r.state.timer~=nil,true)
 end)
 
 test("new creator buffers twelve ranks and auto-starts only at its decision prompt",function()
   local f=fake(); local r=Roller.new(f,{target_total=84,reroll_delay=.5,auto_start_on_name=true})
   newRoll(r,"Great Great Great Great Great Great","Great Great Great Great Great Great")
   eq(r.state.active,false); eq(r.state.rolls,0); eq(r:onLine("Fit for a RuneMage: Great    primes: INT WIL MP"),false); eq(r.state.active,false)
-  assert(r:onLine(creatorPrompt)); eq(r.state.active,false); eq(r.state.rolls,1); eq(r.state.last.total,84); eq(r.state.last.maximum,84); eq(r.state.last.stats.MP,7); eq(#f.sent,0)
+  assert(r:onLine(creatorPrompt)); eq(r.state.active,false); eq(r.state.rolls,1); eq(r.state.last.total,84); eq(r.state.last.maximum,108); eq(r.state.last.stats.MP,7); eq(#f.sent,0)
   assert(f.messages[#f.messages-1]:find("manual done",1,true)); assert(f.messages[#f.messages]:find("MP 7",1,true))
 end)
 
@@ -203,10 +257,16 @@ test("new prompt honors MP minimum and leaves done waiting",function()
   assert(r:onLine(creatorPrompt)); eq(r.state.active,false); eq(#f.sent,1); eq(r.state.last.stats.MP,5)
 end)
 
-test("current totals validate through 77",function()
+test("current totals and hard stops validate through 99",function()
   local r=Roller.new(fake(),{target_total=53,min_stats={}})
-  assert(r:command("set total 77")); eq(r.cfg.target_total,77)
-  local ok,err=r:command("set total 78"); eq(ok,nil); assert(err:find("invalid",1,true)); eq(r.cfg.target_total,77)
+  for _,key in ipairs({"total","hard"}) do
+    assert(r:command("set "..key.." 78")); assert(r:command("set "..key.." 99"))
+    local ok,err=r:command("set "..key.." 100"); eq(ok,nil); assert(err:find("invalid",1,true))
+  end
+  eq(r.cfg.target_total,99); eq(r.cfg.hard_stop,99)
+  assert(r:start())
+  updatedRoll(r,"Superb Superb Superb Superb Superb Superb","Superb Superb Superb Superb Superb")
+  assert(r:onLine(creatorPrompt)); eq(r.state.last.total,99); eq(r.state.result_held,true)
 end)
 
 test("rr show reports every setting in clear groups without changing state",function()
@@ -223,12 +283,12 @@ test("rr show reports every setting in clear groups without changing state",func
   local output=f.messages[#f.messages]
   for _,expected in ipairs({
     "Autoroller status","State: INACTIVE","Protocol: Not detected yet","Auto-start is off",
-    "[Roll rules]","Target total: 55 / 77","Hard stop: off","Maximum rolls: 5000",
+    "[Roll rules]","Target total: 55 / 99","Hard stop: off","Maximum rolls: 5000",
     "Reroll delay: 0.25 seconds","Reroll command: reroll (fixed)",
     "[Characteristic minimums]","Minimums enabled: ON","Require minimums to stop: OFF",
     "STR: 5 (Fair)","INT: 7 (Great)","LUK: off","Legacy MP: 6 (Good)",
-    "[Roll-and-arrange only]","MY MINIMUMS + AUTO (minimums)","Minimum Great values: 2",
-    "Minimum Good-or-Great values: 5","apply only to Roll-and-arrange pools",
+    "[Roll-and-arrange only]","MY MINIMUMS + AUTO (minimums)","Minimum Great or better: 2",
+    "Minimum Good or better: 5","apply only to Roll-and-arrange pools",
     "[Startup, output, and logs]","Print every roll: OFF","Roll logging: OFF",
     "Log folder: private_rolls (profile-local name)","Master log: summary.txt (profile-local name)",
   }) do assert(output:find(expected,1,true),"missing from rr show: "..expected.."\n"..output) end
@@ -526,7 +586,7 @@ end)
 test("legacy body roller remains compatible and leaves qualifying prompt untouched",function()
   local f=fake(); local r=Roller.new(f,{target_total=60,reroll_command="n",reroll_delay=.5,auto_start_on_name=true,use_min_stats=true,min_stats={MP=7}})
   assert(r:onLine("Name : Dace Alterac  Race : Monitanian")); assert(r:onLine(legacyHeader)); assert(r:onLine("Great Great Great Great Great Great Great Great Great Great Great"))
-  eq(r.state.last.total,77); eq(r.state.last.maximum,77); assert(r:onLine(legacyPrompt)); eq(r.state.active,false); eq(#f.sent,0); eq(r.state.last.stats.APP,7); eq(r.state.last.stats.MP,nil)
+  eq(r.state.last.total,77); eq(r.state.last.maximum,99); assert(r:onLine(legacyPrompt)); eq(r.state.active,false); eq(#f.sent,0); eq(r.state.last.stats.APP,7); eq(r.state.last.stats.MP,nil)
 end)
 
 test("legacy body roller still sends n after a failed prompt",function()
@@ -544,9 +604,9 @@ test("legacy manual y and n cancel queued automatic rejection",function()
 end)
 
 test("legacy mode stops instead of looping forever on an impossible uncapped target",function()
-  local f=fake(); local r=Roller.new(f,{target_total=84,hard_stop=nil,max_rolls=nil,reroll_delay=0,auto_start_on_name=true})
+  local f=fake(); local r=Roller.new(f,{target_total=100,hard_stop=nil,max_rolls=nil,reroll_delay=0,auto_start_on_name=true})
   r:onLine("Name : Test Tester Race : Human"); r:onLine(legacyHeader); r:onLine("Great Great Great Great Great Great Great Great Great Great Great"); assert(r:onLine(legacyPrompt))
-  eq(r.state.active,false); eq(r.state.last.maximum,77); eq(#f.sent,0); eq(next(f.timers),nil); assert(f.messages[#f.messages]:find("cannot be reached",1,true))
+  eq(r.state.active,false); eq(r.state.last.maximum,99); eq(#f.sent,0); eq(next(f.timers),nil); assert(f.messages[#f.messages]:find("cannot be reached",1,true))
 end)
 
 test("roller settings and per-stat minimums persist through callback",function()
@@ -558,8 +618,8 @@ end)
 
 test("roller rejects impossible score settings",function()
   local r=Roller.new(fake(),{min_stats={}})
-  local ok,err=r:command("set total 85"); eq(ok,nil); assert(err:find("invalid",1,true))
-  ok,err=r:command("set STR 8"); eq(ok,nil); assert(err:find("1%-7"))
+  local ok,err=r:command("set total 100"); eq(ok,nil); assert(err:find("invalid",1,true))
+  ok,err=r:command("set STR 10"); eq(ok,nil); assert(err:find("1%-9"))
   ok,err=r:command("set total 53.9"); eq(ok,nil); eq(r.cfg.target_total,nil)
   local guarded=Roller.new(fake(),{target_total=53,hard_stop=nil,max_rolls=nil,min_stats={}}); ok,err=guarded:command("set total off"); eq(ok,nil); eq(guarded.cfg.target_total,53)
   ok,err=guarded:command("set delay 1e999"); eq(ok,nil); eq(guarded.cfg.reroll_delay,nil)
@@ -845,7 +905,7 @@ end)
 local sessionNames={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}
 local sessionLegacyNames={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","VOI","PER","APP"}
 local sessionOldNames={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","VOI","PER","APP","MP"}
-local sessionLabels={"Awful","Poor","Low","Aver","Fair","Good","Great"}
+local sessionLabels={"Awful","Poor","Low","Aver","Fair","Good","Great","Excel","Superb"}
 local function sessionStats(value,names)
   local out={}; for _,name in ipairs(names or sessionNames) do out[name]=value end; return out
 end
@@ -931,7 +991,7 @@ test("session summary starts empty and exposes only defensive scalar data",funct
   local first=sessionSnapshot(r); local second=sessionSnapshot(r)
   assert(first~=second); assert(first.stats~=second.stats); assert(first.pool~=second.pool); assert(first.unmet~=second.unmet)
   eq(first.active,false); eq(first.rolls,0); eq(first.stat_rolls,0); eq(first.pool_rolls,0)
-  eq(first.average,0); eq(first.maximum,77); sessionPhaseIs(first,"idle","Idle"); eq(#first.pool,0); eq(#first.unmet,0)
+  eq(first.average,0); eq(first.maximum,99); sessionPhaseIs(first,"idle","Idle"); eq(#first.pool,0); eq(#first.unmet,0)
   for _,row in ipairs(first.stats) do eq(row.value,nil); eq(row.roll,nil); eq(row.target,nil); eq(row.target_label,nil) end
   first.active=true; first.rolls=999; first.stats[1]={name="INJECTED",value=7}; first.pool[1]={slot=1,value=7}
   local fresh=sessionSnapshot(r); eq(fresh.active,false); eq(fresh.rolls,0); eq(#fresh.pool,0)
@@ -948,7 +1008,7 @@ test("record tracks independent named highs on rejected totals and retains first
   eq(r:qualified(r.state.last),false)
   local summary=sessionSnapshot(r); sessionOrderIs(summary,sessionNames)
   eq(summary.active,true); eq(summary.rolls,2); eq(summary.stat_rolls,2); eq(summary.pool_rolls,0)
-  eq(summary.best_total,55); eq(summary.average,42.5); eq(summary.maximum,77); sessionPhaseIs(summary,"awaiting_prompt","Waiting for prompt")
+  eq(summary.best_total,55); eq(summary.average,42.5); eq(summary.maximum,99); sessionPhaseIs(summary,"awaiting_prompt","Waiting for prompt")
   for _,name in ipairs(sessionNames) do
     local row=sessionRow(summary.stats,name)
     local improved=name=="INT" or name=="PRE"
@@ -979,12 +1039,12 @@ test("mixed current and legacy formats reset evidence and preserve actual screen
   eq(r.state.stat_highs.APP.value,7); eq(r.state.stat_highs.APP.roll,2)
   assert(r:onOutgoing("reroll")); newRoll(r,"Aver Aver Aver Aver Aver Aver","Aver Aver Aver Aver Aver Good")
   confirmSession(r,"creator")
-  local old=sessionSnapshot(r); sessionOrderIs(old,sessionOldNames); eq(old.maximum,84)
+  local old=sessionSnapshot(r); sessionOrderIs(old,sessionOldNames); eq(old.maximum,108)
   eq(sessionRow(old.stats,"MP").value,6); eq(sessionRow(old.stats,"MP").roll,3)
   eq(old.stat_rolls,1); eq(sessionRow(old.stats,"VOI").roll,3); eq(sessionRow(old.stats,"APP").value,4)
   assert(r:onOutgoing("reroll")); updatedRoll(r,"Low Low Low Low Low Low","Low Low Low Low Aver")
   confirmSession(r,"creator")
-  local current=sessionSnapshot(r); sessionOrderIs(current,sessionNames); eq(current.maximum,84); eq(current.best_total,50)
+  local current=sessionSnapshot(r); sessionOrderIs(current,sessionNames); eq(current.maximum,108); eq(current.best_total,50)
   eq(current.stat_rolls,1); eq(current.pool_rolls,0); eq(current.rolls,4)
   eq(sessionRow(current.stats,"PRE").value,3); eq(sessionRow(current.stats,"PRE").roll,4)
   eq(sessionRow(current.stats,"LUK").value,4); eq(sessionRow(current.stats,"LUK").roll,4)
@@ -999,13 +1059,13 @@ test("rank aliases and ANSI captures produce canonical observed labels",function
   assert(r:onLine("\27[36m"..updatedSecondHeader.."\27[0m"))
   assert(r:onLine("\27[32mExcel Superb Aver Great Good\27[0m"))
   confirmSession(r,"creator")
-  local expected={1,2,3,4,5,6,7,7,4,7,6}; local summary=sessionSnapshot(r)
+  local expected={1,2,3,4,5,6,8,9,4,7,6}; local summary=sessionSnapshot(r)
   for index,name in ipairs(sessionNames) do local row=sessionRow(summary.stats,name); eq(row.value,expected[index]); eq(row.label,sessionLabels[expected[index]]); eq(row.roll,1) end
-  eq(summary.stat_rolls,1); eq(summary.best_total,52)
+  eq(summary.stat_rolls,1); eq(summary.best_total,55)
   assert(r:onOutgoing("reroll")); assert(r:onLine("Pool: Excel Superb Great Good Fair Average Aver Low Poor Awful Good"))
   confirmSession(r,"arrange")
   summary=sessionSnapshot(r); eq(summary.pool_rolls,1); eq(summary.stat_rolls,1)
-  eq(summary.pool[1].label,"Great"); eq(summary.pool[2].label,"Great"); eq(summary.pool[3].label,"Great")
+  eq(summary.pool[1].label,"Superb"); eq(summary.pool[2].label,"Excel"); eq(summary.pool[3].label,"Great")
   eq(sessionRow(summary.stats,"STR").value,1)
 end)
 
@@ -1033,9 +1093,9 @@ end)
 test("twelve to eleven pool slots reset highs and retain the confirmed best denominator",function()
   local r=Roller.new(fake(),{target_total=77,auto_start_on_name=false}); assert(r:start())
   recordSessionPool(r,{7,7,7,7,7,7,7,7,7,7,7,7}); local twelve=sessionSnapshot(r)
-  eq(twelve.maximum,84); eq(twelve.best_total,84); eq(#twelve.pool,12); eq(twelve.pool[12].value,7); eq(twelve.pool[12].roll,1)
+  eq(twelve.maximum,108); eq(twelve.best_total,84); eq(#twelve.pool,12); eq(twelve.pool[12].value,7); eq(twelve.pool[12].roll,1)
   recordSessionPool(r,{6,6,6,6,6,6,6,6,6,6,6}); local eleven=sessionSnapshot(r)
-  eq(eleven.maximum,84); eq(eleven.best_total,84); eq(eleven.average,75); eq(eleven.pool_rolls,1); eq(eleven.rolls,2); eq(#eleven.pool,11)
+  eq(eleven.maximum,108); eq(eleven.best_total,84); eq(eleven.average,75); eq(eleven.pool_rolls,1); eq(eleven.rolls,2); eq(#eleven.pool,11)
   for index=1,11 do eq(eleven.pool[index].value,6); eq(eleven.pool[index].roll,2) end
   eq(r.state.pool_highs[12],nil)
   eq(eleven.stat_rolls,0); eq(next(r.state.stat_highs),nil)
@@ -1197,10 +1257,10 @@ test("invalid captures and failed configure do not publish a changed session",fu
   local events={}; local r=Roller.new(fake(),{target_total=77,auto_start_on_name=false},function() return nil,"synthetic save failure" end,nil,function(summary) events[#events+1]=summary end)
   assert(r:start()); local before=#events
   eq(r:record({STR=7},"creator",sessionNames),false)
-  for _,bad in ipairs({0,8,"Good",math.huge,0/0}) do
+  for _,bad in ipairs({0,10,"Good",math.huge,0/0}) do
     local stats=sessionStats(6); stats.INT=bad; eq(r:record(stats,"creator",sessionNames),false)
   end
-  eq(r:recordPool({7,6,5}),false); eq(r:recordPool({7,6,5,4,3,2,1,6,5,4,8}),false)
+  eq(r:recordPool({7,6,5}),false); eq(r:recordPool({7,6,5,4,3,2,1,6,5,4,10}),false)
   local ok=r:configure({target_total="invalid"}); eq(ok,nil)
   local saved,err=r:configure({target_total=60}); eq(saved,nil); eq(err,"synthetic save failure")
   eq(#events,before); eq(r.cfg.target_total,77); eq(sessionSnapshot(r).rolls,0)
@@ -1256,7 +1316,7 @@ test("425 synthetic valid rolls report target Great versus observed Good without
     eq(r:onLine(creatorPrompt),false); assert(r:onLine("> reroll")); r:onLine("That set was too weak to offer -- rolling again.")
   end
   local summary=sessionSnapshot(r); sessionOrderIs(summary,sessionNames)
-  eq(summary.rolls,425); eq(summary.stat_rolls,425); eq(summary.pool_rolls,0); eq(summary.maximum,77)
+  eq(summary.rolls,425); eq(summary.stat_rolls,425); eq(summary.pool_rolls,0); eq(summary.maximum,99)
   eq(summary.best_total,expectedBest); eq(summary.average,expectedSum/425); eq(summary.active,true)
   for _,name in ipairs(sessionNames) do
     local row=sessionRow(summary.stats,name); eq(row.value,expectedHighs[name].value); eq(row.value,6)
@@ -1347,7 +1407,7 @@ test("one hundred legacy redraws before a decision prompt produce one confirmed 
   eq(r:onLine(legacyPrompt),false); eq(r:onLine(legacyPrompt),false); eq(sessionSnapshot(r).rolls,1)
   eq(noticeCount(f.messages),0); eq(#f.sent,0); eq(f.next,1)
   assert(r:command("stats")); local report=f.messages[#f.messages]
-  assert(report:find("Confirmed rolls: 1",1,true)); assert(report:find("Total=66/77",1,true)); assert(not report:find("Total=77/77",1,true))
+  assert(report:find("Confirmed rolls: 1",1,true)); assert(report:find("Total=66/99",1,true)); assert(not report:find("Total=77/99",1,true))
 end)
 
 test("ninety nine legacy observations plus one current format do not trigger a hundred roll warning",function()
@@ -1356,7 +1416,7 @@ test("ninety nine legacy observations plus one current format do not trigger a h
   eq(sessionSnapshot(r).stat_rolls,99); eq(noticeCount(f.messages),0)
   recordSessionStats(r,sessionStats(5),"creator",sessionNames)
   local changed=sessionSnapshot(r); eq(changed.rolls,100); eq(changed.stat_rolls,1); eq(changed.best_total,66)
-  eq(changed.maximum,77); sessionOrderIs(changed,sessionNames); assert(not changed.warning); eq(noticeCount(f.messages),0)
+  eq(changed.maximum,99); sessionOrderIs(changed,sessionNames); assert(not changed.warning); eq(noticeCount(f.messages),0)
   eq(r.state.stat_highs.VOI,nil); eq(r.state.stat_highs.APP,nil); eq(r.state.stat_highs.MP,nil)
   for _,row in ipairs(changed.stats) do eq(row.value,5); eq(row.roll,100) end
   for index=1,99 do recordSessionStats(r,sessionStats(5),"creator",sessionNames) end

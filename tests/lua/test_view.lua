@@ -2195,7 +2195,7 @@ test("zoom-aware POI tags truncate suppress overlap and retain full tooltips",fu
 end)
 
 local function rollerSessionFixture()
-  local summary={active=true,rolls=12,stat_rolls=12,pool_rolls=0,best_total=66,average=60,maximum=77,phase="Waiting for next roll",stats={},pool={},unmet={}}
+  local summary={active=true,rolls=12,stat_rolls=12,pool_rolls=0,best_total=66,average=60,maximum=99,phase="Waiting for next roll",stats={},pool={},unmet={}}
   for _,name in ipairs({"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}) do
     summary.stats[#summary.stats+1]={name=name,value=6,label="Good",roll=12,target=7,target_label="Great"}
   end
@@ -2211,7 +2211,7 @@ test("autoroller session snapshots are defensive and never open the modal",funct
   eq(view.roller_session.rolls,12); eq(view.roller_session.stats[1].label,"Good"); eq(view.roller_session.pool[1].label,"Great"); eq(view.roller_session.unmet[1].target,7)
   eq(view.roller_settings_visible,false); eq(view.roller_overlay.visible,false); eq(view.roller_session_best.visible,false)
   view:showRollerSettings({use_min_stats=true,min_stats={STR=7}})
-  assert(rollerSessionHtml(view):find("Confirmed rolls: 12",1,true)); assert(rollerSessionHtml(view):find("Best total: 66/77",1,true))
+  assert(rollerSessionHtml(view):find("Confirmed rolls: 12",1,true)); assert(rollerSessionHtml(view):find("Best total: 66/99",1,true))
   eq(view.roller_session_best.parent,view.roller_content); eq(view.roller_action_buttons.roller_start.y,0)
   eq(view.roller_session_best.y>view.roller_action_buttons.roller_start.height,true)
 end)
@@ -2219,7 +2219,7 @@ end)
 test("autoroller session defaults to eleven empty current stat rows",function()
   local view=chatView(); view:applyLayout(require("layout").compute(1200,800)); view:showRollerSettings({})
   local html=rollerSessionHtml(view)
-  assert(html:find("Best total: —/77",1,true)); assert(html:find("Observed highs are not confirmed race/class limits; targets never auto lowered.",1,true))
+  assert(html:find("Best total: —/99",1,true)); assert(html:find("Observed highs are not confirmed race/class limits; targets never auto lowered.",1,true))
   for _,name in ipairs({"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}) do
     assert(html:find("<td>"..name.."</td><td>—</td><td>—</td><td>—</td>",1,true))
   end
@@ -2571,6 +2571,24 @@ do
     assert(view:showRollerSettings(r.cfg))
     return view,r,config,function() return saves,sent,timers end
   end
+  test("autoroller options save and reload a single minimum above Great with 99-point totals",function()
+    for _,value in ipairs({8,9}) do
+      local view,r=minimumsPresetView()
+      assert(view.roller_minimums_only.click())
+      local fields=view.roller_fields
+      for name,field in pairs(fields) do if name:match("^[A-Z]+$") then field.input:print("off") end end
+      fields.DEX.input:print(tostring(value)); fields.target_total.input:print("98"); fields.hard_stop.input:print("99")
+      assert(view.roller_save.click())
+      local snapshot=assert((loadstring or load)(assert(Adapter.rollerSettingsSource(r.cfg))))()
+      local config=Settings.merge(defaults.roller,snapshot)
+      eq(config.min_stats.DEX,value); eq(config.target_total,98); eq(config.hard_stop,99)
+      config.auto_start_on_name=true
+      assert(view:showRollerSettings(config)); eq(fields.DEX.input:getText(),tostring(value))
+      assert(fields.DEX.label:find("1-9",1,true)); assert(fields.target_total.label:find("1-99",1,true))
+      assert(view.roller_status.message:find("8 Excel",1,true)); assert(view.roller_status.message:find("9 Superb",1,true))
+      view:delete()
+    end
+  end)
   test("minimums only preset changes only its draft fields until SAVE and survives reload",function()
     local view,r,config,counts=minimumsPresetView(); local fields=view.roller_fields; local previous=r.cfg
     fields.STR.input:print("6"); fields.INT.input:print("off"); fields.PRE.input:print("7")
@@ -2811,11 +2829,11 @@ test("autoroller result popup shows escaped reason score count and manual accept
   local view=chatView(); view:applyLayout(require("layout").compute(420,280)); local actions={}; local sent=0
   local oldSend=send; send=function() sent=sent+1 end
   view:setRollerAlertActionCallback(function(action) actions[#actions+1]=action; eq(view.roller_result_alert_visible,true); return true end)
-  local event={kind="target_hit",reason="<Great&target>",roll={total=68,maximum=77,roll=123},rolls=123,protocol="creator",placement="manual"}
+  local event={kind="target_hit",reason="<Great&target>",roll={total=68,maximum=99,roll=123},rolls=123,protocol="creator",placement="manual"}
   assert(view:showRollerResultAlert(event)); eq(view.roller_result_alert_visible,true)
   assert(view.roller_result_title.message:find("AUTOROLLER TARGET HIT",1,true))
   local text=view.roller_result_text.message
-  for _,phrase in ipairs({"&lt;Great&amp;target&gt;","68 / 77","Confirmed rolls: 123","held","manually type done","never accepts"}) do assert(text:find(phrase,1,true),phrase) end
+  for _,phrase in ipairs({"&lt;Great&amp;target&gt;","68 / 99","Confirmed rolls: 123","held","manually type done","never accepts"}) do assert(text:find(phrase,1,true),phrase) end
   eq(text:find("<Great",1,true),nil); eq(#actions,0)
   event.reason="changed externally"; view:applyLayout(require("layout").compute(320,260))
   assert(view.roller_result_text.message:find("&lt;Great&amp;target&gt;",1,true)); eq(view.roller_result_alert_visible,true)
