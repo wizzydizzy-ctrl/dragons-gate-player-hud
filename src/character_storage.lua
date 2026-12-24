@@ -268,7 +268,7 @@ end
 function Storage.new(options)
   options=options or {}
   local native=rawget(_G,"lfs") or {}
-  local fs=options.fs or {symlinkattributes=native.symlinkattributes,mkdir=native.mkdir,
+  local fs=options.fs or {symlinkattributes=native.symlinkattributes,mkdir=native.mkdir,dir=native.dir,
     open=io and io.open,rename=os and os.rename,remove=os and os.remove}
   local getter=options.fs and fs.getHome or getMudletHomeDir
   local sep=fs.separator or (package and package.config or ""):sub(1,1)
@@ -311,6 +311,25 @@ local function size(fs,path,limit)
   if kind~="file" or call(fs.symlinkattributes,path,"nlink")~=1 then return end
   local n=call(fs.symlinkattributes,path,"size")
   if integer(n,limit) then return n end
+end
+
+-- Imports only read ordinary, dated text logs under this same profile.
+-- Recheck the profile and directory before opening each file.
+function Storage:logDirectory()
+  if directory(self,false)==nil or type(self.fs.dir)~="function" then return end
+  local path=self.home.."/log"
+  if mode(self.fs,path)=="directory" then return path end
+end
+
+function Storage:openLog(leaf)
+  local dir=self:logDirectory()
+  if not dir or not leaf:match("^%d%d%d%d%-%d%d%-%d%d#%d%d%-%d%d%-%d%d%.txt$") then return end
+  local path=dir.."/"..leaf
+  local bytes=size(self.fs,path,128*1024*1024)
+  if not bytes or bytes==0 then return end
+  local modified=call(self.fs.symlinkattributes,path,"modification")
+  local file=call(self.fs.open,path,"rb")
+  if file then return file,bytes,modified end
 end
 
 local function read(fs,path,limit)

@@ -1,6 +1,8 @@
 -- Controller owns identity, live input, disconnects and checkpoint scheduling.
 -- Store only per-character metrics and structured details, never raw lines.
 local Storage=require("character_storage")
+local Import=require("stat_import")
+local Progress=require("stat_progress")
 local SkillSort=require("skill_sort")
 local Combat=require("combat_events")
 local Recovery=require("recovery_events")
@@ -60,7 +62,7 @@ function Insights.new(options)
   local enabled,err=store:preference()
   return setmetatable({store=store,history=History.new(options),smart=Smart.new(options),enabled=enabled==true,preferenceError=err,
     clock=options.clock or os.time,healClock=options.healClock or options.clock or os.time,
-    pending=options.handoff,lease={}},Insights)
+    pending=options.handoff,lease={},adapter=options.adapter},Insights)
 end
 
 local function loadLifetime(self)
@@ -145,7 +147,29 @@ function Insights:checkpoint()
   return result(self)
 end
 
+local function cancelImport(self)
+  Import.cancel(self.import)
+  self.import=nil
+end
+
+function Insights:statImport(action)
+  if action=="cancel" then cancelImport(self);return true end
+  if not active(self) or not self.enabled or not self.run.lifetime or self.store:preference()~=true then
+    cancelImport(self)
+    return nil,"Enter the world and turn on History before importing."
+  end
+  if action=="apply" then return Import.apply(self.import,self.run) end
+  if action~="scan" or not self.adapter or not self.adapter.schedule then
+    return nil,"Log scanning is unavailable."
+  end
+  cancelImport(self)
+  self.import=Import.start(self.store,self.run,self.adapter)
+  if self.import.state=="error" then return nil,self.import.message end
+  return true
+end
+
 function Insights:stop()
+  cancelImport(self)
   self.pending=nil
   if not active(self) then return true end
   local ok,err=self:checkpoint()
@@ -155,6 +179,7 @@ function Insights:stop()
 end
 
 function Insights:handoff()
+  cancelImport(self)
   if not active(self) then return end
   self.transferring=true
   advance(self)
@@ -166,6 +191,7 @@ function Insights:setEnabled(value)
   if type(value)~="boolean" then return nil,"Choose a history preference." end
   if value==self.enabled and not self.preferenceError then return result(self) end
   advance(self)
+  cancelImport(self)
   local ok,err=self.store:setPreference(value)
   self.preferenceError=err
   -- Disabling takes effect in memory even if the preference cannot be saved.
@@ -341,7 +367,10 @@ function Insights:snapshot()
       changes[i]={name=row.name,from=row.from,to=row.to,used=row.used,left=row.left}
     end
   end
+  local saved=run and self.enabled and run.lifetime
   return {active=active(self)==true,name=run and run.name,enabled=self.enabled,
+    stat_import=Import.snapshot(self.import),
+    stat_progress=Progress.report(saved or (run and run.session),not not saved),
     hunt=run and run.hunt:snapshot() or Hunt.new():snapshot(),
     alerts=self.smart:snapshot(),hunt_history=huntHistory(self,run),
     training=Training.snapshot(run,run and self.smart:pins(run.key)),

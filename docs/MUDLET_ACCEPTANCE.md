@@ -1,4 +1,4 @@
-# DGHUD v0.4.17 manual acceptance checklist
+# DGHUD v0.4.18 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
@@ -32,7 +32,7 @@ Chat/visibility acceptance for v0.3.107 (synthetic local output and a send recor
 
 Rune-refresh regression checks: replay a full elemental table followed by modifiers, shapes, corridor instructions, and a final prompt. Counts should appear at the first named tail section, while automated renewals must wait for the final prompt. Insert chat quoting rune counts and confirm it never becomes data; repeated response headers, conflicting counts, and partial lists must not queue spending commands. Confirm a failed rune redraw retries and layout changes preserve the selected list. Run `trainall` with only skill IDs 26 and 54 at zero uses and confirm only those two are queued. Disable conflicting personal aliases yourself in the disposable profile; the HUD must not remove them.
 
-Rune columns and quick-command acceptance (use synthetic responses and a local send recorder; do not spend live game resources): confirm **Runes / Weaves Remain** headers, left-aligned names, a single right-aligned count column, unchanged fonts, and both scrollbars with long names. In **OPTIONS → Skills & Runes**, confirm `shoprenew`, `shoprenewall`, and `trainall` each default ON, save independently, and preserve saved OFF through reload/update. Cancel or failed Save must leave active settings unchanged. Confirm rune variables clear when `info mag` or `info magick` starts, then repopulate from the completed response; check `disruption`, `DGHUD.runes.values.disruption`, and the existing `getRemaining` API without overwriting an unrelated global. For a fresh list with counts 0, 19, 20, and 100, `shoprenew` must renew only 0 and 19; `shoprenewall` must renew all, exactly one command per second. `trainall` must request `skill`, train only zero-use entries, and use real game skill IDs regardless of sorting/filter settings. Check both stop commands, interruption, disconnect, character change, disabled settings, and update cancel future actions. Malformed or incomplete tables, including a damaged row beside a valid row, must send no actions and show a clear retry message. An old cached list must never trigger a batch.
+Rune columns and quick-command acceptance (use synthetic responses and a local send recorder; do not spend live game resources): confirm **Runes / Weaves Remain** headers, left-aligned names, a single right-aligned count column, unchanged fonts, and both scrollbars with long names. In **OPTIONS → Skills & Runes**, confirm `shoprenew`, `shoprenewall`, and `trainall` each default ON, save independently, and preserve saved OFF through reload/update. Cancel or failed Save must leave active settings unchanged. Confirm rune variables clear when `info mag` or `info magick` starts, then repopulate from the completed response; check `disruption`, `DGHUD.runes.values.disruption`, and the existing `getRemaining` API without overwriting an unrelated global. For a fresh list with counts 0, 19, 20, and 100, `shoprenew` must renew only 0 and 19; `shoprenewall` must renew all, exactly one command per second. `trainall` must request `skill`, train only zero-use entries, and use real game skill IDs regardless of sorting/filter settings. After the first renewal, enter `info runespell`. Verify that the spell list updates and the remaining renewals continue once per second. Check that interruption during the initial capture or training, both stop commands, disconnect, character change, disabled settings, and updating cancel future actions. Malformed or incomplete tables, including a damaged row beside a valid row, must send no actions and show a clear retry message. An old cached list must never trigger a batch.
 
 **Quiet character refresh**
 
@@ -141,3 +141,11 @@ Run these checks offline in a disposable profile using captured output. Intercep
 2. Open `rr insights`, lower INT by one and check that one roll matches. Return without copying. Check all settings and any unsaved text. Repeat with **Copy to Draft**. Only **Save** can apply a live change.
 3. Verify small and large layouts, closing and reopening, slot-only pools, distinct builds in `rr history`, and history after a restart. Turn off logging and confirm only the session changes.
 4. Check that the new screen does not send commands, stop a roller, lower saved targets or accept a roll.
+
+
+## Character Insights and stat history
+
+- In a disposable offline profile, replay a known trainer response and stat increase. Check the skill and any confirmed levels in **Gains**.
+- With local dated test logs, choose **Gains → Import logs → Scan logs**. Check that only the active character appears. Cancel the preview and verify that saved totals stay unchanged.
+- Repeat and apply. Verify that **Add** increases the lifetime count, **Fill** preserves it, and the session count stays unchanged. Reopen the profile and scan again. The same raises should be skipped.
+- Check **By skill** at narrow and wide sizes. Verify tied leaders, separate unknown sources, sample counts and the confidence key. Confirm that the scan and recommendations send no game commands.

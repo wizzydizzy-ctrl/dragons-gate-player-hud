@@ -1124,3 +1124,199 @@ test("Gains upgrades aggregate-only history without inventing details and reject
   saved.raises[1].from=1;saved.raises[1].to=3;saved.raises[1].awaiting=nil
   eq(store:save("alpha",saved,bytes),nil);eq(f.files[f.path],bytes)
 end)
+
+-- Fake both the scheduler and the read-only active log. Neither a preview nor
+-- an interrupted import may change the last valid character history.
+local function importFixture()
+  local f=fixture()
+  f.log=f.home.."/log"
+  f.modes[f.log]="directory"
+  f.paths={".","..","errors.txt","../2026-10-10#00-00-00.txt","2026-12-31#25-90-00.txt"}
+  f.n=0;f.closes=0
+  f.t=os.time({year=2026,month=10,day=3,hour=13,min=0,sec=0})
+  function f:add(name,body)
+    self.paths[#self.paths+1]=name
+    self.files[self.log.."/"..name]=body
+  end
+  function f.dir(dir)
+    eq(dir,f.log)
+    local i=0
+    return function() i=i+1;return f.paths[i] end
+  end
+  local original=f.open
+  function f.open(path,m)
+    if path:sub(1,#f.log+1)~=f.log.."/" then return original(path,m) end
+    eq(m,"rb")
+    local data=assert(f.files[path])
+    f.n=f.n+1
+    local cursor=1
+    return {
+      read=function(_,length)
+        if f.badRead then error(path) end
+        local chunk=data:sub(cursor,cursor+length-1)
+        cursor=cursor+#chunk
+        return chunk
+      end,
+      close=function() f.closes=f.closes+1 end,
+    }
+  end
+  function f:schedule(_,fn) assert(not self.next);self.next=fn;return 23 end
+  function f:cancelTimer(id) eq(id,23);self.next=nil end
+  function f:finish()
+    local calls=0
+    while self.next do
+      local fn=self.next;self.next=nil;fn()
+      calls=calls+1;assert(calls<500)
+    end
+  end
+  local h=Insights.new({fs=f,adapter=f,clock=function() return f.t end})
+  return f,h
+end
+
+local filename="2026-10-03#12-00-00.txt"
+local function logged(name,skill)
+  return table.concat({"Welcome to Dragon's Gate, "..name.."!",">skill",
+    "Skill                     Remain Level","*"..skill.."    0    2","",">train raise 41",
+    accepted(skill),"",fatigue,"",intellect,"",">skill","Skill                     Remain Level",
+    " "..skill.."    290    3","",">",""},"\r\n")
+end
+
+test("stat import previews only the active character, fills old totals and rescans without duplicating",function()
+  local f,h=importFixture()
+  local old=Storage.empty()
+  old.attributes.Intelligence=1;old.attribute_gains=1
+  local bytes=assert(h.store:save("alpha",old,false))
+  assert(h:start("Alpha"))
+  f:add("2026-10-01#12-00-00.txt",logged("Alpha","Identify Magick"))
+  f:add(filename,logged("Other","Hiding")..logged("Alpha","Channeling"))
+  assert(h:statImport("scan"))
+  eq(h:snapshot().stat_import.state,"scanning");eq(h:statImport("apply"),nil)
+  f:finish()
+  local report=h:snapshot().stat_import
+  eq(report.state,"preview");eq(report.files,2);eq(report.added,1);eq(report.matched,1)
+  eq(report.rows[1].skill,"Channeling");eq(report.rows[1].action,"Fill")
+  eq(report.rows[2].skill,"Identify Magick");eq(report.rows[2].action,"Add")
+  eq(f.files[f.path],bytes);eq(h:snapshot().lifetime.attribute_gains,1)
+  report.rows[1].skill="Other"
+  assert(h:statImport("apply"));eq(h:statImport("apply"),nil)
+  local s=h:snapshot();eq(s.lifetime.attribute_gains,2);eq(s.session.attribute_gains,0)
+  eq(s.lifetime.raises[2].skill,"Channeling");eq(s.lifetime.raises[2].from,2);eq(s.lifetime.raises[2].to,3)
+  eq(s.stat_progress.scope,"Lifetime");eq(s.stat_progress.groups[1].unknown,0)
+  assert(not f.files[f.path]:find("Welcome",1,true))
+  assert(h:stop());assert(h:start("Alpha"))
+  assert(h:statImport("scan"));f:finish();report=h:snapshot().stat_import
+  eq(#report.rows,0);eq(report.skipped,2);eq(report.added,0);eq(h:statImport("apply"),nil)
+  eq(h:snapshot().lifetime.attributes.Intelligence,2)
+end)
+
+test("stat import respects recorded live gains and separate repeated occurrences",function()
+  local f,h=importFixture();assert(h:start("Alpha"))
+  h:onLine(accepted("Channeling"));assert(h:onLine(intellect))
+  f:add(filename,logged("Alpha","Channeling")..logged("Alpha","Channeling"))
+  assert(h:statImport("scan"));f:finish()
+  local r=h:snapshot().stat_import
+  eq(r.skipped,1);eq(r.added,1)
+  assert(h:statImport("apply"));assert(h:statImport("scan"));f:finish()
+  eq(h:snapshot().stat_import.skipped,2);eq(h:snapshot().stat_import.added,0)
+  eq(h:snapshot().session.attributes.Intelligence,1)
+  eq(h:snapshot().lifetime.attributes.Intelligence,2)
+end)
+
+test("stat import cancels open files, stale callbacks and previews across characters, privacy and updates",function()
+  local f,h=importFixture();f:add(filename,logged("Alpha","Channeling"))
+  eq(h:statImport("scan"),nil)
+  assert(h:start("Alpha"));assert(h:statImport("scan"));local late=f.next
+  assert(h:statImport("cancel"));late();eq(f.n,f.closes);eq(f.next,nil)
+  assert(h:statImport("scan"));assert(h:start("Beta"));eq(f.n,f.closes)
+  eq(h:statImport("apply"),nil);eq(f.next,nil)
+  assert(h:start("Alpha"));assert(h:statImport("scan"));f:finish()
+  assert(h:setEnabled(false));eq(h:statImport("apply"),nil);eq(h:statImport("scan"),nil)
+  eq(h:snapshot().stat_progress.scope,"Session")
+  assert(h:setEnabled(true));assert(h:statImport("scan"));assert(h:handoff())
+  eq(f.n,f.closes);eq(f.next,nil);eq(f.files[f.path],nil)
+end)
+
+test("stat import refuses unsafe files, wrong profiles, corrupt input and stale previews",function()
+  local f,h=importFixture();assert(h:start("Alpha"));f:add(filename,logged("Alpha","Channeling"))
+  local path=f.log.."/"..filename
+  f.modes[path]="link";assert(h:statImport("scan"));f:finish()
+  eq(h:snapshot().stat_import.state,"error");eq(f.n,0)
+  f.modes[path]=nil;f.links[path]=2;assert(h:statImport("scan"));f:finish();eq(f.n,0)
+  f.links[path]=1;f.modes[f.log]="link";eq(h:statImport("scan"),nil);eq(f.n,0)
+  f.modes[f.log]="directory";f.badRead=true;eq(h:statImport("scan"),nil)
+  eq(f.n,f.closes);assert(not h:snapshot().stat_import.message:find(f.home,1,true))
+  f.badRead=false;assert(h:statImport("scan"));f:finish()
+  h:onLine(accepted("Channeling"));assert(h:onLine(intellect))
+  eq(h:statImport("apply"),nil);eq(h:snapshot().lifetime.attribute_gains,1)
+  f.home=f.home.."Other";eq(h:statImport("scan"),nil)
+end)
+
+test("stat import preserves memory and disk if saving fails and continues after long lines",function()
+  local f,h=importFixture();assert(h:start("Alpha"))
+  f:add(filename,string.rep("a",70000).."\n"..logged("Alpha","Channeling"))
+  assert(h:statImport("scan"));f:finish()
+  eq(h:snapshot().stat_import.added,1)
+  f.fault="install";eq(h:statImport("apply"),nil)
+  eq(f.files[f.path],nil);eq(h:snapshot().lifetime.attribute_gains,0)
+  eq(h:snapshot().stat_import.state,"error")
+  f.fault=nil;assert(h:statImport("scan"));f:finish();assert(h:statImport("apply"))
+  eq(h:snapshot().lifetime.attribute_gains,1)
+end)
+
+test("stat progress ranks actual contributions, keeps ties, aliases and counts missing data separately",function()
+  local t=Storage.empty()
+  t.attributes.Dexterity=14;t.attributes.Will=1
+  for _,name in ipairs({"Piercing","Pole Weapons","Piercing Weapons","Piercing","Piercing","Piercing",
+    "Hiding","Hiding","Hiding","Hiding","Hiding","Hiding","Stealth"}) do
+    t.raises[#t.raises+1]={stat="Dexterity",skill=name}
+  end
+  local summary=require("stat_progress").report(t,true)
+  local g=summary.groups[1]
+  eq(g.total,14);eq(g.unknown,1);eq(summary.groups[2].unknown,1)
+  eq(g.skills[1].name,"Hiding");eq(g.skills[2].name,"Piercing Weapons");eq(g.skills[2].count,6)
+  eq(g.skills[1].recommended,true);eq(g.skills[2].recommended,true)
+  eq(g.skills[1].confidence,"Strong");eq(g.skills[3].confidence,"Limited");eq(g.skills[3].recommended,false)
+  for i=1,2 do t.raises[#t.raises+1]={stat="Dexterity",skill="Stealth"} end
+  t.attributes.Dexterity=16
+  eq(require("stat_progress").report(t,false).groups[1].skills[3].confidence,"Moderate")
+end)
+
+test("a second copy of the same log is ignored while distinct events in one log stay distinct",function()
+  local f,h=importFixture();assert(h:start("Alpha"))
+  local body=logged("Alpha","Channeling")
+  f:add(filename,body)
+  f:add("2026-10-04#12-00-00.txt",body)
+  f:add("2026-10-05#12-00-00.txt",logged("Alpha","Disarming").."   ")
+  assert(h:statImport("scan"));f:finish()
+  local preview=h:snapshot().stat_import
+  eq(preview.skipped,1);eq(preview.added,2);eq(f.n,f.closes)
+  assert(h:statImport("apply"))
+  eq(h:snapshot().lifetime.attribute_gains,2)
+end)
+
+test("repeat scan fills a new level from a growing personal log without adding another raise",function()
+  local f,h=importFixture(); assert(h:start("Alpha"))
+  local body=logged("Alpha","Channeling")
+  f:add(filename,body:match("^(.-has increased!%s+)"))
+  assert(h:statImport("scan"));f:finish();assert(h:statImport("apply"))
+  eq(h:snapshot().lifetime.raises[1].from,2);eq(h:snapshot().lifetime.raises[1].to,nil)
+  f.files[f.log.."/"..filename]=body
+  assert(h:statImport("scan"));f:finish()
+  local preview=h:snapshot().stat_import
+  eq(preview.added,0);eq(preview.matched,1);eq(preview.rows[1].to,3)
+  assert(h:statImport("apply"));assert(h:stop());assert(h:start("Alpha"))
+  local data=h:snapshot().lifetime
+  eq(data.attribute_gains,1);eq(data.raises[1].to,3)
+  assert(h:statImport("scan"));f:finish()
+  eq(#h:snapshot().stat_import.rows,0)
+end)
+
+test("log import preserves conflicting live levels",function()
+  local f,h=importFixture();assert(h:start("Alpha"))
+  h:onSkills({{name="Channeling",level=5,remain=0}})
+  h:onLine(accepted("Channeling"));assert(h:onLine(intellect))
+  f:add(filename,logged("Alpha","Channeling"))
+  assert(h:statImport("scan"));f:finish()
+  eq(h:snapshot().stat_import.skipped,1);eq(#h:snapshot().stat_import.rows,0)
+  eq(h:snapshot().lifetime.raises[1].from,5);eq(h:snapshot().lifetime.raises[1].to,nil)
+end)

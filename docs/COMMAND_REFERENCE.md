@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.17 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.18 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -73,7 +73,11 @@ These shortcuts start **ON**. Change each independently under **OPTIONS → Skil
 
 Go to a suitable shop or trainer first. These commands perform real game actions and may spend currency or training resources; they do not move you there or bypass requirements. Commands are sent one at a time, **one second apart**. Only one queue runs at a time. If character information is still refreshing, wait and try again.
 
-An incomplete response sends no renewal or training commands. Disconnecting, changing characters, reloading/updating the HUD, disabling the active shortcut, or sending an unrelated manual command stops the queue. Commands already sent cannot be undone. Training uses the game's skill IDs, not display positions; an unknown skill is never guessed.
+Once the HUD confirms the rune list, you can type `info runespell` or other commands while renewals continue. If you type `shop renew <rune>` for a rune still waiting in the queue, the HUD skips that rune and continues with the rest. Use `shoprenewstop` to cancel the remaining requests. A merchant refusal, a detected room change or ending the shop visit also stops renewals.
+
+Wait for the first list to finish loading. Interrupting that check or receiving an incomplete list prevents the queue from starting. Another manual command still stops `trainall`. Training uses the game's skill IDs and skips unknown skills.
+
+Disconnecting, changing characters, reloading or updating the HUD, or disabling the active shortcut stops either queue. Commands already sent cannot be undone.
 
 Normal modifier, shape, and corridor sections are supported. Rune counts can appear in the sidebar before those sections finish, but renewal commands wait for the complete response. Chat mentioning weave counts is ignored as rune data.
 

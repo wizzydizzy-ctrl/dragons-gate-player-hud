@@ -6814,3 +6814,214 @@ test("Character summary shows session spending and separates reported readiness 
   eq(find("Biting"),nil);p.ready.click();eq(find("First Aid"),nil)
   v:delete()
 end)
+
+test("Character Gains By skill keeps report order, ties, unknown sources and count-based confidence",function()
+  local storage=require("character_storage")
+  local v,p,data=gainsView(storage.empty(),storage.empty())
+  eq(gainRow(p,1),"Skill gains | Session | Lifetime")
+  p.bySkill.click()
+  eq(gainRow(p,2),"No stat raises to show.")
+  data.stat_progress={scope="Lifetime",groups={
+    {stat="Wisdom",total=9,unknown=2,skills={
+      {name="Channeling",count=3,confidence="Moderate",recommended=true},
+      {name="Alchemy",count=3,confidence="Moderate",recommended=true},
+      {name="First Aid",count=1,confidence="Limited",recommended=false}}},
+    {stat="Intelligence",total=6,unknown=0,skills={
+      {name="Spellcasting",count=6,confidence="Strong",recommended=true}}}}}
+  v:renderCharacterInsights()
+  eq(gainRow(p,1),"Lifetime · Skill | Raises | Confidence")
+  eq(gainRow(p,2),"Wisdom · 9 raises · 2 tied")
+  eq(gainRow(p,3),"Channeling (recommended) | 3 | Moderate")
+  eq(gainRow(p,4),"Alchemy (recommended) | 3 | Moderate")
+  eq(gainRow(p,5),"First Aid | 1 | Limited")
+  eq(gainRow(p,6),"Unknown source | 2 | —")
+  eq(gainRow(p,7),"Intelligence · 6 raises")
+  eq(gainRow(p,8),"Spellcasting (recommended) | 6 | Strong")
+  assert(p.note.message:find("including ties",1,true))
+  assert(p.note.message:find("sample size only",1,true))
+  assert(p.note.message:find("Limited 1–2 raises · Moderate 3–5 · Strong 6+",1,true))
+  data.enabled=false
+  data.stat_progress={scope="Session",groups={{stat="Strength",total=1,unknown=1}}}
+  v:renderCharacterInsights()
+  eq(gainRow(p,1),"Session · Skill | Raises | Confidence")
+  eq(gainRow(p,3),"Unknown source | 1 | —")
+  eq(p.cells[5][1].visible,false)
+  p.gainTotals.click()
+  eq(gainRow(p,1),"Skill gains | Session | Lifetime")
+  v:delete()
+end)
+
+test("Character Gains imports only on explicit clicks and distinguishes fills, duplicates and skipped files",function()
+  local storage=require("character_storage")
+  local v,p,data=gainsView(storage.empty(),storage.empty())
+  local calls={}
+  data.stat_import={state="idle"}
+  v:setOptionsActionCallback(function(action,command)
+    if action=="character_insights" then return data end
+    eq(action,"stat_import")
+    calls[#calls+1]=command
+    if command=="scan" then data.stat_import={state="scanning",scanned=3,files=7}
+    elseif command=="cancel" then data.stat_import={state="idle"}
+    elseif command=="apply" then data.stat_import.state="done"; data.stat_import.message=nil end
+    return true
+  end)
+  p.importLogs.click(); v:renderCharacterInsights()
+  eq(p.importScan.visible,true); eq(p.importApply.visible,false); eq(p.importCancel.visible,false)
+  p.importApply.click(); p.importCancel.click(); eq(#calls,0)
+  p.importScan.click()
+  eq(gainRow(p,1),"Scanning logs · 3 / 7 files processed")
+  eq(p.importScan.visible,false); eq(p.importCancel.visible,true)
+  p.importScan.click(); p.importApply.click(); eq(#calls,1)
+  p.importCancel.click(); p.importScan.click()
+  local preview={state="preview",scanned=7,files=7,added=1,matched=2,skipped=4,
+    message="Skipped 1 file <old&bad>",rows={
+      {action="Add",stat="Wisdom",skill="First Aid",from=0,to=1,time=os.time{year=2026,month=12,day=24,hour=12,min=15}},
+      {action="Fill",stat="Intelligence",skill="Channeling",to=3},
+      {action="Fill",stat="Intelligence",skill="Alchemy",from=1}}}
+  data.stat_import=preview
+  v:renderCharacterInsights(); v:renderCharacterInsights()
+  eq(gainRow(p,1),"Preview · 7 / 7 files processed")
+  eq(gainRow(p,2),"Add 1 · Fill 2 · Already recorded 4")
+  eq(gainRow(p,3),"Skipped 1 file &lt;old&amp;bad&gt;")
+  assert(gainRow(p,4):find("raises already counted",1,true))
+  eq(gainRow(p,6),"Add · Wisdom · First Aid | 0 → 1 | 12/24/26 12:15")
+  eq(gainRow(p,7),"Fill · Intelligence · Channeling | Lv 3 | —")
+  eq(gainRow(p,8),"Fill · Intelligence · Alchemy | From 1 | —")
+  eq(p.importApply.visible,true); eq(p.importCancel.visible,true)
+  p.bySkill.click(); p.importApply.click(); p.importCancel.click()
+  p.importLogs.click(); eq(table.concat(calls,","),"scan,cancel,scan")
+  p.importCancel.click(); p.importScan.click()
+  data.stat_import=preview; v:renderCharacterInsights()
+  p.importApply.click(); p.importApply.click()
+  eq(table.concat(calls,","),"scan,cancel,scan,cancel,scan,apply")
+  eq(gainRow(p,2),"Added 1 · Filled 2 · Already recorded 4")
+  eq(p.cells[6][1].visible,false); eq(p.importApply.visible,false); eq(p.importScan.visible,true)
+  v:delete()
+end)
+
+test("Character Gains gates imports on the current character, History and a nonempty preview",function()
+  local storage=require("character_storage")
+  local v,p,data=gainsView(storage.empty(),storage.empty())
+  local calls={}
+  v:setOptionsActionCallback(function(action,command)
+    if action=="character_insights" then return data end
+    eq(action,"stat_import")
+    calls[#calls+1]=command
+    return false,"Could not save <history>"
+  end)
+  p.importLogs.click()
+  eq(gainRow(p,1),"Log import unavailable.")
+  p.importScan.click()
+  data.stat_import={state="idle"}; data.active=false
+  v:renderCharacterInsights(); p.importScan.click()
+  eq(p.importScan.visible,false)
+  data.active=true; data.enabled=false
+  v:renderCharacterInsights(); p.importScan.click()
+  assert(gainRow(p,1):find("Turn History on",1,true))
+  data.enabled=true; data.stat_import={state="preview",rows={}}
+  v:renderCharacterInsights(); p.importApply.click()
+  eq(p.importCancel.visible,true); eq(p.importApply.visible,false)
+  data.stat_import.rows={{action="Add"}}
+  v:renderCharacterInsights()
+  data.name="Other"; p.importApply.click()
+  data.enabled=false; p.importApply.click(); p.importCancel.click()
+  eq(p.importApply.visible,false)
+  data.enabled=true; v:renderCharacterInsights()
+  data.active=false; p.importApply.click()
+  data.active=true; v:renderCharacterInsights()
+  data.stat_import={state="error",message="Scan failed <file>"}
+  p.importApply.click(); eq(#calls,0)
+  eq(gainRow(p,2),"Scan failed &lt;file&gt;")
+  eq(p.importScan.visible,true); p.importScan.click()
+  assert(p.note.message:find("Could not save &lt;history&gt;",1,true))
+  p.summary.click(); eq(p.importLogs.visible,false)
+  p.importLogs.click(); p.importScan.click(); p.gains.click()
+  eq(gainRow(p,1),"Skill gains | Session | Lifetime")
+  p.importLogs.click(); p.close.click(); p.importScan.click()
+  eq(table.concat(calls,","),"scan")
+  v:delete()
+end)
+
+test("Character Gains wraps evidence and scrolling preview rows at 320 by 240",function()
+  local storage=require("character_storage")
+  local v,p,data=gainsView(storage.empty(),storage.empty())
+  local name="Identify Weapon Quality"
+  local file=string.rep("é",25)..string.rep("A",48)..".txt"
+  data.stat_progress={scope="Lifetime",groups={{stat="Intelligence",total=4,skills={
+    {name=name,count=4,confidence="Moderate",recommended=true}}}}}
+  data.stat_import={state="preview",scanned=20,files=20,added=20,
+    message="Skipped file "..file,rows={}}
+  for i=1,20 do
+    data.stat_import.rows[i]={action="Add",stat="Intelligence",skill=i==1 and string.rep("A",30) or name,
+      from=123456788,to=123456789,time=1700000000+i}
+  end
+  local function fits(item)
+    local w,h=item:getSizeHint()
+    assert(w<=item.width and h<=item.height,item.name.." clips "..item.message)
+  end
+  local function check()
+    assert(p.list.height>=56)
+    for _,key in ipairs({"gainTotals","bySkill","importLogs","importApply","importCancel","note"}) do
+      local item=p[key]
+      if item.visible then
+        fits(item)
+        assert(item.y+item.height<=p.list.y or item.y>=p.list.y+p.list.height)
+      end
+    end
+    local bottom=0
+    for _,row in ipairs(p.cells) do
+      for _,cell in ipairs(row) do
+        if cell.insights_active then
+          eq(cell.parent,p.list); fits(cell)
+          assert(cell.y>=bottom and cell.x+cell.width<=p.list.width-24)
+        end
+      end
+      if row[1].insights_active then bottom=row[1].y+row[1].height end
+    end
+    return bottom
+  end
+  v:applyLayout(require("layout").compute(320,240))
+  p.bySkill.click(); check()
+  eq(gainRow(p,3),name.." (top) | 4 | Moderate")
+  p.importLogs.click(); assert(check()>p.list.height)
+  eq(p.list.kind,"scrollbox")
+  eq(gainRow(p,3),"Skipped file "..file)
+  eq(p.cells[3][1].message:find("\195<br>",1,true),nil)
+  assert(gainRow(p,25):find(name,1,true))
+  v:setOptionsActionCallback(function(action,command)
+    if action=="character_insights" then return data end
+    eq(action,"stat_import"); eq(command,"apply")
+    return nil,"Could not save "..file
+  end)
+  p.importApply.click(); check()
+  eq(gainRow(p,1),"Could not save "..file)
+  p.importLogs.click()
+  v:applyLayout(require("layout").compute(1200,800)); check()
+  p.gainTotals.click(); eq(p.cells[25][1].visible,false)
+  v:delete()
+end)
+
+test("Gains shows ties before scrolling and fits the sample key at 320x240 with wider glyphs",function()
+  local v=chatView(7)
+  local data={active=true,enabled=true,name="Example",stat_progress={scope="Lifetime",groups={
+    {stat="Dexterity",total=6,unknown=2,skills={
+      {name="Hiding",count=2,confidence="Limited",recommended=true},
+      {name="Stealth",count=2,confidence="Limited",recommended=true}}}}}}
+  v:setOptionsActionCallback(function() return data end)
+  v:applyLayout(require("layout").compute(320,240))
+  assert(v:showCharacterInsights("gains"))
+  local p=v.character_panel
+  p.bySkill.click()
+  eq(gainRow(p,2),"Dexterity · 6 raises · 2 tied")
+  assert(p.cells[2][1].y+p.cells[2][1].height<=p.list.height)
+  assert(p.note.message:find("including ties",1,true))
+  local function fits(item)
+    local w,h=item:getSizeHint()
+    assert(w<=item.width and h<=item.height,item.name.." clips "..item.message)
+  end
+  fits(p.note)
+  for _,row in ipairs(p.cells) do
+    for _,cell in ipairs(row) do if cell.insights_active then fits(cell) end end
+  end
+  v:delete()
+end)

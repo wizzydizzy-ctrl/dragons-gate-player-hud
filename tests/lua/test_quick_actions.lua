@@ -399,18 +399,23 @@ test("quick actions cancel user interference during capture and allow empty prom
   assert(q:onOutgoing("look")); eq(q:busy(),false)
   c:reply(runes({"Force",0})); f:advance(3); eq(f:actions(),"")
 end)
-test("quick actions unmarked matching commands and skill filters still interrupt",function()
-  for _,command in ipairs({"info mag","info magick","shop renew force","skill","skill ready"," ","\n"}) do
-    local q,f,c=fixture(); assert(q:start("shoprenew")); c:reply(runes({"Force",0}))
-    q:onOutgoing(command); f:advance(3); eq(q:busy(),false); eq(f:actions(),"")
+test("queued shoprenew keeps its original selection across spell checks and other commands",function()
+  local q,f,c=fixture(); assert(q:start("shoprenew"))
+  c:reply(runes({"Force",0},{"Healing",19},{"Vigor",20}))
+  local timer=q.current.timer
+  for _,command in ipairs({"info runespell","INFO RUNESPELLS","info magick","skill ready","look"," ","\n"}) do
+    assert(q:onOutgoing(command));eq(q.current.timer,timer);eq(f:pending(),1)
   end
-end)
-test("quick actions own marked sends do not mask a different reentrant user command",function()
-  local q,f,c=fixture(); assert(q:start("shoprenew")); c:reply(runes({"Force",0},{"Healing",0}))
   f.onSend=function(command)
     if command=="shop renew force" then eq(q.sending,true); q:onOutgoing("look") end
   end
-  f:advance(5); eq(f:actions(),"shop renew force"); eq(q:busy(),false); eq(q.sending,false)
+  f:advance(5); eq(f:actions(),"shop renew force,shop renew healing")
+  eq(q:busy(),false); eq(q.sending,false); eq(f:pending(),0)
+end)
+test("trainall still stops for an unrelated command while queued",function()
+  local q,f,c=fixture();assert(q:start("trainall"));c:reply(pastedTrainallSkills())
+  q:onOutgoing("info runespell");f:advance(5)
+  eq(q:busy(),false);eq(f:actions(),"")
 end)
 test("quick actions cancellation invalidates callbacks across disconnect character swap and update",function()
   for _,reason in ipairs({"disconnected","character swap","package update","cancelled"}) do
@@ -805,23 +810,44 @@ test("quick actions foreign outgoing commands during each initial request preven
     eq(f:actions(),""); eq(#f.sent,1); eq(f:pending(),0)
   end
 end)
-test("quick actions unmarked outgoing commands during shoprenewall stop the pending renewals",function()
-  for _,command in ipairs({"train raise 42","info mag","info magick","shop renew barrier","skill ready","look"}) do
-    local q,f,c=collectedFixture(); assert(q:start("shoprenewall"))
-    local done=c.active.onComplete
-    f:lines(pastedRuneLines()); c:onLine(">"); f:advance(1)
-    eq(f:actions(),"shop renew aegis"); local stale=f.history[f.nextTimer].callback
-    assert(q:onOutgoing(command)); c:onOutgoing(command)
-    eq(q:busy(),false); stale(); done(c.snapshot.runes)
-    c:cancelActive(); f:advance(30)
-    eq(f:actions(),"shop renew aegis"); eq(#f.sent,2); eq(f:pending(),0)
+test("spell and skill checks do not restart, duplicate or cancel confirmed renewals",function()
+  local q,f,c=collectedFixture(); assert(q:start("shoprenewall"))
+  local done=c.active.onComplete
+  f:lines(pastedRuneLines()); c:onLine(">"); f:advance(1)
+  eq(f:actions(),"shop renew aegis")
+  for _,command in ipairs({"info runespell","info runespells","info magick","skill","look"}) do
+    assert(q:onOutgoing(command)); c:onOutgoing(command);eq(q:busy(),true)
+    done(c.snapshot.runes);c:cancelActive();f:advance(1)
+  end
+  f:advance(30)
+  eq(f:actions(),table.concat(pastedRuneCommands,","));eq(q:busy(),false);eq(f:pending(),0)
+end)
+test("shoprenewall sends 25 runes once each at the original pace despite interleaved commands",function()
+  local q,f,c=fixture();assert(q:start("shoprenewall"))
+  local items={{name="Blindness",remaining=1}}
+  for i=1,24 do items[i+1]={name="Rune "..string.char(96+i),remaining=80} end
+  c:reply({items=items})
+  for i,item in ipairs(items) do
+    f:advance(1);eq(#f.sent,i+1)
+    eq(f.sent[i+1].at,i);eq(f.sent[i+1].command,"shop renew "..item.name:lower())
+    if i==1 then q:onOutgoing("info runespell") elseif i==15 then q:onOutgoing("info runespells") end
+  end
+  f:advance(10);eq(#f.sent,26);eq(f:pending(),0);eq(q:busy(),false)
+  eq(f.notices[#f.notices],"shoprenewall: 25 renewal requests sent.")
+end)
+test("a manual renewal replaces only the matching pending rune, including the final slot",function()
+  for _,name in ipairs({"shoprenew","shoprenewall"}) do
+    local q,f,c=fixture();assert(q:start(name))
+    c:reply(runes({"Blindness",12},{"Force",3},{"Holy Light",1},{"Vigor",10}))
+    f:advance(1)
+    assert(q:onOutgoing("  SHOP  ReNeW  Holy   Light "))
+    assert(q:onOutgoing("shop renew other"))
+    f:advance(1);eq(f:actions(),"shop renew blindness,shop renew force")
+    assert(q:onOutgoing("shop renew vigor"))
+    f:advance(5);eq(#f.sent,3);eq(q:busy(),false);eq(f:pending(),0)
+    eq(f.notices[#f.notices],name..": 2 renewal requests sent.")
   end
 end)
-
-if standalone then
-  print(string.format("%d quick actions tests, %d failures",total,failed))
-  assert(failed==0,"quick actions tests failed")
-end
 test("leaving a shop cancels further spending even if a queued timer runs late",function()
   local q,f,c=collectedFixture(); assert(q:start("shoprenewall"))
   f:lines(pastedRuneLines()); c:onLine(">"); f:advance(1)
@@ -830,3 +856,8 @@ test("leaving a shop cancels further spending even if a queued timer runs late",
   eq(f:actions(),"shop renew aegis"); eq(q:busy(),false)
   assert(q:start("trainall")); eq(q:endVisit(),false); eq(q:busy(),true)
 end)
+
+if standalone then
+  print(string.format("%d quick actions tests, %d failures",total,failed))
+  assert(failed==0,"quick actions tests failed")
+end

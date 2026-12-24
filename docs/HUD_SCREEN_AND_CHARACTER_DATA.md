@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.17 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.18 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -55,7 +55,22 @@ Run `skill` once near the start of a session and again after practicing. In **Ga
 
 A **New notices** entry means the game reported a skill ready after your last check. Run `skill` to confirm its current count. The HUD clears the notice when that skill appears in the refreshed list.
 
-Tracking begins when the HUD identifies the character. The lifetime count includes the current session and starts when tracking begins. It does not import old logs. History is on by default and saved locally by character first name in the current Mudlet profile. The same name after a reroll shares history. Switch **History** off for session-only tracking across this profile. Existing history remains saved. Profile-wide chat is separate.
+Tracking begins when the HUD identifies the character. The lifetime count includes the current session and starts when tracking begins. Older stat raises can be added with **Import logs**. History is on by default and saved locally by character first name in the current Mudlet profile. The same name after a reroll shares history. Switch **History** off for session-only tracking across this profile. Existing history remains saved. Profile-wide chat is separate.
+
+### Import older stat raises
+
+1. While playing the character you want to update, enter `dghud insights` and choose **Gains → Import logs**. Turn **History** on if needed.
+2. Choose **Scan logs**. You can keep playing. The HUD reads dated plain-text logs from this Mudlet profile in small batches. It sends no game commands.
+3. Review each row. **Add** increases the lifetime count. **Fill** supplies details for an existing count. If you scan again after another skill report, a unique matching entry can fill a missing level without counting the raise twice. **Already recorded** entries are skipped. For older totals with no dates or skills, the HUD matches by stat, using the newest unmatched examples first. Review those matches before saving.
+4. Choose **Apply** to save the preview to lifetime history, or **Cancel** to leave it unchanged. The session count stays the same. Changing characters, turning History off or updating the HUD cancels the preview.
+
+The date and time shown in the import preview come from the start of each log. The HUD looks for a character login or personal INFO, a named trainer confirmation and the stat increase. It can match a stat through an intervening fatigue notice. It skips uncertain sources and leaves unconfirmed levels blank. If a login or trainer message is missing, some raises may be absent. The same first name after a reroll shares history in this profile.
+
+### See which skills contributed
+
+Open **Gains → By skill** to see the skills associated with each stat, sorted by number of raises. The HUD recommends the skill with the most observed raises and shows all ties. **Unknown source** includes older totals without skill details. History on uses lifetime details. History off uses only this session.
+
+**Confidence** describes how many examples contributed to a recommendation. Limited means 1–2 raises, Moderate means 3–5, and Strong means 6 or more. Training one skill more often gives it more opportunities to appear. These counts cannot tell you which skill gives the best chance per attempt. No training command is sent.
 
 ### Dashboard
 

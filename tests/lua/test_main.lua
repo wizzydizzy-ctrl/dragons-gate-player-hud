@@ -704,6 +704,47 @@ test("saved rule presets and the existing build attribution share the rr alias",
   hud:shutdown()
 end)
 
+test("a manual info runespell after the free shop renewal updates Spells without stopping renewal",function()
+  withRuneRuntime(function(hud,f)
+    hud:onCharacterEntry("Alpha"); hud.collector:cancelActive()
+    f.sent={}
+    function f:sendCommand(command)
+      self.sent[#self.sent+1]=command
+      for _,event in pairs(self.events) do
+        if event.name=="sysDataSendRequest" then event.fn(nil,command) end
+      end
+      return true
+    end
+    local function incoming(line) for _,fn in pairs(f.triggers) do fn(line) end end
+    assert(hud:runQuickAction("shoprenewall"))
+    hud.collector:onLine(runeHeader)
+    hud.collector:onLine("  blindness - 19 weaves remain   force - 20 weaves remain")
+    hud.collector:onLine("  vigor - 82 weaves remain")
+    hud.collector:onLine(">")
+    fireRenewal(hud,f);eq(f.sent[2],"shop renew blindness")
+    incoming("You step forward and speak with the proprietor...")
+    incoming("The RuneMage waves away your coins (there is no charge today) and presses a glowing tube against the rune.  There is a slight stinging sensation and then the tube is removed.")
+    local pending=hud.quick_actions.current.timer.id
+    f:sendCommand("info runespell")
+    eq(hud.quick_actions:busy(),true)
+    eq(hud.quick_actions.current.timer.id,pending)
+    for _,line in ipairs({"You have prepared the following corridors...","","Corridor   Name Name Al #cast",
+        "1          Force fist           (fist    )[N] 4","",">"}) do hud.collector:onLine(line) end
+    eq(f.view.state.spells.items[1].alias,"fist")
+    fireRenewal(hud,f);eq(f.sent[4],"shop renew force")
+    local last=hud.quick_actions.current.timer.id
+    local stale=f.timers[last]
+    local stop
+    for _,alias in pairs(f.aliases) do if alias.pattern=="^(?i:shoprenewstop)$" then stop=alias.fn end end
+    assert(stop and stop());eq(f.timers[last],nil);stale()
+    eq(hud.quick_actions:busy(),false);eq(#f.sent,4)
+    local batch=hud:characterReport().shopping.batch
+    eq(batch.requested,2);eq(batch.refused,0)
+    incoming("The blindness rune has been renewed as requested.")
+    eq(batch.confirmed,1);eq(#batch.pending,1);eq(batch.pending[1].name,"force")
+  end)
+end)
+
 test("shop shortcut tracks only sent requests once, stops on refusal, and isolates old acknowledgments",function()
   withRuneRuntime(function(hud,f)
     hud:onCharacterEntry("Alpha"); hud.collector:cancelActive()

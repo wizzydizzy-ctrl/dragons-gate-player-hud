@@ -4,7 +4,7 @@ local panel={}
 local tabs={"summary","gains","ready","shopping","combat","skills","hunting","alerts"}
 local huntControls={"huntToggle","huntTime","huntReset","huntFinish","huntHistory","huntCurrent","huntClear"}
 local detailControls={"overview","dashboard","day","week","totals","records","skillUses","training",
-  "prevPage","pageCount","nextPage"}
+  "prevPage","pageCount","nextPage","gainTotals","bySkill","importLogs","importScan","importApply","importCancel"}
 local practiceActions={"session","lifetime","interval","restart"}
 local function practicePage(page) return page=="combat" or page=="skills" end
 local actions={"newer","older","preview","finish","bags","weaves","remember","forget"}
@@ -142,21 +142,89 @@ local function raisesByStat(s,l,saved)
   return groups
 end
 
+local function raiseDetails(row,format)
+  local level,date="—","—"
+  if row.from and row.to then level=row.from.." → "..row.to
+  elseif row.from then level="From "..row.from
+  elseif row.to then level="Lv "..row.to end
+  if row.time then
+    local ok,stamp=pcall(os.date,format,row.time)
+    if ok and stamp then date=stamp end
+  end
+  return level,date
+end
+
 local function raiseRows(list,session,lifetime,narrow,add)
   local expected=lifetime
   for _,row in ipairs(list) do
     if row.sessionOnly then expected=expected+1 end
-    local level,date="—","—"
-    if row.from and row.to then level=row.from.." → "..row.to
-    elseif row.from then level="From "..row.from
-    elseif row.to then level="Lv "..row.to end
-    if row.time then
-      local ok,stamp=pcall(os.date,narrow and "%m/%d" or "%m/%d/%y",row.time)
-      if ok and stamp then date=stamp end
-    end
-    add(row.skill or "Unknown skill",level,date).indent=true
+    add(row.skill or "Unknown skill",raiseDetails(row,narrow and "%m/%d" or "%m/%d/%y")).indent=true
   end
   if #list<math.max(session,expected) then add("Earlier raise details unavailable").indent=true end
+end
+
+local confidenceLegend="Limited 1–2 raises · Moderate 3–5 · Strong 6+"
+local function bySkillRows(progress,add,narrow)
+  local groups=progress and progress.groups or {}
+  local scope=progress and progress.scope
+  add(scope and (scope.." · Skill") or "Skill","Raises",narrow and "Sample" or "Confidence",true)
+  if #groups==0 then add("No stat raises to show.") end
+  for _,group in ipairs(groups) do
+    local total=group.total or "—"
+    local leaders=0
+    for _,skill in ipairs(group.skills or {}) do
+      if skill.recommended then leaders=leaders+1 end
+    end
+    local tie=leaders>1 and (" · "..leaders.." tied") or ""
+    add((group.stat or "Unknown stat").." · "..total..(total==1 and " raise" or " raises")..tie,nil,nil,true)
+    -- The report supplies all leaders, including ties, in display order.
+    for _,skill in ipairs(group.skills or {}) do
+      local name=skill.name or "Unknown skill"
+      if skill.recommended then name=name..(narrow and " (top)" or " (recommended)") end
+      add(name,skill.count or "—",skill.confidence or "—").indent=true
+    end
+    if (group.unknown or 0)>0 then add("Unknown source",group.unknown,"—").indent=true end
+  end
+end
+
+local function importMode(data)
+  local report=data and data.stat_import
+  if not report or not data.active or not data.enabled or data.error then return end
+  local state=report.state
+  if state=="preview" and #(report.rows or {})>0 then return "apply" end
+  if state=="scanning" or state=="preview" then return "cancel" end
+  if state=="idle" or state=="done" or state=="error" then return "scan" end
+end
+
+local importHeadings={idle="Import stat raises",scanning="Scanning logs",preview="Preview",
+  done="Import complete",error="Import failed"}
+local function importRows(data,add)
+  if not data.active then add("Enter the world to import logs."); return end
+  if not data.enabled then add("Turn History on to import logs."); return end
+  local report=data.stat_import
+  local heading=report and importHeadings[report.state]
+  if data.error or not heading then add("Log import unavailable."); return end
+  local state=report.state
+  if state~="idle" and (report.scanned or report.files) then
+    heading=heading.." · "..(report.scanned or 0).." / "..(report.files or "—").." files processed"
+  end
+  add(heading,nil,nil,true)
+  if state=="idle" then
+    add("Scan logs for this character to preview stat raises. Only Apply saves changes.")
+  elseif state~="error" or report.added or report.matched or report.skipped then
+    local added=state=="done" and "Added " or "Add "
+    local filled=state=="done" and "Filled " or "Fill "
+    add(added..(report.added or 0).." · "..filled..(report.matched or 0).." · Already recorded "..(report.skipped or 0))
+  end
+  if report.message and report.message~="" then add(report.message) end
+  if state~="preview" then return end
+  if #(report.rows or {})==0 then add("No changes to apply."); return end
+  add("Add increases totals. Fill supplies details for raises already counted. Older totals are matched by stat. Dates come from log filenames.")
+  add("Action · Stat · Skill","Level","Log date",true)
+  for _,row in ipairs(report.rows) do
+    local name=(row.action or "—").." · "..(row.stat or "Unknown stat").." · "..(row.skill or "Unknown skill")
+    add(name,raiseDetails(row,"%m/%d/%y %H:%M")).indent=true
+  end
 end
 
 local function perHour(n,seconds)
@@ -515,6 +583,8 @@ local function rows(data,page,p,stats)
     return row
   end
   if page=="alerts" then alertRows(data.alerts,add); return result end
+  if p.subview=="bySkill" then bySkillRows(data.stat_progress,add,p.width<440); return result end
+  if p.subview=="importLogs" then importRows(data,add); return result end
   if p.subview=="dashboard" then dashboardRows(data.dashboard,p,add); return result end
   if p.subview=="training" then trainingRows(data.training,p,add); return result end
   if p.subview=="huntHistory" then historyRows(data.hunt_history,p,add); return result end
@@ -534,7 +604,7 @@ local function rows(data,page,p,stats)
     end
     return result
   end
-  local s,l=data.session,data.lifetime
+  local s,l=data.session or {},data.lifetime or {}
   local saved=data.enabled and not data.error
   local function line(name,key,source,total)
     local a,b=source[key] or 0,total[key] or 0
@@ -563,7 +633,7 @@ local function rows(data,page,p,stats)
     local raises=raisesByStat(s,l,saved)
     result.hasRaises=next(raises)~=nil
     for _,def in ipairs({{"Skill gains","skills"},{"Stat gains","attributes"},{"Ready notices","ready"}}) do
-      local a,b=s[def[2]],l[def[2]]
+      local a,b=s[def[2]] or {},l[def[2]] or {}
       local names={}
       for key in pairs(a) do names[#names+1]=key end
       if saved then for key in pairs(b) do if a[key]==nil then names[#names+1]=key end end end
@@ -610,16 +680,19 @@ function panel.attach(View,helpers)
   end
   -- Some label backends need explicit breaks. Escape each piece after
   -- splitting so the break can never land inside an HTML entity.
-  local function wrapLabel(value,limit,indent)
+  local function wrapLabel(value,limit,indent,splitWords)
     local rest=tostring(value or "")
     local pad=indent and "&nbsp;&nbsp;" or ""
     if #rest<=limit then return pad..safe(rest),1 end
     local parts={}
     while #rest>limit do
       local cut=rest:sub(1,limit):match("^.*() ")
-      -- A single long skill can fill the column. Never split a UTF-8 sequence.
-      if not cut and indent and not rest:find("[\128-\255]") then cut=limit end
-      if not cut then break end
+      -- A skill or file name may fill a line. Keep UTF-8 characters intact.
+      if not cut and (indent or splitWords) then
+        cut=limit
+        while cut>0 and rest:sub(cut+1,cut+1):match("[\128-\191]") do cut=cut-1 end
+      end
+      if not cut or cut==0 then break end
       parts[#parts+1]=safe(rest:sub(1,cut))
       rest=rest:sub(cut+1)
     end
@@ -664,14 +737,28 @@ function panel.attach(View,helpers)
       p.subview,p.pageNumber,p.warning,p.confirm=subview,1,nil,nil
       view:renderCharacterInsights(true)
     end
-    for key,page in pairs({dashboard="summary",training="skills",huntHistory="hunting"}) do
+    for key,page in pairs({dashboard="summary",training="skills",huntHistory="hunting",bySkill="gains",importLogs="gains"}) do
       button(key,function()
         if view.character_page==page then switch(key) end
       end)
     end
-    for key,page in pairs({overview="summary",skillUses="skills",huntCurrent="hunting"}) do
+    for key,page in pairs({overview="summary",skillUses="skills",huntCurrent="hunting",gainTotals="gains"}) do
       button(key,function()
         if view.character_page==page then switch(nil) end
+      end)
+    end
+    for key,command in pairs({importScan="scan",importApply="apply",importCancel="cancel"}) do
+      button(key,function()
+        if view.character_page~="gains" or p.subview~="importLogs" then return end
+        if p.importMode~=command and not (command=="cancel" and p.importMode=="apply") then return end
+        -- The character, History setting or scan can change between paints.
+        local current=view.options_action_callback("character_insights")
+        if importMode(current)~=p.importMode or current.name~=p.character then
+          return view:renderCharacterInsights()
+        end
+        local ok,err=view.options_action_callback("stat_import",command)
+        p.warning=not ok and (err or "Could not update the import.") or nil
+        view:renderCharacterInsights()
       end)
     end
     for key in pairs(periods) do
@@ -764,7 +851,7 @@ function panel.attach(View,helpers)
       end)
     end
     button("history",function()
-      if view.character_page=="hunting" or view.character_page=="alerts" or p.subview=="training" then return end
+      if view.character_page=="hunting" or view.character_page=="alerts" or p.subview=="training" or p.subview=="bySkill" then return end
       local ok,err=view.options_action_callback("character_history",not p.enabled)
       p.warning=not ok and err or nil
       view:renderCharacterInsights(true)
@@ -797,9 +884,12 @@ function panel.attach(View,helpers)
     local saved=p.subview=="huntHistory"
     local training=p.subview=="training"
     local dashboard=p.subview=="dashboard"
+    local bySkill=p.subview=="bySkill"
+    local importing=p.subview=="importLogs"
+    local mode=importing and importMode(data) or nil
     local practice=practicePage(page) and not training
     local stats=practice and data.practice and data.practice[p.scope]
-    local showHistory=not hunting and not training and page~="alerts"
+    local showHistory=not hunting and not training and not bySkill and page~="alerts"
     local lines
     if unavailable then
       lines={{"Character report unavailable."}}
@@ -829,8 +919,16 @@ function panel.attach(View,helpers)
       or (dashboard and data.dashboard and data.dashboard.error)
       or ((showHistory or unavailable) and data.error)
     local showRaiseHint=lines.hasRaises and not note
+    local confidenceHint=bySkill and not note
     if not note then
-      if hunting then
+      if bySkill then
+        note="Confidence reflects sample size only."
+      elseif importing then
+        if not mode then note="Import unavailable."
+        elseif mode=="apply" then note="Apply saves changes."
+        elseif mode=="cancel" then note="No changes saved."
+        else note="Scan to preview." end
+      elseif hunting then
         if data.active==false then note="Enter the world to start a hunt."
         elseif data.enabled==false then note="Turn History on in Summary to save hunts."
         elseif saved then note="Newest first · Last 10 hunts. Net is loot plus sales minus spending."
@@ -867,6 +965,23 @@ function panel.attach(View,helpers)
     put(p.title,"<b>"..safe(data.name or "Character").." · Insights</b>",font+2)
     local elapsed=stats and ("Elapsed "..duration(math.floor(stats.seconds or 0)).."<br>") or ""
     local footer=elapsed..safe(note)
+    if confidenceHint then
+      local recommendation="Most raises per stat, including ties."
+      if w<440 then
+        footer="Top = most raises, including ties.<br>Limited 1–2 · Moderate 3–5 · Strong 6+"
+      else
+        footer="Recommended = most raises, including ties.<br>"..confidenceLegend
+        if not p.compact then footer=footer.."<br>"..safe(note) end
+      end
+      note=recommendation.." "..note.." "..confidenceLegend
+    elseif importing and (p.warning or data.error) then
+      local count
+      footer,count=wrapLabel(note,math.max(1,math.floor((w-161)/(font*.59))),false,true)
+      if count>2 then
+        table.insert(lines,1,{note,nil,nil,true})
+        footer="See error above."
+      end
+    end
     if lines.hasRaises then
       local columns="Skill • Level • Date"
       local hint="Stat raises show "..columns..", newest first."
@@ -902,6 +1017,15 @@ function panel.attach(View,helpers)
           button(key,caption,p.period==key)
         end
       end
+    elseif page=="gains" then
+      button("gainTotals","Totals",not p.subview)
+      button("bySkill","By skill",bySkill)
+      button("importLogs","Import logs",importing)
+      if mode=="scan" then button("importScan","Scan logs")
+      elseif mode then
+        button("importCancel","Cancel")
+        if mode=="apply" then button("importApply","Apply") end
+      end
     elseif page=="skills" then
       button("skillUses","Skill uses",not training)
       button("training","Training Assistant",training)
@@ -930,8 +1054,8 @@ function panel.attach(View,helpers)
       button("interval","Since Reset",p.scope=="interval")
       button("restart","Restart")
     end
-    if force or p.layoutPage~=page or p.layoutDetail~=p.subview then
-      p.layoutPage,p.layoutDetail=page,p.subview
+    if force or p.layoutPage~=page or p.layoutDetail~=p.subview or p.importMode~=mode then
+      p.layoutPage,p.layoutDetail,p.importMode=page,p.subview,mode
       local step,top=p.controlStep,p.controlsTop
       local shown={}
       local function strip(keys,sizes)
@@ -957,6 +1081,11 @@ function panel.attach(View,helpers)
       elseif page=="summary" then
         strip({"overview","dashboard"})
         if dashboard then strip({"day","week","totals","records"}) end
+      elseif page=="gains" then
+        strip({"gainTotals","bySkill","importLogs"})
+        if mode=="scan" then strip({"importScan"})
+        elseif mode=="cancel" then strip({"importCancel"})
+        elseif mode=="apply" then strip({"importCancel","importApply"}) end
       elseif page=="skills" then strip({"skillUses","training"}) end
       if practice then
         local col=math.floor((w-36)/4)
@@ -995,13 +1124,18 @@ function panel.attach(View,helpers)
       local columns=row[2]==nil and row[3]==nil and 1 or 3
       -- Leave room for long room/skill names and wrapped notes at narrow widths.
       local labelWidth=columns==1 and width or first
-      local chars=math.max(1,math.floor((labelWidth-8)/(font*.59))-(row.indent and 2 or 0))
-      local caption,wrapped=wrapLabel(row[1],chars,row.indent)
-      local level
+      local charWidth=(bySkill or importing) and math.max(7,font*.60) or font*.59
+      local chars=math.max(1,math.floor((labelWidth-8)/charWidth)-(row.indent and 2 or 0))
+      local caption,wrapped=wrapLabel(row[1],chars,row.indent,importing or bySkill)
+      local level,stamp
       if row.indent and columns==3 then
         local count
         level,count=wrapLabel(row[2],math.max(10,math.floor(last/(font*.62))))
         wrapped=math.max(wrapped,count)
+        if importing then
+          stamp,count=wrapLabel(row[3],math.max(8,math.floor(last/(font*.62))))
+          wrapped=math.max(wrapped,count)
+        end
       end
       local height=math.max(28,wrapped*(font+3)+4)
       for j=1,columns do
@@ -1024,7 +1158,7 @@ function panel.attach(View,helpers)
         if item.insights_style~=style then item:setStyleSheet(style); item.insights_style=style end
         local value=safe(row[j])
         local tip=action and safe(action.tip) or value
-        if j==1 then value=caption elseif j==2 and level then value=level end
+        if j==1 then value=caption elseif j==2 and level then value=level elseif j==3 and stamp then value=stamp end
         if action or row[4] then value="<b>"..value.."</b>" end
         put(item,j==1 and ("&nbsp;"..value) or ("<center>"..value.."</center>"),font)
         if item.setToolTip and item.insights_tip~=tip then item:setToolTip(tip); item.insights_tip=tip end

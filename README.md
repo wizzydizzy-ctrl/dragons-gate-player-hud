@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.17** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.18** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,14 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.17
+## Latest changes — v0.4.18
+
+- **Keep renewing while you check spells.** After `shoprenew` or `shoprenewall` queues your runes, other commands like `info runespell` leave the queue running. Use `shoprenewstop` to stop it.
+- **Recover older stat raises.** Open `dghud insights` → **Gains → Import logs → Scan logs**. Review the changes for your current character, then choose **Apply** or **Cancel**. Scanning uses local text logs and sends no game commands.
+- **See which skills contributed.** Open **Gains → By skill** to see what you trained when each stat increased. The most frequent skills appear first, including ties.
+- **Read the confidence labels.** Limited, Moderate and Strong reflect the number of recorded raises. A skill you train often has more chances to appear. The HUD leaves unconfirmed levels blank.
+
+## Previous changes — v0.4.17
 
 - **Character Insights → Gains** now lists each new stat raise under the stat it improved, newest first. See the date, the skill named by the trainer and the levels your skill reports confirmed.
 - **Manual Dexterity** raises now appear separately from Dexterity in Gains and show up in ALL chat.

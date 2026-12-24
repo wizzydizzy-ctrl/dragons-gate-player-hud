@@ -89,6 +89,8 @@ Daily totals and records are part of character history. **Finish & save** writes
 
 Character Insights uses the character’s first name within the current profile. **History** starts on. Turn it off to keep new activity and totals in the current session only. Existing saved history stays on this device. Shopping details have their own **Save** switch for each character. With **Save** off, the shopping file can contain totals and the setting, without saved item names or shop locations. A matching first name after a reroll uses the same history.
 
+**Gains → Import logs** reads only the current profile’s dated Mudlet text logs when you choose **Scan logs**. Source files are read locally and stay unchanged. Scanning skips links, files larger than 128 MiB and other file types. **Apply** saves only the selected character's structured raise details and updated totals. It does not save chat or raw log lines. Imports stop if the 1,024-detail limit would be exceeded.
+
 When you enable detailed receipts, the HUD can store up to 30 completed visits including timestamps, room numbers, locations, item names, quantities and confirmed prices. The shopping list and budget reminder last only for the session. Use [Shopping](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-rune-renewals) to forget individual receipts or clear this character’s shopping data. Treat copies of the profile folder as private. The encoded filenames are reversible.
 
 ## Main DGHUD data directory

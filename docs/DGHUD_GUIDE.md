@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.17** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.18** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,14 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.17
+## What's new in v0.4.18
+
+- **Keep renewing while you check spells.** After `shoprenew` or `shoprenewall` queues your runes, other commands like `info runespell` leave the queue running. Use `shoprenewstop` to stop it.
+- **Recover older stat raises.** Open `dghud insights` → **Gains → Import logs → Scan logs**. Review the changes for your current character, then choose **Apply** or **Cancel**. Scanning uses local text logs and sends no game commands.
+- **See which skills contributed.** Open **Gains → By skill** to see what you trained when each stat increased. The most frequent skills appear first, including ties.
+- **Read the confidence labels.** Limited, Moderate and Strong reflect the number of recorded raises. A skill you train often has more chances to appear. The HUD leaves unconfirmed levels blank.
+
+## Changes in v0.4.17
 
 - **Character Insights → Gains** now lists each new stat raise under the stat it improved, newest first. See the date, the skill named by the trainer and the levels your skill reports confirmed.
 - **Manual Dexterity** raises now appear separately from Dexterity in Gains and show up in ALL chat.
@@ -93,7 +100,7 @@ See [Character Insights](HUD_SCREEN_AND_CHARACTER_DATA.md#character-insights) an
 ## Previous changes in v0.4.7
 
 - **Roll Insights** compares all your targets on the same rolls. Save named builds, lock priority stats, try a minimum Fit and see what you can afford in Assign.
-- **Character Insights** shows session and lifetime progress, stat gains and skills ready to train. Open it with `dghud insights`.
+- **Character Insights** shows session and lifetime progress, stat gains and skills ready to train. Open it with `dghud insights`. Under **Gains**, [import older stat raises](HUD_SCREEN_AND_CHARACTER_DATA.md#import-older-stat-raises) or [compare skills by stat](HUD_SCREEN_AND_CHARACTER_DATA.md#see-which-skills-contributed).
 - **Shopping** tracks purchases, sales and rune renewals. Type `dghud shop` to review receipts, check unanswered requests and find past prices. Saving detailed receipts is optional.
 - **Runes** marks empty and low counts and shows when you last checked. Automatic renewals stop on a recognized renewal refusal.
 - **Tactical** shows ranks and recent combat hints. Fumbles, unconsciousness, standing and novice protection now update more reliably.

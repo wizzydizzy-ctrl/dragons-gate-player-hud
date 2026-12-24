@@ -2085,7 +2085,7 @@ function Main:start()
       self.alert_queue=q
     end
   end
-  self.insights=require("character_insights").new({handoff=self.insight_handoff,notify=notify,healClock=function()
+  self.insights=require("character_insights").new({adapter=self.adapter,handoff=self.insight_handoff,notify=notify,healClock=function()
     if self.adapter.updateClock then return self.adapter:updateClock() end
     return self.adapter:epoch()
   end})
@@ -2183,6 +2183,7 @@ function Main:start()
       return report
     end
     if action=="character_insights" then return self:characterReport() end
+    if action=="stat_import" then return self.insights:statImport(key) end
     if action=="hunt" then return self.insights:controlHunt(key) end
     if action=="pin_skill" then return self.insights:pin(key) end
     if action=="alert_mode" then return self.insights.smart:cycle(key) end

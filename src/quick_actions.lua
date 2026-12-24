@@ -206,6 +206,21 @@ function QuickActions:onOutgoing(command)
   if command=="" then return true end -- Collector's delayed empty prompt nudge.
   if self.sending and (command==self.own_command
       or self.own_command=="info mag" and command=="info magick") then return true end
+  -- A confirmed renewal queue is independent of subsequent reports. Keep
+  -- the initial capture and trainall interruptible. Explicit stops, shop
+  -- refusals, room changes and disconnects still invalidate the timers.
+  if operation.queue and (operation.name=="shoprenew" or operation.name=="shoprenewall") then
+    -- A manual renewal replaces only the same pending request. Never pay
+    -- twice just because the player renewed a queued rune ahead of us.
+    local rune=type(command)=="string" and command:lower():match("^%s*shop%s+renew%s+(.-)%s*$")
+    if rune then
+      local manual=RENEW_PREFIX..rune:gsub("%s+"," ")
+      for i=operation.index+(self.sending and 1 or 0),#operation.queue do
+        if operation.queue[i]==manual then table.remove(operation.queue,i); break end
+      end
+    end
+    return true
+  end
   return self:cancel("interrupted by outgoing command")
 end
 
@@ -232,6 +247,8 @@ function QuickActions:_schedule(operation)
     if not allowed then self:_fail(operation,settingErr,"setting"); return end
     if not self:_live(operation) then return end
     local command=operation.queue[operation.index]
+    -- The last pending rune may have been renewed manually during the delay.
+    if not command then return self:_schedule(operation) end
     local called,sent,sendErr=self:_markedCall(command,self.adapter.sendCommand,self.adapter,command)
     if not called or sent==false or sendErr~=nil then
       self:_fail(operation,(not called and sent) or sendErr or "command send failed","send")
