@@ -35,6 +35,8 @@ end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
   self.tail=nil
+  -- Another trigger can send between classification and the late display check.
+  if self.prompt=="vitals" then self.row=nil; self.prompt=nil end
   local batch=self.active
   if batch then
     -- No command IDs. Once the player sends anything, preserve all prompts.
@@ -69,7 +71,7 @@ local function notify(self,ok,message)
   end
 end
 
-function Quiet:request(login,manual)
+function Quiet:request(login,manual,periodic)
   local h=self.hud
   if not h.character_entry_started or not h.started then return false end
   if self:busy() then
@@ -81,7 +83,8 @@ function Quiet:request(login,manual)
   self.loginPending=nil; self.tail=nil
   self.due=now(self)+PERIOD
   local batch={reader=Reports.new(),rows={},visible={},expires=now(self)+DEADLINE,
-    room=h.tactical.room,count=0,announce=login or manual,seen={},prompts=0}
+    room=h.tactical.room,count=0,announce=login or manual,seen={},prompts=0,
+    trackVitals=periodic and not (login or manual)}
   self.active=batch
   h.collector.refreshed=true
   for _,command in ipairs(COMMANDS) do
@@ -156,6 +159,13 @@ function Quiet:finish(batch,complete)
   end
   self.applying=nil
   local rendered,updated=pcall(self.hud.refresh,self.hud)
+  -- Each validated section earns one prompt. With only the last one left,
+  -- the eight previous sections must all have ended in matching vitals.
+  if complete and #missing==0 and rendered and updated and self.tail
+      and batch.trackVitals and not batch.preservePrompts
+      and batch.expectPrompt and batch.prompts==1 then
+    self.tail.vitals=batch.vitals
+  end
   if not batch.announce then return end
   local message
   if not complete then message="Refresh incomplete. The full reply never arrived."
@@ -179,20 +189,31 @@ function Quiet:tick()
   self.due=clock+PERIOD
   if self.adapter.isCharacterActive and not self.adapter:isCharacterActive() then return end
   if self:busy() then self.due=clock+1; return end
-  self:request(self.loginPending)
+  -- Reload and practice reset are also silent, but only the timer owns a final prompt.
+  self:request(self.loginPending,false,true)
 end
 function Quiet:onLine(value)
   self.row=nil; self.prompt=nil
   local batch=self.active
-  -- Suppress one full room/HP prompt immediately after a recognized report
-  -- inside the batch. Leave the final live prompt and any typed input alone.
+  local owner=batch or self.tail
+  local clock=owner and now(self)
   local vitals=batch and batch.expectPrompt and Parser.isRefreshVitalsPrompt(value)
+  if vitals and batch.vitals and value~=batch.vitals then
+    batch.preservePrompts=true
+  elseif not batch and owner and owner.vitals==value and owner.clock==clock then
+    -- Exact match to a strict physical row, in the footer's own clock second.
+    vitals=true
+  end
   -- A bare prompt can arrive between reports, or all nine may arrive together
   -- just after the last line. Spend at most one per recognized report.
-  local owner=batch or self.tail
   if owner and not owner.preservePrompts and owner.prompts>0
-      and (batch and now(self)<batch.expires or not batch and now(self)<=owner.expires)
+      and (batch and clock<batch.expires or not batch and clock<=owner.expires)
       and (vitals or value:gsub("\27%[[0-9;]*m",""):match("^[ \t]*>[ \t\r]*$")) then
+    if batch and batch.trackVitals then
+      if vitals then batch.vitals=value else batch.trackVitals=nil end
+    elseif not batch and vitals then
+      self.tail=nil
+    end
     owner.prompts=owner.prompts-1
     owner.expectPrompt=nil
     self.row=value; self.prompt=vitals and "vitals" or true
@@ -202,21 +223,21 @@ function Quiet:onLine(value)
   -- Limit cleanup to the immediate separators.
   local blank=value:match("^[ \t\r]*$")~=nil
   if not batch then
-    if blank and self.tail and self.tail.clock==now(self) and self.tail.left>0 then
+    if blank and self.tail and self.tail.clock==clock and self.tail.left>0 then
       self.tail.left=self.tail.left-1; self.row=value; return true
     end
     self.tail=nil
     return false
   end
   batch.count=batch.count+1
-  if batch.count>1024 or #value>4096 or now(self)>=batch.expires then
+  if batch.count>1024 or #value>4096 or clock>=batch.expires then
     self:finish(batch,false)
     return false
   end
   local ok,key,done=pcall(batch.reader.line,batch.reader,value)
   if not ok then self:finish(batch,false); return false end
   if not key then
-    if not blank then batch.expectPrompt=nil end
+    if not blank then batch.expectPrompt=nil; batch.trackVitals=nil end
     if blank and not batch.interrupted and batch.count<=3 then self.row=value; return true end
     return false
   end
@@ -226,6 +247,9 @@ function Quiet:onLine(value)
     if not batch.seen[key] then
       batch.seen[key]=true; batch.prompts=batch.prompts+1
       batch.expectPrompt=true
+    elseif not blank and not batch.expectPrompt then
+      -- More report text after a prompt means it was not a section boundary.
+      batch.trackVitals=nil
     end
     self.row=value
     if key=="delay" then
@@ -239,7 +263,6 @@ function Quiet:onLine(value)
   end
   if done then
     if not batch.interrupted then
-      local clock=now(self)
       self.tail={clock=clock,left=3,prompts=batch.prompts,expires=clock+1,preservePrompts=batch.preservePrompts}
     end
     self:finish(batch,true)

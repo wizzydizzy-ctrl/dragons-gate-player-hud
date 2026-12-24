@@ -85,6 +85,8 @@ See [Chatbox](CHATBOX.md).
 
 ## Character and shopping history
 
+Daily totals and records are part of character history. **Finish & save** writes the starting room name and number, finish time, duration, kills and silver totals to a separate local hunt file. **Hunting → Hunt history → Clear history** removes that character’s saved hunts and hunting records after confirmation. Alert choices and per-character skill pins are preferences in `DGHUDData/alerts.tsv`. These choices persist independently of the history switch. Individual before and after HP pairs stay in memory.
+
 Character Insights uses the character’s first name within the current profile. **History** starts on. Turn it off to keep new activity and totals in the current session only. Existing saved history stays on this device. Shopping details have their own **Save** switch for each character. With **Save** off, the shopping file can contain totals and the setting, without saved item names or shop locations. A matching first name after a reroll uses the same history.
 
 When you enable detailed receipts, the HUD can store up to 30 completed visits including timestamps, room numbers, locations, item names, quantities and confirmed prices. The shopping list and budget reminder last only for the session. Use [Shopping](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-rune-renewals) to forget individual receipts or clear this character’s shopping data. Treat copies of the profile folder as private. The encoded filenames are reversible.

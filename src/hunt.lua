@@ -1,26 +1,65 @@
--- One voluntary hunt per character session. Only totals and known creature
--- labels cross a HUD reload. Never infer earnings from the wallet balance.
+-- One voluntary hunt per character session. Only totals, the starting room
+-- and known creature labels cross a HUD reload. Never use wallet changes.
 local Hunt={}
 Hunt.__index=Hunt
 local fields={"seconds","kills","inferred","practiceTargets","gold","silver","bagGold","bagSilver",
-  "loot","hits","misses","takenDamage","deaths","rooms","aidSuccess","handsSuccess"}
+  "loot","hits","misses","takenDamage","deaths","rooms","aidSuccess","handsSuccess","spent","sold"}
 
 local function clearContext(self)
-  self.pending,self.recent=nil,nil
+  self.pending,self.recent=nil,{}
   self.bags={}
+end
+
+-- Only Room.Info supplies this label. Keep it short and safe for TSV and HUD text.
+function Hunt.roomName(name)
+  if type(name)~="string" or #name>512 or name:find("[^A-Za-z0-9 .,'&()/#%-]") then return "" end
+  return (name:gsub(" +"," "):gsub("^ ",""):sub(1,64):gsub(" $",""))
+end
+
+local function captureStart(self)
+  if not self.running or not self.currentRoom then return end
+  if self.startRoom==0 then self.startRoom=self.currentRoom end
+  if self.startRoom==self.currentRoom and self.startName=="" then self.startName=self.currentName end
+end
+
+function Hunt:location(num,name)
+  if type(num)=="string" and #num<=10 and num:match("^%d+$") then num=tonumber(num) end
+  if type(num)~="number" or num<1 or num>2147483647 or num%1~=0 then return end
+  local label=Hunt.roomName(name)
+  if num~=self.currentRoom or label~="" then self.currentRoom,self.currentName=num,label end
+  captureStart(self)
+end
+
+-- The caller supplies only settled receipts. Unpriced transactions and
+-- refusals have no effect. Pickups remain separate from sales.
+local receiptFields={buy="spent",renew="spent",sell="sold"}
+local function amount(n)
+  return type(n)=="number" and n>=0 and n<=999999999999 and n%1==0
+end
+function Hunt:transaction(kind,gold,silver)
+  local field=receiptFields[kind]
+  if not self.running or not field or (gold==nil and silver==nil) then return end
+  if gold==nil then gold=0 end
+  if silver==nil then silver=0 end
+  if not amount(gold) or not amount(silver) then return end
+  local value=gold*100+silver
+  if value<=9007199254740991-self[field] then self[field]=self[field]+value end
 end
 
 function Hunt.new(previous)
   local self=setmetatable({running=previous and previous.running or false,targets={}},Hunt)
   for _,k in ipairs(fields) do self[k]=previous and previous[k] or 0 end
-  if previous then for name,n in pairs(previous.targets) do self.targets[name]=n end end
+  self.startRoom=previous and previous.startRoom or 0
+  self.startName=Hunt.roomName(previous and previous.startName)
+  for name,n in pairs(previous and previous.targets or {}) do self.targets[name]=n end
   clearContext(self)
   return self
 end
 
 function Hunt:snapshot()
-  local data={running=self.running,targets={}}
+  local data={running=self.running,targets={},startRoom=self.startRoom,startName=self.startName}
   for _,k in ipairs(fields) do data[k]=self[k] end
+  data.net=data.gold*100+data.silver+data.sold-data.spent
   for name,n in pairs(self.targets) do data.targets[name]=n end
   return data
 end
@@ -29,10 +68,12 @@ function Hunt:control(action)
   if action=="reset" then
     for _,k in ipairs(fields) do self[k]=0 end
     self.targets={}
+    self.startRoom,self.startName=0,""
   elseif action=="on" or action=="off" then
     if self.running==(action=="on") then return true end
     self.running=action=="on"
   else return nil,"Choose on, off or reset." end
+  captureStart(self)
   clearContext(self)
   return true
 end
@@ -40,7 +81,7 @@ end
 function Hunt:room()
   if not self.running then return end
   self.rooms=self.rooms+1
-  self.pending,self.recent=nil,nil
+  self.pending,self.recent=nil,{}
 end
 
 -- Only a completed pickup creates a claim on a container. Match the full
@@ -66,7 +107,7 @@ local function coins(self,quantity,unit,bag)
 end
 
 local function loot(self,line)
-  if line:match("^you strip the [a-z '%-]+'s body%.$") then self.loot=self.loot+1; return end
+  if line:match("^you strip the [a-z%d '%-]+'s body%.$") then self.loot=self.loot+1; return end
   local item=line:match("^you pick up (.+)%.$")
   if item then
     local qty,unit=item:match("^(%d+) (%a+) coins?$")
@@ -148,8 +189,8 @@ local function count(self,name,inferred)
   if inferred then self.inferred=self.inferred+1 end
 end
 
-local function valid(context,t)
-  if not context or not t or t<context.time or t-context.time>3 then return end
+local function valid(context,t,seconds)
+  if not context or not t or t<context.time or t-context.time>(seconds or 3) then return end
   context.left=context.left-1
   if context.left>=0 then return context end
 end
@@ -173,6 +214,51 @@ local function deathMessage(p,line)
   return false
 end
 
+-- A confirmation can arrive after the next target's hit or death. Keep a
+-- short, room-local list, including the ordinal until the match is resolved.
+-- At most one record is added per line. Repeats never extend the window.
+local function remember(self,name,t,inferred)
+  if t then self.recent[#self.recent+1]={name=name,time=t,left=24,inferred=inferred} end
+end
+
+local function ageKills(self,t)
+  for i=#self.recent,1,-1 do
+    if not valid(self.recent[i],t,6) then table.remove(self.recent,i) end
+  end
+end
+
+local function confirm(self,name,t)
+  local p=valid(self.pending,t)
+  self.pending=p
+  -- Resolve one estimate first, even if we have hit another creature with
+  -- the same label. Its pending hit can still yield its own death message.
+  local duplicate=false
+  for _,r in ipairs(self.recent) do
+    if r.name==name then
+      if r.inferred then
+        r.inferred=false
+        if species(name)~="practice target" then self.inferred=self.inferred-1 end
+        return
+      end
+      duplicate=true
+    end
+  end
+  if p and p.name==name then self.pending=nil
+  elseif duplicate then return end
+  count(self,name,false)
+  remember(self,name,t,false)
+end
+
+local function followup(p,line)
+  if line=="" or line=="it stumbles and falls down!" or line=="the "..p.name.." is knocked back!" then return true end
+  local trapped=line:match("^the webs entangling (.+) suddenly fade away!$")
+  if trapped then return trapped=="it" or creature(trapped)==p.name end
+  local limb=line:match("^the ([a-z%d '%-]+) is severed and falls off!$")
+  if limb and limb:match("^[a-z %-]+$") then return true end
+  local subject=limb or line:match("^the ([a-z%d '%-]+) takes %d+ points? of [a-z %-]*damage[.!]$")
+  return subject and (subject:match("^(.+)'s [a-z %-]+$") or subject)==p.name
+end
+
 function Hunt:line(line,t,event,target,confirmed)
   if not self.running then return end
   if event then
@@ -182,20 +268,15 @@ function Hunt:line(line,t,event,target,confirmed)
     self.aidSuccess=self.aidSuccess+(event.aidSuccess or 0)
     self.handsSuccess=self.handsSuccess+(event.handsSuccess or 0)
   end
-  self.recent=valid(self.recent,t)
+  ageKills(self,t)
   if confirmed then
-    local name=creature(confirmed)
-    if self.recent and self.recent.name==name then
-      if species(name)~="practice target" then self.inferred=self.inferred-1 end
-    else count(self,name,false) end
-    self.pending,self.recent=nil,nil
+    confirm(self,creature(confirmed),t)
     return
   end
   if not line then self.pending=nil; return end
-  local turn=line:match("^you call out the name of your deity and point to the ([a-z %-]+)!$")
+  local turn=line:match("^you call out the name of your deity and point to the ([a-z%d %-]+)!$")
   if t and (target or turn) then
     self.pending={name=creature(target or turn),time=t,left=10,turn=turn~=nil}
-    self.recent=nil
     return
   end
   if line:find("^you ") then loot(self,line) end
@@ -205,12 +286,9 @@ function Hunt:line(line,t,event,target,confirmed)
   local continuation=p.remainder
   if deathMessage(p,line) then
     count(self,p.name,true)
-    self.recent={name=p.name,time=t,left=5}
+    remember(self,p.name,t,true)
   elseif continuation then return
-  elseif p.remainder or line=="" or line=="it stumbles and falls down!" or line:match("^the [a-z '%-]+ is knocked back!$")
-      or line:match("^the [a-z '%-]+ is severed and falls off!$")
-      or line:match("^the [a-z '%-]+ takes %d+ points? of [a-z %-]*damage[.!]$")
-      or line:match("^the webs entangling .+ suddenly fade away!$") then
+  elseif p.remainder or followup(p,line) then
     self.pending=p
   end
 end

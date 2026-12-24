@@ -667,7 +667,7 @@ test("reload and shutdown remove hunt, cleanup and transfer aliases",function()
   local function huntId()
     local found
     for id,alias in pairs(f.aliases) do
-      if alias.pattern=="^dghud hunt(?: (on|off|reset))?$" then
+      if alias.pattern=="^dghud hunt(?: (on|off|reset|finish))?$" then
         assert(not found,"duplicate hunt shortcut")
         found=id
       end

@@ -1,14 +1,18 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.13** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.14** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
 The **OPTIONS** button is at the far left of the header. The current DGHUD version is shown beside it. Click **OPTIONS** to open a short menu of sections.
 
+## Character Insights
+
+Open **Summary → Dashboard** to compare days, weeks, sessions and personal records. Choose **Skills → Training Assistant** to pin skills. In **Alerts**, click a mode or limit to cycle it. All alerts start off. See [Smart Alerts](HUD_SCREEN_AND_CHARACTER_DATA.md#smart-alerts).
+
 ## Hunting
 
-Open **Options → Character Insights → Hunting**. Tracking starts off. Use the **Hunt** button to start or pause it and **Reset** to clear this hunt. See [Tracking a hunt](HUD_SCREEN_AND_CHARACTER_DATA.md#tracking-a-hunt).
+Open **Options → Character Insights → Hunting**. Tracking starts off. Use the **Hunt** button to start or pause it and **Reset** to clear this hunt. Select **Finish & save** to keep it in **Hunt history**. See [Tracking a hunt](HUD_SCREEN_AND_CHARACTER_DATA.md#tracking-a-hunt).
 
 ## Mudlet UI
 
@@ -62,7 +66,7 @@ For more explanation than the in-game panel can hold, see the [Command Reference
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. Your final health prompt and any prompt with a typed command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a complete 30-second refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 **REFRESH CHARACTER DATA** and `dghud refresh` run the same [quiet group of commands](DGHUD_GUIDE.md#what-happens-after-character-login) as character login. Neither reinstalls the HUD or repeats the login roster. Type `time` separately to sync the game clock.
 

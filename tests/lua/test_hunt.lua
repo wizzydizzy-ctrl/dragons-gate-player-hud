@@ -1,4 +1,5 @@
 local Insights=require("character_insights")
+local Hunt=require("hunt")
 local function tracker(token)
   local clock={now=1000}
   local h=Insights.new({fs={},home="/profiles/test",handoff=token,clock=function() return clock.now end})
@@ -148,6 +149,116 @@ test("hunt requires the complete wrapped academy message and a matching ordinal"
   eq(data().kills,1);eq(data().targets["academy bully"],1)
   lines(h,"You swing your sword at the 2nd ork!",hit,ork)
   eq(data().kills,1)
+end)
+
+test("hunt keeps the exact numbered enemy through knockback, damage and death",function()
+  local h,data=tracker()
+  h:controlHunt("on")
+  local attack="You swing your sword at the 2nd ork!"
+  local knock="The 2nd ork is knocked back!"
+  local death="The 2nd ork scrabbles at the ground and squeals before becoming still."
+  lines(h,attack,hit,knock,death,"You strip the 2nd ork's body.")
+  eq(data().kills,1);eq(data().inferred,1);eq(data().targets.ork,1);eq(data().loot,1)
+  lines(h,"You have slain the 2nd ork!")
+  eq(data().kills,1);eq(data().inferred,0)
+  lines(h,attack,hit,"The 1st ork is knocked back!",death,
+    attack,hit,knock,ork,attack,hit,"The 3rd ork's torso takes 8 points of damage!",death,
+    attack,hit,"The webs entangling the 1st ork suddenly fade away!",death)
+  eq(data().kills,1)
+  lines(h,attack,hit,"The 2nd ork's torso takes 8 points of damage!",knock,
+    "The webs entangling the 2nd ork suddenly fade away!",death,
+    "You call out the name of your deity and point to the 3rd skeleton!",
+    "The 3rd skeleton writhes in great agony and is turned to dust!")
+  eq(data().kills,3);eq(data().targets.ork,2);eq(data().targets.skeleton,1)
+end)
+
+test("late confirmations reconcile exact enemies without losing the new hit",function()
+  local h,data,clock=tracker()
+  h:controlHunt("on")
+  local attack="You swing your sword at the 2nd ork!"
+  local death="The 2nd ork scrabbles at the ground and squeals before becoming still."
+  lines(h,swing,hit,ork,attack,hit,"You have killed the ork!",death)
+  eq(data().kills,2);eq(data().inferred,1)
+  lines(h,"You swing your sword at the skeleton!",hit,"The skeleton falls apart.")
+  clock.now=clock.now+4
+  lines(h,"You have slain the skeleton!","You have killed the 2nd ork!",
+    "You have slain the ork!","You have slain the 2nd ork!")
+  eq(data().kills,3);eq(data().inferred,0);eq(data().targets.ork,2)
+  lines(h,swing,hit,"You have slain the ork!",ork)
+  eq(data().kills,4)
+end)
+
+test("confirmations consume separate same-name estimates and expire locally",function()
+  local h,data,clock=tracker()
+  h:controlHunt("on")
+  local confirm="You have killed the ork!"
+  lines(h,swing,hit,ork,swing,hit,ork,confirm)
+  eq(data().kills,2);eq(data().inferred,1)
+  lines(h,confirm,confirm)
+  eq(data().kills,2);eq(data().inferred,0)
+  clock.now=clock.now+7;lines(h,confirm);eq(data().kills,3)
+  h:onRoom({num=12});lines(h,confirm);eq(data().kills,4)
+  h:controlHunt("off");h:controlHunt("on");lines(h,confirm);eq(data().kills,5)
+  for i=1,25 do lines(h,"") end
+  lines(h,confirm);eq(data().kills,6)
+  h:controlHunt("reset");lines(h,confirm);eq(data().kills,1)
+end)
+
+test("delayed confirmations survive a switch back to an identical target",function()
+  local h,data=tracker()
+  h:controlHunt("on")
+  lines(h,swing,hit,ork,"You swing your sword at the skeleton!",hit,"The skeleton falls apart.",
+    swing,hit,"You have slain the ork!")
+  eq(data().kills,2);eq(data().inferred,1)
+  lines(h,"You have slain the skeleton!",ork,"You have killed the ork!")
+  eq(data().kills,3);eq(data().targets.ork,2);eq(data().inferred,0)
+end)
+
+test("late confirmations match before grouping unknown creatures and exclude practice targets",function()
+  local h,data=tracker()
+  h:controlHunt("on")
+  lines(h,"You claw at the practice target!","The attack is a strong slash to the head.",
+    "The practice target falls into several pieces.",
+    "You swing your sword at the cave crab!",hit,"The cave crab dies.",
+    "You have slain the practice target!","You have slain the cave bat!")
+  eq(data().practiceTargets,1);eq(data().inferred,1);eq(data().kills,2)
+  lines(h,"You have slain the cave crab!")
+  eq(data().inferred,0);eq(data().targets.other,2);eq(data().targets["cave crab"],nil)
+end)
+
+test("hunt start room survives travel, pauses and reload, reset captures the current room",function()
+  local h=Hunt.new()
+  h:location("42","  The  King's Road  ")
+  eq(h:snapshot().startRoom,0)
+  h:control("on")
+  h:location(44,"North Gate");h:room()
+  h:control("off");h:location(45,"Market");h:control("on")
+  local copy=Hunt.new(h:snapshot())
+  copy:location(46,"East Gate")
+  eq(copy:snapshot().startRoom,42);eq(copy:snapshot().startName,"The King's Road")
+  copy:location(46,nil)
+  copy:control("reset");eq(copy:snapshot().startRoom,46);eq(copy:snapshot().startName,"East Gate")
+  copy:control("off");copy:control("reset");eq(copy:snapshot().startRoom,0)
+  local fresh=Hunt.new({running=true,targets={}})
+  fresh:location(0,"Wrong");fresh:location("bad","Wrong");fresh:location(53,nil)
+  fresh:location(53,"Bridge");fresh:location(54,"Town")
+  eq(fresh:snapshot().startName,"Bridge");eq(fresh:snapshot().startRoom,53)
+end)
+
+test("hunt receipts use silver equivalents and count only priced, active transactions",function()
+  local h=Hunt.new()
+  h:transaction("buy",1,1);h:control("on")
+  h:transaction("buy",2,8);h:transaction("renew",0,15);h:transaction("sell",1,3)
+  h:transaction("refusal",4,2);h:transaction("buy",nil,nil)
+  h:transaction("sell",-1,99);h:transaction("buy",1,1.5);h:transaction("renew",0,math.huge)
+  h:transaction("buy","5",1);h:transaction("sell",1e15,0)
+  h:line("you pick up 1 gold coin.",1);h:line("you pick up 9 silver coins.",1)
+  h:control("off");h:transaction("sell",1,5)
+  local copy=Hunt.new(h:snapshot())
+  local s=copy:snapshot()
+  eq(s.spent,223);eq(s.sold,103);eq(s.gold,1);eq(s.silver,9);eq(s.net,-11)
+  copy:control("reset")
+  eq(copy:snapshot().sold,0);eq(copy:snapshot().spent,0);eq(copy:snapshot().net,0)
 end)
 
 test("hunt limits unclaimed bags, ignores deposits and never treats a decaying corpse as a kill",function()

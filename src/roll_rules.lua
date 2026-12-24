@@ -99,6 +99,20 @@ function Rules.decide(cfg,roll,position)
   return "normal","target "..target
 end
 
+-- A replay also asks whether the offer would pass without a total override.
+-- Keep the goal (including 1 for Minimums Only), Fit and placement rules.
+-- This snapshot never participates in the live stop decision.
+function Rules.criteriaOnly(cfg)
+  local criteria={min_stats={}}
+  for name,value in pairs(cfg) do
+    if name~="hard_stop" and name~="max_rolls" and name~="min_stats" then criteria[name]=value end
+  end
+  -- Reports expose their own rule tables. Keep append-only replay caches
+  -- independent of later edits to those tables.
+  for name,value in pairs(cfg.min_stats or {}) do criteria.min_stats[name]=value end
+  return criteria
+end
+
 function Rules.explain(cfg,roll,kind,reason)
   if kind~="hard" and kind~="normal" then return reason end
   local parts={kind=="normal" and ("normal "..reason) or reason}

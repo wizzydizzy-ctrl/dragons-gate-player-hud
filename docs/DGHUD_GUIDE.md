@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.13** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.14** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,19 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.13
+## What's new in v0.4.14
+
+- Open **Character Insights → Summary → Dashboard** to compare days, weeks and personal records.
+- Use **Hunting → Finish & save** to compare your last ten hunts by location and net profit per hour.
+- Pin skills in **Skills → Training Assistant** to estimate when you will be ready to train.
+- Choose **Alerts** for optional visual or sound notices about health, fatigue, equipment, runes, food, water, training and recovery.
+- Compare two saved builds in **Roll Insights** and see which offers stopped only because of the high-total override.
+- Combat now captures shot results, tracks positioning and fatigue warnings and counts healed puncture wounds. See the last measured HP change for First Aid and Lay Hands.
+- The HUD recognizes numbered enemies, checks late kill confirmations and hides one matching final health prompt after a complete background refresh. Confirmed posture updates both `standing` and `sitting`.
+
+See [Character Insights](HUD_SCREEN_AND_CHARACTER_DATA.md#character-insights) and [Roll Insights](AUTOROLLER.md#roll-insights).
+
+## Changes in v0.4.13
 
 - The 30-second refresh now recognizes expanded rune lists, wrapped invisible character descriptions, starred TAC names and gophers. Commands you type still show their replies.
 - Open [Hunting](HUD_SCREEN_AND_CHARACTER_DATA.md#tracking-a-hunt) with `dghud hunt`. Start a timer to compare kills, coins and combat results per hunt and per hour. Pause it for breaks or reset it for the next hunt.

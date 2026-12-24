@@ -16,6 +16,9 @@ local misses={
   ["misses"]=true,["barely misses"]=true,["misses its target"]=true,
   ["misses by a slim margin"]=true,["goes wild"]=true,["nearly fumbles"]=true,
 }
+function Combat.missResult(text)
+  return misses[text:match("^(.+)[.!]$") or ""]==true
+end
 local blows={blow=true,gouge=true,kick=true,punch=true,shot=true,slash=true}
 Combat.locations={"head","torso","left arm","right arm","left leg","right leg","left rear leg","right rear leg"}
 Combat.types={"slash","impact","impale","burn","crushing"}
@@ -178,6 +181,12 @@ function Combat:line(raw)
   local line=raw:gsub("\27%[[%d;]*m",""):gsub("\7",""):lower():gsub("%s+"," ")
     :gsub("^ ",""):gsub(" $",""):gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *","")
     :gsub("^prompt> *",""):gsub("^> *","")
+  local field
+  if line=="you must move closer to your opponent's rank to engage in combat." then field="closing"
+  elseif line=="you must retreat to that target." then field="retreats"
+  elseif line=="you try, but find you don't have enough energy to do that!" then field="noEnergy"
+  elseif line:match("^%*%* warning: current fatigue below %d+%%!$") then field="lowFatigue" end
+  if field then self.pending=nil; return {[field]=1} end
   if line=="" and raw:find(">",1,true) then self.pending=nil; return end
   if self.pending then
     self.pending.left=self.pending.left-1

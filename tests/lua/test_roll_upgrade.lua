@@ -240,6 +240,10 @@ local function panel(r,width)
     v.roller_fields[k]={input=widget()}; v.roller_fields[k].input:print(tostring(value))
   end
   v.options_action_callback=function(action,q)
+    if action=="roller_builds" then
+      v.buildReads=(v.buildReads or 0)+1
+      return v.builds
+    end
     eq(action,"roller_insights")
     local report=r:insightReport(q)
     report.assign_lines=v.lines
@@ -438,4 +442,85 @@ test("arranged Fit is only visible in the current pool session",function()
   assert(items.stats.click()); eq(items.finalPlacement.visible,false)
   r.state.placement=nil
   assert(items.pool.click()); eq(items.finalPlacement.visible,false)
+end)
+
+test("named builds share the same sample and ignore preview edits without loading a draft",function()
+  for _,width in ipairs({320,820}) do
+    local r,io=actor({target_total=99,minimum_fit=9,use_min_stats=true,min_stats={INT=9}})
+    sampleRace(io,2,"Psycian","Psion",6,"INT WIS WIL","1")
+    sampleRace(io,1,"Psycian","Psion",nil,"INT WIS WIL","1")
+    sampleRace(io,1,"Psycian","Psion",nil,"INT WIS WIL","2","pool")
+    sampleRace(io,1,"Human","Psion",7,"INT WIS WIL","3")
+    local v=panel(r,width)
+    v.builds={
+      {label="Both",config={target_total=64,hard_stop=65,minimum_fit=6,require_min_stats_to_stop=false,
+        use_min_stats=true,min_stats={INT=9},arrange_mode="manual"}},
+      {label="Hard only",config={hard_stop=66,use_min_stats=false,min_stats={},arrange_mode="manual"}},
+      {label=string.rep("M",40),config={target_total=1,max_rolls=1,use_min_stats=true,min_stats={INT=6},
+        arrange_mode="minimums",require_min_stats_to_stop=true}}
+    }
+    assert(v:openRollInsights(true))
+    local items=v.roller_insight_items
+    eq(v.buildReads,nil); assert(items.compareBuilds.click()); eq(v.buildReads,1)
+    local function pair()
+      local comparison=v.roller_insight_result.buildComparison
+      return comparison[1],comparison[2]
+    end
+    local a,b=pair()
+    eq(a.label,"Both"); eq(b.label,"Hard only"); eq(a.count,3); eq(b.count,3)
+    eq(a.criteria,2); eq(a.overrideOnly,1); eq(b.criteria,0); eq(b.overrideOnly,3)
+    eq(a.matches,0); eq(b.rules.minimum_fit,nil); eq(b.rules.target_total,nil)
+    eq(items.buildNameA.y,items.buildNameB.y); assert(items.buildNameA.x+items.buildNameA.width<items.buildNameB.x)
+    assert(items.buildMetric2A.html:find("Criteria 2",1,true)); assert(items.buildMetric3B.html:find("Override only 3",1,true))
+    a.rules.min_stats.INT=1; b.firstStop.kind="bad"
+    assert(items.down2.click()); assert(items.target_totalMore.click())
+    a,b=pair(); eq(a.rules.min_stats.INT,9); eq(b.firstStop.kind,"hard")
+    eq(a.criteria,2); eq(b.criteria,0); eq(v.buildReads,1)
+    assert(items.buildANext.click()); a,b=pair()
+    eq(a.index,3); eq(b.index,2); eq(a.criteria,3); eq(a.firstStop.kind,"cap")
+    assert(items.buildBPrev.click()); a,b=pair()
+    eq(a.index,3); eq(b.index,1); eq(b.criteria,2)
+    assert(items.pool.click()); a,b=pair()
+    eq(a.count,1); eq(b.count,1); eq(b.criteria,1); eq(b.reviews,0)
+    assert(items.stats.click()); assert(items.next.click()); a,b=pair()
+    eq(a.count,1); eq(b.count,1); eq(b.criteria,1)
+    assert(items.session.click()); a,b=pair(); eq(a.count,0); eq(b.count,0)
+    assert(items.compareBuilds.click()); eq(items.buildNameA.visible,false); eq(items.buildMetric1B.visible,false)
+    assert(items.back.click()); eq(v.roller_fields.INT.input:getText(),"9"); eq(v.roller_fields.target_total.input:getText(),"53")
+    eq(r.cfg.min_stats.INT,9); eq(r.cfg.target_total,99); eq(v.builds[1].config.min_stats.INT,9); eq(#io.sent,0)
+  end
+end)
+
+test("saved build comparison handles unavailable, empty and single build snapshots",function()
+  local r=actor({target_total=99})
+  local v=panel(r,320); assert(v:openRollInsights(true))
+  local items=v.roller_insight_items
+  assert(items.compareBuilds.click()); eq(items.buildError.visible,true)
+  v.builds={}; assert(items.compareBuilds.click()); eq(items.buildError.visible,false); eq(items.buildNeed.visible,true)
+  assert(items.compareBuilds.click()); eq(items.buildNeed.visible,false)
+  v.builds={{label="First",config={target_total=60}}}
+  assert(items.compareBuilds.click()); eq(items.buildNeed.visible,true); eq(v.roller_insight_result.buildComparison,nil)
+  assert(items.compareBuilds.click()); v.builds[2]={label="Second",config={target_total=70}}
+  assert(items.compareBuilds.click()); eq(items.buildNameA.visible,true); eq(items.buildANext,nil)
+  assert(items.back.click()); eq(items.buildNameA.visible,false)
+end)
+
+test("minimum edits and realistic total preview show criteria separately and do not change the draft",function()
+  local r,io=actor({target_total=99,hard_stop=65,use_min_stats=true,min_stats={INT=7}})
+  sampleRace(io,100,"Psycian","Psion",6,"INT WIS WIL","1")
+  local v=panel(r,320)
+  v.roller_fields.hard_stop.input:print("65")
+  assert(v:openRollInsights(true))
+  local items=v.roller_insight_items
+  assert(items.change1.html:find("0 → 100 meet criteria",1,true))
+  assert(items.down2.click()); assert(items.minimumChange.html:find("Override only 100 → 0",1,true))
+  assert(items.minimumChange.html:find("Qualify 100 → 100",1,true))
+  assert(items.goalAdvice.html:find("Suggested total 66",1,true)); assert(items.suggestGoal.click())
+  eq(v.roller_insight_result.rules.target_total,66); eq(items.suggestGoal.visible,false)
+  assert(items.up2.click()); assert(items.minimumChange.html:find("Criteria 100 → 0",1,true))
+  assert(items.reset.click()); eq(items.minimumChange.visible,false)
+  assert(items.down2.click()); assert(items.pool.click()); eq(items.minimumChange.visible,false)
+  assert(items.stats.click()); eq(items.minimumChange.visible,false)
+  assert(items.back.click()); eq(v.roller_fields.INT.input:getText(),"7"); eq(v.roller_fields.target_total.input:getText(),"53")
+  eq(r.cfg.target_total,99); eq(r.cfg.min_stats.INT,7); eq(#io.sent,0)
 end)

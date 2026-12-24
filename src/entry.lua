@@ -79,7 +79,7 @@ moduleNames[#moduleNames+1]="skill_sort"; moduleNames[#moduleNames+1]="skill_set
 moduleNames[#moduleNames+1]="roundtime_check"
 moduleNames[#moduleNames+1]="autoroller_audio"; moduleNames[#moduleNames+1]="autoroller_alerts"
 moduleNames[#moduleNames+1]="roll_context"; moduleNames[#moduleNames+1]="roll_history"
-for _,name in ipairs({'tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','combat_events','recovery_events','hunt','healing_estimate','character_storage','character_insights_view','shop_parser','shopping'}) do moduleNames[#moduleNames+1]=name end
+for _,name in ipairs({'tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping'}) do moduleNames[#moduleNames+1]=name end
 moduleNames[#moduleNames+1]="roll_insights"; moduleNames[#moduleNames+1]="roll_insights_view"
 moduleNames[#moduleNames+1]="quick_actions"; moduleNames[#moduleNames+1]="rune_variables"
 moduleNames[#moduleNames+1]="chat_channels"

@@ -233,7 +233,7 @@ function Shopping:onEvent(event)
       self.notify("Visit budget reached ("..s.budget.amount..(unit=="gold" and "gp" or "sp")..").")
     end
   end
-  return kind
+  return kind,row.gold,row.silver
 end
 function Shopping:feed(line)
   if self:live() then return self:onEvent(self.parser:feed(line)) end

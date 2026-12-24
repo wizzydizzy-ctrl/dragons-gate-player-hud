@@ -98,7 +98,7 @@ local function status(self, s, indented)
   if self.part == "statEnd" then return false end
   if s == "Martial disciplines studied:" then self.part = "disciplines"; return true end
   return (self.part == "disciplines" and s == "brawling.")
-    or s == "You are seated." or s == "You are lying down."
+    or s == "You are seated." or s == "You are lying down." or s == "You are standing." or s == "You are sitting."
     or s == "You are in the center of the area!"
     or s:match("^You are towards the front of the area at %d+ UDs? from center!$")
     or s:match("^You are towards the back of the area at %d+ UDs? from center!$")
@@ -136,7 +136,7 @@ local function delay(s)
 end
 
 local conditions = {
-  "You are hidden.", "You are invisible.", "You are seated.", "You are lying down.", "You are hungry.",
+  "You are hidden.", "You are invisible.", "You are standing.", "You are sitting.", "You are seated.", "You are lying down.", "You are hungry.",
   "You are ravenous.", "You are starving.", "You are satiated.", "You are thirsty.",
   "You are parched.", "You are dehydrated.", "Your thirst is quenched.",
 }

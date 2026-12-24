@@ -4,10 +4,10 @@ local Panel={}
 local labels=Roller.labels
 local presets={"realistic","balanced","class","exceptional"}
 local descriptions={
-  realistic="Realistic · matched at least 10% of this sample when selected",
-  balanced="Balanced · matched at least 5% of this sample when selected",
-  class="Class primes · matched at least 5% of this sample when selected",
-  exceptional="Exceptional · matched at least 1% of this sample when selected"}
+  realistic="Realistic · at least 10% met these minimums together when selected",
+  balanced="Balanced · at least 5% met these minimums together when selected",
+  class="Class primes · at least 5% met these minimums together when selected",
+  exceptional="Exceptional · at least 1% met these minimums together when selected"}
 local function centered(text) return "<center><b>"..text.."</b></center>" end
 local function color(text,hex) return "<span style='color:"..hex.."'>"..text.."</span>" end
 local function style(t,on)
@@ -22,6 +22,29 @@ local function clone(values)
   local result={}
   for k,v in pairs(values or {}) do result[k]=v end
   return result
+end
+
+local function buildDetails(sample,pool)
+  local rules=sample.rules
+  local minimums={}
+  for i,value in ipairs(sample.targets) do
+    if value>0 then minimums[#minimums+1]=(pool and "#"..i or Roller.order[i]).." "..value end
+  end
+  local stop=sample.firstStop
+  local rate=sample.count>0 and string.format(" (%.1f%%)",100*sample.qualified/sample.count) or ""
+  return {
+    "Qualify "..sample.qualified.."/"..sample.count..rate,
+    "Criteria "..sample.criteria,
+    "Override only "..sample.overrideOnly,
+    "First stop "..(stop and ("#"..stop.number.." "..(stop.alsoCriteria and "hard + criteria" or stop.kind)) or "none"),
+    "Goal "..(rules.target_total or "off").." · Hard "..(rules.hard_stop or "off"),
+    "Max "..(rules.max_rolls or "off"),
+    pool and ("Great+ "..(rules.minimum_greats or "off").." · Good+ "..(rules.minimum_good_plus or "off"))
+      or ("Fit "..(labels[rules.minimum_fit] or "off").." · Review "..sample.reviews),
+    pool and ({manual="Manual",minimums="Minimums + Auto",game_auto="Game Auto"})[rules.arrange_mode]
+      or (#minimums>0 and "Met minimums "..sample.matches or "Minimums off"),
+    #minimums>0 and ((sample.requireMinimums and "Required" or "Optional").." · "..table.concat(minimums,", ")) or "No targets"
+  }
 end
 
 -- Read just the scoring controls. No save callback, alert preview, log paths
@@ -102,29 +125,47 @@ function Panel.attach(View,helpers)
       return true
     end
     q.message=nil
-    if action=="session" or action=="history" then
+    if action=="compareBuilds" then
+      if q.builds then
+        q.builds=nil; q.buildA=nil; q.buildB=nil
+      else
+        -- Main owns storage. Read a snapshot only when opening the comparison.
+        local builds=self.options_action_callback("roller_builds")
+        q.builds=type(builds)=="table" and builds or nil
+        q.buildError=not q.builds and "Saved builds are unavailable. The preview still works." or nil
+      end
+    elseif action=="buildA" or action=="buildB" then
+      if not r.buildComparison then return false end
+      local side=action=="buildA" and 1 or 2
+      local other=r.buildComparison[3-side].index
+      local nextIndex=(r.buildComparison[side].index-1+index)%#q.builds+1
+      if nextIndex==other then nextIndex=(nextIndex-1+index)%#q.builds+1 end
+      q[action]=nextIndex
+    elseif action=="session" or action=="history" then
       q.history=action=="history"; q.key=nil; q.style=nil
     elseif action=="stats" or action=="pool" then
       if action~=r.kind then
         q[r.kind.."Targets"]=q.targets
-        q.targets=q[action.."Targets"]; q.style=nil; q.key=nil
+        q.targets=q[action.."Targets"]; q.style=nil; q.key=nil; q.minimumEdit=nil
       end
       q.kind=action
     elseif action=="fitSummary" or action=="fitBreakdown" then q.fitDetails=action=="fitBreakdown"
     elseif action=="allBuilds" or action=="sameClass" then q.sameClass=action=="sameClass"
     elseif action=="prev" or action=="next" then q.step=action=="next" and 1 or -1; q.style=nil
     elseif action=="reset" then
-      q.targets=nil; q.rules=nil; q.style=nil; q.locks={}; q.statsTargets=nil; q.poolTargets=nil
+      q.targets=nil; q.rules=nil; q.style=nil; q.locks={}; q.statsTargets=nil; q.poolTargets=nil; q.minimumEdit=nil
     elseif action=="lock" and r.kind=="stats" then
       local name=Roller.order[index]
       q.locks[name]=not q.locks[name] or nil
     elseif action=="suggest" and r.suggestion then
-      q.targets=clone(r.suggestion.targets); q.style="Adjusted to include #"..r.suggestion.number
+      q.targets=clone(r.suggestion.targets); q.style="Adjusted to include #"..r.suggestion.number; q.minimumEdit=nil
+    elseif action=="suggestGoal" and r.suggestedGoal and r.suggestedGoal.target then
+      q.rules=q.rules or {}; q.rules.target_total=r.suggestedGoal.target
     elseif action=="pin" then
       q.pinned={targets=clone(r.targets),rules=clone(q.rules)}
       q.message="Pinned until you leave Roll Insights."
     elseif action=="recall" and q.pinned then
-      q.targets=clone(q.pinned.targets); q.rules=clone(q.pinned.rules)
+      q.targets=clone(q.pinned.targets); q.rules=clone(q.pinned.rules); q.minimumEdit=nil
       for i,name in ipairs(Roller.order) do if q.locks[name] then q.targets[i]=r.targets[i] end end
       q.style="Pinned preview with current locks"
     elseif action=="require" then
@@ -147,7 +188,8 @@ function Panel.attach(View,helpers)
         if index>1 then q.targets[index]=math.min(q.targets[index-1],q.targets[index]) end
         if index<#q.targets then q.targets[index]=math.max(q.targets[index+1],q.targets[index]) end
       end
-    elseif descriptions[action] then q.preset=action
+      q.minimumEdit={index=index,from=r.targets[index]}
+    elseif descriptions[action] then q.preset=action; q.minimumEdit=nil
     else return false end
     return self:refreshRollInsights()
   end
@@ -225,15 +267,49 @@ function Panel.attach(View,helpers)
     if q.draftWarning then paragraph("warning",color(safe(q.draftWarning),t.accent),q.draftWarning) end
     buttons({"session","history"},{"Session","History"},r.history and "history" or "session")
     buttons({"stats","pool"},{"In place","Sorted pools"},r.kind)
-    if r.history and r.groups>1 then buttons({"prev","next"},{"‹ Previous build","Next build ›"}) end
+    if r.history and r.groups>1 then buttons({"prev","next"},{"‹ Previous group","Next group ›"}) end
     if r.history and not pool and r.groups>0 then
-      buttons({"allBuilds","sameClass"},{"All builds","Compare races"},q.sameClass and "sameClass" or "allBuilds")
+      buttons({"allBuilds","sameClass"},{"All groups","Compare races"},q.sameClass and "sameClass" or "allBuilds")
     end
     local build=(r.history and r.groups>0 and (r.index.."/"..r.groups.."   ") or "")..(r.race or "Race unknown").." / "..(r.class or "Class unknown")
     if not pool and r.primes~="" then build=build.."   ·   Primes "..r.primes end
     paragraph("build",color("<b>"..safe(build).."</b>",t.accent),build)
     local function info(id,text,tint)
       paragraph(id,color(safe(text),tint or t.text),text)
+    end
+    buttons({"compareBuilds"},{q.builds and "Hide saved builds" or "Compare saved builds"},q.builds and "compareBuilds")
+    if q.buildError then info("buildError",q.buildError,t.accent)
+    elseif q.builds and #q.builds<2 then
+      info("buildNeed","Save at least two named builds to compare them on the same offers.",t.muted)
+    elseif r.buildComparison then
+      local pair=r.buildComparison
+      local column=math.floor((w-gap)/2)
+      local function cells(id,a,b,tint)
+        local lines=math.ceil(math.max(#a,#b)*font*.74/math.max(1,column-8))
+        local height=math.ceil(font*1.65)*lines+4
+        draw(id.."A",0,y,column,height,color(safe(a),tint or t.text))
+        draw(id.."B",column+gap,y,column,height,color(safe(b),tint or t.text))
+        y=y+height
+      end
+      info("buildSample",r.count.." shared offers · Saved rules only · Preview edits excluded",t.muted)
+      if #q.builds>2 then
+        local half=math.floor((column-gap)/2)
+        for side,id in ipairs({"buildA","buildB"}) do
+          local x=(side-1)*(column+gap)
+          draw(id.."Prev",x,y,half,29,"‹ "..id:sub(-1),id,-1)
+          draw(id.."Next",x+half+gap,y,half,29,id:sub(-1).." ›",id,1)
+        end
+        y=y+34
+      end
+      -- Saved labels can be forty ASCII characters with no word breaks.
+      local limit=math.max(1,math.floor((column-8)/font))
+      local function title(side)
+        return side.." · "..(pair[side=="A" and 1 or 2].label:gsub(string.rep(".",limit),"%0 "))
+      end
+      cells("buildName",title("A"),title("B"),t.accent)
+      local left,right=buildDetails(pair[1],pool),buildDetails(pair[2],pool)
+      for i,text in ipairs(left) do cells("buildMetric"..i,text,right[i],i==1 and t.jade or t.text) end
+      info("buildGuide","Offers that meet both thresholds count once under Criteria. Override only shows offers that needed the hard stop.",t.muted)
     end
     local function ruleText(rules)
       local text="Total "..(rules.target_total or "off").." · Hard "..(rules.hard_stop or "off").." · Max "..(rules.max_rolls or "off")
@@ -248,8 +324,9 @@ function Panel.attach(View,helpers)
     end
     local function showGrades(id,sample)
       if not q.fitDetails or pool then return end
-      local grades,best=Insights.fitDetails(sample,labels)
+      local grades,best,overrides=Insights.fitDetails(sample,labels)
       if grades~="" then info(id.."Grades","Qualified / seen by Fit · "..grades) end
+      if overrides then info(id.."Overrides","Of those, by override only · "..overrides,t.muted) end
       if best then info(id.."Example",best,t.jade) end
     end
     if not pool and r.count>0 then
@@ -271,7 +348,7 @@ function Panel.attach(View,helpers)
             info("raceRow"..i,label,row.current and t.jade or t.text)
             local hits=r.enabled>0 and (row.matches.." meet minimums · ") or ""
             local fit=row.fitCount>0 and (row.goodFit.."/"..row.fitCount.." Good+ Fit") or "Fit unavailable"
-            info("raceHits"..i,hits..row.qualified.."/"..row.count.." qualify · "..fit)
+            info("raceHits"..i,hits..Insights.countText(row).." · "..fit)
             local means={}
             for j,stat in ipairs(row.averages) do means[j]=string.format("%s %.1f",stat.name,stat.value) end
             info("raceMeans"..i,"Prime averages · "..table.concat(means," · "),t.muted)
@@ -296,7 +373,8 @@ function Panel.attach(View,helpers)
       info("sessions",r.sessions.." recorded sessions"..unknown,t.muted)
     end
     if r.saved then
-      info("saved","Saved · "..ruleText(r.saved.rules).." · "..r.saved.matches.." meet minimums · "..Insights.countText(r.saved),t.muted)
+      local hits=r.saved.rules.use_min_stats and (r.saved.matches.." meet minimums · ") or ""
+      info("saved","Saved · "..ruleText(r.saved.rules).." · "..hits..Insights.countText(r.saved),t.muted)
       if r.count>0 then info("savedStop",Insights.stopText(r.saved,labels),t.muted) end
     end
     info("rules",(r.saved and "Preview" or "Saved rules").." · "..ruleText(r.rules),t.accent)
@@ -326,7 +404,7 @@ function Panel.attach(View,helpers)
       info("review","Missing or ambiguous Fit pauses rolling. Hard stops override the Fit floor. "..r.reviews.." offers need review.",t.accent)
     end
     if r.count>0 then
-      info("replay","Counts test each offer separately. First stop starts at the beginning of this sample and checks the roll limit first.",t.muted)
+      info("replay","Each offer counts once. Meeting both thresholds counts under Criteria. First stop checks the roll limit first.",t.muted)
     end
     if not pool then
       local function stepper(id,title,value)
@@ -339,6 +417,11 @@ function Panel.attach(View,helpers)
         y=y+34
       end
       stepper("target_total","Target total",r.rules.target_total)
+      if r.suggestedGoal then
+        info("goalAdvice",Insights.goalText(r),t.muted)
+        local target=r.suggestedGoal.target
+        if target and target~=r.rules.target_total then buttons({"suggestGoal"},{"Preview total "..target}) end
+      end
       stepper("hard_stop","Hard stop",r.rules.hard_stop)
       stepper("minimum_fit","Minimum Fit",labels[r.rules.minimum_fit])
       buttons({"require"},{"Require stat minimums · "..(r.rules.require_min_stats_to_stop and "Yes" or "No")},r.rules.require_min_stats_to_stop and "require")
@@ -353,12 +436,10 @@ function Panel.attach(View,helpers)
       local closest="Closest #"..c.number.."   ·   "..c.total.."/99   ·   "..(#misses>0 and (c.short.." short   "..table.concat(misses,", ")) or "All minimums met")
       info("closest",closest)
       if #r.changes>0 then
-        local changes={}
+        info("changes","Lower one minimum by one rank",t.jade)
         for i=1,math.min(3,#r.changes) do
-          local c1=r.changes[i]; changes[i]=c1.name.." to "..labels[c1.target].." → "..c1.matches.."/"..r.count
+          info("change"..i,Insights.changeText(r,r.changes[i],labels))
         end
-        local text="Try one change   "..table.concat(changes,"   ·   ")
-        paragraph("changes",color(text,t.jade),text)
       end
     end
     if r.suggestion then
@@ -414,6 +495,13 @@ function Panel.attach(View,helpers)
       local avg=row.average and string.format("%.1f",row.average) or "—"
       draw("detail"..i,right,y,detailW,rh,detail(avg,row.mode or "—",high,row.first and "#"..row.first or "—",hits))
       y=y+rh
+      local change=r.minimumChange
+      if change and change.index==i and r.count>0 then
+        local before=change.before
+        info("minimumChange",string.format("%s %s → %s · Criteria %d → %d · Override only %d → %d · Qualify %d → %d of %d",
+          row.name,labels[change.from] or "Off",labels[row.target] or "Off",before.criteria,r.criteria,
+          before.overrideOnly,r.overrideOnly,before.qualified,r.qualified,r.count),t.jade)
+      end
     end
     y=y+6
     buttons({"reset"},{"Reset preview and clear locks"})
@@ -437,9 +525,10 @@ function Panel.attach(View,helpers)
       if r.closest and r.closest.number~=r.bestNumber and r.closest.number~=r.bestFitNumber then breakdown("near","Closest #"..r.closest.number,r.closest.values) end
     end
     if r.comparisons and #r.comparisons>1 then
-      info("compare","History · Same preview rules for each build",t.accent)
+      info("compare","History · Same preview rules for each race and class",t.accent)
       for i,b in ipairs(r.comparisons) do
-        local text=b.race.." / "..b.class.." · "..b.matches.." meet minimums · "..b.qualified.."/"..b.count.." qualify"
+        local hits=r.enabled>0 and (b.matches.." meet minimums · ") or ""
+        local text=b.race.." / "..b.class.." · "..hits..Insights.countText(b)
         if b.fitCount>0 then text=text.." · "..b.goodFit.."/"..b.fitCount.." Good+ Fit" end
         if b.sessions>0 then text=text.." · "..b.sessions.." known sessions" end
         info("sample"..i,text,r.key==b.key and t.jade or t.text)

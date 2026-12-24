@@ -516,7 +516,21 @@ function Main:clockDisplay()
   local game=self.clock and self.clock:current(self.adapter:epoch())
   return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—"}
 end
+-- Defer printing until after the trigger has finished hiding its own row.
+-- The normal HUD clock drains one small batch without starting more timers.
+function Main:flushSmartAlerts()
+  local q=self.alert_queue
+  if not q or (self.quiet_refresh and self.quiet_refresh.active) then return end
+  self.alert_queue=nil
+  if not self.started or not self.insight_identity or q.identity~=self.insight_identity then return end
+  if self.adapter.reportSmartAlert then
+    for _,message in ipairs(q) do pcall(self.adapter.reportSmartAlert,self.adapter,message) end
+  end
+  if q.sound and self.chat_sounds then pcall(self.chat_sounds.play,self.chat_sounds,"combat") end
+end
+
 function Main:refreshClock()
+  self:flushSmartAlerts()
   if self.quiet_refresh then self.quiet_refresh:tick() end
   if self.spells then self.spells:tick() end
   if self.tactical then self.tactical:tick() end
@@ -959,7 +973,9 @@ local function startInsights(hud,name)
     local data=hud.adapter:getGMCP()
     local identity=data and data.Char and data.Char.Status and data.Char.Status.name
     if type(identity)=="string" and identity:lower()==first:lower() then
-      hud.shopping:location(data.Room and data.Room.Info)
+      local room=data.Room and data.Room.Info
+      hud.shopping:location(room)
+      if room then hud.insights.run.hunt:location(room.num,room.name) end
     end
   end
   hud.insight_identity=first
@@ -969,7 +985,11 @@ end
 function Main:onShopLine(line)
   local result
   if self.shopping then
-    result=self.shopping:feed(line)
+    local gold,silver
+    result,gold,silver=self.shopping:feed(line)
+    if result and self.insight_identity and self.insights.run then
+      self.insights.run.hunt:transaction(result,gold,silver)
+    end
     if (result=="buy" or result=="sell" or result=="renew") and self.map and self.map.currentTransferScope then
       local v=self.shopping.s.visit
       if v and v.room>0 and not v.lookedUp then
@@ -1089,6 +1109,7 @@ function Main:onCharacterExit(reason)
   self.runes_read_at=nil
   if self.insights then self.insights:stop() end
   self.insight_identity=nil
+  self.alert_queue=nil
   if self.collector then self.collector.snapshot.skills={items={}}; self.collector.snapshot.stat={} end
   if self.view and self.view.hideCharacterInsights then self.view:hideCharacterInsights() end
   resetTemporaryStatus(self)
@@ -2053,12 +2074,22 @@ function Main:start()
   self.assign=require("assign_assistant").new()
   self.spells=require("prepared_spells").new(self.adapter,function() if self.started then self:refresh() end end)
   self.tactical=require("tactical").new(self.adapter,function() if self.started then self:refresh() end end)
-  self.insights=require("character_insights").new({handoff=self.insight_handoff,healClock=function()
+  self.alert_queue=nil
+  local function notify(message,sound)
+    if not self.insight_identity then return end
+    local q=self.alert_queue or {identity=self.insight_identity,seen={}}
+    if #q<12 and not q.seen[message] then
+      q[#q+1]=message
+      q.seen[message]=true
+      q.sound=q.sound or sound
+      self.alert_queue=q
+    end
+  end
+  self.insights=require("character_insights").new({handoff=self.insight_handoff,notify=notify,healClock=function()
     if self.adapter.updateClock then return self.adapter:updateClock() end
     return self.adapter:epoch()
   end})
   self.insight_handoff=nil
-  self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end)
   local selfIdentity=function()
     local data=self.adapter:getGMCP(); local status=data and data.Char and data.Char.Status
     if type(status)=="table" and type(status.name)=="string" and status.name~="" then
@@ -2066,7 +2097,11 @@ function Main:start()
     end
     return self.character_entry_name
   end
-  self.needs=NeedsTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
+  self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
+  self.needs=NeedsTracker.new(self.adapter,function(status)
+    if self.insight_identity and status then self.insights.smart:needs(status.hunger,status.thirst) end
+    if self.started then self:refresh() end
+  end,selfIdentity)
   self.visibility=VisibilityTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
   local audioBase=self.adapter.dataBase and self.adapter.dataBase() or nil
   self.roller_alerts=RollerAlerts.new(self.adapter,RollerAudio.new({base=audioBase}),self.view,function()
@@ -2141,6 +2176,7 @@ function Main:start()
     if action=="chat_sound_choice" then return self:setChatSound(key,"sound",wanted) end
     if action=="chat_sound_volume" then return self:setChatSoundVolume(wanted) end
     if action=="chat_sound_preview" then return self:previewChatSound(key,wanted) end
+    if action=="roller_builds" then return require("roll_builds").list(self) end
     if action=="roller_insights" then
       local report=self.roller:insightReport(key)
       report.assign_lines=self.assign:lines()
@@ -2148,6 +2184,9 @@ function Main:start()
     end
     if action=="character_insights" then return self:characterReport() end
     if action=="hunt" then return self.insights:controlHunt(key) end
+    if action=="pin_skill" then return self.insights:pin(key) end
+    if action=="alert_mode" then return self.insights.smart:cycle(key) end
+    if action=="alert_threshold" then return self.insights.smart:threshold(key) end
     if action=="practice_reset" then
       local ok,err=self.insights:restartPractice()
       if not ok then return nil,err end
@@ -2301,7 +2340,13 @@ function Main:start()
   if self.view.setCopyTextCallback then self.view:setCopyTextCallback(function(text) return self.adapter:copyText(text) end) end
   self:applyResponsiveLayout()
   self.collector=Collector.new(self.adapter,Parser,function(snapshot,key,parsed)
-    if key=="skills" and self.insight_identity then self.insights:onSkills(parsed.items) end
+    if key=="stat" and parsed and parsed.posture_message then self.posture:onLine(parsed.posture_message) end
+    if self.insight_identity and parsed then
+      if key=="skills" then self.insights:onSkills(parsed.items)
+      elseif key=="runes" then self.insights.smart:runes(parsed.items)
+      elseif key=="inventory" then self.insights.smart:equipment(parsed.items)
+      elseif key=="stat" and parsed.equipment then self.insights.smart:equipment(parsed.equipment) end
+    end
     if key=="runes" and self.rune_variables then
       local saved=self.rune_variables:save(parsed.items)
       self.runes_read_at=saved and os.time() or nil
@@ -2314,6 +2359,7 @@ function Main:start()
     if key=="info" then
       local identity=VisibilityTracker.selfIdentity(selfIdentity)
       if type(parsed)=="table" and type(parsed.condition_text)=="string" and VisibilityTracker.infoOwned(parsed,identity,false) then self.outgoing_session_confirmed=true end
+      self.posture:onInfo(parsed)
       if self.visibility then self.visibility:onInfo(parsed) end
       if self.needs and self.needs:onInfo(parsed) then return end
     end
@@ -2529,10 +2575,10 @@ function Main:start()
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear$",function() return self:clearVisibleChat() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved$",function() if self.adapter.reportCommandError then self.adapter:reportCommandError("This permanently deletes saved DGHUD chat logs. Run: dghud chat clear saved confirm") end; return nil,"confirmation required" end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved confirm$",function() return self:clearSavedChat(true) end)
-  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud insights(?: (combat|skills|hunting))?$",function(value)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud insights(?: (combat|skills|hunting|alerts))?$",function(value)
     return self.view:showCharacterInsights(aliasArgument(value))
   end)
-  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud hunt(?: (on|off|reset))?$",function(value)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud hunt(?: (on|off|reset|finish))?$",function(value)
     local action=aliasArgument(value)
     if not action or action=="" then return self.view:showCharacterInsights("hunting") end
     local ok,err=self.insights:controlHunt(action)
@@ -2542,7 +2588,7 @@ function Main:start()
     end
     if self.adapter.reportHunt then
       local state=self.insights.run.hunt.running and "ON" or "OFF"
-      self.adapter:reportHunt((action=="reset" and "Hunt reset. " or "").."Tracking is "..state..".")
+      self.adapter:reportHunt((action=="reset" and "Hunt reset. " or action=="finish" and "Hunt saved. " or "").."Tracking is "..state..".")
     end
     if self.view.character_insights_visible then self.view:renderCharacterInsights() end
     return true
@@ -2644,7 +2690,7 @@ function Main:start()
       self.outgoing_session_confirmed=true
     end
     if self.quiet_refresh and self.quiet_refresh.row==line then return end
-    pcall(self.posture.onLine,self.posture,line)
+    pcall(self.posture.onLine,self.posture,line,not (self.collector and self.collector.active and self.collector.active.command=="info"))
     pcall(self.tactical.onLine,self.tactical,line)
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
     pcall(self.onShopLine,self,line)
@@ -2696,6 +2742,7 @@ function Main:shutdown()
   self.runes_read_at=nil
   if self.insights then self.insights:stop() end
   self.insight_identity=nil
+  self.alert_queue=nil
   if self.world_intro_timer then pcall(self.adapter.cancelTimer,self.adapter,self.world_intro_timer); self.world_intro_timer=nil end
   if self.world_use_timer then require("world_picker").cancel(self) end
   if self.world_widgets then require("world_picker").close(self) end

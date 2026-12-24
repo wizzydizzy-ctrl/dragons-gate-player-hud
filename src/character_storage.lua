@@ -1,5 +1,6 @@
 -- Local, profile-scoped data only. No evaluation of file contents. Only the
 -- confirmed character key (hex encoded) can select a history filename.
+local Dashboard=require("character_dashboard")
 local Storage = {}
 Storage.__index = Storage
 local MAX_BYTES, MAX_ROOMS, MAX_SKILLS = 1024*1024, 65536, 256
@@ -34,6 +35,7 @@ addPracticeFields(3,{"detailSeconds","peakDamage","takenPeak","peaks","takenPeak
 addPracticeFields(4,{"healSeconds","handsAttempts","handsSuccess","handsFailures",
   "aidSamples","aidTotal","aidMin","aidMax","aidCapped","aidCappedHP","aidWounds",
   "handsSamples","handsTotal","handsMin","handsMax","handsCapped","handsCappedHP","handsWounds"})
+addPracticeFields(5,{"closing","retreats","lowFatigue","noEnergy","efficiencySeconds"})
 Storage.practiceFields=practiceFields
 -- Keep a bounded set of damage categories. Never persist targets or raw messages.
 local combat=require("combat_events")
@@ -114,7 +116,7 @@ local function checksum(bytes)
 end
 
 local function encode(t,version)
-  version=version or 4
+  version=version or 5
   local rows = {}
   for _,field in ipairs(fields) do
     if not integer(t[field],999999999999) then return end
@@ -156,6 +158,7 @@ local function encode(t,version)
         end
       end
     end
+    if version>=5 and not Dashboard.encode(t,rows,integer) then return end
     local names={}
     for name,n in pairs(p.uses) do
       if #names>=MAX_SKILLS or not Storage.skill(name) or not integer(n,999999999999) then return end
@@ -170,13 +173,13 @@ end
 
 local function decode(bytes)
   if bytes==false then return Storage.empty() end
-  local version,digest,pos = bytes:match("^DGHUD%-Character%-([1234])\t(%x%x%x%x%x%x%x%x)\n()")
+  local version,digest,pos = bytes:match("^DGHUD%-Character%-([12345])\t(%x%x%x%x%x%x%x%x)\n()")
   if not pos or bytes:sub(-1)~="\n" or checksum(bytes:sub(pos))~=digest then return end
   version=tonumber(version)
   local t,i = Storage.empty(),0
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
     i=i+1
-    if #row>100 then return end
+    if #row>104 then return end
     if i<=#fields then
       local key,n=row:match("^([a-z_]+)\t(%d+)$")
       if key~=fields[i] then return end
@@ -189,6 +192,8 @@ local function decode(bytes)
       local group,key,n=row:match("^(%a+)\t([a-z %-]+)\t(%d+)$")
       if not key or t.practice[group][key] then return end
       t.practice[group][key]=tonumber(n)
+    elseif version>=5 and row:sub(1,2)=="d\t" then
+      if not Dashboard.decode(t,row) then return end
     elseif version>=2 and row:sub(1,2)=="u\t" then
       local name,n=row:match("^u\t([^\t]+)\t(%d+)$")
       if not name or t.practice.uses[name] then return end
@@ -326,6 +331,20 @@ local function replace(s,leaf,expected,bytes,limit)
     return nil,FAILED
   end
   return true
+end
+
+-- Companion ledgers use the same guarded, compare-before-replace profile storage.
+Storage.filename,Storage.checksum=filename,checksum
+local function companion(name,limit)
+  return type(name)=="string" and #name<=150 and name:match("^[%a][%w%-]*%.tsv$")
+    and integer(limit,MAX_BYTES) and limit>0
+end
+function Storage:readData(name,limit)
+  if companion(name,limit) then return current(self,name,limit) end
+end
+function Storage:writeData(name,expected,bytes,limit)
+  if not companion(name,limit) or type(bytes)~="string" or #bytes==0 then return nil,UNSAFE end
+  return replace(self,name,expected,bytes,limit)
 end
 
 function Storage:preference()

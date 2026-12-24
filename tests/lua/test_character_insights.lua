@@ -726,7 +726,7 @@ test("previous character histories load without adding old time to the new pract
   eq(h:snapshot().lifetime.seconds,5);eq(h:snapshot().practice.lifetime.seconds,0)
   eq(h:snapshot().practice.lifetime.healSeconds,0)
   f.t=115;observe(h,12,23);observe(h,10,20);assert(h:stop())
-  assert(f.files[f.path]:match("^DGHUD%-Character%-4\t"))
+  assert(f.files[f.path]:match("^DGHUD%-Character%-5\t"))
   local b=f:new();assert(b:start("Alpha"));local x=b:snapshot()
   eq(x.lifetime.seconds,15);eq(x.lifetime.skill_gains,1)
   eq(x.practice.lifetime.seconds,10);eq(x.practice.lifetime.uses["First Aid"],3)
@@ -779,7 +779,7 @@ test("v0.4.11 character data carries into expanded insights without inventing pa
   eq(p.takenDamage,9);eq(p.takenPeaks,0);eq(p.uses["First Aid"],4)
   eq(p.seconds,25);eq(p.detailSeconds,5)
   j:onLine("Your torso takes 5 points of slash damage!");assert(j:stop())
-  assert(f.files[f.path]:match("^DGHUD%-Character%-4\t"))
+  assert(f.files[f.path]:match("^DGHUD%-Character%-5\t"))
   local k=f:new();assert(k:start("Alpha"));local totals=k:snapshot().practice.lifetime
   eq(totals.takenDamage,14);eq(totals.takenPeak,5);eq(totals.locations.torso,5)
 end)
@@ -804,7 +804,7 @@ test("v4 round trips separate First Aid and Lay Hands aggregates without raw HP 
   p.aidAttempts,p.aidSuccess,p.aidFailures=6,4,2
   p.rawHP,p.events=87654321,{"private event"}
   local bytes=assert(store:save("alpha",data,false))
-  assert(bytes:match("^DGHUD%-Character%-4\t"))
+  assert(bytes:match("^DGHUD%-Character%-5\t"))
   assert(not bytes:find("87654321",1,true) and not bytes:find("private event",1,true))
   local saved,expected=store:load("alpha");eq(expected,bytes)
   local copy=Storage.practice(saved.practice)
@@ -829,7 +829,7 @@ test("v3 retains existing treatment, combat, rooms and skills and starts healing
   local data,expected=store:load("alpha");eq(expected,old);eq(f.writes,0)
   for key in pairs(healing) do eq(data.practice[key],0) end
   local bytes=assert(store:save("alpha",data,expected))
-  assert(bytes:match("^DGHUD%-Character%-4\t"))
+  assert(bytes:match("^DGHUD%-Character%-5\t"))
   local saved=assert(store:load("alpha"));local p=saved.practice
   eq(saved.seconds,320);eq(saved.visited[91],true);eq(saved.skills["First Aid"],1)
   eq(p.seconds,220);eq(p.detailSeconds,120);eq(p.uses["First Aid"],10)
@@ -852,13 +852,13 @@ test("healing fields require bounded integers and the exact checksummed schema f
   eq(store:save("alpha",data,bytes),nil);eq(f.files[f.path],bytes);eq(f.writes,1)
   local body=bytes:match("^[^\n]+\n(.*)$")
   for _,invalid in ipairs({
-    characterBytes(3,body),characterBytes(5,body),
-    characterBytes(4,body:gsub("p\taidMin\t0\n","")),
-    characterBytes(4,body:gsub("p\taidMin\t0\n","%0%0")),
-    characterBytes(4,body:gsub("p\taidMin\t0\n","p\taidMin\t00\n")),
-    characterBytes(4,body:gsub("p\taidMin\t0\n","p\taidMin\t1000000000000\n")),
-    characterBytes(4,body:gsub("p\taidMin\t0\n","p\trawHP\t0\n")),
-    characterBytes(4,body:gsub("p\taidMin\t0\np\taidMax\t0\n","p\taidMax\t0\np\taidMin\t0\n")),
+    characterBytes(3,body),characterBytes(4,body),characterBytes(6,body),
+    characterBytes(5,body:gsub("p\taidMin\t0\n","")),
+    characterBytes(5,body:gsub("p\taidMin\t0\n","%0%0")),
+    characterBytes(5,body:gsub("p\taidMin\t0\n","p\taidMin\t00\n")),
+    characterBytes(5,body:gsub("p\taidMin\t0\n","p\taidMin\t1000000000000\n")),
+    characterBytes(5,body:gsub("p\taidMin\t0\n","p\trawHP\t0\n")),
+    characterBytes(5,body:gsub("p\taidMin\t0\np\taidMax\t0\n","p\taidMax\t0\np\taidMin\t0\n")),
   }) do
     f.files[f.path]=invalid
     eq(store:load("alpha"),nil);eq(f.files[f.path],invalid)
@@ -901,4 +901,96 @@ test("measured heals persist per character and unconfirmed HP never crosses an u
   -- Turning history off retains the last saved checkpoint without a final write.
   eq(p.lifetime.healSeconds,12);eq(p.session.handsSamples,0)
   assert(h:start("Beta"));eq(h:snapshot().practice.lifetime.aidSamples,0)
+end)
+
+test("dashboard splits midnight, compares adjacent weeks and retains records beyond the rolling window",function()
+  local f=fixture()
+  local midnight=os.time({year=2026,month=12,day=22,hour=0,min=0,sec=0})
+  f.t=midnight-30
+  local h=f:new();assert(h:start("Alpha"))
+  h:onLine("You have killed the 2nd ork!")
+  h:onLine("You claw at the practice target!")
+  h:onLine("The attack is a good slash to the torso for 11 damage.")
+  h:onLine("You heal yourself for 6 hit points.")
+  observe(h,20,40)
+  f.t=midnight+12;observe(h,17,38)
+  local d=h:snapshot().dashboard
+  eq(d.today.seconds,12);eq(d.yesterday.seconds,30);eq(d.session.seconds,42)
+  eq(d.today.uses,5);eq(d.yesterday.kills,1);eq(d.yesterday.damage,11)
+  eq(d.yesterday.healing,6);eq(d.session.healing,6);eq(d.week.hits,1)
+  d.today.uses=999;eq(h:snapshot().dashboard.today.uses,5)
+  assert(h:stop())
+  f.t=midnight+7*86400;h=f:new();assert(h:start("Alpha"))
+  d=h:snapshot().dashboard
+  eq(d.priorWeek.uses,5);eq(d.week.uses,0);eq(d.session.seconds,0)
+  eq(d.lifetime.seconds,42);eq(d.records.hits,1);eq(d.records.seconds,30)
+  assert(h:stop());f.t=midnight+22*86400
+  h=f:new();assert(h:start("Alpha"));h:onLine("You have slain the 1st rat!")
+  d=h:snapshot().dashboard
+  eq(d.priorWeek.uses,0);eq(d.today.kills,1);eq(d.lifetime.kills,2)
+  eq(d.records.uses,5);eq(d.records.kills,1)
+  assert(h:setEnabled(false));eq(h:snapshot().dashboard.lifetime,nil)
+  assert(h:start("Beta"));eq(h:snapshot().dashboard.session.kills,0)
+end)
+
+test("v4 data opens with no invented days, then upgrades with efficiency and valid history",function()
+  local f=fixture(); local store=Storage.new({fs=f})
+  local d=Storage.empty()
+  d.seconds=999; d.practice.handsSamples=2; d.practice.handsTotal=12
+  local v5=assert(store:save("alpha",d,false))
+  local old=characterBytes(4,v5:match("^[^\n]+\n(.-)p\tclosing\t"))
+  f.files[f.path]=old
+  local h=f:new();assert(h:start("Alpha"))
+  eq(h:snapshot().dashboard.today.seconds,0)
+  eq(h:snapshot().practice.lifetime.handsTotal,12)
+  f.t=f.t+30
+  for _,line in ipairs({"You must move closer to your opponent's rank to engage in combat.",
+    "You must retreat to that target.","\7 ** Warning: Current fatigue below 10%!",
+    "You try, but find you don't have enough energy to do that!",'Someone says, "You must retreat to that target."',
+    "The shot fumbles!"}) do h:onLine(line) end
+  assert(h:stop());h=f:new();assert(h:start("Alpha"))
+  local s=h:snapshot()
+  eq(s.lifetime.fumbles,1);eq(s.dashboard.lifetime.seconds,1029)
+  eq(s.dashboard.week.seconds,30)
+  local p=s.practice.lifetime
+  eq(p.closing,1);eq(p.retreats,1);eq(p.lowFatigue,1);eq(p.noEnergy,1);eq(p.efficiencySeconds,30)
+end)
+
+test("training pins are per character and stale or reset practice never predicts a finish",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function list(t,n,l)
+    f.t=t
+    h:onSkills({{name="Swimming",level=l or 3,remain=n},{name="Clawing",level=4,remain=7}})
+    return h:snapshot().training.rows[1]
+  end
+  eq(list(100,30).name,"Clawing")
+  assert(h:pin("Swimming"));eq(h:pin("Fake"),nil)
+  eq(list(130,28).minutes,nil)
+  local row=list(160,26)
+  eq(row.name,"Swimming");eq(row.pinned,true);eq(row.rate,240);eq(row.minutes,7)
+  f.t=275;eq(h:snapshot().training.rows[1].rate,nil)
+  eq(list(280,24).minutes,nil)
+  eq(list(310,200,4).minutes,nil);eq(list(340,199,4).minutes,nil)
+  assert(h:restartPractice());eq(#h:snapshot().training.rows,0)
+  eq(list(360,0,4).minutes,nil)
+  assert(h:stop());h=f:new();assert(h:start("Alpha"));eq(list(400,10).pinned,true)
+  assert(h:start("Beta"));eq(list(430,10).pinned,false)
+end)
+
+test("finish saves a closed hunt once, keeps active data on write errors and isolates characters",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onRoom({num=99,name="North Hill"}); assert(h:controlHunt("on"))
+  h:onLine("You have slain the 3rd ork!");h:onLine("You pick up 40 silver coins.")
+  h.run.hunt:transaction("sell",0,8);h.run.hunt:transaction("buy",0,12)
+  f.t=220;f.fault="open";eq(h:controlHunt("finish"),nil)
+  eq(h:snapshot().hunt.running,true);eq(h:snapshot().hunt.kills,1)
+  f.fault=nil;assert(h:controlHunt("finish"));eq(h:controlHunt("finish"),nil)
+  local d=h:snapshot();eq(d.hunt.running,false);eq(d.hunt.kills,0)
+  local e=d.hunt_history.entries[1];eq(e.startName,"North Hill");eq(e.kills,1);eq(e.net,36)
+  e.kills=9;eq(h:snapshot().hunt_history.entries[1].kills,1)
+  assert(h:start("Beta"));eq(#h:snapshot().hunt_history.entries,0)
+  assert(h:start("Alpha"));eq(#h:snapshot().hunt_history.entries,1)
+  assert(h:controlHunt("clear"));eq(#h:snapshot().hunt_history.entries,0)
+  assert(h:controlHunt("on"));f.t=225;assert(h:setEnabled(false))
+  eq(h:controlHunt("finish"),nil);eq(h:snapshot().hunt.running,true)
 end)

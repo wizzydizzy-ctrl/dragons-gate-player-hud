@@ -259,4 +259,17 @@ function Builds.command(hud,action)
   return true
 end
 
+-- Fresh read-only snapshot for side-by-side comparisons.
+function Builds.list(hud)
+  local s=profile(hud)
+  if not s then return nil,unsafe end
+  local bytes=current(s,s.base.."/roll-builds.tsv",false)
+  if bytes==nil then return nil,unsafe end
+  local builds=decode(bytes)
+  if not builds then return nil,"Invalid build data." end
+  local out={}
+  for _,key in ipairs(sorted(builds)) do out[#out+1]=builds[key] end
+  return out
+end
+
 return Builds

@@ -29,14 +29,38 @@ local function fixture(page)
     settings={theme={text="white",accent="gold",panel="black",jade="green",border="grey"}}},View)
   v.resets=0
   v.huntCommands={}
+  v.changes={}
   v.options_action_callback=function(action,command)
     if action=="character_insights" then return data end
     if action=="shopping" then eq(command,"reset"); return true end
+    if action=="pin_skill" or action=="alert_mode" or action=="alert_threshold" then
+      v.changes[#v.changes+1]=action.."/"..command
+      if v.failure then return nil,v.failure end
+      if action=="pin_skill" then
+        local rows=data.training.rows
+        for _,row in ipairs(rows) do if row.name==command then row.pinned=not row.pinned end end
+        table.sort(rows,function(a,b)
+          if a.pinned~=b.pinned then return a.pinned end
+          return a.name<b.name
+        end)
+      elseif action=="alert_mode" then
+        local modes=data.alerts.modes
+        modes[command]=({off="visual",visual="sound",sound="off"})[modes[command]]
+      else
+        local limits=data.alerts.thresholds
+        limits[command]=limits[command]+5
+      end
+      return true
+    end
     if action=="hunt" then
       v.huntCommands[#v.huntCommands+1]=command
       if v.failure then return nil,v.failure end
       local hunt=data.hunt or {}
-      if command=="reset" then data.hunt={running=hunt.running}
+      if command=="finish" then
+        data.hunt_history=v.finished
+        data.hunt={running=false}
+      elseif command=="clear" then data.hunt_history={entries={},bestKills=0,bestRate=0,bestSilverRate=0}
+      elseif command=="reset" then data.hunt={running=hunt.running}
       else
         assert(command=="on" or command=="off")
         hunt.running=command=="on"
@@ -157,14 +181,15 @@ test("Unavailable history and absent practice data never substitute session tota
   eq(v.resets,0)
 end)
 
-test("All seven tabs leave space for scrolling and show only their own controls",function()
+test("All eight tabs leave space for scrolling and show only their own controls",function()
   local v,p,data=fixture()
   data.hunt={inferred=1,kills=1,practiceTargets=2,targets={wolf=1}}
-  local pages={"summary","gains","ready","shopping","combat","skills","hunting"}
+  local pages={"summary","gains","ready","shopping","combat","skills","hunting","alerts"}
   local groups={
     shopping={"newer","older","preview","finish","bags","weaves","remember","forget"},
     practice={"session","lifetime","interval","restart"},
-    hunting={"huntToggle","huntTime","huntReset"}
+    hunting={"huntToggle","huntTime","huntReset","huntFinish","huntHistory"},
+    summary={"overview","dashboard"}
   }
   for _,size in ipairs({{320,240},{360,300},{551,361},{552,362},{651,400},{652,400},{900,650}}) do
     v:layoutCharacterInsights({window_width=size[1],window_height=size[2]})
@@ -180,7 +205,11 @@ test("All seven tabs leave space for scrolling and show only their own controls"
           if p[key].visible then controls[#controls+1]=p[key] end
         end
       end
-      eq(p.history.visible,page~="hunting")
+      for _,key in ipairs({"training","skillUses"}) do
+        eq(p[key].visible,page=="skills")
+        if p[key].visible then controls[#controls+1]=p[key] end
+      end
+      eq(p.history.visible,page~="hunting" and page~="alerts")
       if p.history.visible then controls[#controls+1]=p.history end
       for i,a in ipairs(controls) do
         assert(a.visible and a.width>0 and a.height>0)
@@ -209,13 +238,13 @@ test("All seven tabs leave space for scrolling and show only their own controls"
   eq(#v.huntCommands,0)
 end)
 
-test("Hunting starts off without history and resumes the paused hunt independently of practice",function()
+test("Hunting starts off and resumes the paused hunt independently of practice",function()
   local v,p,data=fixture("hunting")
   eq(text(p.hunting),"HUNTING")
   eq(text(p.huntToggle),"HUNT OFF")
   eq(text(p.huntTime),"0h 00m 00s")
   eq(p.history.visible,false)
-  assert(text(p.note):find("One hunt per character session") and text(p.note):find("No history"))
+  assert(text(p.note):find("Off pauses") and text(p.note):find("Finish &amp; save"))
   checkRow(p,"Kills","0","—")
   checkRow(p,"Value in silver","0","—")
   checkRow(p,"Avg silver / kill","—","")
@@ -290,7 +319,7 @@ test("Hunt errors are escaped and failed actions do not change state or leave re
   checkRow(p,"Kills","2","120.0")
   v.failure=nil
   p.huntToggle.click()
-  assert(text(p.note):find("No history"))
+  assert(text(p.note):find("Turn History on"))
   eq(table.concat(v.huntCommands,","),"on,reset,on")
 end)
 
@@ -399,6 +428,7 @@ end)
 
 test("Combat separates confirmed outcomes, clean self heals, capped gains and reported HP",function()
   local v,p,data=fixture()
+  data.recent_heals={hands={before=128,after=147}}
   data.practice.session={
     seconds=3600,detailSeconds=1200,healSeconds=900,
     aidAttempts=8,aidSuccess=6,aidFailures=1,
@@ -421,6 +451,7 @@ test("Combat separates confirmed outcomes, clean self heals, capped gains and re
   checkRow(p,"Success rate","80.0%","",hands)
   local heals=checkRow(p,"Self healing","First Aid","Lay Hands",hands)
   checkRow(p,"Wounds mended","4","6",heals)
+  checkRow(p,"Last heal HP","—","128 → 147",heals)
   checkRow(p,"Capped at full HP","2","1",heals)
   checkRow(p,"Capped HP gained","7","3",heals)
   checkRow(p,"Est. total HP","32","36",heals)
@@ -501,4 +532,288 @@ test("Combat keeps healing and later damage rows in the scroll box as results ch
   eq(p.cells[tail][1].visible,false)
   p.combat.click()
   eq(checkRow(p,"Impact","19","100.0%"),tail)
+end)
+
+local function savedHunts(count)
+  local entries={}
+  for i=1,count do
+    entries[i]={finished=1700000000-i,seconds=1800,kills=i,silver=125,spent=i*20,sold=5,
+      net=130-i*20,startName=i==1 and "<East> & west" or "Cave",startRoom=i+100}
+  end
+  return {entries=entries,bestKills=51,bestRate=92.75,bestSilverRate=881.25}
+end
+
+test("Hunt profit counts sales, costs and gold once, and Finish opens the last ten by starting room",function()
+  local v,p,d=fixture("hunting")
+  d.hunt={seconds=1800,kills=1,gold=1,silver=25,spent=20,sold=5,startRoom=101,startName="<East> & west"}
+  v.finished=savedHunts(11)
+  v:renderCharacterInsights()
+  eq(text(p.cells[1][1]),"Start · &lt;East&gt; &amp; west #101")
+  checkRow(p,"Sold (sp)","5","10.0")
+  checkRow(p,"Spent (sp)","20","40.0")
+  checkRow(p,"Net profit (sp)","110","220.0")
+  p.huntFinish.click()
+  eq(text(p.pageCount),"Hunt 1 / 10")
+  eq(p.huntReset.visible,false); eq(p.huntFinish.visible,false)
+  eq(p.huntCurrent.visible,true); eq(p.huntClear.visible,true)
+  assert(text(p.cells[1][1]):find(os.date("%b %d %H:%M",1699999999),1,true))
+  checkRow(p,"Loot (sp)","125","250.0")
+  checkRow(p,"Net profit (sp)","110","220.0")
+  checkRow(p,"Most kills","51","92.8")
+  checkRow(p,"Best silver/hour","—",string.format("%.1f",881.25))
+  checkRow(p,"› 1. &lt;East&gt; &amp; west #101","110","220.0")
+  local last=checkRow(p,"10. Cave #110","-70","-140.0")
+  assert(not p.cells[last+1] or not p.cells[last+1][1].visible)
+  p.huntFinish.click(); p.huntToggle.click(); p.huntReset.click(); p.huntReset.click()
+  p.prevPage.click(); eq(p.pageNumber,1)
+  for i=1,11 do p.nextPage.click() end
+  eq(text(p.pageCount),"Hunt 10 / 10")
+  checkRow(p,"Net profit (sp)","-70","-140.0")
+  checkRow(p,"Kills","10","20.0")
+  p.prevPage.click();eq(p.pageNumber,9)
+  d.hunt_history=savedHunts(1)
+  local entry=d.hunt_history.entries[1]
+  entry.startName,entry.startRoom,entry.seconds="",0,0
+  v:renderCharacterInsights()
+  eq(text(p.pageCount),"Hunt 1 / 1")
+  checkRow(p,"› 1. Unknown start","110","—")
+  p.huntCurrent.click()
+  eq(p.huntClear.visible,false);eq(p.nextPage.visible,false)
+  p.huntClear.click();p.huntClear.click()
+  eq(table.concat(v.huntCommands,","),"finish")
+end)
+
+test("Clear requires confirmation for the same character and history, and failed writes keep the active view",function()
+  local v,p,d=fixture("hunting")
+  d.hunt={seconds=600,kills=5,running=true}
+  d.hunt_history=savedHunts(2)
+  v.failure="<cannot save> & retry"
+  p.huntFinish.click()
+  eq(text(p.note),"&lt;cannot save&gt; &amp; retry")
+  checkRow(p,"Kills","5","30.0")
+  p.huntHistory.click();p.huntClear.click()
+  eq(text(p.huntClear),"CONFIRM CLEAR")
+  assert(text(p.note):find("permanently clear"))
+  p.nextPage.click();eq(text(p.huntClear),"Clear history")
+  p.huntClear.click();d.name="Bram";p.huntClear.click()
+  eq(text(p.huntClear),"Clear history")
+  p.huntClear.click();d.hunt_history.entries[1].finished=1700001000;p.huntClear.click()
+  eq(text(p.huntClear),"Clear history")
+  p.huntClear.click();p.skills.click();p.hunting.click();p.huntHistory.click()
+  eq(text(p.huntClear),"Clear history")
+  eq(#v.huntCommands,1)
+  p.huntClear.click();p.huntClear.click()
+  eq(text(p.note),"&lt;cannot save&gt; &amp; retry")
+  eq(text(p.huntClear),"Clear history")
+  eq(#d.hunt_history.entries,2)
+  v.failure=nil
+  p.huntClear.click();v:layoutCharacterInsights({window_width=320,window_height=240})
+  p.huntClear.click()
+  eq(text(p.cells[1][1]),"No saved hunts yet.")
+  p.huntClear.click();p.huntClear.click()
+  eq(table.concat(v.huntCommands,","),"finish,clear,clear")
+  d.hunt_history.error="Bad <file>"
+  v:renderCharacterInsights()
+  eq(text(p.note),"Bad &lt;file&gt;")
+  p.huntCurrent.click(); checkRow(p,"Kills","5","30.0")
+end)
+
+local function skills(count)
+  local rows={}
+  for i=1,count do rows[i]={name=string.format("Skill %02d",i),remain=i,level=4,pinned=false} end
+  return {rows=rows}
+end
+
+test("Training Assistant shows rate, estimated time, ready and unknown states and follows pins across pages",function()
+  local v,p,d=fixture("skills")
+  d.training=skills(11)
+  local rows=d.training.rows
+  rows[1].rate,rows[1].minutes=3.75,16
+  rows[2].rate,rows[2].minutes=1.5,80
+  rows[3].remain=0
+  rows[11].name="Z <Lock> & key"
+  p.training.click()
+  eq(text(p.pageCount),"Page 1 / 3")
+  eq(p.restart.visible,false);p.restart.click();eq(v.resets,0)
+  checkRow(p,"Skill 01 · 4","1","Pin")
+  local rate=checkRow(p,"Pace · ETA","3.8/hr","~16m")
+  rate=checkRow(p,"Pace · ETA","1.5/hr","~1h 20m",rate)
+  rate=checkRow(p,"Pace · ETA","—","Ready",rate)
+  checkRow(p,"Pace · ETA","—","—",rate)
+  local old=p.cells[2][3].click
+  p.nextPage.click();p.nextPage.click();p.nextPage.click()
+  eq(text(p.pageCount),"Page 3 / 3")
+  old();eq(#v.changes,0)
+  local pin=p.cells[2][3]
+  eq(pin.tip,"Pin Z &lt;Lock&gt; &amp; key")
+  v.failure="<No access>"
+  pin.click();eq(text(p.note),"&lt;No access&gt;");eq(p.pageNumber,3)
+  v.failure=nil;pin.click()
+  eq(v.changes[2],"pin_skill/Z <Lock> & key")
+  eq(text(p.pageCount),"Page 1 / 3")
+  eq(checkRow(p,"Z &lt;Lock&gt; &amp; key · 4","11","Unpin"),2)
+  pin.click();eq(text(p.cells[2][1]),"Skill 01 · 4")
+  p.nextPage.click();d.training=skills(1);v:renderCharacterInsights()
+  eq(text(p.pageCount),"Page 1 / 1")
+  local stale=pin.click
+  p.skillUses.click();stale();eq(#v.changes,3)
+  eq(p.restart.visible,true);checkRow(p,"Shield Use","9","18.0")
+  d.training=skills(0);p.training.click()
+  eq(text(p.cells[1][1]),"Waiting for a skill list.")
+  eq(p.cells[2][3].visible,false)
+end)
+
+local function alertSettings()
+  return {modes={hp="off",fatigue="off",gear="off",runes="off",hunger="off",thirst="off",ready="off",recovery="off"},
+    thresholds={hp=25,fatigue=25,runes=20}}
+end
+
+test("Alerts cycles each mode independently, with limits only for HP, fatigue and rune weaves",function()
+  local v,p,d=fixture()
+  d.alerts=alertSettings()
+  p.alerts.click()
+  assert(text(p.note):find("Sound includes a visual alert"))
+  eq(p.history.visible,false);p.history.click()
+  checkRow(p,"Low HP","Off","25%")
+  checkRow(p,"Low fatigue","Off","25%")
+  checkRow(p,"Low rune weaves","Off","20")
+  for i,key in ipairs({"hp","fatigue","gear","runes","hunger","thirst","ready","recovery"}) do
+    local row=p.cells[i+1]
+    for _,mode in ipairs({"Visual","Sound","Off"}) do
+      row[2].click()
+      eq(text(row[2]),mode)
+      eq(v.changes[#v.changes],"alert_mode/"..key)
+    end
+    local old=d.alerts.thresholds[key]
+    if old then
+      row[3].click()
+      eq(v.changes[#v.changes],"alert_threshold/"..key)
+      eq(text(row[3]),(old+5)..(key=="runes" and "" or "%"))
+    else eq(text(row[3]),"—") end
+  end
+  v.failure="Alerts <failed>"
+  p.cells[2][2].click();eq(text(p.note),"Alerts &lt;failed&gt;")
+  checkRow(p,"Low HP","Off","30%")
+  local stale=p.cells[2][2].click
+  p.summary.click();stale();eq(#v.changes,28)
+  d.alerts=nil;p.alerts.click()
+  eq(text(p.cells[1][1]),"Alert settings unavailable.")
+  eq(p.cells[2][2].visible,false)
+  d.alerts=alertSettings();v:renderCharacterInsights()
+  local action=p.cells[2][2].click
+  p.close.click();action();eq(#v.changes,28)
+end)
+
+test("Dashboard compares days and rolling weeks, separates daily records and handles saving off",function()
+  local v,p,d=fixture("summary")
+  d.dashboard={
+    session={seconds=60,kills=1,uses=3},lifetime={seconds=7200,kills=40,uses=50},
+    today={seconds=1800,kills=5,hits=20,misses=2,damage=200,healing=30,uses=18},
+    yesterday={seconds=0,kills=2,hits=24,misses=2,damage=300,healing=10,uses=15},
+    week={seconds=3600,kills=9},priorWeek={seconds=1800,kills=12},
+    records={seconds=7200,kills=14,healing=98}
+  }
+  p.dashboard.click()
+  checkRow(p,"Daily","Today","Yesterday")
+  checkRow(p,"Kills (+3)","5","2")
+  checkRow(p,"Hits (−4)","20","24")
+  checkRow(p,"Misses (0)","2","2")
+  checkRow(p,"Damage (−100)","200","300")
+  checkRow(p,"Healing (+20)","30","10")
+  checkRow(p,"Skill uses (+3)","18","15")
+  checkRow(p,"Kills","10.0","—")
+  p.week.click()
+  checkRow(p,"Rolling week","Last 7d","Prior 7d")
+  checkRow(p,"Kills (−3)","9","12")
+  checkRow(p,"Kills","9.0","24.0")
+  p.totals.click()
+  checkRow(p,"Totals","Session","Lifetime")
+  checkRow(p,"Kills","1","40")
+  checkRow(p,"Skill uses","3","50")
+  p.records.click()
+  checkRow(p,"Daily records","Today","Best day")
+  checkRow(p,"Kills","5","14")
+  checkRow(p,"Healing","30","98")
+  eq(p.cells[9][1].visible,false)
+  d.enabled=false;d.dashboard={session=d.dashboard.session}
+  for _,key in ipairs({"day","week","records"}) do
+    p[key].click()
+    checkRow(p,"Kills","—","—")
+    assert(text(p.note):find("Turn History on"))
+  end
+  p.totals.click();checkRow(p,"Kills","1","—")
+  d.dashboard=nil;v:renderCharacterInsights()
+  eq(text(p.cells[1][1]),"Dashboard unavailable.")
+  p.overview.click();checkRow(p,"Activity","Session","Lifetime")
+  eq(p.day.visible,false)
+end)
+
+test("Efficiency uses the selected combat clock and counts unmeasured healing without double counting capped gains",function()
+  local v,p,d=fixture()
+  local s=d.practice.session
+  s.efficiencySeconds=900
+  s.closing,s.retreats,s.lowFatigue,s.noEnergy=1,2,3,4
+  s.aidSuccess,s.aidSamples,s.aidCapped=8,4,1
+  s.handsSuccess,s.handsSamples,s.handsCapped=3,1,1
+  v:renderCharacterInsights()
+  checkRow(p,"Attack attempts","8","16.0")
+  checkRow(p,"Move closer notices","1","4.0")
+  checkRow(p,"Retreat notices","2","8.0")
+  checkRow(p,"Low fatigue warnings","3","12.0")
+  checkRow(p,"No energy notices","4","16.0")
+  checkRow(p,"HP not measured","3","1")
+  d.practice.interval={seconds=600,efficiencySeconds=0,aidSuccess=1,aidCapped=2,handsSuccess=2,closing=1}
+  p.interval.click()
+  checkRow(p,"Move closer notices","1","—")
+  checkRow(p,"HP not measured","0","2")
+  p.lifetime.click()
+  checkRow(p,"Retreat notices","0","—")
+  checkRow(p,"HP not measured","0","0")
+end)
+
+test("Detail controls stay inside the panel with two visible report rows at 320 by 240 and up",function()
+  local v,p,d=fixture()
+  d.hunt_history=savedHunts(10)
+  d.hunt_history.entries[1].startName=string.rep("Long room ",6)
+  d.training=skills(12)
+  d.training.rows[1].name=string.rep("Long skill ",5)
+  d.alerts=alertSettings()
+  d.dashboard={today={kills=3},yesterday={kills=1}}
+  for _,size in ipairs({{320,240},{340,270},{360,300},{560,400},{652,520},{1024,768}}) do
+    v:layoutCharacterInsights({window_width=size[1],window_height=size[2]})
+    for _,action in ipairs({"summary","dashboard","week","records","hunting","huntHistory","nextPage",
+      "huntCurrent","skills","training","nextPage","skillUses","alerts"}) do
+      p[action].click()
+      if size[1]==320 and action=="training" then
+        assert(p.cells[2][1].html:find("<br>",1,true))
+        assert(p.cells[2][1].height>28)
+        eq(p.cells[2][1].tip,d.training.rows[1].name.." · 4")
+      end
+      local visible={}
+      for name,widget in pairs(p) do
+        if type(widget)=="table" and widget.parent==p.box and widget.visible and widget~=p.bg then
+          assert(widget.x>=0 and widget.y>=0 and widget.width>0 and widget.height>0,name)
+          assert(widget.x+widget.width<=p.width and widget.y+widget.height<=p.height,name)
+          for key,other in pairs(visible) do
+            assert(widget.x+widget.width<=other.x or other.x+other.width<=widget.x or
+              widget.y+widget.height<=other.y or other.y+other.height<=widget.y,name.." overlaps "..key)
+          end
+          visible[name]=widget
+        end
+      end
+      assert(p.list.height>=56)
+      local bottom=0
+      for _,row in ipairs(p.cells) do
+        local right=0
+        for _,item in ipairs(row) do
+          if item.visible then
+            assert(item.x>=right and item.x+item.width<=p.list.width-24 and item.y>=bottom)
+            right=item.x+item.width
+          end
+        end
+        if row[1].visible then bottom=row[1].y+row[1].height end
+      end
+    end
+  end
+  eq(#v.changes,0);eq(v.resets,0);eq(#v.huntCommands,0)
 end)

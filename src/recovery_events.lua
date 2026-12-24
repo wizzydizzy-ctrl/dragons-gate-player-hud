@@ -71,7 +71,9 @@ local function finish(self,kind,t)
 end
 
 local function wound(s)
-  return s:match("^the [a-z %-]+ across your [a-z %-]+ is healed%.$")
+  return s:match("^an? [a-z %-]+ wound in your [a-z %-]+ is healed%.$")
+    or s:match("^the [a-z %-]+ wound in your [a-z %-]+ is healed%.$")
+    or s:match("^the [a-z %-]+ across your [a-z %-]+ is healed%.$")
     or s:match("^a[n]? [a-z %-]+ across your [a-z %-]+ is healed%.$")
     or s:match("^the [a-z %-]+ on your [a-z %-]+ is healed%.$")
     or s:match("^a[n]? [a-z %-]+ on your [a-z %-]+ is healed%.$")

@@ -5,6 +5,10 @@ local SkillSort=require("skill_sort")
 local Combat=require("combat_events")
 local Recovery=require("recovery_events")
 local Hunt=require("hunt")
+local History=require("hunt_history")
+local Dashboard=require("character_dashboard")
+local Training=require("training_assistant")
+local Smart=require("smart_alerts")
 local Estimate=require("healing_estimate")
 local Insights={}
 Insights.__index=Insights
@@ -32,12 +36,16 @@ local function advance(self)
   if run.hunt.running then run.hunt.seconds=run.hunt.seconds+elapsed end
   run.session.seconds=run.session.seconds+elapsed
   run.session.practice.seconds=run.session.practice.seconds+elapsed
+  run.session.practice.efficiencySeconds=run.session.practice.efficiencySeconds+elapsed
+  run.interval.efficiencySeconds=run.interval.efficiencySeconds+elapsed
   run.interval.seconds=run.interval.seconds+elapsed
   run.session.practice.healSeconds=run.session.practice.healSeconds+elapsed
   run.session.practice.detailSeconds=run.session.practice.detailSeconds+elapsed
   run.interval.healSeconds=run.interval.healSeconds+elapsed
   run.interval.detailSeconds=run.interval.detailSeconds+elapsed
   if run.lifetime then
+    Dashboard.elapsed(run.lifetime,t-elapsed,t)
+    run.lifetime.practice.efficiencySeconds=run.lifetime.practice.efficiencySeconds+elapsed
     run.lifetime.seconds=run.lifetime.seconds+elapsed
     run.lifetime.practice.seconds=run.lifetime.practice.seconds+elapsed
     run.lifetime.practice.healSeconds=run.lifetime.practice.healSeconds+elapsed
@@ -50,7 +58,7 @@ function Insights.new(options)
   options=options or {}
   local store=Storage.new(options)
   local enabled,err=store:preference()
-  return setmetatable({store=store,enabled=enabled==true,preferenceError=err,
+  return setmetatable({store=store,history=History.new(options),smart=Smart.new(options),enabled=enabled==true,preferenceError=err,
     clock=options.clock or os.time,healClock=options.healClock or options.clock or os.time,
     pending=options.handoff,lease={}},Insights)
 end
@@ -59,9 +67,14 @@ local function loadLifetime(self)
   local run=self.run
   run.lifetime,run.expected,run.dirty,run.error=nil,nil,false,nil
   run.lifetimeSamples={}
+  run.huntHistory=nil
   if not self.enabled then return end
   local data,bytes=self.store:load(run.key)
-  if data then run.lifetime,run.expected=data,bytes else run.error=bytes end
+  if data then
+    run.lifetime,run.expected=data,bytes
+    local history,err=self.history:load(run.key)
+    run.huntHistory=history or {entries={},error=err}
+  else run.error=bytes end
 end
 
 local function result(self)
@@ -92,7 +105,11 @@ function Insights:start(name)
       self.enabled=false
       self.preferenceError="History is off for this session. Could not save that preference."
     end
-    if not self.enabled or not old.lifetime then loadLifetime(self) end
+    if not self.enabled or not old.lifetime then loadLifetime(self)
+    elseif not old.huntHistory then
+      local history,err=self.history:load(old.key)
+      old.huntHistory=history or {entries={},error=err}
+    end
   else
     self.run={name=name,key=key,session=Storage.empty(),lease=self.lease}
     loadLifetime(self)
@@ -106,6 +123,8 @@ function Insights:start(name)
   run.intervalSamples=run.intervalSamples or {}
   run.lifetimeSamples=run.lifetimeSamples or {}
   run.hunt=Hunt.new(run==old and token.hunt or run.hunt)
+  run.hunt:location(run.lastRoom,run.lastRoomName)
+  self.smart:reset()
   run.combat,run.recovery,run.estimate=Combat.new(),Recovery.new(),Estimate.new()
   self.last=now(self)
   self.running=true
@@ -166,7 +185,7 @@ end
 -- Independent baselines prevent attributing a pre-reset or history-off
 -- interval to a new measurement. A refresh is an observation, not a use.
 local function sample(stats,previous,current)
-  local count=0
+  local count,used=0,0
   for _ in pairs(stats.uses) do count=count+1 end
   for name,item in pairs(current) do
     if stats.uses[name] or count<Storage.maxSkills then
@@ -175,17 +194,20 @@ local function sample(stats,previous,current)
       if not first or item.level>first.level then
         previous[name]=item
       elseif item.level==first.level and item.remain<first.remain then
+        used=used+first.remain-item.remain
         stats.uses[name]=stats.uses[name]+first.remain-item.remain
         previous[name]=item
       end
     end
   end
+  return used
 end
 function Insights:restartPractice()
   if not active(self) then return nil,"Enter the world first." end
   advance(self)
   self.run.interval=Storage.practice()
   self.run.intervalSamples={}
+  self.run.training=nil
   self.run.combat,self.run.recovery,self.run.estimate=Combat.new(),Recovery.new(),Estimate.new()
   return true
 end
@@ -207,10 +229,14 @@ function Insights:onSkills(items)
   end
   for name in pairs(duplicates) do current[name]=nil end
   if not next(current) then return end
+  advance(self)
+  Training.observe(run,current)
+  self.smart:skills(items)
   sample(run.session.practice,run.samples,current)
   sample(run.interval,run.intervalSamples,current)
   if run.lifetime then
-    sample(run.lifetime.practice,run.lifetimeSamples,current)
+    local used=sample(run.lifetime.practice,run.lifetimeSamples,current)
+    if used>0 then Dashboard.event(run.lifetime,self.last,{uses=used}) end
     run.dirty=true
   end
   local changes={}
@@ -233,7 +259,42 @@ end
 function Insights:controlHunt(action)
   if not active(self) then return nil,"Enter the world first." end
   advance(self)
-  return self.run.hunt:control(action)
+  local run=self.run
+  if action~="finish" and action~="clear" then return run.hunt:control(action) end
+  if not self.enabled or not run.lifetime or self.store:preference()~=true then
+    return nil,"Turn on Character History to manage saved hunts."
+  end
+  local saved,err
+  if action=="finish" then
+    local hunt=run.hunt:snapshot()
+    if hunt.seconds<1 then return nil,"Track a hunt for at least one second first." end
+    saved,err=self.history:finish(run.key,hunt,now(self))
+    if saved then run.hunt:control("off"); run.hunt:control("reset") end
+  else
+    saved,err=self.history:clear(run.key)
+  end
+  if not saved then return nil,err end
+  run.huntHistory=saved
+  return true
+end
+
+function Insights:pin(name)
+  if not active(self) or not self.run.training or not self.run.training[name] then
+    return nil,"Refresh your skills first."
+  end
+  return self.smart:pin(self.run.key,name)
+end
+
+local function huntHistory(self,run)
+  if not run or not run.lifetime or not self.enabled then return {entries={},error="Character history is off."} end
+  local h=run.huntHistory or {entries={}}
+  local out={entries={},bestKills=h.bestKills,bestRate=h.bestRate,bestSilverRate=h.bestSilverRate,error=h.error}
+  for i,row in ipairs(h.entries) do
+    local copy={}
+    for k,v in pairs(row) do copy[k]=v end
+    out.entries[i]=copy
+  end
+  return out
 end
 
 function Insights:snapshot()
@@ -242,7 +303,12 @@ function Insights:snapshot()
   local run=self.run
   if run and run.lease~=self.lease then run=nil end
   local alerts,changes={},{}
+  local recent={}
   if run and active(self) then
+    for kind,note in pairs(run.estimate.notes) do recent[kind]={note=note} end
+    for kind,row in pairs(run.estimate.latest) do
+      recent[kind]={before=row.before,after=row.after,capped=row.capped}
+    end
     for name in pairs(run.readyAlerts or {}) do alerts[#alerts+1]=name end
     table.sort(alerts)
     for i,row in ipairs(run.skillChanges or {}) do
@@ -251,7 +317,10 @@ function Insights:snapshot()
   end
   return {active=active(self)==true,name=run and run.name,enabled=self.enabled,
     hunt=run and run.hunt:snapshot() or Hunt.new():snapshot(),
-    ready_alerts=alerts,skill_changes=changes,
+    alerts=self.smart:snapshot(),hunt_history=huntHistory(self,run),
+    training=Training.snapshot(run,run and self.smart:pins(run.key)),
+    dashboard=Dashboard.snapshot(run,self.last),
+    recent_heals=recent,ready_alerts=alerts,skill_changes=changes,
     practice=run and {session=Storage.practice(run.session.practice),
       lifetime=run.lifetime and Storage.practice(run.lifetime.practice) or nil,
       interval=Storage.practice(run.interval),waiting=next(run.intervalSamples)==nil} or nil,
@@ -265,7 +334,11 @@ function Insights:onRoom(info)
   if type(id)=="table" then id=rawget(id,"num") end
   if type(id)=="string" and #id<=10 and id:match("^%d+$") then id=tonumber(id) end
   local run=self.run
-  if type(id)~="number" or id<1 or id>2147483647 or id%1~=0 or id==run.lastRoom then return false end
+  if type(id)~="number" or id<1 or id>2147483647 or id%1~=0 then return false end
+  local name=type(info)=="table" and rawget(info,"name")
+  run.lastRoomName=Hunt.roomName(name)
+  run.hunt:location(id,run.lastRoomName)
+  if id==run.lastRoom then return false end
   run.lastRoom=id
   run.hunt:room()
   local tracked=Storage.visit(run.session,id)
@@ -380,6 +453,13 @@ end
 local function kill(line)
   local target=line:match("^you have slain ([a-z][a-z '%-]+)[.!]$")
     or line:match("^you have killed ([a-z][a-z '%-]+)[.!]$")
+  if not target then
+    local numbered=line:match("^you have slain (.+)[.!]$") or line:match("^you have killed (.+)[.!]$")
+    if numbered then
+      local suffix=numbered:gsub("^the ",""):match("^[1-9]%d?%d?(%a%a) [a-z][a-z '%-]+$")
+      if suffix=="st" or suffix=="nd" or suffix=="rd" or suffix=="th" then target=numbered end
+    end
+  end
   return target and target~="yourself" and target~="nothing" and target~="no one"
     and target~="nobody" and not target:match("^yourself ") and target
 end
@@ -405,7 +485,9 @@ local function recordCombat(stats,event)
     end
   end
 end
-local function recordAll(run,event)
+local function recordAll(self,event)
+  local run=self.run
+  Dashboard.event(run.lifetime,now(self),event)
   recordCombat(run.session.practice,event)
   recordCombat(run.interval,event)
   if run.lifetime then recordCombat(run.lifetime.practice,event); run.dirty=true end
@@ -418,19 +500,28 @@ function Insights:tickHealing()
   local ok,t=pcall(self.healClock)
   if not ok or type(t)~="number" or not (t>=0 and t<1e12) then t=nil end
   local event=self.run.estimate:tick(t)
-  if event then recordAll(self.run,event) end
+  if event then recordAll(self,event) end
   return t
 end
 
 function Insights:onVitals(vitals)
   local t=self:tickHealing()
-  if t then self.run.estimate:vitals(vitals,t) end
+  if t then
+    self.run.estimate:vitals(vitals,t)
+    self.smart:vitals(vitals)
+  end
 end
 
 function Insights:onOutgoing(command)
-  if active(self) and type(command)=="string" and command:match("^%s*[Ll][Aa][Yy]%s") then
-    self.run.recovery:outgoing(command,self.run.key,self:tickHealing())
-  end
+  if not active(self) or type(command)~="string" or #command>128 then return end
+  local text=command:lower():match("^%s*(.-)%s*$")
+  if not text:match("^lay%s") and not text:match("^treat%s") then return end
+  local t=self:tickHealing()
+  self.run.recovery:outgoing(command,self.run.key,t)
+  local hands=text:match("^lay%s+hands%s+on%s+([%a'%-]+)$")
+  local target=hands or text:match("^treat%s+([%a'%-]+)$")
+  local personal=target=="self" or target=="me" or target==self.run.key
+  self.run.estimate:request(personal and (hands and "hands" or "aid") or nil,t)
 end
 
 function Insights:onLine(raw)
@@ -444,7 +535,7 @@ function Insights:onLine(raw)
     else for key,n in pairs(treatment) do event[key]=n end end
   end
   if t and (event or conflict) then run.estimate:observe(event or {},t,conflict) end
-  if event then recordAll(run,event) end
+  if event then recordAll(self,event) end
   local line=content(raw,run.hunt.pending and run.hunt.pending.remainder)
   local confirmed=line and kill(line)
   if run.hunt.running then
@@ -460,7 +551,7 @@ function Insights:onLine(raw)
   else
     run.batch=nil
     local actor,result=line:match("^the (%a+) (.+)[.!]$")
-    if (actor=="attack" or actor=="swing") and (result=="fumbles" or result=="badly fumbles") then
+    if (actor=="attack" or actor=="swing" or actor=="shot") and (result=="fumbles" or result=="badly fumbles") then
       kind="fumbles" -- occurrence only; the actor is unknown
     elseif recovery[line] then
       run.down,run.dead=nil,nil
@@ -486,6 +577,7 @@ function Insights:onLine(raw)
     run.readyAlerts=run.readyAlerts or {}
     run.readyAlerts[skillName(label)]=true
   end
+  if kind=="kills" then Dashboard.event(run.lifetime,now(self),{kills=1}) end
   increment(run.session,kind,field,label)
   if run.lifetime then increment(run.lifetime,kind,field,label); run.dirty=true end
   return true

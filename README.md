@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.13** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.14** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,19 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.13
+## Latest changes — v0.4.14
+
+- Open **Character Insights → Summary → Dashboard** to compare days, weeks and personal records.
+- Use **Hunting → Finish & save** to compare your last ten hunts by location and net profit per hour.
+- Pin skills in **Skills → Training Assistant** to estimate when you will be ready to train.
+- Choose **Alerts** for optional visual or sound notices about health, fatigue, equipment, runes, food, water, training and recovery.
+- Compare two saved builds in **Roll Insights** and see which offers stopped only because of the high-total override.
+- Combat now captures shot results, tracks positioning and fatigue warnings and counts healed puncture wounds. See the last measured HP change for First Aid and Lay Hands.
+- The HUD recognizes numbered enemies, checks late kill confirmations and hides one matching final health prompt after a complete background refresh. Confirmed posture updates both `standing` and `sitting`.
+
+See [Character Insights](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#character-insights) and [Roll Insights](docs/AUTOROLLER.md#roll-insights).
+
+## Previous changes — v0.4.13
 
 - The 30-second refresh now recognizes expanded rune lists, wrapped invisible character descriptions, starred TAC names and gophers. Commands you type still show their replies.
 - Open [Hunting](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#tracking-a-hunt) with `dghud hunt`. Start a timer to compare kills, coins and combat results per hunt and per hour. Pause it for breaks or reset it for the next hunt.
@@ -306,7 +318,7 @@ Use `info magick` for rune weaves and `info runespells` for prepared spells, sho
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. Your final health prompt and any prompt with a typed command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a complete 30-second refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 DGHUD quietly refreshes your panels at character login and every 30 seconds while your character is active in the game world. Run `dghud refresh` or choose **OPTIONS → Refresh Character Data** to refresh now. DGHUD sends all nine commands together in this order.
 

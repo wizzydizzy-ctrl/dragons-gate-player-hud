@@ -131,3 +131,61 @@ test("recovery timing adapts to a different cadence and expires",function()
   f:wait(57);f:hp(80);f:hands();f:hp(95);f:wait(3)
   eq(f:stats().handsSamples,1)
 end)
+
+test("a matched new injury immediately before self Lay Hands creates a fresh GMCP baseline in either order",function()
+  for _,first in ipairs({false,true}) do
+    local f=fixture();f:hp(100)
+    if first then f:hp(97) end
+    f:line("The dark hound bites at you!","The attack is a good blow to the left arm.",hit)
+    if not first then f:hp(97) end
+    f:wait(.3);f:hands()
+    f:line("A puncture wound in your torso is healed.","A slash across your left leg is healed.")
+    f:hp(115);f:wait(3)
+    local p=f:stats();eq(p.handsSamples,1);eq(p.handsWounds,2);eq(p.handsTotal,18)
+    local recent=f.h:snapshot().recent_heals.hands
+    eq(recent.before,97);eq(recent.after,115);eq(recent.capped,false)
+    f.h:restartPractice();eq(f.h:snapshot().recent_heals.hands,nil)
+  end
+end)
+
+test("a mismatched or stale injury never bypasses the post-damage guard",function()
+  for _,arg in ipairs({{96,.1},{97,1.2}}) do
+    local f=fixture();f:hp(100);f:line(hit);f:wait(arg[2]);f:hp(arg[1]);f:hands();f:hp(108);f:wait(3)
+    eq(f:stats().handsSamples,0);eq(f:stats().handsSuccess,1)
+  end
+end)
+
+test("a self command can correlate GMCP just ahead of the game text without crediting a mere command",function()
+  for _,kind in ipairs({"aid","hands"}) do
+    local f=fixture();f:hp(100)
+    f.h:onOutgoing(kind=="aid" and "treat Tester" or "lay hands on Tester")
+    f:wait(.2);f:hp(112);f:wait(.1)
+    f[kind](f);f:wait(3)
+    eq(f:stats()[kind.."Samples"],1);eq(f:stats()[kind.."Total"],12)
+    eq(f.h:snapshot().recent_heals[kind].before,100)
+    eq(f.h:snapshot().recent_heals[kind].after,112)
+  end
+  for _,case in ipairs({"other","late","no opener","wrong opener","damage","no result","no request","two gains"}) do
+    local f=fixture();f:hp(100)
+    if case~="no request" then f.h:onOutgoing("lay hands on "..(case=="other" and "Someone" or "Tester")) end
+    f:wait(.1);f:hp(112)
+    if case=="two gains" then f:hp(114) end
+    if case=="damage" then f:line(hit) end
+    if case=="late" then f:wait(.5) end
+    if case=="wrong opener" then f:aid()
+    elseif case=="no result" then f:line(prayer)
+    elseif case~="no opener" then f:hands() end
+    f:wait(5)
+    eq(f:stats().handsSamples,0);eq(f:stats().aidSamples,0)
+  end
+end)
+
+test("unmeasured healing shows a reason in memory with no invented amount",function()
+  local f=fixture()
+  local function why() return f.h:snapshot().recent_heals.hands.note end
+  f:hands();eq(why(),"No vitals")
+  f:hp(90);f:wait(12);f:hands();eq(why(),"Old HP")
+  f:wait(3);f:hp(90);f:hands();f:wait(3);eq(why(),"No HP gain")
+  f:hp(90);f:hands();f:line(hit);eq(why(),"Damage")
+  eq(f:stats().handsSamples,0);eq(f:stats().handsSuccess,4)
+end)

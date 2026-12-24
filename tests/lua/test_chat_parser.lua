@@ -564,3 +564,12 @@ test("custom legacy categories canonicalize without changing validation or suppl
   value,message=Parser.custom("MENTAL"," ")
   eq(value,nil); eq(message,"chat text is empty")
 end)
+
+test("COMBAT captures the complete range of shot results without capturing room prose",function()
+  for _,result in ipairs({"is a good shot to the torso.","is a decent blow to the right leg.",
+      "misses its target.","goes wild.","barely misses.","misses by a slim margin.","nearly fumbles.","fumbles!"}) do
+    local event=assert(Parser.parse("The shot "..result,"Tester","2026-12-24T09:00:00-05:00"))
+    eq(event.category,"COMBAT")
+  end
+  eq(Parser.parse("The shot glass is full.","Tester","2026-12-24T09:00:00-05:00"),nil)
+end)

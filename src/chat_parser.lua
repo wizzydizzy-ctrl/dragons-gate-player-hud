@@ -162,11 +162,11 @@ local function parseCombat(line,character,now)
     end
   end
   local action,result=lower:match("^the (%a+) (.+)$")
-  if action=="attack" or action=="swing" then
+  if action=="attack" or action=="swing" or action=="shot" then
     if result=="fumbles!" or result=="fumbles." or result=="badly fumbles." or result=="badly fumbles!" then
       return builtIn("COMBAT",line,nil,character,now,line)
     end
-    if result=="misses." or result=="barely misses." then return builtIn("COMBAT",line,nil,character,now,line) end
+    if require("combat_events").missResult(result) then return builtIn("COMBAT",line,nil,character,now,line) end
     for _,kind in ipairs(combatResultKinds) do
       if result:match("^is an? [%w %-]+ "..kind.." to the .+[%.!]$") then return builtIn("COMBAT",line,nil,character,now,line) end
     end

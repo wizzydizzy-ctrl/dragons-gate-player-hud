@@ -1166,7 +1166,7 @@ test("one insights alias opens the overview or a named practice tab without send
     function f.view:showCharacterInsights(page) return page or "summary" end
     local open
     for _,entry in pairs(f.aliases) do
-      if entry.pattern=="^dghud insights(?: (combat|skills|hunting))?$" then open=entry.fn end
+      if entry.pattern=="^dghud insights(?: (combat|skills|hunting|alerts))?$" then open=entry.fn end
     end
     eq(open({}),"summary");eq(open({"dghud insights combat","combat"}),"combat")
     eq(open("skills"),"skills");eq(#f.sent,0);eq(#f.quiet,0)
@@ -1179,8 +1179,8 @@ test("hunt shortcuts and Options share one local tracker and send nothing to the
     local h,f=quietRuntime()
     local open,hunt
     for _,entry in pairs(f.aliases) do
-      if entry.pattern=="^dghud insights(?: (combat|skills|hunting))?$" then open=entry.fn end
-      if entry.pattern=="^dghud hunt(?: (on|off|reset))?$" then hunt=entry.fn end
+      if entry.pattern=="^dghud insights(?: (combat|skills|hunting|alerts))?$" then open=entry.fn end
+      if entry.pattern=="^dghud hunt(?: (on|off|reset|finish))?$" then hunt=entry.fn end
     end
     local messages={}
     function f:reportHunt(message) messages[#messages+1]=message end
@@ -1204,18 +1204,114 @@ test("hunt shortcuts and Options share one local tracker and send nothing to the
   end)
 end)
 
+local function quietBoundary(line)
+  return line:find("^Standing in front") or line:find("^Body Armor") or line=="Items equipped:"
+    or line:find("^You have 3 second") or line:find("^You are Tester") or line:find("^You are a Devoted")
+    or line:find("^You have prepared") or line:find("^You have the following elemental")
+end
+local quietPrompt="[9006] 299/299 hp, 100/100 ftg >"
+local function reloadedQuietRuntime()
+  local h,f=quietRuntime(true)
+  -- A reload has no welcome name. Supply an independent identity for self INFO.
+  f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={}}}
+  return h,f
+end
+local function vitalsReply(f,intercept)
+  local boundaries=0
+  local function feed(line,index)
+    if not (intercept and intercept(line,index)) then eq(f:input(line),true) end
+  end
+  for _,line in ipairs(quietLines) do
+    if quietBoundary(line) then
+      boundaries=boundaries+1
+      feed(quietPrompt,boundaries)
+    end
+    feed(line)
+  end
+  eq(boundaries,8)
+end
+
+test("only a periodic nine-report reply hides one identical final vitals prompt",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login();vitalsReply(f);eq(f:input(quietPrompt),false)
+    assert(h:refreshCharacterData());vitalsReply(f);eq(f:input(quietPrompt),false)
+    assert(f.options("practice_reset"));vitalsReply(f);eq(f:input(quietPrompt),false)
+    f:advance(30);vitalsReply(f);eq(h.quiet_refresh.active,nil)
+    eq(f:input(quietPrompt),true);eq(f:input(quietPrompt),false)
+    f:advance(30);vitalsReply(f);eq(f:input(""),true)
+    eq(f:input(quietPrompt),true);eq(f:input(">"),false)
+    eq(#f.reports,2);eq(#f.quiet,45);eq(table.concat(f.sent,","),"who all")
+    assert(h:shutdown())
+  end)
+end)
+
+test("a periodic final prompt yields to changed vitals, other output, input or expiration",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    vitalsReply(f);eq(f:input(quietPrompt),false) -- in-world reload
+    f:advance(30);vitalsReply(f);eq(f:input(quietPrompt),true)
+    f:advance(30);groupReply(f);eq(f:input(quietPrompt),false)
+    for _,row in ipairs({"[9006] 298/299 hp, 100/100 ftg >", "[9006] 299/299 hp, 99/100 ftg >",
+        "[9007] 299/299 hp, 100/100 ftg >",quietPrompt.."look",'Friend says, "Hello!"'}) do
+      f:advance(30);vitalsReply(f)
+      eq(f:input(row),false);eq(f:input(quietPrompt),false)
+    end
+    f:advance(30);vitalsReply(f);f:sendCommand("look");eq(f:input(quietPrompt),false)
+    f:advance(30);vitalsReply(f);f:advance(1);eq(f:input(quietPrompt),false)
+    f:advance(30);vitalsReply(f);eq(f:input(">"),true);eq(f:input(quietPrompt),false)
+    f:advance(30);vitalsReply(f);f:event("sysDisconnectionEvent");eq(f:input(quietPrompt),false)
+    assert(h:shutdown())
+  end)
+end)
+
+test("periodic vitals cleanup needs an uninterrupted, validated group and eight matching separators",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f)
+    local function visibleFinal(intercept)
+      f:advance(30);vitalsReply(f,intercept);eq(f:input(quietPrompt),false)
+    end
+    visibleFinal(function(line) return line:find("Biting") or line:find("Dodging") end)
+    visibleFinal(function(line) if line==runeFooter then eq(f:input("The attack misses."),false) end end)
+    visibleFinal(function(line) if line==runeFooter then f:sendCommand("look") end end)
+    visibleFinal(function(line) if line==runeFooter then f:advance(11);eq(f:input(line),false);return true end end)
+    visibleFinal(function(_,index) return index==3 end)
+    visibleFinal(function(_,index) if index==3 then eq(f:input(">"),true);return true end end)
+    visibleFinal(function(_,index)
+      if index==8 then eq(f:input("[9006] 298/299 hp, 100/100 ftg >"),false);return true end
+    end)
+    visibleFinal(function(line,index)
+      if line:find("Biting") then eq(f:input(quietPrompt),true) end
+      return index==1 -- a prompt inside the skill table cannot stand in for its separator
+    end)
+    assert(h:shutdown())
+  end)
+end)
+
+test("a command between the refresh reader and the last display trigger preserves the prompt",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f)
+    f:advance(30);vitalsReply(f)
+    local quiet=h.quiet_refresh
+    local hide=quiet.hide
+    function quiet:hide(value)
+      f:sendCommand("look")
+      return hide(self,value)
+    end
+    eq(f:input(quietPrompt),false)
+    assert(h:shutdown())
+  end)
+end)
+
 test("automatic group hides staff vitals separators, starred TAC, invisible INFO and expanded shapes",function()
   withRoot(function()
-    local h,f=quietRuntime(true)
-    local prompt="[9006] 299/299 hp, 100/100 ftg >"
-    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={}}}
+    local h,f=reloadedQuietRuntime()
+    local prompt=quietPrompt
     local function quiet(row) assert(f:input(row),"leaked "..row) end
-    local function reply(staff)
+    local function reply(staff,hideFinal)
       local boundaries=0
       for _,line in ipairs(quietLines) do
-        if line:find("^Standing in front") or line:find("^Body Armor") or line=="Items equipped:"
-          or line:find("^You have 3 second") or line:find("^You are Tester") or line:find("^You are a Devoted")
-          or line:find("^You have prepared") or line:find("^You have the following elemental") then
+        if quietBoundary(line) then
           quiet(staff and prompt or ">");boundaries=boundaries+1
         end
         if line=="Tester" then line=staff and "Tester*" or "Tester, demonic possessed gopher, demonic possessed gopher"
@@ -1231,14 +1327,14 @@ test("automatic group hides staff vitals separators, starred TAC, invisible INFO
         end
         quiet(line)
       end
-      eq(boundaries,8);eq(f:input(staff and prompt or ">look"),false)
+      eq(boundaries,8);eq(f:input(staff and prompt or ">look"),hideFinal)
       eq(h.quiet_refresh.active,nil);eq(#f.view.state.runes.items,2)
       eq(f.view.state.character.physical.age,staff and 57 or 28)
       local groups=f.view.state.tactical.ranks[2].groups
       if staff then eq(groups[1].name,"Tester*") else eq(groups[2].count,2) end
     end
-    reply(true);f:advance(30);reply(false)
-    eq(#f.quiet,18);eq(#f.sent,0);eq(#f.reports,0)
+    reply(true,false);f:advance(30);reply(true,true);f:advance(30);reply(false,false)
+    eq(#f.quiet,27);eq(#f.sent,0);eq(#f.reports,0)
     assert(h:shutdown())
   end)
 end)
@@ -1261,6 +1357,51 @@ test("full health prompts require an owned section, and manual INFO MAG stays vi
       " jackal tiger vulture bear net protection","See INFO RUNESPELLS for memorized corridors.",prompt}) do
       eq(f:input(line),false)
     end
+    assert(h:shutdown())
+  end)
+end)
+
+test("quiet STATUS and INFO update posture and switched characters never inherit it",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    function f:setPostureVariables(s) self.standing,self.sitting=s.standing,s.sitting end
+    f:login()
+    f:input("You stand up.");eq(f.standing,true);eq(f.sitting,false)
+    for _,row in ipairs(quietLines) do
+      f:input(row)
+      if row:find("of the area",1,true) then eq(f:input("You are seated."),true) end
+    end
+    eq(f.standing,false);eq(f.sitting,true);eq(f.view.state.vitals.sitting,true)
+    f:input("You are already standing!");eq(f.standing,true);eq(f.sitting,false)
+    f:advance(30)
+    for _,row in ipairs(quietLines) do
+      f:input((row:gsub("247 lbs%.","247 lbs. You are seated.")))
+    end
+    eq(f.standing,false);eq(f.sitting,true)
+    h:onCharacterExit();eq(f.standing,nil);eq(f.sitting,nil)
+    assert(h:shutdown())
+  end)
+end)
+
+test("smart alerts wait until quiet rows finish, never send commands, and drop on character exit",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login()
+    local notices,sounds={},0
+    function f:reportSmartAlert(msg) notices[#notices+1]=msg end
+    h.chat_sounds={play=function(_,key) eq(key,"combat");sounds=sounds+1 end}
+    local smart=h.insights.smart
+    smart.data.modes.hp="sound";smart.data.modes.fatigue="sound"
+    local v={hp=90,hp_max=100,fatigue=80,fatigue_max=100}
+    f.gmcp={Char={Status={name="Tester"},Vitals=v}}
+    f:event("gmcp.Char.Vitals")
+    v.hp,v.fatigue=20,20
+    f:event("gmcp.Char.Vitals");f:advance(1);eq(#notices,0)
+    groupReply(f);f:advance(1);eq(#notices,2);eq(sounds,1)
+    f:event("gmcp.Char.Vitals");f:advance(1);eq(#notices,2)
+    eq(#f.sent,1);eq(#f.quiet,9)
+    v.hp=90;f:event("gmcp.Char.Vitals");v.hp=10;f:event("gmcp.Char.Vitals")
+    h:onCharacterExit();f:advance(1);eq(#notices,2)
     assert(h:shutdown())
   end)
 end)

@@ -122,3 +122,136 @@ test("a broken local store cannot cancel a reroll or advertise saved observation
   eq(r:insightReport().count,1); eq(r:insightReport().storageError,true)
   eq(r:insightReport({history=true}).count,0); f.tick(); eq(f.sent[1],"reroll")
 end)
+
+local function history(cfg)
+  local r=Roller.new({},cfg)
+  local rows={}
+  r.insights.store={load=function() return rows end}
+  local function add(digits,fit,kind)
+    rows[#rows+1]={kind=kind or "stats",race="Human",class="Fighter",session="1",
+      values=digits,fit=fit,primes="STR DEX"}
+  end
+  return r,add
+end
+
+local function counts(report,criteria,overrideOnly)
+  eq(report.criteria,criteria); eq(report.overrideOnly,overrideOnly)
+  eq(report.qualified,criteria+overrideOnly)
+end
+
+test("criteria take precedence in historical counts while a real hard stop still wins",function()
+  local r,add=history({target_total=60,hard_stop=67,minimum_fit=6,use_min_stats=true,min_stats={STR=7}})
+  add("77666666666",6) -- both
+  add("76666555555",6) -- criteria alone
+  add("67777777777",7) -- hard, missing STR
+  add("66666666666",6) -- missing STR, below hard
+  add("71111111111",6) -- meets STR, below goal
+  add("79999999999",5) -- hard, low Fit
+  add("78888888888")   -- hard, unknown Fit
+  add("76666555555")   -- unknown Fit, no hard stop
+  add("66666666666",5) -- low Fit as well as missing STR
+  local a=r:insightReport({history=true})
+  counts(a,2,3); eq(a.matches,6); eq(a.normal,2); eq(a.hard,3)
+  eq(a.firstStop.kind,"hard"); eq(a.firstHold.number,1); eq(a.reviews,1)
+  assert(Insights.stopText(a,Roller.labels):find("also meets criteria",1,true))
+  eq(a.blocked.total,1); eq(a.blocked.fit,1); eq(a.blocked.stats,1)
+  eq(a.fitGrades[6].normal,2); eq(a.fitGrades[6].hard,0); eq(a.fitGrades[0].hard,1)
+  local _,_,overrides=Insights.fitDetails(a,Roller.labels)
+  eq(overrides,"Great 1 · Fair 1 · Unknown 1")
+  counts(a.comparisons[1],2,3)
+  eq(#a.changes,1); counts(a.changes[1],4,2); eq(a.changes[1].matches,9)
+  eq(a.suggestion.extraCriteria,2); eq(a.suggestion.extraQualified,1)
+  eq(a.suggestion.overrideOnly,2)
+  local b=r:insightReport({history=true,targets={6},minimumEdit={index=1,from=7}})
+  counts(b,4,2); counts(b.minimumChange.before,2,3); counts(b.saved,2,3)
+  local optional=r:insightReport({history=true,rules={require_min_stats_to_stop=false}})
+  counts(optional,4,2); counts(optional.changes[1],4,2)
+  local hard=r:insightReport({history=true,rules={target_total=0}})
+  counts(hard,0,4); counts(hard.changes[1],0,4)
+  local preset=Roller.minimumsOnlyPreset()
+  preset.min_stats={STR=7}; preset.max_rolls=1
+  local minimums=r:insightReport({history=true,draft=preset})
+  counts(minimums,6,0); eq(minimums.firstStop.kind,"cap"); eq(minimums.firstHold,nil)
+  eq(r.cfg.min_stats.STR,7); eq(r.cfg.target_total,60); eq(r.cfg.hard_stop,67)
+end)
+
+test("one lower minimum can turn an override into a criteria pass with zero new qualifiers",function()
+  local r,add=history({target_total=60,hard_stop=67,use_min_stats=true,min_stats={STR=7}})
+  add("67777777777",9)
+  local a=r:insightReport({history=true})
+  counts(a,0,1); counts(a.changes[1],1,0); eq(a.suggestion.extraQualified,0)
+  eq(a.suggestion.extraCriteria,1); eq(a.suggestion.extraFit,0)
+  local locked=r:insightReport({history=true,locks={STR=true}})
+  eq(#locked.changes,0); eq(locked.suggestion,nil)
+  local b=r:insightReport({history=true,targets={6}})
+  counts(b,1,0); eq(b.firstStop.kind,"hard"); eq(b.bestQualifiedFit.kind,"normal")
+  local _,detail=Insights.fitDetails(b,Roller.labels)
+  eq(detail:find("total override",1,true),nil)
+end)
+
+test("sorted pool changes check count thresholds and placement, ignoring unconfirmed Fit",function()
+  local r,add=history({target_total=60,hard_stop=67,minimum_fit=9,use_min_stats=true,
+    min_stats={STR=7,INT=7},arrange_mode="minimums",require_min_stats_to_stop=false})
+  add("77666666666",nil,"pool"); add("76666666666",nil,"pool"); add("66666666666",nil,"pool")
+  local q={history=true,kind="pool"}
+  local a=r:insightReport(q)
+  counts(a,1,1); eq(a.reviews,0); eq(#a.changes,1); eq(a.changes[1].index,2)
+  counts(a.changes[1],2,0)
+  q.rules={minimum_greats=2}; counts(r:insightReport(q).changes[1],1,1)
+  q.draft=Roller.minimumsOnlyPreset(); q.draft.min_stats={STR=7,INT=7}; q.rules=nil
+  counts(r:insightReport(q),1,0)
+  q.draft.arrange_mode="game_auto"; counts(r:insightReport(q),3,0)
+end)
+
+test("switching between builds with identical pool floors refreshes named placement failures",function()
+  local r,add=history({target_total=99})
+  add("66666666666",nil,"pool")
+  local q={history=true,kind="pool",builds={
+    {label="Strength",config={target_total=1,hard_stop=66,use_min_stats=true,min_stats={STR=7}}},
+    {label="Goal",config={target_total=66}},
+    {label="Intellect",config={target_total=1,hard_stop=66,use_min_stats=true,min_stats={INT=7}}}
+  }}
+  local a=r:insightReport(q).buildComparison[1]
+  assert(a.firstStop.reason:find("STR cannot reach",1,true)); counts(a,0,1)
+  q.buildA=3
+  local b=r:insightReport(q).buildComparison[1]
+  assert(b.firstStop.reason:find("INT cannot reach",1,true)); counts(b,0,1)
+end)
+
+test("realistic goals use joint observed support with current Fit and minimums, never override totals alone",function()
+  local r,add=history({target_total=90,hard_stop=80,minimum_fit=6,use_min_stats=true,min_stats={STR=7}})
+  for _=1,8 do add("77777777777",6) end
+  for _=1,2 do add("76666666666",7) end
+  for _=1,40 do add("99999999999") end
+  for _=1,49 do add("69999999999",9) end
+  eq(r:insightReport({history=true}).suggestedGoal,nil)
+  add("69999999999",9); r.insights.history=nil
+  local a=r:insightReport({history=true})
+  counts(a,0,90); eq(a.suggestedGoal.target,67); eq(a.suggestedGoal.criteria,10)
+  local b=r:insightReport({history=true,rules={target_total=a.suggestedGoal.target}})
+  counts(b,10,90)
+  local c=r:insightReport({history=true,rules={minimum_fit=7}})
+  eq(c.suggestedGoal.target,nil); eq(c.suggestedGoal.criteria,2)
+  eq(r:insightReport({history=true,rules={target_total=1}}).suggestedGoal,nil)
+  eq(r:insightReport({history=true,rules={target_total=0}}).suggestedGoal,nil)
+  eq(r.cfg.target_total,90); eq(r.cfg.min_stats.STR,7)
+end)
+
+test("growing samples replay both sides of a minimum edit and keep named builds detached",function()
+  local r=Roller.new({},{target_total=60,hard_stop=65,use_min_stats=true,min_stats={STR=7}})
+  local q={targets={6},minimumEdit={index=1,from=7},builds={
+    {label="One",config=r.cfg},{label="Two",config={target_total=1,use_min_stats=true,min_stats={STR=6}}}
+  }}
+  local stats={}
+  for _,name in ipairs(Roller.order) do stats[name]=6 end
+  local context={race="Human",class="Fighter"}
+  r.insights:record({order=Roller.order,stats=stats},1,context,false)
+  local a=r:insightReport(q)
+  counts(a,1,0); counts(a.minimumChange.before,0,1)
+  a.rules.min_stats.STR=9; a.buildComparison[1].rules.min_stats.STR=1
+  r.insights:record({order=Roller.order,stats=stats},2,context,false)
+  local b=r:insightReport(q)
+  counts(b,2,0); counts(b.minimumChange.before,0,2)
+  counts(b.buildComparison[1],0,2); counts(b.buildComparison[2],2,0)
+  eq(b.buildComparison[1].rules.min_stats.STR,7); eq(r.cfg.min_stats.STR,7)
+end)

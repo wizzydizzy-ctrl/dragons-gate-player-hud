@@ -118,6 +118,11 @@ end)
 test("build list, case-insensitive updates, off values and removal survive a fresh command",function()
   fixture(function(f,hud)
     assert(f:cmd("build save Zulu")); assert(f:cmd("build save Alpha"))
+    local snapshot=assert(Builds.list(hud))
+    eq(#snapshot,2);eq(snapshot[1].label,"Alpha");eq(snapshot[2].label,"Zulu")
+    snapshot[1].label="Temporary"
+    eq(Builds.list(hud)[1].label,"Alpha")
+    eq(f.shown,0)
     assert(f:cmd("build list")); assert(f.text:find("Alpha, Zulu",1,true))
     local c=hud.roller.cfg
     c.hard_stop=false; c.target_total=nil; c.minimum_fit=nil; c.use_min_stats=false; c.min_stats={}

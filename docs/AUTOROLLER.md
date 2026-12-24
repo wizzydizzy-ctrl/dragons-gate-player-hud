@@ -431,6 +431,14 @@ Open **Options → Autoroller → Roll Insights** or type `rr insights`. The pan
 - For example, suppose all eleven targets have appeared over 417 rolls, but the targets add up to 68 and your best total was 58. The best total was at least 10 points short. None matched the entire build. This observation does not establish a racial limit or predict your next roll.
 - Choose **Sorted pools** for Roll and arrange. Slot 1 is the highest unassigned rating in each pool. The panel sorts the requested minimums the same way. No stat is credited with a pool value. Game placement and modifiers may change the final ratings.
 
+### Comparing saved builds
+
+Save two named presets with `rr build save Name`, using a different name for each. In **Roll Insights**, choose **Compare saved builds** to run both against the same set of past offers. For more than two builds, change either side with its selection controls. This reads your presets without loading one into the live roller.
+
+- **Criteria** counts offers meeting the ordinary rules selected in that build. **Override only** counts offers that needed the high-total rule. A roll meeting both counts once under Criteria.
+- Change one minimum in the preview to see its effect on those counts. For example, if five rolls met your normal rules and three more stopped only on total, eight offers stopped the roller and five passed the rules.
+- After at least 100 eligible offers, a total suggestion can show a target that met the other requirements on at least 10% of the sample. A suggestion is based on past results. It cannot establish a racial cap or guarantee a future roll.
+
 ### Trying a build
 
 1. Use **−** or **+** beside a target. The preview checks the same rolls again. A one-step suggestion shows how many matches changing just that one target would produce. **Reset preview** returns to saved minimums.
@@ -461,7 +469,7 @@ The character creator notice reports the available methods. During Assign, click
 
 **Session** shows the current run for this build and method. **History** includes the current saved rolls and previous runs in this profile. Use **Previous build** and **Next build** to compare race and class pairs. History numbers refer to retained rows within that build and method.
 
-In **History → In place**, select a build for the class you want and click **Compare races**. Each race needs 100 comparable rolls. Once two reach that mark, you can see how often your preview minimums and full stop rules were met, how often Fit was Good or higher, and the average scores for the class primes. Change the preview targets to compare the same goals across races. **All builds** returns to the usual history view.
+In **History → In place**, select a build for the class you want and click **Compare races**. Each race needs 100 comparable rolls. Once two reach that mark, you can see how often your preview minimums and ordinary criteria were met, how many additional rolls stopped on total alone, how often Fit was Good or higher, and the average scores for the class primes. Change the preview targets to compare the same goals across races. **All builds** returns to the usual history view.
 
 The comparison uses your local rolls with a recorded session, the same class and the same set of prime stats. It skips pools and excludes rolls with missing Fit when you set a Fit minimum. The selected build's detailed totals below the comparison include its full history and can be higher. The game version isn't recorded, so the results describe your past rolls and can't predict future odds or prove racial limits.
 

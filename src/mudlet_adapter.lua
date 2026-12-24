@@ -1237,6 +1237,9 @@ function Adapter:reportColorizerStatus(status)
   cecho("\n<gold>[DGHUD Options]<reset> All "..word(status.enabled).."  Room "..word(status.room).."  Exits "..word(status.exits).."  Currency "..word(status.currency).."  Races "..word(status.races).."  Classes "..word(status.classes).."  Travel "..word(status.portal).."  Attacks "..word(status.attack).."  Damage "..word(status.damage).."  Danger "..word(status.danger).."  Recovery "..word(status.recovery).."  Costs "..word(status.upkeep).."  Spells "..word(status.spell).."  Discovery "..word(status.discovery).."  Illumination "..word(status.illumination).."  World "..word(status.world).."\n")
   return true
 end
+function Adapter:reportSmartAlert(message)
+  cecho("\n<gold>[DGHUD Alert]<reset> "..tostring(message):gsub("[<>%c]"," ").."\n")
+end
 function Adapter:reportHunt(message) cecho("\n<gold>[DGHUD Hunting]<reset> "..message.."\n"); return true end
 function Adapter:reportRoller(message) cecho("\n<gold>[DGHUD Roller]<reset> "..tostring(message or "").."\n"); return true end
 function Adapter:alertLatentPsion()

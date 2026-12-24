@@ -154,7 +154,10 @@ function Parser.parseStat(lines)
   local reading=false
   for _,raw in ipairs(lines or {}) do
     local line=clean(raw)
-    if infoLine(raw)=="::: Equipment Readied :::" then result.equipment={}; reading=true
+    local message=infoLine(raw)
+    if message=="You are seated." or message=="You are lying down." or message=="You are sitting."
+        or message=="You are standing." then result.posture_message=message end
+    if message=="::: Equipment Readied :::" then result.equipment={}; reading=true
     elseif reading then
       local item=line:match("^%s+(.+)%.$")
       if item then result.equipment[#result.equipment+1]=item elseif trim(line)~="" then reading=false end

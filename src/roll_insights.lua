@@ -33,7 +33,7 @@ function Insights.new(adapter,order,labels)
 end
 function Insights:reset()
   self.session=nil; self.latest=nil; self.cache=nil; self.savedCache=nil
-  self.sessionId=nil
+  self.sessionId=nil; self.buildCache=nil; self.minimumCache=nil
 end
 function Insights:historyGroups()
   if not self.history then
@@ -119,13 +119,20 @@ local function score(a,row,cfg,pool,short)
     if roll.fit>=6 then a.goodFit=a.goodFit+1 end
   end
   local kind,reason,block=Rules.decide(cfg,roll)
+  local actual=kind
+  if kind=="hard" then
+    -- Both thresholds can fire. Attribute the offer once, to criteria first,
+    -- while retaining the original stop reason and cap precedence below.
+    a.criteriaRules=a.criteriaRules or Rules.criteriaOnly(cfg)
+    if Rules.decide(a.criteriaRules,roll)=="normal" then kind="normal" end
+  end
   if kind=="normal" or kind=="hard" then
     a.qualified=a.qualified+1; a[kind]=a[kind]+1
     if roll.fit then
       a.qualifiedFit=a.qualifiedFit+1
       if roll.fit>=6 then a.qualifiedGood=a.qualifiedGood+1 end
     end
-    if not a.first then a.first=offer(row,roll,kind,reason,cfg) end
+    if not a.first then a.first=offer(row,roll,actual,reason,cfg) end
   elseif kind=="review" then a.reviews=a.reviews+1
   elseif block then
     a.blocked[block]=a.blocked[block]+1
@@ -135,11 +142,12 @@ local function score(a,row,cfg,pool,short)
   -- confirmed placement here, so never treat their provisional Fit as real.
   if not pool then
     local grade=roll.fit or 0
-    local bucket=a.fitGrades[grade] or {seen=0,qualified=0}
+    local bucket=a.fitGrades[grade] or {seen=0,qualified=0,normal=0,hard=0}
     a.fitGrades[grade]=bucket
     bucket.seen=bucket.seen+1
     if kind=="normal" or kind=="hard" then
       bucket.qualified=bucket.qualified+1
+      bucket[kind]=bucket[kind]+1
       local best=a.bestQualifiedFit
       if roll.fit and (not best or grade>best.grade or (grade==best.grade and roll.total>best.total)) then
         a.bestQualifiedFit={grade=grade,total=roll.total,values=row.values,primes=row.primes,kind=kind,number=row.number}
@@ -150,13 +158,14 @@ local function score(a,row,cfg,pool,short)
     local stop,why=Rules.decide(cfg,roll,a.n)
     if stop~="reject" then
       a.firstStop=offer(row,roll,stop,why,cfg)
+      if stop=="hard" and kind=="normal" then a.firstStop.alsoCriteria=true end
       if stop=="hard" or stop=="normal" then a.firstHold=a.firstStop end
     end
   end
   return roll,kind
 end
 local function summary(a)
-  local out={count=a.n,matches=a.hits}
+  local out={count=a.n,matches=a.hits,criteria=a.normal,overrideOnly=a.hard}
   for _,k in ipairs({"qualified","hard","normal","reviews","fitCount","goodFit","fitGrades","bestQualifiedFit","qualifiedFit",
       "qualifiedGood","sessions","unknownSessions","first","firstStop","firstHold","blocked","belowAfterMinimums"}) do
     local v=a[k]; out[k]=type(v)=="table" and copy(v) or v
@@ -184,6 +193,11 @@ local function addRoll(a,row,cfg,pool,locks)
   end
   local roll,kind=score(a,row,cfg,pool,short)
   local total=roll.total
+  -- A candidate goal must be supported by the very same offers that meet
+  -- the other required criteria. A hard stop alone is never evidence.
+  if a.forGoal and (kind=="normal" or Rules.decide(a.forGoal,roll)=="normal") then
+    a.totals[total]=(a.totals[total] or 0)+1
+  end
   a.sum=a.sum+total
   if total>a.best then
     a.best=total; a.bestNumber=row.number; a.bestValues=row.values; a.bestTotalFit=roll.fit
@@ -191,16 +205,22 @@ local function addRoll(a,row,cfg,pool,locks)
   if roll.fit and (not a.bestFit or roll.fit>a.bestFit or (roll.fit==a.bestFit and total>a.bestFitTotal)) then
     a.bestFit=roll.fit; a.bestFitTotal=total; a.bestFitNumber=row.number; a.bestFitValues=row.values
   end
+  -- One rank can repair exactly one one-point miss. Check all the other
+  -- criteria once, including pool counts, even for an existing hard stop.
+  local eligible=short>0 and not blocked and Rules.decide(a.withoutMinimums,roll)=="normal"
   if short==1 and not blocked then
     local c=a.cols[missing]; c.gain=c.gain+1
+    if eligible and Rules.requireMinimums(cfg,pool) then
+      c.passes=c.passes+1
+      if kind=="hard" then c.converted=c.converted+1 end
+    end
   end
   local candidate={short=short,total=total,number=row.number,values=row.values,misses=misses,fit=roll.fit}
   if not a.closest or short<a.closest.short or (short==a.closest.short and total>a.closest.total) then
     a.closest=candidate
   end
   if not pool and not blocked and short>0 and better(candidate,a.nearest) then a.nearest=candidate end
-  if not pool and not blocked and short>0 and kind=="reject" and Rules.requireMinimums(cfg,false)
-      and better(candidate,a.admit) and Rules.decide(a.withoutMinimums,roll)=="normal" then
+  if not pool and eligible and Rules.requireMinimums(cfg,false) and better(candidate,a.admit) then
     a.admit=candidate
   end
 end
@@ -278,7 +298,12 @@ end
 local function signature(cfg,targets,locks)
   local parts={table.concat(targets),cfg.arrange_mode,tostring(cfg.use_min_stats),tostring(cfg.require_min_stats_to_stop)}
   for _,k in ipairs(numeric) do parts[#parts+1]=cfg[k] or 0 end
-  if cfg.sorted_slots then parts[#parts+1]="slots" end
+  if cfg.sorted_slots then parts[#parts+1]="slots"
+  elseif cfg.use_min_stats then
+    -- Two named builds can have the same sorted pool floors but different
+    -- stat names in the first-stop placement explanation.
+    for _,name in ipairs(Rules.order) do parts[#parts+1]=cfg.min_stats[name] or 0 end
+  end
   if locks then for _,name in ipairs(Rules.order) do if locks[name] then parts[#parts+1]=name end end end
   return table.concat(parts,"/")
 end
@@ -300,6 +325,51 @@ local function replay(cache,list,cfg,pool,targets)
   if not a or a.id~=id then a=tally(); a.id=id; cache[list]=a end
   for n=a.n+1,#list do replayRow(a,list[n],cfg,pool,targets) end
   return summary(a)
+end
+
+-- Replay only the two selected named builds. Neither inherits disabled
+-- settings from the live roller, the draft or the other build.
+local function compareBuilds(self,request,list,pool)
+  local builds=request.builds
+  if not builds or #builds<2 then return end
+  local left=builds[request.buildA] and request.buildA or 1
+  local right=builds[request.buildB] and request.buildB or 2
+  if left==right then right=left%#builds+1 end
+  self.buildCache=self.buildCache or {setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})}
+  local pair={}
+  for side,index in ipairs({left,right}) do
+    local build=builds[index]
+    local rules=ruleSet(build.config)
+    local targets=initialTargets(rules,Rules.order,pool)
+    local sample=replay(self.buildCache[side],list,rules,pool,targets)
+    sample.index=index; sample.label=build.label
+    sample.rules=rules; sample.targets=targets
+    sample.requireMinimums=Rules.requireMinimums(rules,pool)
+    pair[side]=sample
+  end
+  return pair
+end
+
+-- Recompute the previous value on the same growing sample. Subtracting
+-- counts captured at click time would include newly arrived offers.
+local function minimumChange(self,edit,list,rules,pool,targets)
+  if not edit or not targets[edit.index] or targets[edit.index]==edit.from then return end
+  local before=copy(targets)
+  before[edit.index]=edit.from
+  local cfg=copy(rules)
+  setTargets(cfg,before)
+  self.minimumCache=self.minimumCache or setmetatable({},{__mode="k"})
+  return {index=edit.index,from=edit.from,before=replay(self.minimumCache,list,cfg,pool,before)}
+end
+
+local function suggestedGoal(a)
+  if not a.forGoal or a.n<100 then return end
+  local count=0
+  for total=99,1,-1 do
+    count=count+(a.totals[total] or 0)
+    if count>=math.ceil(a.n*rates.realistic) then return {target=total,criteria=count} end
+  end
+  return {criteria=count}
 end
 
 -- Only compare recorded, in-place offers with the same reported prime set.
@@ -356,6 +426,7 @@ local function compareRaces(self,groups,keys,group,rules,targets)
     if result.ready and row.count>=result.minimum then
       local a=cache.samples[normalize(row.race)]
       row.matches=a.hits; row.qualified=a.qualified; row.fitCount=a.fitCount; row.goodFit=a.goodFit
+      row.criteria=a.normal; row.overrideOnly=a.hard
       row.fitGrades=copy(a.fitGrades)
       if a.bestQualifiedFit then row.bestQualifiedFit=copy(a.bestQualifiedFit) end
       row.averages={}
@@ -382,6 +453,7 @@ local function suggestion(a,candidate,cfg,targets)
   local nextScore=replay(a.suggestions,a.list,rules,false,nextTargets)
   return {targets=nextTargets,changes=changes,number=candidate.number,fit=candidate.fit,
     matches=nextScore.matches,qualified=nextScore.qualified,extra=nextScore.matches-a.hits,
+    criteria=nextScore.criteria,overrideOnly=nextScore.overrideOnly,extraCriteria=nextScore.criteria-a.normal,
     extraQualified=nextScore.qualified-a.qualified,extraGood=nextScore.qualifiedGood-a.qualifiedGood,
     extraFit=nextScore.qualifiedFit-a.qualifiedFit}
 end
@@ -432,8 +504,11 @@ function Insights:report(request,cfg,context)
   if not a or a.list~=list or a.fingerprint~=fingerprint then
     a=tally()
     a.list=list; a.fingerprint=fingerprint; a.sum=0; a.best=0; a.cols={}; a.suggestions={}
-    a.withoutMinimums=copy(rules); a.withoutMinimums.use_min_stats=false
-    for i,v in ipairs(targets) do a.cols[i]={target=v,sum=0,high=0,freq={},hits=0,gain=0} end
+    a.withoutMinimums=Rules.criteriaOnly(rules); a.withoutMinimums.use_min_stats=false
+    if not pool and rules.target_total and rules.target_total>1 then
+      a.forGoal=Rules.criteriaOnly(rules); a.forGoal.target_total=1; a.totals={}
+    end
+    for i,v in ipairs(targets) do a.cols[i]={target=v,sum=0,high=0,freq={},hits=0,gain=0,passes=0,converted=0} end
     self.cache=a
   end
   for i=a.n+1,#list do addRoll(a,list[i],rules,pool,locks) end
@@ -448,6 +523,9 @@ function Insights:report(request,cfg,context)
   result.required=0; result.enabled=0; result.rows={}; result.changes={}
   result.logging=cfg.logging_enabled~=false; result.storageError=self.storageError; result.unavailable=self.store==nil
   result.requireMinimums=Rules.requireMinimums(rules,pool)
+  result.buildComparison=compareBuilds(self,request,list,pool)
+  result.minimumChange=minimumChange(self,request.minimumEdit,list,rules,pool,targets)
+  result.suggestedGoal=suggestedGoal(a)
   local saved=ruleSet(cfg)
   local savedTargets=initialTargets(saved,self.order,pool)
   if signature(saved,savedTargets)~=signature(rules,targets) then
@@ -479,9 +557,17 @@ function Insights:report(request,cfg,context)
       average=a.n>0 and c.sum/a.n or nil,mode=tie and "Tie" or self.labels[typical],
       high=c.high,first=c.first,hits=c.target>0 and c.hits or nil,gain=c.gain}
     result.rows[i]=row
-    if c.gain>0 then result.changes[#result.changes+1]={index=i,name=name,target=c.target-1,matches=a.hits+c.gain} end
+    if c.gain>0 then
+      result.changes[#result.changes+1]={index=i,name=name,target=c.target-1,matches=a.hits+c.gain,
+        criteria=a.normal+c.passes,overrideOnly=a.hard-c.converted,qualified=a.qualified+c.passes-c.converted}
+    end
   end
-  table.sort(result.changes,function(x,y) if x.matches==y.matches then return x.index<y.index end; return x.matches>y.matches end)
+  table.sort(result.changes,function(x,y)
+    if x.criteria~=y.criteria then return x.criteria>y.criteria end
+    if x.qualified~=y.qualified then return x.qualified>y.qualified end
+    if x.matches~=y.matches then return x.matches>y.matches end
+    return x.index<y.index
+  end)
   if a.closest then result.closest=copy(a.closest) end
   result.suggestion=suggestion(a,a.admit or a.nearest,rules,targets)
   if pool and a.n>0 and not request.targets and rules.use_min_stats then
@@ -512,31 +598,36 @@ end
 -- Each example is one qualifying offer. Never combine individual highs
 -- or attach the current build's primes to an older unidentified offer.
 function Insights.fitDetails(sample,labels)
-  local grades={}
+  local grades,overrides={},{}
   for grade=#labels,0,-1 do
     local bucket=sample.fitGrades and sample.fitGrades[grade]
     if bucket then
       grades[#grades+1]=string.format("%s %d/%d",labels[grade] or "Unknown",bucket.qualified,bucket.seen)
+      if (bucket.hard or 0)>0 then
+        overrides[#overrides+1]=(labels[grade] or "Unknown").." "..bucket.hard
+      end
     end
   end
+  local overrideText=#overrides>0 and table.concat(overrides," · ") or nil
   local best=sample.bestQualifiedFit
-  if not best then return table.concat(grades," · ") end
+  if not best then return table.concat(grades," · "),nil,overrideText end
   local details={"Best qualifying Fit "..labels[best.grade],best.total.."/99"}
   if best.kind=="hard" then details[#details+1]="total override" end
   local primes=primaryStats(best.primes)
   for i,name in ipairs(Rules.order) do
     if primes[name] then details[#details+1]=name.." "..labels[tonumber(best.values:sub(i,i))] end
   end
-  return table.concat(grades," · "),table.concat(details," · ")
+  return table.concat(grades," · "),table.concat(details," · "),overrideText
 end
 function Insights.stopText(r,labels)
   local stop=r.firstStop
   if not stop then return "No hold in this sample." end
   local fit=stop.fit and (" · Fit "..labels[stop.fit]) or ""
-  return (r.firstHold and "First hold" or "Safety stop").." #"..stop.number.." · "..stop.total.."/99"..fit.." · "..stop.reason
+  local overlap=stop.alsoCriteria and " · also meets criteria" or ""
+  return (r.firstHold and "First hold" or "Safety stop").." #"..stop.number.." · "..stop.total.."/99"..fit.." · "..stop.reason..overlap
 end
 function Insights.countText(r)
-  return string.format("%d/%d qualify · %d normal · %d hard",r.qualified,r.count,r.normal,r.hard)
+  return string.format("%d/%d qualify · %d meet criteria · %d by high-total override only",r.qualified,r.count,r.criteria,r.overrideOnly)
 end
 -- Describe the retained sample only. Callers may have stopped at the first
 -- success, so even a large count is not an unbiased time-to-next-roll model.
@@ -564,8 +655,21 @@ function Insights.suggestionText(s,labels)
   local parts={}
   for i,c in ipairs(s.changes) do parts[i]=c.name.." to "..labels[c.target] end
   local fit=s.extraFit>0 and string.format(" · %d/%d Good+ Fit among new qualifiers with Fit",s.extraGood,s.extraFit) or ""
-  return string.format("#%d · %s → +%d minimum matches, +%d qualify%s",s.number,
-    table.concat(parts,", "),s.extra,s.extraQualified,fit)
+  return string.format("#%d · %s → +%d meet minimums · +%d meet criteria · +%d qualify%s",s.number,
+    table.concat(parts,", "),s.extra,s.extraCriteria,s.extraQualified,fit)
+end
+function Insights.changeText(r,c,labels)
+  return string.format("%s to %s · %d meet minimums · %d → %d meet criteria · %d → %d override only · %d → %d qualify out of %d",
+    c.name,labels[c.target],c.matches,r.criteria,c.criteria,r.overrideOnly,c.overrideOnly,r.qualified,c.qualified,r.count)
+end
+function Insights.goalText(r)
+  local goal=r.suggestedGoal
+  if not goal then return end
+  if not goal.target then
+    return string.format("Only %d/%d met the other criteria. Changing the total alone cannot reach 10%% of this sample.",goal.criteria,r.count)
+  end
+  return string.format("Suggested total %d · %d/%d met all criteria (%.1f%%). Highest goal reached by at least 10%% with these requirements.",
+    goal.target,goal.criteria,r.count,100*goal.criteria/r.count)
 end
 function Insights.lines(r,labels)
   local lines={string.format("ROLL INSIGHTS   %s / %s   %s   %d rolls",r.race or "Race unknown",r.class or "Class unknown",
@@ -576,6 +680,7 @@ function Insights.lines(r,labels)
   lines[#lines+1]=Insights.countText(r)
   lines[#lines+1]=Insights.stopText(r,labels)
   lines[#lines+1]=Insights.blockText(r)
+  lines[#lines+1]=Insights.goalText(r)
   if r.suggestion then lines[#lines+1]=Insights.suggestionText(r.suggestion,labels) end
   lines[#lines+1]=string.format("%-6s %-7s %-6s %-7s %-7s %s",r.kind=="pool" and "Slot" or "Stat","Target","Avg","Typical","Best","At target")
   for _,row in ipairs(r.rows) do
@@ -587,7 +692,7 @@ function Insights.lines(r,labels)
     for i,row in ipairs(r.rows) do parts[i]=row.name.." "..c.values:sub(i,i) end
     lines[#lines+1]=string.format("Closest #%d   %d short   %s",c.number,c.short,table.concat(parts,"  "))
     for _,change in ipairs(r.changes) do
-      lines[#lines+1]=string.format("Try %s %s   %d/%d together",change.name,labels[change.target],change.matches,r.count)
+      lines[#lines+1]=Insights.changeText(r,change,labels)
     end
   end
   return lines

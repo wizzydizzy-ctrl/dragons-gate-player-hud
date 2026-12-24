@@ -1,7 +1,8 @@
 local Posture={}; Posture.__index=Posture
 
-local standing={"You stand up%f[%A]","You are already standing!"}
-local sitting={"You sit down%f[%A]","You sit up%.","You are already seated!","You are seated%.","You lie down%.","You stumble and fall down!","You fall back and lie down%."}
+local Visibility=require("visibility_tracker")
+local standing={"You stand up%f[%A]","You are already standing[.!]$","You are standing[.!]$","You rise to your feet[.!]$"}
+local sitting={"You sit down%f[%A]","You sit up%.","You are already seated[.!]$","You are already sitting[.!]$","You are seated[.!]$","You are sitting[.!]$","You are lying down[.!]$","You lie down%.","You stumble and fall down!","You fall back and lie down%."}
 local collapse={"You pass out!","You pass out from blood loss%.","You pass out from the drain!","You faint dead away%.","You lose consciousness%."}
 local unconsciousOn={"You fall asleep%.","You are unconscious, you can't do that!"}
 
@@ -10,7 +11,7 @@ local function contains(line,patterns)
   return false
 end
 
-function Posture.new(adapter,onChange)
+function Posture.new(adapter,onChange,selfProvider)
   local state={standing=nil,sitting=nil,unconscious=nil}
   if adapter.getPostureVariables then
     local ok,existing=pcall(adapter.getPostureVariables,adapter)
@@ -20,7 +21,7 @@ function Posture.new(adapter,onChange)
       if type(existing.unconscious)=="boolean" then state.unconscious=existing.unconscious end
     end
   end
-  local self=setmetatable({adapter=adapter,onChange=onChange,state=state},Posture)
+  local self=setmetatable({adapter=adapter,onChange=onChange,state=state,selfProvider=selfProvider},Posture)
   if adapter.setPostureVariables then pcall(adapter.setPostureVariables,adapter,self.state) end
   return self
 end
@@ -31,10 +32,33 @@ function Posture:publish()
 end
 function Posture:reset()
   self.state={}
+  self.pending_info,self.info_discard=nil,nil
   return self:publish()
 end
-function Posture:onLine(line)
-  line=tostring(line or ""):gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""):gsub("^%s+","")
+-- Only a complete, self-owned biography can override posture. Never infer a
+-- change from a queued command, a room description or an absent condition.
+function Posture:onInfo(parsed)
+  if type(parsed)~="table" or type(parsed.condition_text)~="string"
+      or not Visibility.infoOwned(parsed,Visibility.selfIdentity(self.selfProvider),false) then return false end
+  local text=" "..parsed.condition_text:gsub("%s+"," ").." "
+  local s=self.state
+  local seated=text:find(" You are seated. ",1,true) or text:find(" You are sitting. ",1,true)
+    or text:find(" You are lying down. ",1,true)
+  local upright=text:find(" You are standing. ",1,true)
+  if (seated and upright) or not (seated or upright) then return false end
+  s.standing,s.sitting=upright~=nil,seated~=nil
+  if s.standing then s.unconscious=false end
+  return self:publish()
+end
+function Posture:onLine(line,observeInfo)
+  if self.selfProvider and observeInfo~=false then
+    local handled,parsed=Visibility.observeInfo(self,line,"output",true)
+    if handled then return parsed and self:onInfo(parsed) or false end
+  elseif observeInfo==false then
+    self.pending_info,self.info_discard=nil,nil
+    if Visibility.content(line):match("^You are %a") then return false end
+  end
+  line=tostring(line or ""):gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""):gsub("^%s+",""):gsub("%s+$","")
   line=line:gsub("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>%s*",""):gsub("^prompt>%s*",""):gsub("^>%s*","")
   local s=self.state
   if contains(line,standing) then s.standing=true; s.sitting=false; s.unconscious=false
