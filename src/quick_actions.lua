@@ -2,7 +2,7 @@
 -- capture, connection events and rune variables; this module owns no globals.
 local QuickActions={}; QuickActions.__index=QuickActions
 local SkillSort=require("skill_sort")
-local REQUESTS={shoprenew="info magic",shoprenewall="info magic",trainall="skill"}
+local REQUESTS={shoprenew="info magick",shoprenewall="info magick",trainall="skill"}
 local RENEW_PREFIX="shop renew "
 local MAX_ITEMS,MAX_RUNE_NAME,MAX_SKILL_NAME=256,80,2048
 local MAX_INTEGER=9007199254740991
@@ -206,7 +206,7 @@ function QuickActions:onOutgoing(command)
   if not operation then return true end
   if command=="" then return true end -- Collector's delayed empty prompt nudge.
   if self.sending and (command==self.own_command
-      or self.own_command=="info mag" and command=="info magic") then return true end
+      or self.own_command=="info mag" and command=="info magick") then return true end
   return self:cancel("interrupted by outgoing command")
 end
 

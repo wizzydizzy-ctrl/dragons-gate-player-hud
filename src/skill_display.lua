@@ -233,6 +233,7 @@ function Display:start()
     if type(self.adapter[key])~="function" then return nil,"main skills display is unavailable in this adapter" end
   end
   local ok,id=pcall(self.adapter.addSkillDisplayTrigger,self.adapter,function(value,number)
+    if self.quiet and self.quiet.row==value then return end
     local handled=pcall(self.onLine,self,value,number); if not handled then self:cancel() end
   end)
   if not ok or not id then return nil,"skill display trigger registration failed" end

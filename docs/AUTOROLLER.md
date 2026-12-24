@@ -443,6 +443,10 @@ Roll Insights shows both minimum matches and full qualification. The first hold 
 
 Compare the best total with the best profession Fit. The game supplies Fit. Missing Fit is unknown and an unassigned pool has no usable Fit. To require Good or better for ordinary in-place rolls, use `rr set fit 6`. Disable this rule with `rr set fit off`. When enabled, a missing or ambiguous Fit pauses rolling for review. A hard stop still overrides the normal checks. Set hard stop to off if Fit is mandatory.
 
+For **In place** rolls, choose **Fit breakdown**. If you see `Good 2/10`, ten offers had Good Fit and two would stop the roller under your preview rules. **Unknown** counts offers without a confirmed grade. The example shows one actual qualifying roll with the highest Fit, using total score to break ties. An example marked **total override** qualified through the hard stop. You can also see this breakdown for each eligible race in **Compare races**.
+
+For a pool, wait until the game shows both completed stat rows and an empty pool. **Final Fit** appears in the completion message, the current pool session in Roll Insights, and `rr last`, `rr stats` and `rr status`. If the game omits the grade or gives conflicting grades, the HUD shows **unknown**. This result stays separate from the original pool score and the in-place statistics. Review your placement before entering `done`.
+
 Click a stat to lock it while testing other targets. The panel shows what a single observed offer would need to meet your targets. Pin a preview to compare changes until you close the panel. **Copy to Draft** and **Save** are separate actions. Sample frequencies appear only with at least 100 offers and five qualifying results, with no unresolved Fit reviews. They describe the past and cannot predict the next result.
 
 ### Named builds

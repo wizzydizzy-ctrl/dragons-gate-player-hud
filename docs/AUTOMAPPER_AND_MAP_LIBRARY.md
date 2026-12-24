@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.9. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.10. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -66,6 +66,8 @@ After standing, resolving a door problem or checking a swimming requirement, use
 
 Search the large map by room number, name, service or a word on a map label. A label takes you to its position on the map. Select an actual room to plan a route. Use `dghud map area Emjedah` to browse the embedded map and `dghud map area here` to return. Drag to pan, scroll vertically to zoom or use a horizontal trackpad gesture to pan.
 
+When you pan away, **Browsing** means that view stays where you put it as you move. Each map follows your room independently. Click **Recenter** on the Large Map or **◎** above the embedded map to return to your latest room and follow it again. Recentering leaves your walk running.
+
 Your existing collection stays selected after an update. Open **Change Map** to preview the revised World Map before choosing it. Each new map revision gets a separate editable copy. A connection in the map is not a guarantee that the passage is open in game.
 
 ## Using the automapper
@@ -103,7 +105,7 @@ The controls above and below the embedded map are:
 - **−** — Zoom out.
 - **Center button** — Recenter on your current room.
 - **+** — Zoom in.
-- **Compass buttons** — Move in an available direction.
+- **Compass buttons** — Turn on **OPTIONS → MOVEMENT BUTTONS** for the compass and the four GO buttons. They start off. Your map and keyboard controls remain available.
 - **MAP SETTINGS** — Open all mapper controls.
 - **Click a known room** — Preview a route on your active map.
 - **Change Map** — Switch maps or open a read-only preview.

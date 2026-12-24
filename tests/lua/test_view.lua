@@ -290,7 +290,7 @@ test("identity safely renders captured favors before faith and never invents a m
   local visible=identity:gsub("<br>","\n"):gsub("<[^>]+>","")
   eq(visible:find("\nUnknown · Novitiate\n",1,true)~=nil,true); eq(visible:find("0",1,true),nil)
 end)
-test("right rail details keep combat information without attributes",function()
+test("left rail details keep combat information without attributes",function()
   local theme={accent="#d8ae53",jade="#72bd82",muted="#91a098"}; local layout={body_font=20,heading_font=25,details_columns=2}
   local details=View.detailsContent({body_armor=4,or_rating=18,dr=70,stance="Aggressive"},{STR="Good",INT="Low",WIS="Fair"},theme,layout)
   eq(details:find("Stance <b>Aggressive</b>",1,true)~=nil,true)
@@ -1493,7 +1493,7 @@ test("color options menu exposes current and future feature toggles",function()
   view:setColorOptions({enabled=true,notice=true,room=true,exits=false,currency=true,races=true,classes=true,portal=true,attack=true,damage=true,danger=true,recovery=true,upkeep=true,spell=true,discovery=true,illumination=true})
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(view.color_menu_visible,true); eq(view.color_menu.visible,true); eq(view.color_menu_scrim.visible,true)
-eq(#view.option_action_order,18); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
+  eq(#view.option_action_order,19); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
   for _,key in ipairs(view.color_option_order) do eq(view.color_option_buttons[key].visible,true) end
   eq(view.color_option_buttons.room.message:find("ROOM TITLES",1,true)~=nil,true)
   eq(view.color_option_buttons.exits.message:find("OFF",1,true)~=nil,true)
@@ -1506,11 +1506,28 @@ eq(#view.option_action_order,18); view:setAutoUpdateEnabled(false); eq(view.opti
   view.color_option_buttons.enabled.click(); eq(calls[#calls].key,"enabled"); eq(view.color_enabled,false)
 end)
 
+test("movement buttons are opt-in and the menu reflects the saved choice",function()
+  local view=chatView()
+  local button=view.option_action_buttons.movement_buttons
+  eq(button.option_text,"MOVEMENT BUTTONS: OFF")
+  local calls=0
+  view:setOptionsActionCallback(function(action)
+    eq(action,"movement_buttons"); calls=calls+1
+    view:setMovementButtons(calls==1)
+    return true
+  end)
+  view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
+  eq(button.visible,true); button.click()
+  eq(calls,1); eq(button.option_text,"MOVEMENT BUTTONS: ON")
+  button.click()
+  eq(calls,2); eq(button.option_text,"MOVEMENT BUTTONS: OFF")
+end)
+
 test("main input alignment defaults off immediately after automatic main wrap",function()
   local view=chatView(); local button=view.option_action_buttons.align_main_input
   eq(view.main_input_aligned,false); eq(button.option_text,"ALIGN INPUT: OFF")
   eq(button.tooltip,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."); eq(button.parent,view.options_scroll)
-  eq(table.concat(view.option_action_order,","),"command_help,character_insights,refresh_data,auto_update,base_ui_toggle,text_size,combine_skills_runes,auto_main_wrap,align_main_input,visibility_status,main_skills,skill_settings,chat_settings,keybindings_settings,color_settings,map_settings,roller_settings,support")
+  eq(table.concat(view.option_action_order,","),"command_help,character_insights,refresh_data,auto_update,base_ui_toggle,text_size,combine_skills_runes,auto_main_wrap,align_main_input,visibility_status,main_skills,skill_settings,chat_settings,keybindings_settings,color_settings,movement_buttons,map_settings,roller_settings,support")
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(button.visible,true); assert(button.message:find("ALIGN INPUT: OFF",1,true))
   local wrap=view.option_action_buttons.auto_main_wrap
@@ -3039,12 +3056,13 @@ test("inventory runes and skills evenly fill the available right rail",function(
   eq(math.abs(view.inventory.height-view.runes.height)<=1,true); eq(math.abs(view.runes.height-view.skills.height)<=1,true)
 end)
 
-local function runeContentLines(view)
-  local text=view.runes_content.message:gsub("<br>","\n"):gsub("<[^>]+>","")
+local function listContentLines(content)
+  local text=content.message:gsub("<br>","\n"):gsub("<[^>]+>","")
   text=text:gsub("&nbsp;"," "):gsub("&lt;","<"):gsub("&gt;",">"):gsub("&amp;","&")
   local lines={}; for line in (text.."\n"):gmatch("(.-)\n") do lines[#lines+1]=line end
   return lines
 end
+local function runeContentLines(view) return listContentLines(view.runes_content) end
 test("runes retain supplied order and scroll beyond five visible rows",function()
   local view=chatView(); local layout=require("layout").compute(1920,1080); view:applyLayout(layout)
   local runes={}; for i=1,30 do runes[i]={name="Rune "..i,remaining=200-i} end
@@ -3338,8 +3356,9 @@ test("multiview panes retain all Combat fields and top-aligned readable scrollab
       eq(layout.details_columns,1); eq(view.details.visible,true)
       eq(view.details.message:find("<table",1,true),nil)
       for _,value in ipairs({"100%","Aggressive","125","315","12","-1","Standing"}) do assert(view.details.message:find(value,1,true),value) end
-      eq(view.details.y+view.details.height<=view.right_list_tabs.inventory.y,true)
-      eq(view.details.width+layout.panel_padding*2,layout.right)
+      eq(view.right_list_tabs.inventory.y,layout.header_height+layout.panel_padding)
+      eq(view.details.y,view.identity.y+view.identity.height+10)
+      eq(view.details.x,layout.details_inset); eq(view.details.width+layout.details_inset*2,layout.left)
       assert(view.details.style:find("qproperty-alignment: 'AlignTop | AlignLeft'",1,true))
       for _,key in ipairs({"inventory","runes","skills"}) do
         view.right_list_tabs[key].click()
@@ -3464,7 +3483,7 @@ test("measured fixed-width skill columns fit before scaled scrollbars",function(
 end)
 
 test("scrollable cards render every inventory item and every ranked skill",function()
-  local view=chatView(); local layout=require("layout").compute(1920,1080); view:applyLayout(layout)
+  local view=chatView(); local layout=require("layout").compute(1920,800); view:applyLayout(layout)
   local items,skills={},{}; for i=1,12 do items[i]={name="Item "..i,weight=i}; skills[i]={name="Skill "..i,level=20-i,remain=i} end
   view:update({character={full_name="Test",race="Monitanian",class="Fighter",alignment="entropy",physical={}},attributes={},combat={},equipment={items={}},inventory={items=items,total_weight=78},skills={items=skills},vitals={hp={current=1,maximum=1},fatigue={current=1,maximum=1},carry={current=1,maximum=1},psi={visible=false},web={visible=false},gold=2,silver=3,roundtime=0,position=0,weapon_readied=false,shield_readied=false},room={name="Room",num=1,area=1,environment="Plain",players={},flags={},exits={}}})
   eq(view.inventory_content.message:find("Item 12",1,true)~=nil,true); eq(view.skills_content.message:find("Skill&nbsp;12",1,true)~=nil,true)
@@ -3494,12 +3513,13 @@ test("inventory refresh redraws when only equipment location changes",function()
   item.location="left hand"; view:renderInventory(state)
   assert(view.inventory_content.message:find("left hand",1,true)); eq(view.inventory_content.message:find("right hand",1,true),nil)
 end)
-test("right rail orders combat inventory runes and skills without overlap",function()
+test("right rail starts with inventory and keeps runes and skills separate from left Combat",function()
   for _,size in ipairs({{1920,1080},{1200,800},{1200,650}}) do
     local layout=require("layout").compute(size[1],size[2]); local view=chatView(); view.last_state={vitals={psi={visible=false},web={visible=false}},equipment={items={}}}; view:applyLayout(layout)
     if view.inventory.visible and view.skills.visible then
       eq(view.runes.visible,true); eq(view.runes_output.visible,true)
-      eq(view.details.visible,true); eq(view.details.y+view.details.height<=view.inventory.y,true); eq(view.inventory.y+view.inventory.height<=view.runes.y,true)
+      eq(view.details.visible,true); eq(view.inventory.y,layout.header_height+layout.panel_padding)
+      eq(view.inventory.y+view.inventory.height<=view.runes.y,true)
       local inventory_runes_gap=view.runes.y-(view.inventory.y+view.inventory.height); eq(inventory_runes_gap>=0,true); eq(inventory_runes_gap<=12,true)
       eq(view.runes.y+view.runes.height<=view.skills.y,true)
       eq(view.skills.y+view.skills.height<=layout.window_height-12,true)
@@ -3510,8 +3530,42 @@ test("right rail orders combat inventory runes and skills without overlap",funct
   end
 end)
 
-test("native mapper is embedded immediately above the compass",function()
-  local layout=require("layout").compute(1920,1080); local view=chatView(); view:applyLayout(layout)
+test("movement buttons render only when enabled and restore current exits on layout changes",function()
+  local Layout=require("layout"); local view=chatView()
+  local function visible(expected)
+    eq(view.compass_area.visible,expected); eq(view.compass_center.visible,expected); eq(view.utility_area.visible,expected)
+    for _,entry in ipairs(view.direction_buttons) do eq(entry.label.visible,expected) end
+    for _,entry in ipairs(view.utility_buttons) do eq(entry.label.visible,expected) end
+  end
+  visible(false)
+  view.last_state={vitals={psi={},web={}},room={exits={"north","e"}}}
+  view:applyLayout(Layout.compute(1366,768)); visible(false)
+  eq(view.direction_buttons[1].label.message,nil); eq(view.utility_buttons[1].label.message,nil)
+  eq(view.compass_center.message,nil)
+  local enabled={movement_buttons=true}
+  view:applyLayout(Layout.compute(1366,768,nil,nil,nil,enabled)); visible(true)
+  eq(view.exit_available.north,true); eq(view.exit_available.east,true); eq(view.exit_available.south,false)
+  assert(view.compass_center.message:find("◆",1,true))
+  for i,label in ipairs({"NW","N","NE","W","E","SW","S","SE"}) do
+    assert(view.direction_buttons[i].label.message:find(">"..label.."<",1,true))
+  end
+  for i,label in ipairs({"GO PORTAL","GO DOOR","GO GATE","GO ARCH"}) do
+    assert(view.utility_buttons[i].label.message:find(label,1,true))
+  end
+  view:applyLayout(Layout.compute(1366,768,nil,nil,nil,{movement_buttons=false})); visible(false)
+  view.last_state.room.exits={"s"}
+  view:applyLayout(Layout.compute(760,700,nil,nil,nil,enabled)); visible(false)
+  eq(view.details.visible,false); eq(view.room.visible,false)
+  view:applyLayout(Layout.compute(1280,720,nil,nil,nil,enabled)); visible(true)
+  eq(view.exit_available.north,false); eq(view.exit_available.south,true)
+  view:applyLayout(Layout.compute(960,150,nil,nil,nil,enabled)); visible(false)
+  eq(view.right.visible,false); eq(view.right_bg.visible,false); eq(view.room.visible,false)
+  view:applyLayout(Layout.compute(1920,1080)); visible(false)
+  eq(view.right_bg.visible,true); eq(view.room.visible,true)
+end)
+
+test("native mapper is embedded immediately above the enabled compass",function()
+  local layout=require("layout").compute(1920,1080,nil,nil,nil,{movement_buttons=true}); local view=chatView(); view:applyLayout(layout)
   eq(view.mapper_frame~=nil,true); eq(view.mapper~=nil,true)
   eq(view.mapper.parent,view.mapper_frame); eq(view.mapper_frame.visible,true)
   eq(view.mapper_frame.y+view.mapper_frame.height+layout.lower_mapper_gap,view.compass_area.y)
@@ -3533,7 +3587,7 @@ end)
 
 test("standard Mudlet dev map collapses the floor buttons and keeps the area picker and zoom",function()
   local settings=chatView().settings
-  settings.developer_build=12
+  settings.developer_build=12; settings.world_map=true
   local previous,style,native=Geyser,setProfileStyleSheet,setMapFloorControlsVisible
   local applied
   Geyser=fakeGeyser()
@@ -3546,6 +3600,19 @@ test("standard Mudlet dev map collapses the floor buttons and keeps the area pic
     assert(applied:find("#toolButton_shiftZup",1,true) and applied:find("#toolButton_shiftZdown",1,true))
     assert(not applied:find("showArea",1,true))
     assert(view.map_zoom_in.visible and view.map_zoom_out.visible)
+    for _,size in ipairs({{800,800},{960,760},{1280,720},{1366,768},{1920,1080}}) do
+      local layout=require("layout").compute(size[1],size[2],nil,nil,nil,{side_text_scale=1.2})
+      view:applyLayout(layout)
+      local edge=0
+      for _,button in ipairs({view.map_zoom_out,view.map_center,view.map_zoom_in,view.map_change,
+          view.map_large,view.map_large_zoom_out,view.map_large_zoom_in,view.map_clear_all}) do
+        assert(button.visible and button.x>=edge and button.width>0)
+        edge=button.x+button.width
+        assert(button.y+button.height<=view.mapper.y)
+      end
+      assert(edge<=layout.left-2*layout.lower_panel_padding)
+      if size[1]>=1280 then assert(view.world_size and view.world_size.height>=56) end
+    end
     view:delete()
     eq(applied,"")
   end)
@@ -3592,7 +3659,8 @@ test("responsive mapper survives short layouts and hides cleanly in compact mode
   for _,size in ipairs({{1200,800},{1200,650},{1000,650},{1399,550},{1400,550}}) do
     local layout=Layout.compute(size[1],size[2]); view:applyLayout(layout)
     eq(view.mapper_frame.visible,true); eq(view.mapper_frame.height>=90,true)
-    eq(view.utility_area.y+view.utility_area.height<=view.right.height,true)
+    eq(view.utility_area.visible,false); eq(view.compass_area.visible,false)
+    eq(view.mapper_frame.y+view.mapper_frame.height+layout.lower_roundtime_gap,view.roundtime_bar.y)
   end
   view:applyLayout(Layout.compute(760,700))
   eq(view.mapper_frame.visible,false); eq(view.mapper.visible,false)
@@ -3600,7 +3668,7 @@ test("responsive mapper survives short layouts and hides cleanly in compact mode
 end)
 
 test("roundtime progress bar remains visible and empty when ready",function()
-  local Layout=require("layout"); local layout=Layout.compute(1920,1080); local view=chatView(); view:applyLayout(layout)
+  local Layout=require("layout"); local layout=Layout.compute(1920,1080,nil,nil,nil,{movement_buttons=true}); local view=chatView(); view:applyLayout(layout)
   eq(view.roundtime_bar.visible,true); eq(view.roundtime_bar.value[1],0); eq(view.roundtime_bar.value[3],"Roundtime  READY")
   eq(view:updateRoundtime(8,8),true); eq(view.roundtime_bar.visible,true); eq(view.roundtime_bar.value[1],8); eq(view.roundtime_bar.value[2],8)
   eq(view.roundtime_bar.value[3],"Roundtime  8s"); eq(view.utility_area.y+view.utility_area.height+layout.lower_roundtime_gap,view.roundtime_bar.y)
@@ -3633,12 +3701,13 @@ test("compact PSI and Web use two readable rows while ordinary vitals use one",f
   eq(view.web.x+view.web.width<=view.vitals_right.width,true)
 end)
 
-test("right-side vitals preserve required combat and scrollable lists",function()
+test("short rails preserve left Combat and right scrollable lists",function()
   local layout=require("layout").compute(1200,600); local view=chatView()
   view.last_state={vitals={psi={visible=false},web={visible=false}},equipment={items={}}}
   view:applyLayout(layout)
   eq(view.inventory.visible,true)
-  eq(view.details.visible,true); eq(view.details.y+view.details.height<=view.inventory.y,true)
+  eq(view.details.visible,true); eq(view.details.x+view.details.width<=layout.left,true)
+  eq(view.right_list_tabs.inventory.y,layout.header_height+layout.panel_padding)
   eq(view.right_list_tabs.skills.visible,true); view.right_list_tabs.skills.click(); eq(view.skills.visible,true); eq(view.skills_output.visible,true); eq(view.inventory.visible,false)
   eq(view.inventory.y+view.inventory.height<=layout.window_height-12,true)
 end)
@@ -3727,9 +3796,10 @@ test("short MultiView panes keep a full inventory row and scrollbars at normal a
     end
   end
 end)
-test("408px Large inventory reduces only local vertical padding to fit item and footer rows",function()
+test("short Large inventory reduces only local vertical padding to fit item and footer rows",function()
   local Layout=require("layout"); local view=chatView(7,24); local state=shortPaneInventoryState(1)
-  for _,height in ipairs({408,500,408}) do
+  -- A 169px pane leaves a 48px inventory card after the header and tabs.
+  for _,height in ipairs({169,261,169}) do
     local layout=Layout.compute(800,height,nil,nil,state.vitals,{side_text_scale=1.1})
     view:applyLayout(layout); view:update(state)
     local output,card=view.inventory_output,view.inventory
@@ -3738,7 +3808,7 @@ test("408px Large inventory reduces only local vertical padding to fit item and 
     eq(output.height>=layout.list_row_height+layout.list_horizontal_scrollbar_height,true)
     eq(output.y+output.height<=card.y+card.height,true)
     assertInventoryRowFits(view,layout)
-    if height==408 then
+    if height==169 then
       eq(view.inventory_title.visible,false); eq(output.height,46)
       eq(output.y-card.y,1); eq(card.y+card.height-output.y-output.height,1)
     else
@@ -3759,14 +3829,14 @@ test("408px Large inventory reduces only local vertical padding to fit item and 
 end)
 test("inventory footer changes between fixed and scrolling on height font and tab transitions",function()
   local Layout=require("layout"); local view=chatView(7,24); local state=shortPaneInventoryState(1)
-  for _,size in ipairs({{800,500,1},{800,800,1},{800,500,1.1},{960,500,1},{1075,500,1.1},{1920,1080,1},{799,600,1},{800,500,1.1}}) do
+  for _,size in ipairs({{800,261,1},{800,500,1},{800,261,1.1},{960,261,1},{1075,261,1.1},{1920,1080,1},{799,600,1},{800,261,1.1}}) do
     local layout=Layout.compute(size[1],size[2],nil,nil,state.vitals,{side_text_scale=size[3]})
     view:applyLayout(layout); view:update(state)
     if layout.mode=="compact" then
       eq(view.inventory_scroll_footer.visible,false); eq(view.inventory_footer_scrolling,false)
     else
       assertInventoryRowFits(view,layout)
-      if size[2]==500 then eq(view.inventory_footer_scrolling,true) else eq(view.inventory_footer_scrolling,false) end
+      eq(view.inventory_footer_scrolling,size[2]==261)
       if layout.right_lists_mode=="tabbed" then
         for _,tab in ipairs({"runes","skills","inventory"}) do
           view.right_list_tabs[tab].click()
@@ -3784,7 +3854,7 @@ test("scrolling inventory footer follows changing item counts and safely renders
   local Layout=require("layout"); local view=chatView(7,24)
   for _,count in ipairs({40,1,0,12}) do
     local state=shortPaneInventoryState(count)
-    local layout=Layout.compute(800,500,nil,nil,state.vitals,{side_text_scale=1.1})
+    local layout=Layout.compute(800,261,nil,nil,state.vitals,{side_text_scale=1.1})
     view:applyLayout(layout); view:update(state); assertInventoryRowFits(view,layout)
     eq(view.inventory_content.height,math.max(1,count)*layout.list_row_height)
     if count==0 then assert(view.inventory_content.message:find("No carried items.",1,true)) end
@@ -3797,7 +3867,7 @@ test("scrolling inventory footer follows changing item counts and safely renders
 end)
 test("refreshing a scrolling inventory never temporarily removes its footer scroll extent",function()
   local view=chatView(7,24); local state=shortPaneInventoryState(40)
-  local layout=require("layout").compute(800,500,nil,nil,state.vitals,{side_text_scale=1.1})
+  local layout=require("layout").compute(800,261,nil,nil,state.vitals,{side_text_scale=1.1})
   view:applyLayout(layout); view:update(state); eq(view.inventory_footer_scrolling,true)
   local footer=view.inventory_scroll_footer; local bottom=footer.y+footer.height
   local move,resize,hide=footer.move,footer.resize,footer.hide
@@ -3931,7 +4001,7 @@ test("inventory tabs escape names locations and footer values without altering s
 end)
 test("inventory section footers keep character totals and follow filtered rows including empty sections",function()
   local view=chatView(7,24); local state=inventoryTabsState(40,1)
-  local layout=require("layout").compute(800,500,nil,nil,state.vitals,{side_text_scale=1.1})
+  local layout=require("layout").compute(800,261,nil,nil,state.vitals,{side_text_scale=1.1})
   view:applyLayout(layout); view:update(state); assertInventoryRowFits(view,layout)
   eq(view.inventory_footer_scrolling,true)
   local footer=view.inventory_scroll_footer; local totals=footer.message
@@ -3965,7 +4035,7 @@ end)
 test("inventory section controls retain a full row and scrollbars in short MultiView panes",function()
   local Layout=require("layout"); local failures={}
   for _,width in ipairs({800,960,1075}) do
-    for _,height in ipairs({408,500}) do
+    for _,height in ipairs({169,261,408,500}) do
       for _,scale in ipairs({1,1.1}) do
         for _,count in ipairs({0,1,40}) do
           local ok,err=pcall(function()
@@ -3977,7 +4047,12 @@ test("inventory section controls retain a full row and scrollbars in short Multi
             local buttons=assertInventorySectionControls(view); eq(buttons[key].click(),key)
             eq(view.inventory_active,key); eq(view.inventory_output.height,viewportHeight)
             assertInventorySectionControls(view); assertInventoryRowFits(view,layout)
-            eq(view.inventory_scroll_footer.y,view.inventory_content.y+view.inventory_content.height+4)
+            eq(view.inventory_footer_scrolling,height<=261)
+            if view.inventory_footer_scrolling then
+              eq(view.inventory_scroll_footer.y,view.inventory_content.y+view.inventory_content.height+4)
+            else
+              eq(view.inventory_footer.visible,true)
+            end
             if count==0 then assert(view.inventory_content.message:find("No "..key.." items.",1,true)) end
           end
           end)
@@ -4043,7 +4118,7 @@ test("reused inventory views keep selection rebind both tab sets and repaint unc
   view:update(state); assert(view.inventory_content.message:find("Equipped item 1",1,true))
   eq(view.inventory_tabs,headerTabs); eq(view.inventory_scroll_tabs,scrollTabs)
   eq(headerTabs.carried.click(),"carried"); assert(view.inventory_content.message:find("Carried item 1",1,true))
-  view:applyLayout(Layout.compute(800,408,nil,nil,state.vitals,{side_text_scale=1.1}))
+  view:applyLayout(Layout.compute(800,169,nil,nil,state.vitals,{side_text_scale=1.1}))
   eq(view.inventory_title.visible,false); eq(scrollTabs.equipped.click(),"equipped")
   assert(view.inventory_content.message:find("Equipped item 1",1,true)); assertInventorySectionControls(view)
 end)
@@ -4066,7 +4141,7 @@ test("independent inventory views retain separate section selections snapshots c
   secondState.inventory.items[1].name="Second equipped blade"; secondState.inventory.items[2].name="Second carried bag"
   firstState.vitals.gold=11; secondState.vitals.gold=22
   first:applyLayout(Layout.compute(1920,1080)); first:update(firstState)
-  second:applyLayout(Layout.compute(800,408,nil,nil,secondState.vitals,{side_text_scale=1.1})); second:update(secondState)
+  second:applyLayout(Layout.compute(800,169,nil,nil,secondState.vitals,{side_text_scale=1.1})); second:update(secondState)
   assert(first.inventory_tabs~=second.inventory_tabs); assert(first.inventory_scroll_tabs~=second.inventory_scroll_tabs)
   eq(first.inventory_tabs.equipped.click(),"equipped"); eq(second.inventory_active,"carried")
   assert(first.inventory_content.message:find("Equipped item 1",1,true))
@@ -4181,7 +4256,7 @@ test("inventory render resolves pixel string viewport heights when the native ge
 end)
 test("native short inventory rendering keeps scrolling controls rows and footer in distinct vertical ranges",function()
   local view=chatView(7,24); local state=inventoryTabsState(0,0)
-  local layout=require("layout").compute(800,408,nil,nil,state.vitals,{side_text_scale=1.1})
+  local layout=require("layout").compute(800,169,nil,nil,state.vitals,{side_text_scale=1.1})
   view:applyLayout(layout); view:update(state)
   eq(view.inventory_title.visible,false); eq(view.inventory_footer_scrolling,true)
   useNativeInventoryVisibility(view)
@@ -4199,7 +4274,7 @@ test("native short inventory rendering keeps scrolling controls rows and footer 
   assert(view.inventory_content.message:find("No carried items.",1,true))
 end)
 
-local inventoryOverlaySizes={{1920,1080,header=true},{800,408,header=false}}
+local inventoryOverlaySizes={{1920,1080,header=true},{800,169,header=false}}
 local function inventoryOverlayView(size)
   local view=chatView(7,24); local state=inventoryTabsState(1,1)
   view:applyLayout(require("layout").compute(size[1],size[2],nil,nil,state.vitals,{side_text_scale=1.1})); view:update(state)
@@ -4412,13 +4487,13 @@ test("reusable view validation rejects damaged structural widgets and controls",
   ok,err=View.validateReusable(view,view.settings); eq(ok,nil); assert(err:find("color state",1,true))
 end)
 
-test("equipment is optional below identity while combat remains required",function()
+test("equipment is optional below Combat on short rails",function()
   for _,size in ipairs({{1920,420},{2560,420}}) do
     local layout=require("layout").compute(size[1],size[2]); local view=chatView()
     view.last_state={vitals={psi={visible=true},web={visible=true}},equipment={items={}}}
     view:applyLayout(layout)
     if view.equipment.visible then
-      eq(view.equipment.x,layout.panel_padding); eq(view.equipment.y>=view.identity.y+view.identity.height,true)
+      eq(view.equipment.x,layout.panel_padding); eq(view.equipment.y>=view.details.y+view.details.height,true)
       eq(view.equipment.y+view.equipment.height<=layout.window_height-view.right.height,true)
     end
     eq(view.details.visible,true)
@@ -4426,31 +4501,43 @@ test("equipment is optional below identity while combat remains required",functi
   end
 end)
 
-test("mapper stack has exact non-overlapping bounds across resolutions and vital states",function()
+test("left cards, room, map and enabled movement controls stay separate across resolutions",function()
   local Layout=require("layout")
-  local sizes={{1920,1080},{2560,1400},{1200,800},{1200,650},{1000,650}}
+  local sizes={{1920,1080},{2560,1400},{1440,900},{1366,768},{1280,720},{1200,800},{1200,650},{1000,650}}
   local states={{false,false},{true,false},{false,true},{true,true}}
-  for _,size in ipairs(sizes) do for _,flags in ipairs(states) do
-    local layout=Layout.compute(size[1],size[2]); local view=chatView()
+  for _,size in ipairs(sizes) do for _,flags in ipairs(states) do for _,enabled in ipairs({false,true}) do
+    local layout=Layout.compute(size[1],size[2],nil,nil,nil,{movement_buttons=enabled}); local view=chatView()
     view.last_state={vitals={psi={visible=flags[1]},web={visible=flags[2]}},equipment={items={}}}
     view:applyLayout(layout)
     local panel=view.right.height
-    if view.room.visible then
-      eq(view.room.height>=layout.lower_room_min_height,true)
-      if view.mapper_frame.visible then eq(view.room.y+view.room.height<=view.mapper_frame.y,true) end
+    eq(view.right.x,0); eq(view.right.width,layout.left); eq(view.right.y,"100%-"..panel)
+    eq(view.details.visible,true); eq(view.details.y,view.identity.y+view.identity.height+10)
+    assert(view.details.x>=0 and view.details.x+view.details.width<=layout.left)
+    local bottom=view.details.y+view.details.height
+    if not enabled and size[1]>=1280 then eq(view.equipment.visible,true) end
+    if view.equipment.visible then
+      eq(view.equipment.y,bottom+10); bottom=view.equipment.y+view.equipment.height
     end
+    assert(bottom<=size[2]-panel)
+    eq(view.room.visible,true); eq(view.room.y,layout.lower_panel_padding)
+    assert(view.room.height>=layout.lower_room_min_height)
+    local edge=view.room.y+view.room.height
+    if not enabled or size[2]>=720 then eq(view.mapper_frame.visible,true) end
     if view.mapper_frame.visible then
-      eq(view.mapper_frame.height>=layout.lower_mapper_min_height,true)
-      eq(view.mapper_frame.y+view.mapper_frame.height+layout.lower_mapper_gap,view.compass_area.y)
-      eq(view.mapper_frame.y>=0,true)
+      assert(view.mapper_frame.height>=layout.lower_mapper_min_height+layout.lower_mapper_toolbar_height)
+      eq(view.mapper_frame.y,edge+layout.lower_mapper_gap)
+      edge=view.mapper_frame.y+view.mapper_frame.height
     end
-    eq(view.compass_area.y+view.compass_area.height<=view.utility_area.y,true)
-    eq(view.utility_area.y+view.utility_area.height<=panel,true)
-    for _,widget in ipairs({view.room,view.compass_area,view.utility_area}) do
-      if widget.visible then eq(widget.y>=0 and widget.y+widget.height<=panel,true) end
+    eq(view.compass_area.visible,enabled); eq(view.utility_area.visible,enabled)
+    if enabled then
+      eq(view.compass_area.y,edge+layout.lower_row_gap)
+      eq(view.utility_area.y,view.compass_area.y+view.compass_area.height+6)
+      edge=view.utility_area.y+view.utility_area.height
     end
+    eq(view.roundtime_bar.y,edge+layout.lower_roundtime_gap)
+    eq(view.roundtime_bar.y+view.roundtime_bar.height,panel-layout.lower_panel_padding)
     for _,widget in ipairs({view.hp,view.fatigue,view.psi,view.web}) do if widget.visible then eq(widget.y>=0 and widget.y+widget.height<=layout.bottom,true) end end
-  end end
+  end end end
 end)
 
 test("view centers the native map through its adapter boundary",function()
@@ -4497,7 +4584,8 @@ test("chat panel occupies the center while side cards stay at the header",functi
   eq(view.chat_container.x,layout.chat_x); eq(view.chat_container.y,layout.header_height)
   eq(view.chat_container.width,layout.chat_width); eq(view.chat_container.height,layout.chat_height)
   eq(view.identity.y,layout.header_height); eq(view.left.y,layout.header_height)
-  if view.equipment.visible then eq(view.equipment.y,view.identity.y+view.identity.height+10) end
+  eq(view.details.y,view.identity.y+view.identity.height+10)
+  if view.equipment.visible then eq(view.equipment.y,view.details.y+view.details.height+10) end
 end)
 test("clock occupies the top-right header rail across responsive modes",function()
   local wide=require("layout").compute(1920,1080); local view=chatView(); view:applyLayout(wide)
@@ -5564,7 +5652,8 @@ local function assertCombinedSkillsRunesGeometry(view,layout,selected)
   for _,key in ipairs({"inventory","runes","skills"}) do eq(view.right_list_tabs[key].visible,false) end
   local card,output=view[active],view[active.."_output"]
   eq(view.inventory.x,card.x); eq(view.inventory.width,card.width); eq(view.inventory.height,card.height)
-  eq(view.inventory.y,view.details.y+view.details.height+10)
+  eq(view.inventory.y,layout.header_height+layout.panel_padding)
+  eq(view.inventory.x,"100%-"..(layout.right-layout.panel_padding))
   eq(card.y,view.inventory.y+view.inventory.height+8)
   local rail_bottom=layout.window_height-(layout.command_line_clearance or 0)-12
   local unused=rail_bottom-card.y-card.height
@@ -5614,6 +5703,27 @@ test("cold views default to combined Skills and Runes with Skills selected",func
   eq(view.skills_runes_active,"skills")
   view:applyLayout(require("layout").compute(1920,1080))
   assertCombinedSkillsRunesGeometry(view,view.layout,"skills")
+end)
+test("all four shared tabs match Inventory and use the full right rail with movement on or off",function()
+  local Layout=require("layout")
+  local view=combinedSkillsRunesView(); local state=combinedSkillsRunesState(1)
+  for _,size in ipairs({{1024,600},{1280,720},{1366,768},{1440,901},{1920,1080}}) do
+    for _,enabled in ipairs({false,true}) do
+      local layout=Layout.compute(size[1],size[2],nil,nil,state.vitals,{movement_buttons=enabled})
+      view:applyLayout(layout); view:update(state)
+      local top=layout.header_height+layout.panel_padding
+      local half=math.floor((size[2]-layout.command_line_clearance-12-top-8)/2)
+      for _,key in ipairs({"skills","runes","spells","tactical"}) do
+        local tab=view.skills_runes_tabs[key] or view.right_list_tabs[key]
+        eq(tab.visible,true); tab.click()
+        eq(view.right_lists_presentation,"combined")
+        eq(view.inventory.y,top); eq(view.inventory.height,half)
+        local card=view[key]; eq(card.visible,true)
+        eq(card.x,view.inventory.x); eq(card.width,view.inventory.width)
+        eq(card.y,top+half+8); eq(card.height,half)
+      end
+    end
+  end
 end)
 test("combined rail keeps inventory separate on tall narrow and moderate-height windows",function()
   for _,size in ipairs({{1920,1080},{1366,768},{1920,700},{960,1000},{800,1000},{3840,2160}}) do
@@ -5777,8 +5887,8 @@ test("combined resize growth shrink and compact fallback reuse slots without gam
     local state=combinedSkillsRunesState(40); state.inventory=inventoryTabsState(40,1).inventory
     local root,tabs=view.root,view.skills_runes_tabs
     local fallback_errors,seen_errors={},{}
-    local steps={{1920,1081,"combined"},{960,1001,"combined"},{800,501,"tabbed"},
-      {760,700,"compact-tabs"},{320,500,"compact-tabs"},{800,408,"tabbed"},
+    local steps={{1920,1081,"combined"},{960,1001,"combined"},{800,501,"tabbed"},{800,261,"tabbed"},
+      {760,700,"compact-tabs"},{320,500,"compact-tabs"},{800,169,"tabbed"},{800,408,"tabbed"},
       {1366,769,"combined"},{1920,1080,"combined"},{1920,1081,"combined"}}
     local first_height
     for cycle=1,2 do
@@ -5965,8 +6075,9 @@ test("combined tab local switching and sync setters never send game commands",fu
   local ok,err=pcall(function()
     local view=combinedSkillsRunesView(); view:applyLayout(require("layout").compute(1920,1080))
     view:update(combinedSkillsRunesState())
-    for _,key in ipairs({"runes","skills","runes"}) do eq(view.skills_runes_tabs[key].click(),key) end
-    eq(view:setCombinedSkillsRunes(false),false); eq(view:setCombinedSkillsRunes(true),true)
+    for _,key in ipairs({"runes","spells","skills","runes"}) do eq(view.skills_runes_tabs[key].click(),key) end
+    eq(view:setCombinedSkillsRunes(false),false); eq(view.right_list_tabs.spells.click(),"spells")
+    eq(view:setCombinedSkillsRunes(true),true)
     eq(view:setSkillsRunesTab("skills"),"skills")
     eq(calls,0)
   end)
@@ -5976,7 +6087,7 @@ end)
 test("short and compact fallback retains combined preference and restores the saved pair tab on growth",function()
   local view=combinedSkillsRunesView({combine_skills_runes=true,skills_runes_tab="runes"})
   local state=combinedSkillsRunesState()
-  for _,size in ipairs({{1920,1080},{800,408},{760,700},{320,260},{960,1000},{1920,1080}}) do
+  for _,size in ipairs({{1920,1080},{800,261},{760,700},{320,260},{960,1000},{1920,1080}}) do
     local layout=require("layout").compute(size[1],size[2],nil,nil,state.vitals)
     view:applyLayout(layout); view:update(state)
     eq(view.skills_runes_active,"runes")
@@ -5997,7 +6108,7 @@ test("short and compact fallback retains combined preference and restores the sa
 end)
 test("impossibly short rails hide both tab sets and report actual hidden presentation",function()
   local view=combinedSkillsRunesView()
-  view:applyLayout(require("layout").compute(960,260)); view:update(combinedSkillsRunesState())
+  view:applyLayout(require("layout").compute(960,150)); view:update(combinedSkillsRunesState())
   eq(view.right_lists_presentation,"hidden")
   for _,key in ipairs({"inventory","skills","runes"}) do
     eq(view[key].visible,false); eq(view[key.."_output"].visible,false); eq(combinedWidgetVisible(view[key.."_content"]),false)
@@ -6042,7 +6153,7 @@ test("combined native visibility never relies on a synthetic visible field",func
     eq(nativeInventoryVisible(view.inventory_output),true)
     for _,button in pairs(view.skills_runes_tabs) do eq(nativeInventoryVisible(button),true); eq(button.raised,true) end
     for _,button in pairs(view.skills_runes_tabs) do button.raised=nil end
-    view:applyLayout(require("layout").compute(800,408))
+    view:applyLayout(require("layout").compute(800,261))
     eq(view.right_lists_presentation,"tabbed")
     for _,button in pairs(view.skills_runes_tabs) do eq(nativeInventoryVisible(button),false); eq(button.raised,nil) end
     view:applyLayout(require("layout").compute(1920,1080))
@@ -6105,6 +6216,120 @@ test("independent combined profiles keep selections data and controller callback
   eq(first.runes_content.message:find("Second",1,true),nil)
   eq(first.last_state,firstState); eq(second.last_state,secondState)
 end)
+test("Spells uses only the latest prepared corridors, with aligned counts and no elemental text",function()
+  local view=combinedSkillsRunesView({skills_runes_tab="runes"})
+  local state=combinedSkillsRunesState(1); state.runes.items={{name="Metal",remaining=59}}
+  view:applyLayout(require("layout").compute(1920,1080)); view:update(state)
+  local tabs,content=view.skills_runes_tabs,view.spells_content
+  local runes=view.runes_content.message
+  eq(tabs.spells.click(),"spells"); eq(listContentLines(content)[1],"Type info runespells")
+  eq(view.runes_output.visible,false); eq(view.skills_output.visible,false)
+  state.spells={known=true,items={
+    {number=1,name="Force fist",alias="fist",alignment="N",casts=4},
+    {number=10,name="War cry",alias="war",alignment="N",casts=12},
+  }}
+  view:update(state)
+  local rows=listContentLines(content)
+  eq(#rows,3); assert(rows[1]:match("^%s*# Spell%s+Alias Al Casts$"))
+  assert(rows[2]:match("^ 1 Force fist%s+fist%s+N%s+4$")); assert(rows[3]:match("^10 War cry%s+war%s+N%s+12$"))
+  eq(rows[2]:find("fist",14,true),rows[1]:find("Alias",1,true)); eq(#rows[1],#rows[2]); eq(#rows[2],#rows[3])
+  eq(view.runes_content.message,runes); eq(content.message:find("Metal",1,true),nil)
+  state.spells.items[1].casts=0; view:update(state); eq(listContentLines(content)[2]:sub(-1),"0")
+  eq(tabs.runes.click(),"runes"); eq(view.runes_content.message,runes); eq(combinedWidgetVisible(content),false)
+  state.spells.items={{number=3,name="Warrior's dexterity",alias="dex",alignment="N",casts=5}}
+  view:update(state); eq(combinedWidgetVisible(content),false)
+  eq(tabs.spells.click(),"spells"); rows=listContentLines(content)
+  eq(#rows,2); assert(rows[2]:match("^3 Warrior's dexterity%s+dex%s+5$"))
+  state.spells.items[1].name="Café <&>"; state.spells.items[1].alias="a&b"; view:update(state)
+  assert(content.message:find("Café&nbsp;&lt;&amp;&gt;",1,true)); assert(content.message:find("a&amp;b",1,true))
+  state.spells={known=false,items={}}; view:update(state)
+  eq(content.message:find("Café",1,true),nil); eq(listContentLines(content)[1],"Type info runespells")
+  state.spells.known=true; view:update(state)
+  eq(table.concat(listContentLines(content),"\n"),"No prepared spells\nType info runespells")
+end)
+
+test("Spells stays beside Runes and scrolls inside its own slot through layout changes",function()
+  local view=combinedSkillsRunesView({skills_runes_tab="spells"})
+  local state=combinedSkillsRunesState(1); state.spells={known=true,items={}}
+  for i=1,40 do state.spells.items[i]={number=i,name="Warrior's dexterity",alias="dex",alignment="N",casts=i} end
+  local card,output,content=view.spells,view.spells_output,view.spells_content
+  eq(output.kind,"scrollbox"); eq(content.container,output)
+  for _,widget in ipairs({card,output,content}) do nativeInventoryVisibility(widget) end
+  for _,size in ipairs({{1920,1080,true,"combined"},{1920,1080,false,"stacked"},
+      {800,501,false,"tabbed"},{320,500,true,"compact-tabs"},{760,700,true,"compact-tabs"},
+      {960,1000,true,"combined"},{1366,768,true,"combined"},{1920,1080,true,"combined"}}) do
+    view:setCombinedSkillsRunes(size[3])
+    local layout=require("layout").compute(size[1],size[2],nil,nil,state.vitals,view.settings.display)
+    view:applyLayout(layout); view:update(state)
+    eq(view.right_lists_presentation,size[4]); eq(view.skills_runes_active,"spells")
+    local combined,stacked=size[4]=="combined",size[4]=="stacked"
+    local tabs=combined and view.skills_runes_tabs or view.right_list_tabs
+    eq(view.skills_runes_tabs.spells.visible,combined); eq(view.right_list_tabs.spells.visible,not combined)
+    local previous
+    for _,key in ipairs(combined and {"skills","runes","spells","tactical"} or stacked and {"runes","spells","tactical"} or view.right_list_tab_order) do
+      local button=tabs[key] or view.right_list_tabs[key]
+      eq(button.visible,true); eq(button.raised,true); assert(button.width>0 and button.x>=0)
+      if previous then assert(previous.x+previous.width<=button.x); eq(button.y,previous.y) end
+      assert(button.x+button.width<=size[1] and button.y+button.height<=output.y); previous=button
+    end
+    if size[1]>=1366 then assert(tabs.spells.message:find("SPELLS",1,true)) end
+    eq(view.spells_content,content); eq(combinedWidgetVisible(content),true)
+    eq(view.runes_output.visible,false); eq(view.tactical_output.visible,false); eq(view.skills_output.visible,stacked)
+    if combined or stacked then assert(view.inventory.y+view.inventory.height<=card.y) end
+    if stacked then assert(card.y+card.height<=view.skills.y) end
+    assert(output.y>=card.y and output.y+output.height<=card.y+card.height)
+    assert(card.y+card.height<=(layout.mode=="compact" and layout.header_height or size[2]-12))
+    local width,height=content:getSizeHint()
+    assert(content.width>=width and content.height>=height and content.height>output.height)
+    eq(content.font,view.list_font_family); eq(content.fontSize,layout.list_font)
+    local rows=listContentLines(content); eq(#rows,41); assert(rows[41]:match("^40 Warrior's dexterity%s+dex%s+.*40$"))
+    if size[1]==800 then eq(view.spells_horizontal_overflow,true); eq(rows[1]:find(" Al ",1,true),nil) end
+    if size[1]==760 then eq(view.spells_horizontal_overflow,false); assert(rows[1]:find(" Al ",1,true)) end
+    eq(tabs.runes.click(),"runes"); eq(combinedWidgetVisible(content),false); eq(view.runes_output.visible,true)
+    eq(view.right_list_tabs.tactical.click(),"tactical"); eq(view.tactical_refresh.visible,true)
+    eq(tabs.spells.click(),"spells"); eq(view.tactical_refresh.visible,false); eq(combinedWidgetVisible(content),true)
+  end
+end)
+
+test("Spells moves the alias and casts to a second line when a scrollbar would cover the only row",function()
+  local view=combinedSkillsRunesView({skills_runes_tab="spells"},9)
+  local state=combinedSkillsRunesState(1)
+  state.spells={known=true,items={{number=10,name="Warrior's dexterity",alias="dex",alignment="N",casts=5}}}
+  local layout=require("layout").compute(320,260)
+  view:applyLayout(layout); view:update(state)
+  local rows=listContentLines(view.spells_content)
+  eq(#rows,4); assert(rows[3]:match("^10 Warrior's dexterity")); assert(rows[4]:match("^%s+dex%s+5$"))
+  eq(view.spells_horizontal_overflow,false); assert(view.spells_output.height>=layout.list_row_height)
+  assert(view.spells_content:getSizeHint()<=view.list_viewport_width)
+  view:applyLayout(require("layout").compute(760,700))
+  rows=listContentLines(view.spells_content)
+  eq(#rows,2); assert(rows[2]:match("^10 Warrior's dexterity%s+dex%s+N%s+5$"))
+end)
+
+test("Spells saves through the tab callback and reuse clears old reports without mutating input",function()
+  local view=combinedSkillsRunesView(); local state=combinedSkillsRunesState(1)
+  state.spells={known=true,items={{number=1,name="Force fist",alias="fist",alignment="N",casts=4}}}
+  view:applyLayout(require("layout").compute(1920,1080)); view:update(state)
+  local calls=0
+  view:setOptionsActionCallback(function(action,key)
+    calls=calls+1; eq(action,"skills_runes_tab"); eq(key,"spells")
+    if calls==1 then return nil,"save failed" end
+    return view:setSkillsRunesTab(key)
+  end)
+  local button=view.skills_runes_tabs.spells
+  eq(button.click(),nil); eq(view.skills_runes_active,"skills"); eq(view.skills_output.visible,true)
+  eq(button.click(),"spells"); eq(calls,2); eq(view.settings.display.skills_runes_tab,"spells")
+  view:setCombinedSkillsRunes(false); eq(view.right_lists_presentation,"stacked")
+  view:setOptionsActionCallback(function() return nil,"save failed" end)
+  eq(view.right_list_tabs.runes.click(),nil); eq(view.spells_output.visible,true)
+  button:setClickCallback(function() error("retired callback") end)
+  assert(view:prepareForReuse(view.settings)); eq(view.skills_runes_active,"spells")
+  eq(listContentLines(view.spells_content)[1],"Type info runespells"); eq(state.spells.items[1].casts,4)
+  eq(view.right_list_tabs.runes.click(),"runes"); view:setCombinedSkillsRunes(true)
+  eq(button.click(),"spells"); view:update(state); assert(listContentLines(view.spells_content)[2]:find("Force fist",1,true))
+  view.spells_content.container=view.runes_output; eq(View.validateReusable(view,view.settings),nil)
+end)
+
 test("view reuse retains combined selection rebinds pair callbacks and invalidates list caches",function()
   local view=combinedSkillsRunesView({combine_skills_runes=true,skills_runes_tab="runes"})
   local state=combinedSkillsRunesState(); view:applyLayout(require("layout").compute(1920,1080)); view:update(state)
@@ -6136,16 +6361,17 @@ end)
 test("native combined tab labels are raised after their root-sibling card and content",function()
   local view=combinedSkillsRunesView(); local events={}
   view:applyLayout(require("layout").compute(1920,1080)); view:update(combinedSkillsRunesState())
-  for _,key in ipairs({"skills","runes"}) do
+  for _,key in ipairs({"skills","runes","spells"}) do
     local button=view.skills_runes_tabs[key]; nativeInventoryVisibility(button)
     local raise=button.raise
     function button:raise() events[#events+1]="tab:"..key; return raise(self) end
-    for _,suffix in ipairs({"","_title","_output","_content"}) do
+    local parts=key=="spells" and {"","_output","_content"} or {"","_title","_output","_content"}
+    for _,suffix in ipairs(parts) do
       local widget=view[key..suffix]; local originalRaise=widget.raise
       function widget:raise() events[#events+1]="card:"..key; return originalRaise(self) end
     end
   end
-  for _,selected in ipairs({"skills","runes"}) do
+  for _,selected in ipairs({"skills","runes","spells"}) do
     events={}; view.skills_runes_tabs[selected].click()
     local lastCard=0; local firstTab=#events+1
     for index,event in ipairs(events) do
@@ -6406,5 +6632,37 @@ test("shopping report is passive at narrow sizes and requires a second click to 
   p.bags.click(); eq(#calls,3)
   p.shopping.click(); eq(p.bags.visible,true)
   p.close.click(); eq(p.receipt,nil)
+  v:delete()
+end)
+
+test("Character summary shows session spending and separates reported readiness from zero uses",function()
+  local v=chatView()
+  local storage=require("character_storage")
+  local totals=storage.emptyShopping().totals
+  totals.buy={gold=0,silver=24,count=25,unknown=1}
+  totals.sell={gold=1,silver=0,count=1,unknown=0}
+  totals.renew={gold=0,silver=0,count=2,unknown=2}
+  local data={active=true,name="Alpha",enabled=false,session=storage.empty(),lifetime=storage.empty(),
+    shopping={totals=totals},skills_known=true,ready_now={{name="Sharps",id=2,level=4}},
+    ready_alerts={"Sharp Weapons","First Aid"},skill_changes={{name="Biting",used=18,left=9},{name="Clawing",from=3,to=4}}}
+  v:setOptionsActionCallback(function(action) eq(action,"character_insights"); return data end)
+  v:applyLayout(require("layout").compute(360,300))
+  assert(v:showCharacterInsights())
+  local p=v.character_panel
+  local function find(text)
+    for _,row in ipairs(p.cells) do
+      if row[1].insights_active and row[1].message:find(text,1,true) then
+        return (row[2].message:gsub("<.->","")),(row[3].message:gsub("<.->",""))
+      end
+    end
+  end
+  local count,amount=find("Purchases");eq(count,"25");eq(amount,"24sp")
+  local _,unknown=find("Renewals");eq(unknown,"Unknown")
+  local zero,pending=find("Skills");eq(zero,"1");eq(pending,"1")
+  p.ready.click();eq(find("Sharps"),"4");eq(find("First Aid"),"skill");eq(find("Sharp Weapons"),nil)
+  p.gains.click();local used,left=find("Biting");eq(used,"18");eq(left,"9")
+  local a,b=find("Clawing");eq(a,"3");eq(b,"4")
+  data.skill_changes={};data.ready_alerts={};v:renderCharacterInsights()
+  eq(find("Biting"),nil);p.ready.click();eq(find("First Aid"),nil)
   v:delete()
 end)

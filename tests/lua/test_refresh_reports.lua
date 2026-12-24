@@ -1,0 +1,152 @@
+local Reports = require("refresh_reports")
+local elements = "You have the following elemental runes available to you..."
+local modifiers = "You may use the following modifier runes upon them..."
+local shapes = "You may use them with the following shapes..."
+local footer = "See INFO RUNESPELLS for memorized corridors."
+local current = "Standing in this rank is:"
+local ready = "You may act at any time!"
+
+local function check(reader, line, expected)
+  local key, done = reader:line(line)
+  assert(key == expected, string.format("%q: expected %s, got %s", tostring(line), tostring(expected), tostring(key)))
+  eq(done, expected == "info magick" and line == footer)
+end
+
+local function feed(reader, key, lines)
+  for _,line in ipairs(lines) do check(reader, line, key) end
+end
+
+-- Synthetic data only. Each section can be the first one received.
+local sections = {
+  {"skill", {"Skill    Remain Level", " Climbing   12  2", "*First Aid 0 7", ""}},
+  {"tac", {"Standing in front of you at 1 UD, are:", "A guard, A guard", current, "Lira"}},
+  {"stat", {"Body Armor: 7%.", "", "OR: 12 DR: 85 Move Rate: 5/7 UDs Dam Bonus: Fair/Low Stance: Normal",
+    "You are towards the front of the area at 1 UD from center!", "You are still protected by the 40 hour novice protection.",
+    "  ::: Equipment Readied :::", "", "  An oak staff.", "  Some wool boots."}},
+  {"inventory", {"Items equipped:", "  An oak staff [3.0 lbs] (left hand)", "  Some wool boots [1.0 lb] (feet (boots))",
+    "Items carried:", "", "  A red apple [0.5 lbs]", "You have 1 silver piece and 1 gold piece.",
+    "You are carrying a total net worth of 101 silver.", "Your inventory totals 4.5 lbs."}},
+  {"delay", {"You have 9 second(s) remaining!", ""}},
+  {"info", {[[You are Lira Vale, a light boned and wiry-tough bodied 32 year old Orderly Female young Leuian. You are 5'9" and weigh 134 lbs. You are hungry. You]],
+    "are thirsty.", "", "HP: 81 of 93 Ftg: 33 of 47 Carry: 4.5 of 205.0 lbs.",
+    " Str Int Wis Dex Agi Con Cha Wil Pre Per Luk", "Low Good Good Aver Great Super Excel Fair Good Low Fair",
+    "Use: INFO <subject> for more info.", "(Valid subjects: RELIGION, MAGICK, RUNESPELLS, PSIONICS)", "", ""}},
+  {"info religion", {"You are an Honored follower of Dawn.", "You have earned 1 favor.",
+    "You are Balanced within your Orderly alignment."}},
+  {"info runespells", {"You have prepared the following corridors...", "", "Corridor   Name Name Al #cast",
+    "2   Winter's light   (glow2  )[N] 31", "5   Mist veil (mist)[C] 0", ""}},
+  {"info magick", {elements, "", "   cold - 1 weave remain   cure-all - 24 weaves remain", modifiers,
+    " small       average", shapes, " hand   mist   sight", " spirit", "", footer}},
+}
+
+test("grouped reports classify each row with blanks, without blanks and with interleaved output", function()
+  for _,mode in ipairs({"plain","compact","interleaved"}) do
+    local r = Reports.new()
+    feed(r, nil, {"", ">SKILLS", "TAC", "STATUS", "INVENTORY", "DELAY", "INFO", "INFO RELIGION", "INFO RUNESPELLS", "INFO MAGICK", ""})
+    for _,section in ipairs(sections) do
+      for _,line in ipairs(section[2]) do
+        if mode == "interleaved" then
+          feed(r, nil, {">", "[7] 32/40 hp, 5/31 ftg >", 'Friend says, "Hello!"', "You hit the practice target!",
+            "** Someone just arrived in the world.", "I don't see what you are referring to.", "look", "INFO MAGICK"})
+        end
+        if mode ~= "compact" or line ~= "" then check(r, line, section[1]) end
+      end
+    end
+    feed(r, nil, {"", footer, "Skill Remain Level", "Someone"})
+  end
+end)
+
+test("any two sections can be adjacent with missing reports and no prompts", function()
+  for i,first in ipairs(sections) do
+    for j=i+1,#sections do
+      local r = Reports.new()
+      for _,section in ipairs({first,sections[j]}) do
+        for _,s in ipairs(section[2]) do if s ~= "" then check(r, s, section[1]) end end
+      end
+    end
+  end
+end)
+
+test("ignored lines preserve the single current TAC roster slot until a name is accepted", function()
+  local r = Reports.new()
+  check(r, "Kira")
+  check(r, current, "tac")
+  feed(r, nil, {'Friend says, "Hello!"', "You hit the practice target!"})
+  check(r, "Kira", "tac")
+  feed(r, nil, {"Someone", "Another Name", "Kira, Someone", "tac", "The target stands up."})
+  check(r, "Body Armor: 2%.", "stat")
+  check(r, "Kira")
+end)
+
+test("TAC accepts wrapped rosters and rear ranks without treating loose names as continuations", function()
+  local r = Reports.new()
+  check(r, "Standing in front of you at 4 UDs, is:", "tac")
+  check(r, "Someone")
+  feed(r, "tac", {"practice target, practice target, practice", "target, practice target,", "practice target",
+    current, "You", "Standing behind you at 1 UD, are:", "A guard, An ork"})
+  check(r, "Random")
+  check(r, "OR: 19 DR: 77 Move Rate: 5/5 UDs Dam Bonus: Good/None Stance: Defensive", "stat")
+end)
+
+test("alternate status and inventory sections handle empty, numbered and legacy rows", function()
+  local r = Reports.new()
+  feed(r, "stat", {"OR: 20 DR: 99", "You are in the center of the area!", "You are seated.",
+    "Your martial art belt ranking is: yellow.", "Martial disciplines studied:", "  brawling.",
+    "It has been 2 hrs, 10 mins, 1 sec since your last dose of the drug.", "You have no equipment readied."})
+  check(r, "  A spear.")
+  feed(r, "inventory", {"Items equipped:", "None.", "Items carried:", '[ 4] "A clay pot" (0d0+0, +AR 0%(+0)) [0.5 lbs]',
+    "  A cup [0.2 lbs].", "This gives you a total net worth of 5 silver.", "Your inventory totals 0.7 lbs."})
+  check(r, "  A cup [0.2 lbs].")
+  feed(Reports.new(), "inventory", {"Items carried:", "None.", "Your inventory totals 0 lbs."})
+end)
+
+test("delay accepts only exact ready and remaining replies including color and bell prefixes", function()
+  for _,s in ipairs({ready, "\7You have 8 second(s) remaining!", "You have 0 seconds remaining!",
+      "\27[33mYou have 1 second remaining!\27[0m\r"}) do check(Reports.new(), s, "delay") end
+  feed(Reports.new(), nil, {">"..ready, ready.." extra", "You may act at any time.", "You have -1 second(s) remaining!",
+    "You have 1.5 seconds remaining!", "You have 86401 seconds remaining!", "[3 sec. delay]", "delay"})
+end)
+
+test("INFO supports split race, conditions, staff ranks, optional resources and undedicated religion", function()
+  local r = Reports.new()
+  feed(r, "info", {"You are Arin, a slender bodied 41 year old Chaotic Male 2nd stage",
+    [[Dragon. You are 6'3" and weigh 162 lbs. You are]], "satiated. Your thirst", "is quenched.",
+    "HP: 34 of 50 Ftg: 30 of 30 Psi: 4 of 7 Carry: 0.0 of 130.0 lbs.",
+    "STR INT WIS DEX AGI CON", "CHA WIL VOI PER APP MP", "Poor Low Fair Good Great Excel",
+    "Superb Super Aver Good Good Fair", "5 6 7 8 9 10 11 12 13 14 15 16",
+    "Use: INFO <subject> for more info.", "(Valid subjects: RELIGION, MAGICK, DISGUISE,", "PSIONICS)"})
+  check(r, "17")
+  feed(r, "info religion", {"You have not yet dedicated to a deity.", "You are Balanced within your Chaotic alignment."})
+  local plain = Reports.new()
+  feed(plain, "info", {"Str Int Wis Dex Agi Con Cha Wil Pre Per Luk", "Low Good Good Aver Great Super Excel Fair Good Low Fair"})
+  check(plain, "4")
+  check(Reports.new(), "HP: 24 of 24 Ftg: 6 of 6 Web: 11 of 22 Carry: 4 of 70 lbs.", "info")
+end)
+
+test("empty prepared corridors and rune subsections stay separate through the final footer", function()
+  local r = Reports.new()
+  check(r, footer)
+  feed(r, "info runespells", {"You have prepared the following corridors.", "", "None."})
+  check(r, footer)
+  feed(r, "info magick", {elements, "None.", modifiers, "None.", shapes, "None.", footer})
+end)
+
+test("unknown, malformed and out of context rows remain visible", function()
+  local r = Reports.new()
+  feed(r, nil, {"Climbing 10 2", "  A sword.", "  An apple [2 lbs]", "None.", "thirsty.", "You are hungry.",
+    "You are talking, not fighting.", "Good Good Good", "  fire - 1 weave remain", " aura", "You have earned 3 favors.",
+    "Welcome to Dragon's Gate, Example!", "Dragon's Gate Menu", "Skill Remain Level\nlook", ">", "> Skill Remain Level"})
+  check(r, "Skill Remain Level", "skill")
+  feed(r, nil, {"train raise 1 3", "Something else 1 2", "Climbing 1 3 extra", "  ** Command Queue Cleared."})
+  feed(r, "stat", {"Body Armor: 3%.", "::: Equipment Readied :::"})
+  feed(r, nil, {"  A goblin draws a sword.", "  A guard attacks you.", "  Someone waves.", "A sword."})
+  check(r, "Items carried:", "inventory")
+  feed(r, nil, {"  A coin [1 lb] extra", "  A coat [1 lb] (body (coat)", 'Someone says, "A coat [1 lb]"'})
+  feed(r, "info runespells", {"You have prepared the following corridors...", "Corridor Name Name Al #cast"})
+  feed(r, nil, {"1 Test (bad name)[N] 9", "1 Test (ok)[N] 2 extra", "  cold - 2 weaves remain"})
+  check(r, elements, "info magick")
+  feed(r, nil, {"  cold - 2 weaves remain extra", "2 Test (ok)[N] 3", "  strike", 'Someone says, "'..footer..'"'})
+  check(r, shapes, "info magick")
+  feed(r, nil, {"  some unknown words", "look", "Someone", "strike", "  cold - 8 weaves remain", footer.."!"})
+  check(r, footer, "info magick")
+end)

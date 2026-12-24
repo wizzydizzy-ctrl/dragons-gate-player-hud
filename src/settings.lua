@@ -73,8 +73,9 @@ function Settings.resolve(defaults,input)
   for _,key in ipairs({"shoprenew","shoprenewall","trainall"}) do
     if type(resolved.display[key])~="boolean" then resolved.display[key]=true end
   end
+  resolved.display.movement_buttons=resolved.display.movement_buttons==true
   if type(resolved.display.combine_skills_runes)~="boolean" then resolved.display.combine_skills_runes=true end
-  if resolved.display.skills_runes_tab~="skills" and resolved.display.skills_runes_tab~="runes" and resolved.display.skills_runes_tab~="tactical" then resolved.display.skills_runes_tab="skills" end
+  if resolved.display.skills_runes_tab~="skills" and resolved.display.skills_runes_tab~="runes" and resolved.display.skills_runes_tab~="spells" and resolved.display.skills_runes_tab~="tactical" then resolved.display.skills_runes_tab="skills" end
   for _,key in ipairs({"main_skill_sort","sidebar_skill_sort"}) do
     resolved.display[key]=SkillSort.normalize(resolved.display[key])
   end

@@ -517,6 +517,8 @@ function Main:clockDisplay()
   return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—"}
 end
 function Main:refreshClock()
+  if self.quiet_refresh then self.quiet_refresh:tick() end
+  if self.spells then self.spells:tick() end
   if self.tactical then self.tactical:tick() end
   if self.shopping then self.shopping:tick() end
   if self.insights and self.character_entry_started then
@@ -541,6 +543,7 @@ function Main:refreshClock()
   return clock
 end
 function Main:refresh()
+  if self.quiet_refresh and self.quiet_refresh.applying then return true end
   local normalized=State.normalize(self.adapter:getGMCP(),self.collector and self.collector.snapshot or {})
   local posture=self.posture and self.posture:status() or nil
   if not posture and self.adapter.getPostureVariables then local ok,value=pcall(self.adapter.getPostureVariables,self.adapter); if ok and type(value)=="table" then posture=value end end
@@ -553,6 +556,7 @@ function Main:refresh()
   local signature=(normalized.vitals.psi.visible and "1" or "0")..(normalized.vitals.web.visible and "1" or "0")
   self.last_state=normalized
   if signature~=self.layout_vitals_signature then self:applyResponsiveLayout(normalized) end
+  normalized.spells=self.spells and self.spells:status() or {items={},known=false}
   normalized.tactical=self.tactical and self.tactical:status() or nil
   self.view:update(normalized); if self.chat then self.chat:syncCharacter() end
   self:syncMapSpecialLines()
@@ -565,8 +569,8 @@ function Main:refreshCharacterData()
   if self.adapter.isCharacterActive then local ok,value=pcall(self.adapter.isCharacterActive,self.adapter); active=active and ok and value==true end
   if not active then return failed("Log into a character before refreshing HUD data.") end
   local started=self.collector:restartRefresh()
-  if not started then return failed("Character refresh could not start.") end
-  if self.adapter.reportCharacterRefresh then self.adapter:reportCharacterRefresh() end
+  if not started then return failed("Another request is in progress. Wait a moment and try again.") end
+  if not self.quiet_refresh and self.adapter.reportCharacterRefresh then self.adapter:reportCharacterRefresh() end
   return true
 end
 local function displayTextPresetName(scale)
@@ -581,6 +585,7 @@ function Main:displayPreferences(overrides)
     auto_wrap=self:mainConsoleAutoWrapEnabled(),align_input=self:mainInputAligned(),
     main_skills=self:mainSkillsEnabled(),skill_filter=self:skillFilterEnabled(),visibility_status=display.visibility_status~=false,
     shoprenew=self:quickActionEnabled("shoprenew"),shoprenewall=self:quickActionEnabled("shoprenewall"),trainall=self:quickActionEnabled("trainall"),
+    movement_buttons=display.movement_buttons==true,
     combine_skills_runes=self:combinedSkillsRunesEnabled(),skills_runes_tab=self:skillsRunesTab(),
     main_skill_sort=SkillSort.normalize(display.main_skill_sort),
     sidebar_skill_sort=SkillSort.normalize(display.sidebar_skill_sort)}
@@ -597,7 +602,7 @@ end
 function Main:runQuickAction(name)
   if not self.started or not self.quick_actions then return nil,"Quick commands are unavailable. Run dghud reload." end
   if self.quick_actions:busy() then return nil,"A shortcut is already running. Use shoprenewstop or trainallstop to stop it." end
-  if self.collector and self.collector.active then return nil,"Character data is still refreshing. Wait, then try again." end
+  if (self.collector and self.collector.active) or (self.quiet_refresh and self.quiet_refresh.active) then return nil,"Character data is still refreshing. Wait, then try again." end
   if self.skill_display then self.skill_display:cancel() end
   return self.quick_actions:start(name)
 end
@@ -606,11 +611,12 @@ function Main:combinedSkillsRunesEnabled()
 end
 function Main:skillsRunesTab()
   local tab=type(self.settings.display)=="table" and self.settings.display.skills_runes_tab
-  return (tab=="tactical" or tab=="runes") and tab or "skills"
+  return (tab=="tactical" or tab=="runes" or tab=="spells") and tab or "skills"
 end
-local function saveSkillsRunesPreference(self,key,value,viewMethod)
+local function saveSidebarPreference(self,key,value,viewMethod)
   local function failed()
-    local message="Could not save Skills / Runes settings. Try again."
+    local message=key=="movement_buttons" and "Could not save movement buttons. Try again."
+      or "Could not save Skills / Runes settings. Try again."
     if self.adapter.reportCommandError then pcall(self.adapter.reportCommandError,self.adapter,message) end
     return nil,message
   end
@@ -631,13 +637,19 @@ local function saveSkillsRunesPreference(self,key,value,viewMethod)
   if self.view and type(self.view[viewMethod])=="function" then self.view[viewMethod](self.view,value) end
   return value
 end
+function Main:setMovementButtons(enabled)
+  if type(enabled)~="boolean" then return nil,"Choose ON or OFF for Movement Buttons." end
+  local saved,err=saveSidebarPreference(self,"movement_buttons",enabled,"setMovementButtons")
+  if saved~=nil then self:applyResponsiveLayout() end
+  return saved,err
+end
 function Main:setCombinedSkillsRunes(enabled)
   if type(enabled)~="boolean" then return nil,"Choose ON or OFF for Combined Skills / Runes." end
-  return saveSkillsRunesPreference(self,"combine_skills_runes",enabled,"setCombinedSkillsRunes")
+  return saveSidebarPreference(self,"combine_skills_runes",enabled,"setCombinedSkillsRunes")
 end
 function Main:setSkillsRunesTab(tab)
-  if tab~="skills" and tab~="runes" and tab~="tactical" then return nil,"Choose Skills, Runes or Tactical." end
-  return saveSkillsRunesPreference(self,"skills_runes_tab",tab,"setSkillsRunesTab")
+  if tab~="skills" and tab~="runes" and tab~="spells" and tab~="tactical" then return nil,"Choose Skills, Runes, Spells or Tactical." end
+  return saveSidebarPreference(self,"skills_runes_tab",tab,"setSkillsRunesTab")
 end
 function Main:setSkillSettings(config)
   if type(config)~="table" or type(config.main_skills)~="boolean" then return nil,"Choose whether main skill formatting is on or off." end
@@ -1005,7 +1017,7 @@ function Main:shopAction(action,value)
   end
   if action=="bags" or action=="weaves" then
     if self.quick_actions:busy() then return nil,"Finish the current shortcut first." end
-    return self.collector:request(action=="bags" and "inventory" or "info magic",function(parsed,err)
+    return self.collector:request(action=="bags" and "inventory" or "info magick",function(parsed,err)
       if not parsed and self.shopping==shop and shop:live() and self.adapter.reportCommandError then
         self.adapter:reportCommandError(err or "Could not refresh. Try again.")
       end
@@ -1032,6 +1044,7 @@ function Main:characterReport()
 end
 
 local function resetTemporaryStatus(hud)
+  if hud.spells then hud.spells:reset() end
   if hud.tactical then hud.tactical:reset() end
   if hud.posture then hud.posture:reset() end
   if hud.assign then hud.assign:reset() end
@@ -1070,6 +1083,7 @@ function Main:onCharacterEntry(name)
   return ok,err
 end
 function Main:onCharacterExit(reason)
+  if self.quiet_refresh then self.quiet_refresh:reset() end
   if self.shopping then self.shopping:close(); self.shopping=nil end
   self.runes_read_at=nil
   if self.insights then self.insights:stop() end
@@ -1082,7 +1096,7 @@ function Main:onCharacterExit(reason)
   if self.visibility then self.visibility:reset() end
   if self.quick_actions then self.quick_actions:cancel(reason or "Character changed.") end
   if self.rune_variables then self.rune_variables:clear() end
-  if self.collector then self.collector.snapshot.runes={items={}} end
+  if self.collector then self.collector.snapshot.runes={items={}}; self.collector.lookup=nil end
   self.character_entry_started=false; self.character_entry_name=nil; self.roundtime_character=nil
   if self.roller and self.roller.onDisconnect then self.roller:onDisconnect() end
   if self.roller_alerts then self.roller_alerts:clear() end
@@ -1985,6 +1999,7 @@ function Main:start()
     return self.started==true and not self.update_handoff
       and not (self.updater and self.updater.lock)
       and not (self.collector and self.collector.active)
+      and not (self.quiet_refresh and self.quiet_refresh.active)
       and not (self.roller and self.roller.state and self.roller.state.active)
   end)
   -- Replies have no request IDs. A replacement cannot safely inherit an old
@@ -2035,6 +2050,7 @@ function Main:start()
   end) end
   self:presentMapCollections()
   self.assign=require("assign_assistant").new()
+  self.spells=require("prepared_spells").new(self.adapter,function() if self.started then self:refresh() end end)
   self.tactical=require("tactical").new(self.adapter,function() if self.started then self:refresh() end end)
   self.insights=require("character_insights").new({handoff=self.insight_handoff})
   self.insight_handoff=nil
@@ -2102,6 +2118,7 @@ function Main:start()
   if self.view.setHelpCloseCallback then self.view:setHelpCloseCallback(function() return true end) end
   if self.view.setFeedbackCallback then self.view:setFeedbackCallback(function(payload,done) return self.adapter:submitFeedback(payload,done) end) end
   if self.view.setOptionsActionCallback then self.view:setOptionsActionCallback(function(action,key,wanted)
+    if action=="movement_buttons" then return self:setMovementButtons(self.settings.display.movement_buttons~=true) end
     if action=="combine_skills_runes" then return self:setCombinedSkillsRunes(not self:combinedSkillsRunesEnabled()) end
     if action=="skills_runes_tab" then return self:setSkillsRunesTab(key) end
     if action=="skill_settings" then return self:skillSettings() end
@@ -2180,6 +2197,7 @@ function Main:start()
   if self.view.setMainConsoleAutoWrap then self.view:setMainConsoleAutoWrap(self:mainConsoleAutoWrapEnabled()) end
   if self.view.setMainInputAligned then self.view:setMainInputAligned(self:mainInputAligned(),self.input_alignment_pause_reason) end
   if self.view.setMainSkillsEnabled then self.view:setMainSkillsEnabled(self:mainSkillsEnabled()) end
+  if self.view.setMovementButtons then self.view:setMovementButtons(self.settings.display.movement_buttons==true) end
   if self.view.setCombinedSkillsRunes then self.view:setCombinedSkillsRunes(self:combinedSkillsRunesEnabled()) end
   if self.view.setSkillsRunesTab then self.view:setSkillsRunesTab(self:skillsRunesTab()) end
   if self.view.setSkillSortPreferences then self.view:setSkillSortPreferences(self:skillSettings()) end
@@ -2270,12 +2288,13 @@ function Main:start()
   if self.view.setCopyTextCallback then self.view:setCopyTextCallback(function(text) return self.adapter:copyText(text) end) end
   self:applyResponsiveLayout()
   self.collector=Collector.new(self.adapter,Parser,function(snapshot,key,parsed)
+    if key=="skills" and self.insight_identity then self.insights:onSkills(parsed.items) end
     if key=="runes" and self.rune_variables then
       local saved=self.rune_variables:save(parsed.items)
       self.runes_read_at=saved and os.time() or nil
       if not saved then
         self.rune_variables:clear(); snapshot.runes={items={}}
-        if self.adapter.reportCommandError then self.adapter:reportCommandError("Rune counts could not be confirmed. Run info magic again.") end
+        if self.adapter.reportCommandError then self.adapter:reportCommandError("Rune counts could not be confirmed. Run info magick again.") end
       end
     end
     if key=="time" then self:onClockSync(snapshot.time); return end
@@ -2287,11 +2306,18 @@ function Main:start()
     end
     self:refresh()
   end,function(value,metadata) self:onRoundtime(value,metadata) end,function(name) self:onCharacterEntry(name) end,function() self:onCharacterExit() end)
+  self.collector:attachSpells(self.spells)
+  -- Older adapters can still use the visible one-shot sequence. Only enable
+  -- quiet groups when both the silent send and exact-row check are available.
+  if self.adapter.sendRefreshCommand and self.adapter.addRefreshTrigger and self.adapter.hideRefreshLine then
+    self.quiet_refresh=require("quiet_refresh").new(self)
+    self.collector.quiet=self.quiet_refresh
+  end
   self.collector.selfProvider=selfIdentity
   self.collector.native_skill_arguments=not self:skillFilterEnabled()
   self.rune_variables=RuneVariables.new(rawget(_G,"DGHUD"))
   self.collector.onCaptureBegin=function(command)
-    if command=="info magic" and self.rune_variables then
+    if command=="info magick" and self.rune_variables then
       self.runes_read_at=nil; self.rune_variables:clear(); self.collector.snapshot.runes={items={}}; self:refresh()
     end
   end
@@ -2305,6 +2331,7 @@ function Main:start()
   self.shop_fallback=require("shop_parser").new()
   local collectorOk,collectorErr=self.collector:start(); if not collectorOk then error(collectorErr,0) end
   self.skill_display=SkillDisplay.new(self.adapter,self:mainSkillsEnabled(),self.settings.package_name,self:skillSettings().main_skill_sort)
+  self.skill_display.quiet=self.quiet_refresh
   local skillsCalled,skillsOk=pcall(self.skill_display.start,self.skill_display)
   if not skillsCalled or not skillsOk then
     self.skill_display:shutdown(); self.skill_display=nil
@@ -2319,13 +2346,13 @@ function Main:start()
     end
   end
   self.colorizer=OutputColorizer.new(self.adapter,self.colorizer_enabled==true,self.settings.colorization); local colorizerOk,colorizerErr=self.colorizer:start(); if not colorizerOk then error(colorizerErr,0) end
-  if self.adapter.isCharacterActive and self.adapter:isCharacterActive() then self:onCharacterEntry() end
   for _,name in ipairs(Events.gmcp) do local eventName=name; self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(eventName,function()
     if eventName=="gmcp.Char.Status" and not self.insight_identity then startInsights(self) end
     if eventName=="gmcp.Char.Vitals" then local data=self.adapter:getGMCP(); local vitals=data and data.Char and data.Char.Vitals; self:onRoundtime(vitals and vitals.roundtime,"gmcp"); return end
     self:refresh()
   end) end
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysExitEvent",function()
+    if self.quiet_refresh then self.quiet_refresh:reset() end
     if self.shopping then self.shopping:close(); self.shopping=nil end
     if self.insights then self.insights:stop() end
   end)
@@ -2389,9 +2416,10 @@ function Main:start()
   end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(); self:refresh() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
+    if self.quiet_refresh and self.quiet_refresh:owned(command) then return end
     self.tactical:onOutgoing(command)
     if self.skill_display and not self.skills_filter_sending and type(command)=="string"
-        and command:match("^%s*(.-)%s*$"):lower()=="skill" then self.skill_display:cancel() end
+        and command:lower():match("^%s*skills?%s*$") then self.skill_display:cancel() end
     -- A HUD-owned probe is not player movement or autoroller input. Keep its
     -- bookkeeping separate so it cannot steal an in-flight special exit.
     if self.roundtime_check and self.roundtime_check:onOutgoing(command)==true then return end
@@ -2573,6 +2601,7 @@ function Main:start()
     if line and tostring(line):gsub("\27%[[0-?]*[ -/]*[@-~]",""):match("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>") then
       self.outgoing_session_confirmed=true
     end
+    if self.quiet_refresh and self.quiet_refresh.row==line then return end
     pcall(self.posture.onLine,self.posture,line)
     pcall(self.tactical.onLine,self.tactical,line)
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
@@ -2592,6 +2621,13 @@ function Main:start()
     if not ok then self:captureFailure("autoroller",err,{operation="line_capture"}) end
     if self.roundtime_check then pcall(self.roundtime_check.onLine,self.roundtime_check,line) end
   end)
+  if self.quiet_refresh then
+    local quiet=self.quiet_refresh
+    local trigger=self.adapter:addRefreshTrigger(function(line) quiet:hide(line) end)
+    if not trigger then error("Could not install the refresh reader",0) end
+    self.runtime.triggers[#self.runtime.triggers+1]=trigger
+  end
+  if self.adapter.isCharacterActive and self.adapter:isCharacterActive() then self:onCharacterEntry() end
   end)
   if not startupOk then pcall(function() self:shutdown() end); return nil,startupErr end
   if self.settings.world_map then
@@ -2609,6 +2645,7 @@ function Main:restoreMainInputAlignment()
   return restored,err
 end
 function Main:shutdown()
+  if self.quiet_refresh then self.quiet_refresh:reset(); self.quiet_refresh=nil end
   if self.shopping then
     if self.insight_handoff or self.update_handoff or self.insights.transferring then self.shopping:checkpoint()
     else self.shopping:close() end

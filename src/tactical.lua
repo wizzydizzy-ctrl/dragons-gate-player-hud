@@ -141,6 +141,10 @@ function Tactical:onOutgoing(command)
   local verb=command:match("^(%a+)%f[%A]")
   if movement[verb] then return self:invalidate("Movement") end
   if engage[verb] then return self:invalidate("Combat") end
+  -- Follow-up read-only reports can be sent before the first TAC row.
+  -- They do not move the character or take ownership of the rank list.
+  if self.pending and #self.pending.ranks==0 and (command=="info rune" or command=="info runespells"
+      or command=="info mag" or command=="info magic" or command=="info magick") then return false end
   if self.pending and command~="" then
     if saveReport(self,now(self)) then return self:publish() end
     return self:invalidate("Interrupted")
@@ -209,6 +213,10 @@ function Tactical:onLine(raw)
   if p.lines>MAX_LINES then return self:incomplete() end
   local current=p.ranks[#p.ranks]
   -- A queued command can supply a prompt before the first rank arrives.
+  if Parser.runeHeader(line) or line:match("^You have prepared the following corridors%.+$") then
+    if current then return self:finish(clock) end
+    return false
+  end
   if prompt and current then return self:finish(clock) end
   if line=="" and ready(p,clock) then return self:finish(clock) end
   if line=="" or line:match("^%-+$") then return false end

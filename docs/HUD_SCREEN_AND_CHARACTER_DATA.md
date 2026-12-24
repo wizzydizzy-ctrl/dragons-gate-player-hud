@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.0.
+This guide covers DGHUD v0.4.10 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -17,9 +17,7 @@ The header contains:
 - your computer's local real time; and
 - synchronized Dragons Gate time with **Daytime** or **Night**.
 
-Game time is synchronized from `time` output and advances locally at the configured two-times rate. DGHUD labels 6:00 AM through 5:59 PM as Daytime and 6:00 PM through 5:59 AM as Night.
-
-Enter `time` whenever you want to resynchronize it.
+Enter `time` manually to sync the Dragons Gate clock. Character refreshes omit `TIME`. Between readings, DGHUD estimates game time locally at twice real speed by default. It labels 6:00 AM through 5:59 PM as Daytime and 6:00 PM through 5:59 AM as Night.
 
 ## Main display and command input
 
@@ -31,29 +29,25 @@ Input alignment is independent of **AUTO MAIN WRAP**, which controls line wrappi
 
 ## Right sidebar
 
-Skills, Runes and Tactical share one tabbed card by default.
+**Inventory** occupies the top of the right sidebar. Switch between **Equipped** and **Carried** to review your items, money and carry totals. Below it, **Skills**, **Runes**, **Spells** and **Tactical** share a second card. The two cards share the full height evenly. **Skills** opens first unless you have saved another choice.
 
-In the normal layout, the right side runs from top to bottom:
+Click a tab to see the latest captured list. Switching tabs sends no game commands. Use `skill`, `info magick`, `info runespells` or `tac` to update a specific list. Manual output stays visible in the main display.
 
-- **Combat**, sized to the number of lines it contains.
-- **Inventory**, kept separate with its existing **Equipped** / **Carried** tabs, money, and carry totals.
-- A combined **Skills / Runes** card with **Skills**, **Runes** and **Tactical** tabs. **Skills** is selected initially.
+**OPTIONS → COMBINED SKILLS / RUNES** defaults to **ON**. Turn it off for a separate Skills card below the Runes, Spells and Tactical tabs. The layout and selected shared tab are saved per profile.
 
-Inventory and the combined Skills / Runes card have the same height and width, evenly splitting the available space below content-sized Combat after the normal gaps. This parity follows window resizing and the individual profile pane in Mudlet MultiView.
-
-Both Skills and Runes keep receiving background data updates while their tab is hidden. Switching tabs immediately shows the saved list; it does not request information from the game. Existing fonts, sorting, colors, aligned columns, and horizontal/vertical scrollbars remain unchanged.
-
-**OPTIONS → COMBINED SKILLS / RUNES** defaults to **ON**. Turn it **OFF** to restore separate Runes and Skills boxes below Inventory; their normal sizing is unchanged in v0.3.98. The layout preference and selected combined-card tab stay with the Mudlet profile through updates, restarts, and character changes.
-
-If the window is too short for both equal-sized cards to fit complete rows, tabs, and the Inventory footer safely, the existing three-way compact/tabbed fallback continues without forcing tiny fonts or clipping. Narrow windows retain their existing compact behavior. Click **INVENTORY**, **RUNES**, or **SKILLS**; narrower layouts shorten these to **INV**, **RUN**, and **SKL**. Inventory still retains its own Equipped / Carried sections within that fallback. If there is too little height even for the tabs, enlarge the window. See [Options and Display](OPTIONS_AND_DISPLAY.md#combined-skills--runes) for the combined layout option and responsive controls.
-
-In very short compact/tabbed panes, complete list rows and their horizontal scrollbar take priority over duplicate headings and inner spacing. Inventory totals scroll below the items when they cannot fit underneath. These protections work with either combined-layout choice.
+Short windows use compact tabs, labeled **INV**, **RUN**, **SPL**, **SKL** and **TAC** when space is tight. Scroll to see long names and additional rows. In the shortest layouts the Inventory totals scroll with the items. Enlarge the pane if there is too little space for the tabs. Each Mudlet MultiView pane adjusts independently.
 
 ## Character Insights
 
 Choose **Options → Character Insights** or enter `dghud insights`. **Summary** compares the current session and lifetime in this profile. **Gains** breaks improvements down by skill and stat. Room visits count arrivals and distinguish different rooms. Fumbles count messages you saw, since the game may omit the attacker. Kills, deaths and knockouts depend on recognizable game messages.
 
+**Summary** also shows skills at zero uses, new training notices to check, and this session’s purchases, sales and renewals. **Known** includes only prices the HUD could read. **Unpriced** counts items without a confirmed amount.
+
+Run `skill` once near the start of a session and again after practicing. In **Gains**, **Used** compares the first and latest complete personal skill lists. **Left** shows the latest count. A drop from 283 to 231 at the same level means 52 uses. When a skill levels up, **Level gains** shows the old and new levels instead. These comparisons reset with the session.
+
 **Ready to Train** lists your skills with exactly zero uses in your last complete skill report. Type `skill` to refresh. A readiness notification counted in Gains stays part of your history even after the skill changes. The panel does not train or display a training timer.
+
+A **New notices** entry means the game reported a skill ready after your last check. Run `skill` to confirm its current count. The HUD clears the notice when that skill appears in the refreshed list.
 
 Tracking begins when the HUD identifies the character. The lifetime count includes the current session and starts when tracking begins. It does not import old logs. History is on by default and saved locally by character first name in the current Mudlet profile. The same name after a reroll shares history. Switch **History** off for session-only tracking across this profile. Existing history remains saved. Profile-wide chat is separate.
 
@@ -68,7 +62,7 @@ Each visit begins with a confirmed purchase, sale or renewal. Leaving the room, 
 - **Purchases**, **Sales** and **Renewals** are separate. Known spending combines purchases and renewals. Gold and silver stay separate.
 - Consecutive identical purchases at the same unit price share a row. The quantity and amount include every confirmation. An unknown price stays unpriced. An explicit zero counts as free.
 - **Newer** and **Older** browse receipts. **Preview** shows a route in Large Map if the room name and number match and the route is available. You choose whether to start walking. Your map selection stays unchanged.
-- **Refresh Bags** requests `inventory` once. **Check Weaves** requests `info magic` once. Wait for the current refresh or shortcut to finish before requesting another.
+- **Refresh Bags** requests `inventory` once. **Check Weaves** requests `info magick` once. Wait for the current refresh or shortcut to finish before requesting another.
 
 ### Rune checks
 
@@ -143,7 +137,7 @@ Confirmed self notices such as `You slip into the shadows!`, `You are already un
 
 A complete wrapped **own** INFO description can confirm Hidden. Missing concealment wording does **not** prove Visible, so it does not erase a prior confirmed state. After five minutes the row marks **last confirmed**, rather than pretending that an old observation is current. Run `info` or **Refresh Character Data** when you want a fresh observation; a fresh response must actually confirm the state to remove that uncertainty.
 
-Food, Water, and visibility use independent current-character identity when reading INFO. Inspecting another character must not replace your indicators. No periodic INFO requests were added for visibility, and no SPELLS polling was added.
+Food, Water, and visibility use independent current-character identity when reading INFO. Inspecting another character must not replace your indicators. Visibility uses the regular `info` response without sending another command.
 
 ## Equipment readiness
 
@@ -167,13 +161,13 @@ The Location section uses GMCP Room information:
 - room flags; and
 - available exits.
 
-The compass makes available directions brighter and unavailable directions subdued. The small travel buttons send `go portal`, `go door`, `go gate`, or `go arch` exactly as labeled.
+To show the optional compass and travel buttons, turn on **OPTIONS → MOVEMENT BUTTONS**. They start off. Available exits light up on the compass. The four travel buttons send `go portal`, `go door`, `go gate` and `go arch`. Your keypad settings and map controls work independently.
 
-The embedded map and map collection name appear above the compass. See [Automapper and Map Library](AUTOMAPPER_AND_MAP_LIBRARY.md).
+See [Automapper and Map Library](AUTOMAPPER_AND_MAP_LIBRARY.md) for map controls.
 
 ## Combat
 
-Combat stays at the top of the right sidebar and sizes to its contents in the normal layout. It can show:
+Combat appears on the left below your character information and above the room details. It shows the following information when available.
 
 - armor percentage;
 - stance and OR on the same row;
@@ -181,15 +175,15 @@ Combat stays at the top of the right sidebar and sizes to its contents in the no
 - tactical area position; and
 - standing, sitting, or unconscious state when known.
 
-OR, DR, armor, stance, and tactical position come from `stat`. Recognized combat fields are retained as they arrive, even if another command interrupts the response. Confirmed attack-strategy messages also update stance immediately. Posture begins unknown and changes only after recognized game messages.
+OR, DR, armor, stance and tactical position come from `status` or `stat`. Recognized combat fields are retained as they arrive, even if another command interrupts the response. Confirmed attack-strategy messages also update stance immediately. Posture begins unknown and changes only after recognized game messages.
 
 The separate roundtime bar below the mapper controls remains empty at READY. Separate printed delay messages accumulate, including double attacks and fumble penalties. GMCP roundtime is a snapshot, not another delay to add: matching snapshots are reconciled with recent output, and unchanged cached values do not restart the countdown. Fresh changed snapshots can correct the remaining time. The local countdown accounts for elapsed time if Mudlet is busy. Because the game does not supply a delay/event ID, near-simultaneous text and GMCP are correlated within a short window rather than claiming perfectly identifiable events.
 
-After printed delays, DGHUD requests a quiet `delay` check once the output burst settles, no more than once every three seconds. `You have 12 second(s) remaining!` replaces the countdown with 12; it does not add 12 more seconds. Only a reply confirmed to belong to DGHUD's own check is hidden. Your manually entered `delay` results remain visible and also synchronize the bar. If manual and automatic checks overlap, or reply ownership is uncertain, the text stays visible. Requests pause after a timeout or failure and are not sent during character-data refreshes, autorolling, or updates. This is an occasional correction, not continuous polling.
+Each character refresh includes `delay`. After a burst of printed delays, DGHUD can also request a separate quiet check, at most once every three seconds. `You have 12 second(s) remaining!` sets the countdown to 12 seconds. Only a reply confirmed to belong to DGHUD's own check is hidden. Your manually entered `delay` results remain visible and also synchronize the bar. If manual and automatic checks overlap, or reply ownership is uncertain, the text stays visible. These extra checks pause after a timeout or failure and during character refreshes, autorolling or updates.
 
 ## Inventory, money, and carrying capacity
 
-Inventory stays below Combat as a separate card in the normal layout. It has **Equipped** and **Carried** tabs. Both lists are retained from the same inventory response; switching tabs immediately shows the saved list without sending another command. **Carried** is selected initially, and your selected tab stays selected during refreshes and window resizing. Long names and large inventories use horizontal and vertical scrollbars rather than shrinking the text indefinitely.
+Inventory occupies the upper right card in the normal layout. It has **Equipped** and **Carried** tabs. Both lists are retained from the same inventory response; switching tabs immediately shows the saved list without sending another command. **Carried** is selected initially, and your selected tab stays selected during refreshes and window resizing. Long names and large inventories use horizontal and vertical scrollbars rather than shrinking the text indefinitely.
 
 Below the list, DGHUD shows:
 
@@ -201,11 +195,11 @@ Items and total carried weight come from `inventory`. Both **Items equipped** an
 
 ## Runes
 
-In the normal combined layout, click **Runes** in the Skills / Runes card below Inventory, which has the same height and width as Inventory. With **COMBINED SKILLS / RUNES OFF**, the same list appears in its unchanged separate card. Background capture continues in either layout; selecting the tab sends no request.
+Click **Runes** below Inventory. A tab can receive updates even while another list is visible.
 
 Long rune names such as **Translocation** expand the scrollable content to fit the full name and weave count. In narrow windows, use the horizontal scrollbar rather than shrinking the text.
 
-`info magic` fills the Runes list. The shorter `info mag` remains supported when entered manually. The display has **Runes** and **Weaves Remain** columns: names on the left, all counts right-aligned in one column. DGHUD retains every elemental rune and sorts the list by the fewest weaves remaining first, then by name. The list scrolls when it is longer than the visible space.
+`info magick` fills the Runes list. You can still type `info mag` or `info magic` manually. The display has **Runes** and **Weaves Remain** columns: names on the left, all counts right-aligned in one column. DGHUD retains every elemental rune and sorts the list by the fewest weaves remaining first, then by name. The list scrolls when it is longer than the visible space.
 
 This puts the runes closest to needing renewal at the top.
 
@@ -213,7 +207,15 @@ The counts refresh as soon as a recognized modifier, shape, or corridor section 
 
 Each new rune request clears the old exported values before saving the complete fresh list. Scripts can read `DGHUD.runes.values.disruption`, `DGHUD.runes.remaining.disruption`, or `DGHUD.runes.getRemaining("disruption")`. Simple rune names also become individual Lua variables, such as `disruption = 3`, unless that name belongs to an existing unrelated global. Multiword names use underscores in the direct variables. Missing/unknown values are `nil`, not zero. The existing `items`, `by_name`, `get`, and `all` rune APIs remain supported. Rune values clear on disconnect/character exit and must be refreshed for the next character.
 
-Use `shoprenew` to renew only runes below 20 weaves, or `shoprenewall` for every rune. Both request fresh `info magic` before renewing. `trainall` likewise requests fresh skills and raises known zero-use skills by their game numbers. Commands run one second apart and can spend game resources. Turn each shortcut off or on in **OPTIONS → Skills & Runes → Quick Commands**, then **Save**. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+Use `shoprenew` to renew only runes below 20 weaves, or `shoprenewall` for every rune. Both request fresh `info magick` before renewing. `trainall` likewise requests fresh skills and raises known zero-use skills by their game numbers. Commands run one second apart and can spend game resources. Turn each shortcut off or on in **OPTIONS → Skills & Runes → Quick Commands**, then **Save**. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+
+## Spells
+
+Choose **Spells** next to **Runes** to review the corridors you have prepared. Each row shows the corridor number, spell name, shortcut and cast count. The alignment column appears when space allows. For example, corridor 2 might show **Warrior’s agility**, shortcut **or**, with **4** casts.
+
+Use `info runespells` to update Spells. The shorter `info rune` also works when typed manually. Every grouped refresh requests the full command. A character change clears the previous character’s spell list. An incomplete response keeps your last confirmed list.
+
+**Runes** tracks elemental weaves from `info magick`. **Spells** tracks prepared spells. Cast counts never trigger shop renewals.
 
 ## Skills
 
@@ -263,25 +265,13 @@ The bars divide the main-display width according to how many are visible and may
 
 ## Refreshing information
 
-Run the complete safe refresh with:
+At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. Use `time` separately for the clock.
 
-```text
-dghud refresh
-```
+DGHUD repeats this quiet refresh every 30 seconds while your character is active in the game world. If another read or automation would conflict, it skips that check. Missed checks never stack up.
 
-Or run one source command manually:
+To see a report, type its command yourself. Both `skill` and `skills` show your skills. Both `stat` and `status` show combat details. Manual results, unrecognized output and messages interleaved with refresh replies stay visible.
 
-```text
-inventory
-stat
-info
-info religion
-info magic
-skill
-time
-```
-
-DGHUD normally waits for a complete response and its prompt before replacing a captured list. Skills also recognize the game's table-ending blank lines, so a completed list updates on the next UI tick without waiting for another command or injecting an Enter. A header or a pause between rows does not finish the table. Combat fields update as soon as recognized.
+Combat fields update as DGHUD recognizes them. A complete skill table ending in blank lines updates without waiting for another prompt. A header or a pause between rows does not finish the table.
 
 ## Data that updates immediately through GMCP
 

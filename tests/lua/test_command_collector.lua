@@ -105,16 +105,16 @@ test("collector current character switches prevent previous self INFO from retur
   eq(c.snapshot.info.character.full_name,"Other Tester"); c:shutdown(); eq(f:owned(),0)
 end)
 
-test("owned fresh rune requests send exact info magic once and suppress their outgoing echo",function()
-  for _,command in ipairs({"info mag","info magic"," INFO MAG "," INFO MAGIC "}) do
+test("owned fresh rune requests send exact info magick once and suppress their outgoing echo",function()
+  for _,command in ipairs({"info mag","info magic","info magick"," INFO MAG "," INFO MAGIC "," INFO MAGICK "}) do
     local f=fake(); local changes=0; local c=Collector.new(f,Parser,function() changes=changes+1 end)
     c:start()
     local originalSend=f.sendCommand
     function f:sendCommand(sent) originalSend(self,sent); self:outgoing(sent); return true end
     local begun,done,result=0,0,nil
-    c.onCaptureBegin=function(sent) eq(sent,"info magic"); begun=begun+1 end
+    c.onCaptureBegin=function(sent) eq(sent,"info magick"); begun=begun+1 end
     assert(c:request(command,function(value,err) done=done+1; result=value; eq(err,nil) end))
-    eq(#f.sent,1); eq(f.sent[1],"info magic"); eq(c.active.command,"info magic"); eq(begun,1); eq(done,0)
+    eq(#f.sent,1); eq(f.sent[1],"info magick"); eq(c.active.command,"info magick"); eq(begun,1); eq(done,0)
     eq(c:request("skill",function() error("must not run") end),nil)
     f:lines(runes); eq(done,1); eq(changes,1); eq(result.items[1].name,"Healing")
     c:cancelActive(); c:shutdown(); eq(done,1); eq(begun,1); eq(#f.sent,1); eq(f:owned(),0)
@@ -148,7 +148,7 @@ test("collector runs one sequential refresh after character entry",function()
   f:lines(inventory); eq(f.sent[2],"stat")
   f:lines(stat); eq(f.sent[3],"info")
   f:lines(info); eq(f.sent[4],"info religion")
-  f:lines(religion); eq(f.sent[5],"info magic")
+  f:lines(religion); eq(f.sent[5],"info magick")
   f:lines(runes); eq(f.sent[6],"skill")
   f:lines(skills); eq(f.sent[7],"time")
   f:lines(time); eq(changes,10); eq(c.snapshot.religion.deity,"Unknown"); eq(c.snapshot.religion.favors,57000); eq(c.snapshot.runes.items[1].name,"Healing"); eq(#c.snapshot.skills.items,2); eq(c.snapshot.time.minute,22)
@@ -161,7 +161,7 @@ test("collector completes every startup command with staff vitals prompts",funct
   end
   local f=fake(); local c=Collector.new(f,Parser,function() end); c:start(); f:line("Welcome to Dragon's Gate, Wizzy!")
   f:lines(staff(inventory)); f:lines(staff(stat)); f:lines(staff(info)); f:lines(staff(religion)); f:lines(staff(runes)); f:lines(staff(skills)); f:lines(staff(time))
-  eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time,who all"); eq(c.active,nil); eq(c.snapshot.skills.items[1].name,"Biting"); eq(c.snapshot.time.minute,22)
+  eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,skill,time,who all"); eq(c.active,nil); eq(c.snapshot.skills.items[1].name,"Biting"); eq(c.snapshot.time.minute,22)
 end)
 test("collector can refresh after an in-session package install",function()
   local f=fake(); local c=Collector.new(f,Parser,function() end); c:start()
@@ -194,8 +194,8 @@ end)
 test("collector captures manual info religion commands",function()
   local f=fake(); local c=Collector.new(f,Parser,function() end); c:start(); f:outgoing("info religion"); f:lines(religion); eq(c.snapshot.religion.rank,"Novitiate")
 end)
-test("collector refreshes runes whenever info magic is entered manually",function()
-  local f=fake(); local changed; local c=Collector.new(f,Parser,function(_,key) changed=key end); c:start(); f:outgoing("info magic"); f:lines(runes)
+test("collector refreshes runes whenever info magick is entered manually",function()
+  local f=fake(); local changed; local c=Collector.new(f,Parser,function(_,key) changed=key end); c:start(); f:outgoing("info magick"); f:lines(runes)
   eq(changed,"runes"); eq(c.snapshot.runes.items[1].name,"Healing"); eq(c.snapshot.runes.items[1].remaining,14)
 end)
 test("collector retains info mag as a manual compatibility alias",function()
@@ -277,7 +277,7 @@ local playerInventory={"Items equipped:","",
   "  A simple wooden cudgel [0.5 lbs]",
   "  A simple wooden spear [0.5 lbs]","",
   "Your inventory totals 120.5 lbs.",">"}
-local playerRunes={"info magic","l","",
+local playerRunes={"info magick","l","",
   "You have the following elemental runes available to you...","",
   "   force       -  62 weaves remain   metal       -  59 weaves remain",
   "   strength    -  60 weaves remain   agility     -  58 weaves remain",
@@ -335,14 +335,14 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
     f:lines(withPrompt(stat,prompt)); f:lines(withPrompt(info,prompt)); f:lines(withPrompt(religion,prompt))
     f:lines(withPrompt(playerRunes,prompt)); f:lines(withPrompt(skills,prompt)); f:lines(withPrompt(time,prompt))
     eq(c.snapshot.inventory,applied); assertPlayerInventory(c.snapshot.inventory)
-    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time,who all")
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,skill,time,who all")
     eq(c.active,nil); eq(c.sequence_index,nil); c:shutdown(); eq(f:owned(),0)
   end)
   test("manual collector retains six logged runes through look and "..case.name.." prompt interleaving",function()
     local f=fake(); local applied; local changes=0
     local c=Collector.new(f,Parser,function(snapshot,key,parsed)
       if key=="runes" then changes=changes+1; applied=parsed; eq(snapshot.runes,parsed) end
-    end); assert(c:start()); f:outgoing("info magic"); local active=c.active
+    end); assert(c:start()); f:outgoing("info magick"); local active=c.active
     f:line(prompt); eq(c.active,active); eq(changes,0)
     f:outgoing("l"); eq(c.active,active)
     local response=withPrompt(playerRunes,prompt)
@@ -360,7 +360,7 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
     end); assert(c:start()); f:line("Welcome to Dragon's Gate, Test!")
     f:lines(withPrompt(playerInventory,prompt)); f:lines(withPrompt(stat,prompt))
     f:lines(withPrompt(info,prompt)); f:lines(withPrompt(religion,prompt))
-    eq(c.active.command,"info magic"); eq(f.sent[5],"info magic"); local active=c.active
+    eq(c.active.command,"info magick"); eq(f.sent[5],"info magick"); local active=c.active
     f:line(prompt); eq(c.active,active); eq(changes,0)
     f:outgoing("l"); eq(c.active,active)
     local response=withPrompt(playerRunes,prompt)
@@ -371,7 +371,7 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
     f:line(prompt); f:lines(withPrompt(skills,prompt)); f:lines(withPrompt(time,prompt))
     eq(changes,1); eq(c.snapshot.runes,applied); assertPlayerRunes(c.snapshot.runes)
     assertPlayerInventory(c.snapshot.inventory)
-    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time,who all")
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,skill,time,who all")
     eq(c.active,nil); eq(c.sequence_index,nil); c:shutdown(); eq(f:owned(),0)
   end)
 end
@@ -429,7 +429,7 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
       eq(c.active.command,response.command); eq(f:fireDelay(.15),true); eq(f.sent[#f.sent],"")
       eq(f:fireDelay(.15),false); f:lines(withPrompt(response.lines,prompt))
     end
-    eq(c.active.command,"info magic"); local active=c.active
+    eq(c.active.command,"info magick"); local active=c.active
     eq(f:fireDelay(.15),true); eq(f.sent[#f.sent],""); eq(f:fireDelay(.15),false)
     f:line(prompt); f:lines(octoberStartupRunes)
     eq(c.active,active); eq(c.snapshot.runes,nil); eq(runeChanges,0)
@@ -447,7 +447,7 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
     eq(c.snapshot.time.hour,2); eq(c.snapshot.time.minute,42); eq(c.snapshot.time.day,46)
     eq(c.snapshot.time.month_name,"Mateth"); eq(runeChanges,1); eq(c.snapshot.runes,applied)
     assertOctoberStartupRunes(c.snapshot.runes)
-    eq(table.concat(f.sent,","),"inventory,,stat,,info,,info religion,,info magic,,skill,time,who all")
+    eq(table.concat(f.sent,","),"inventory,,stat,,info,,info religion,,info magick,,skill,time,who all")
     eq(c.active,nil); eq(c.sequence_index,nil); c:shutdown(); eq(f:owned(),0)
   end)
 end
@@ -684,7 +684,7 @@ test("delayed religion and skill output cannot be assigned to the next command",
   local f=fake(); local changes={}; local c=Collector.new(f,Parser,function(_,key) changes[#changes+1]=key end); c:start(); f:line("Welcome to Dragon's Gate, Test!")
   f:lines(inventory); f:lines(stat)
   local info_without_prompt={}; for i=1,#info-1 do info_without_prompt[i]=info[i] end; f:lines(info_without_prompt); eq(c.active.command,"info"); f:line(">"); eq(c.active.command,"info religion")
-  f:lines({"Use: INFO <subject> for more info.",">","You are a Novitiate follower of Unknown.","You are Balanced within your Entropic alignment.",">"}); eq(c.active.command,"info magic")
+  f:lines({"Use: INFO <subject> for more info.",">","You are a Novitiate follower of Unknown.","You are Balanced within your Entropic alignment.",">"}); eq(c.active.command,"info magick")
   f:lines(runes); eq(c.active.command,"skill")
   f:lines({">","Skill                     Remain Level","Biting                    105    4","Clawing                   276    2",">"}); eq(c.active.command,"time"); eq(#c.snapshot.skills.items,2)
   f:lines(time); eq(c.snapshot.time.minute,22); eq(table.concat(changes,","),"reset,inventory,stat,stat,stat,info,religion,runes,skills,time")
@@ -745,13 +745,13 @@ local function ownedActionFixture(command)
       eq(prior.items[1].name,"Previously Saved"); eq(prior.items[1].remaining,77)
       eq(prior.items[1].remain,99); eq(prior.items[1].level,4)
     end
-    eq(c.active,nil); eq(#f.sent,1); eq(f.sent[1],command=="info mag" and "info magic" or command)
+    eq(c.active,nil); eq(#f.sent,1); eq(f.sent[1],(command=="info mag" or command=="info magic") and "info magick" or command)
     assert(c:shutdown()); eq(calls,1); eq(f:owned(),0)
   end
 end
 for _,case in ipairs(ownedActionBadRuneRows) do
   test("owned rune request rejects "..case.name.." before callback and snapshot publication",function()
-    for _,command in ipairs({"info mag","info magic"}) do
+    for _,command in ipairs({"info mag","info magic","info magick"}) do
       local f,c,prior,check=ownedActionFixture(command)
       f:lines(ownedActionLines(ownedActionRuneHeader,case.rows))
       check(false)
@@ -769,7 +769,7 @@ test("owned skill requests reject malformed rows and suffixes at prompts and bla
   end
 end)
 test("owned rune requests publish complete two-column ANSI tables with player and staff prompts",function()
-  for _,command in ipairs({"info mag","info magic"}) do
+  for _,command in ipairs({"info mag","info magic","info magick"}) do
     for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
       local f,c,prior,check=ownedActionFixture(command)
       f:lines({"\27[33m"..ownedActionRuneHeader.."\27[0m","",
@@ -802,7 +802,7 @@ test("owned action requests ignore recognized interleaved chat and training anno
   local notices={'Aerin (ELDER): "healing - 0 weaves remain"','Tester (ESP): "force - 0 weaves remain"',
     "[GM] Aerin: Future Skill 0 999",'Aerin says, "life force - 0 weaves remain"',
     "You now feel more skilled in Brawling."}
-  for _,command in ipairs({"info magic","skill"}) do
+  for _,command in ipairs({"info magick","skill"}) do
     local f,c,prior,check=ownedActionFixture(command)
     f:line(command=="skill" and "Skill Remain Level" or ownedActionRuneHeader)
     f:line(command=="skill" and "Brawling 0 4" or "force - 3 weaves remain")
@@ -838,7 +838,7 @@ test("interrupted owned malformed skill boundary never publishes a permissively 
   assert(c:shutdown()); eq(calls,1); eq(f:owned(),0)
 end)
 test("manual rune and skill collection remains permissive without an owned request callback",function()
-  for _,command in ipairs({"info magic","skill"}) do
+  for _,command in ipairs({"info magick","skill"}) do
     local f=fake(); local changes=0
     local c=Collector.new(f,Parser,function() changes=changes+1 end); assert(c:start()); f:outgoing(command)
     f:lines(command=="skill" and {"Skill Remain Level","Brawling 0 4","Dodging ??? 2",">"}
@@ -889,7 +889,7 @@ test("manual rune sidebar and variables publish once at each known tail boundary
         eq(key,"runes"); eq(snapshot.runes,parsed); changes=changes+1
         assert(variables:save(parsed.items))
       end)
-      assert(c:start()); f:outgoing("info magic"); local active=c.active
+      assert(c:start()); f:outgoing("info magick"); local active=c.active
       f:lines(tailElementals); eq(changes,0); eq(c.snapshot.runes,nil)
       f:line("\27[32m"..heading.."\27[0m")
       eq(changes,1); eq(c.active,active); assertTailElementals(c.snapshot.runes)
@@ -913,7 +913,7 @@ test("startup rune preview retains capture until the final prompt and advances e
     local c=Collector.new(f,Parser,function(_,key) if key=="runes" then changes=changes+1 end end)
     assert(c:start()); assert(c:refresh())
     f:lines(inventory); f:lines(stat); f:lines(info); f:lines(religion)
-    local active=c.active; eq(active.command,"info magic"); eq(c.sequence_index,5)
+    local active=c.active; eq(active.command,"info magick"); eq(c.sequence_index,5)
     f:lines(tailElementals); eq(changes,0)
     for _,line in ipairs(runeTail) do
       f:line(line); eq(changes,1); eq(c.active,active); eq(c.sequence_index,5)
@@ -925,12 +925,12 @@ test("startup rune preview retains capture until the final prompt and advances e
     f:line(prompt); eq(changes,1); eq(#f.sent,6)
     f:lines(skills); f:lines(time)
     eq(changes,1); assertTailElementals(c.snapshot.runes); eq(c.active,nil); eq(c.sequence_index,nil)
-    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time")
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,skill,time")
     assert(c:shutdown()); eq(f:owned(),0)
   end
 end)
 test("owned rune preview waits for the terminal prompt and completes its callback once",function()
-  for _,command in ipairs({"info mag","info magic"}) do
+  for _,command in ipairs({"info mag","info magic","info magick"}) do
     for _,tail in ipairs({runeTail,{modifierHeading," sm",shapeHeading," au"}}) do
       local f=fake(); local changes,calls=0,0; local result
       local c=Collector.new(f,Parser,function(_,key) eq(key,"runes"); changes=changes+1 end)
@@ -963,11 +963,11 @@ test("rune renewal uses only eleven elementals and waits for the final prompt af
   local q=require("quick_actions").new(f,c,{enabled=function() return true end})
   assert(q:start("shoprenewall")); f:lines(tailElementals); f:lines(runeTail)
   eq(changes,1); assertTailElementals(c.snapshot.runes); assertNoTailVariables(environment)
-  eq(#f.sent,1); eq(f.sent[1],"info magic"); eq(f:fireDelay(1),false); eq(q:busy(),true)
+  eq(#f.sent,1); eq(f.sent[1],"info magick"); eq(f:fireDelay(1),false); eq(q:busy(),true)
   f:line(">"); eq(changes,1); eq(#f.sent,1)
   for index=1,11 do assert(f:fireDelay(1)) end
   eq(f:fireDelay(1),false); eq(q:busy(),false)
-  eq(table.concat(f.sent,","),"info magic,shop renew aegis,shop renew barrier,shop renew blending,shop renew dexterity,shop renew disruption,shop renew force,shop renew holy,shop renew movement,shop renew strength,shop renew translocation,shop renew vigor")
+  eq(table.concat(f.sent,","),"info magick,shop renew aegis,shop renew barrier,shop renew blending,shop renew dexterity,shop renew disruption,shop renew force,shop renew holy,shop renew movement,shop renew strength,shop renew translocation,shop renew vigor")
   assertNoTailVariables(environment); assert(c:shutdown()); variables:clear(); eq(f:owned(),0)
 end)
 test("unsafe or numeric rune tails stop renewal after the confirmed sidebar preview",function()
@@ -990,7 +990,7 @@ end)
 test("blank rune boundaries never publish a possibly split network table",function()
   local f=fake(); local changes=0
   local c=Collector.new(f,Parser,function(_,key) eq(key,"runes"); changes=changes+1 end)
-  assert(c:start()); f:outgoing("info magic"); local active=c.active
+  assert(c:start()); f:outgoing("info magick"); local active=c.active
   f:lines({"",tailElementals[1],"",tailElementals[2],""})
   eq(f:fireDelay(0),false); eq(changes,0); eq(c.snapshot.runes,nil); eq(c.active,active)
   for index=3,#tailElementals do f:line(tailElementals[index]) end
@@ -1012,7 +1012,7 @@ test("missing terminal rune prompt cannot release the owned action callback as a
 end)
 
 test("conflicting owned rune counts fail at the terminal prompt without waiting for a timeout",function()
-  for _,command in ipairs({"info mag","info magic"}) do
+  for _,command in ipairs({"info mag","info magic","info magick"}) do
     for _,row in ipairs({" force - 97 weaves remain   FORCE - 0 weaves remain",
         " force - 97 weaves remain;force - 0 weaves remain"}) do
       local f,c,prior,check=ownedActionFixture(command)
@@ -1037,7 +1037,7 @@ test("conflicting rune counts and unsafe duplicate suffixes never schedule renew
     eq(c.active,nil); eq(q:busy(),false); eq(c.timeout,nil); eq(c.prompt_nudge,nil)
     eq(changes,0); eq(c.snapshot.runes,prior); eq(prior.items[1].remaining,77)
     eq(f:fireDelay(1),false); eq(f:fireDelay(2.5),false); eq(f:fireDelay(.15),false)
-    eq(#f.sent,1); eq(f.sent[1],"info magic")
+    eq(#f.sent,1); eq(f.sent[1],"info magick")
     f:line(">"); eq(changes,0); eq(#f.sent,1)
     assert(c:shutdown()); eq(f:owned(),0)
   end
@@ -1045,12 +1045,12 @@ end)
 test("completed rune capture cancels stale timeout and prompt nudge callbacks before another rune request",function()
   local f=fake(); local changes=0
   local c=Collector.new(f,Parser,function(_,key) eq(key,"runes"); changes=changes+1 end)
-  assert(c:start()); f:outgoing("info magic")
+  assert(c:start()); f:outgoing("info magick")
   local oldTimeout,oldNudge=c.timeout,c.prompt_nudge
   local lateTimeout,lateNudge=assert(f.timers[oldTimeout]),assert(f.timers[oldNudge])
   f:lines(tailElementals); f:lines(runeTail); f:line(">")
   eq(changes,1); eq(f.timers[oldTimeout],nil); eq(f.timers[oldNudge],nil)
-  f:outgoing("info magic")
+  f:outgoing("info magick")
   local active,timeout,nudge=c.active,c.timeout,c.prompt_nudge; local nextID=f.next
   lateTimeout(); lateNudge()
   eq(c.active,active); eq(c.timeout,timeout); eq(c.prompt_nudge,nudge)
@@ -1067,7 +1067,7 @@ end
 local function checkInterleavedRuneChat(mode,withTail)
   local notice='Tester (ESP): "healing - 0 weaves remain"'
   eq(assert(require("chat_parser").parse(notice,"Tester")).category,"MENTAL")
-  local commands=mode=="startup" and {"info magic"} or {"info mag","info magic"}
+  local commands=mode=="startup" and {"info magick"} or {"info mag","info magic","info magick"}
   for _,command in ipairs(commands) do
     for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
       local f=fake(); local changes,calls=0,0; local published,result,responseError
@@ -1080,7 +1080,7 @@ local function checkInterleavedRuneChat(mode,withTail)
       elseif mode=="owned" then
         assert(c:request(command,function(value,err) calls=calls+1; result=value; responseError=err end))
       else f:outgoing(command) end
-      local active=c.active; eq(active.command,"info magic")
+      local active=c.active; eq(active.command,"info magick")
       f:lines({ownedActionRuneHeader," force - 97 weaves remain",notice," vigor - 39 weaves remain"})
       eq(changes,0); eq(calls,0); eq(c.active,active)
       if withTail then
@@ -1113,7 +1113,7 @@ for _,mode in ipairs({"manual","startup","owned"}) do
 end
 
 test("manual repeated elemental headers cannot publish combined tables rejected at preview",function()
-  for _,command in ipairs({"info mag","info magic"}) do
+  for _,command in ipairs({"info mag","info magic","info magick"}) do
     for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
       local f=fake(); local changes=0; local prior={items={{name="Previous",remaining=77}}}
       local c=Collector.new(f,Parser,function() changes=changes+1 end)
@@ -1144,7 +1144,7 @@ test("owned repeated elemental headers abort renewal before or after vetted prev
       f:line(prompt)
       eq(c.active,nil); eq(q:busy(),false); eq(f:fireDelay(1),false)
       eq(changes,afterPreview and 1 or 0); eq(c.snapshot.runes,published)
-      eq(#f.sent,1); eq(f.sent[1],"info magic")
+      eq(#f.sent,1); eq(f.sent[1],"info magick")
       eq(c.timeout,nil); eq(c.prompt_nudge,nil)
       assert(c:shutdown()); eq(f:owned(),0)
     end

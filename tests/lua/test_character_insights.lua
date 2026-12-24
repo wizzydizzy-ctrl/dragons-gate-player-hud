@@ -620,3 +620,37 @@ test("Forget cannot hide a saved receipt while lifetime writes are off",function
   assert(h:setEnabled(true)); shop:syncSaving()
   assert(shop:forget(shop:report().visits[1])); eq(#shop:report().visits,0)
 end)
+
+test("Insights compares personal lists once per session, preserves levels and isolates pending readiness",function()
+  local f=fixture()
+  local h=f:new()
+  assert(h:start("Alpha"))
+  local first={{name="Piercing Weapons",level=2,remain=21},{name="Clawing",level=3,remain=3}}
+  h:onSkills(first)
+  first[1].remain=0
+  assert(h:onLine("You now feel prepared to train further in Piercing Weapons."))
+  eq(h:snapshot().ready_alerts[1],"Piercing Weapons")
+  h:onSkills({})
+  eq(#h:snapshot().ready_alerts,1)
+  local last={{name="Pole Weapons",level=2,remain=0},{name="Clawing",level=4,remain=400}}
+  h:onSkills(last);h:onSkills(last)
+  local report=h:snapshot()
+  eq(#report.ready_alerts,0);eq(report.session.train_ready,1)
+  eq(#report.skill_changes,2);eq(report.skill_changes[1].name,"Clawing")
+  eq(report.skill_changes[1].from,3);eq(report.skill_changes[1].to,4);eq(report.skill_changes[1].used,nil)
+  eq(report.skill_changes[2].name,"Piercing Weapons");eq(report.skill_changes[2].used,21);eq(report.skill_changes[2].left,0)
+  report.skill_changes[2].left=99
+  eq(h:snapshot().skill_changes[2].left,0)
+  assert(h:onLine("You now feel prepared to train further in First Aid."))
+  local token=h:handoff(); local b=f:new(token);assert(b:start("Alpha"))
+  eq(#b:snapshot().skill_changes,2);eq(#b:snapshot().ready_alerts,1)
+  h:onSkills({{name="First Aid",remain=0,level=1}})
+  eq(#b:snapshot().ready_alerts,1)
+  b:onSkills({{name="Clawing",level=3,remain=22},{name="Piercing",level=2,remain=0},
+    {name="Pole Weapons",level=2,remain=9}})
+  eq(#b:snapshot().skill_changes,0)
+  assert(b:stop()); assert(b:start("Beta"))
+  b:onSkills(last);eq(#b:snapshot().skill_changes,0);eq(#b:snapshot().ready_alerts,0)
+  assert(b:stop());assert(b:start("Alpha"));eq(b:snapshot().lifetime.train_ready,2)
+  eq(#b:snapshot().ready_alerts,0);eq(#b:snapshot().skill_changes,0)
+end)

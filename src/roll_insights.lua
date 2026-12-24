@@ -74,7 +74,7 @@ function Insights:record(roll,number,context,logging)
     -- Trim in batches to avoid shifting 10,000 rows on every update.
     list={}; for i=501,cap do list[#list+1]=b[r.kind][i] end; b[r.kind]=list
   end
-  list[#list+1]={values=r.values,number=number,fit=r.fit,session=r.session}
+  list[#list+1]={values=r.values,number=number,fit=r.fit,session=r.session,primes=r.primes}
   if logging and r.race and r.class and self.store then
     local ok,saved=pcall(self.store.append,self.store,r)
     if not ok or not saved then self.storageError=true; return end
@@ -89,7 +89,7 @@ end
 -- cap and missing-Fit safety check, using the retained sample in display order.
 local function tally()
   return {n=0,hits=0,normal=0,hard=0,qualified=0,reviews=0,fitCount=0,goodFit=0,
-    qualifiedFit=0,qualifiedGood=0,sessionIds={},sessions=0,unknownSessions=0,
+    fitGrades={},qualifiedFit=0,qualifiedGood=0,sessionIds={},sessions=0,unknownSessions=0,
     blocked={total=0,fit=0,stats=0,pool=0},belowAfterMinimums=0}
 end
 local function unpackRoll(row,pool)
@@ -131,6 +131,21 @@ local function score(a,row,cfg,pool,short)
     a.blocked[block]=a.blocked[block]+1
     if block=="total" and short==0 then a.belowAfterMinimums=a.belowAfterMinimums+1 end
   end
+  -- Keep missing Fit distinct, even on a total override. Pools have no
+  -- confirmed placement here, so never treat their provisional Fit as real.
+  if not pool then
+    local grade=roll.fit or 0
+    local bucket=a.fitGrades[grade] or {seen=0,qualified=0}
+    a.fitGrades[grade]=bucket
+    bucket.seen=bucket.seen+1
+    if kind=="normal" or kind=="hard" then
+      bucket.qualified=bucket.qualified+1
+      local best=a.bestQualifiedFit
+      if roll.fit and (not best or grade>best.grade or (grade==best.grade and roll.total>best.total)) then
+        a.bestQualifiedFit={grade=grade,total=roll.total,values=row.values,primes=row.primes,kind=kind,number=row.number}
+      end
+    end
+  end
   if not a.firstStop then
     local stop,why=Rules.decide(cfg,roll,a.n)
     if stop~="reject" then
@@ -142,7 +157,7 @@ local function score(a,row,cfg,pool,short)
 end
 local function summary(a)
   local out={count=a.n,matches=a.hits}
-  for _,k in ipairs({"qualified","hard","normal","reviews","fitCount","goodFit","qualifiedFit",
+  for _,k in ipairs({"qualified","hard","normal","reviews","fitCount","goodFit","fitGrades","bestQualifiedFit","qualifiedFit",
       "qualifiedGood","sessions","unknownSessions","first","firstStop","firstHold","blocked","belowAfterMinimums"}) do
     local v=a[k]; out[k]=type(v)=="table" and copy(v) or v
   end
@@ -341,6 +356,8 @@ local function compareRaces(self,groups,keys,group,rules,targets)
     if result.ready and row.count>=result.minimum then
       local a=cache.samples[normalize(row.race)]
       row.matches=a.hits; row.qualified=a.qualified; row.fitCount=a.fitCount; row.goodFit=a.goodFit
+      row.fitGrades=copy(a.fitGrades)
+      if a.bestQualifiedFit then row.bestQualifiedFit=copy(a.bestQualifiedFit) end
       row.averages={}
       for i,name in ipairs(Rules.order) do
         if a.sums[i] then row.averages[#row.averages+1]={name=name,value=a.sums[i]/a.n} end
@@ -491,6 +508,26 @@ function Insights.fitText(r,labels)
   if not r.bestFit then return "No confirmed Fit in this sample." end
   return string.format("Best Fit #%d · %s · %d/99   |   Fit known for %d/%d",r.bestFitNumber,
     labels[r.bestFit],r.bestFitTotal,r.fitCount,r.count)
+end
+-- Each example is one qualifying offer. Never combine individual highs
+-- or attach the current build's primes to an older unidentified offer.
+function Insights.fitDetails(sample,labels)
+  local grades={}
+  for grade=#labels,0,-1 do
+    local bucket=sample.fitGrades and sample.fitGrades[grade]
+    if bucket then
+      grades[#grades+1]=string.format("%s %d/%d",labels[grade] or "Unknown",bucket.qualified,bucket.seen)
+    end
+  end
+  local best=sample.bestQualifiedFit
+  if not best then return table.concat(grades," · ") end
+  local details={"Best qualifying Fit "..labels[best.grade],best.total.."/99"}
+  if best.kind=="hard" then details[#details+1]="total override" end
+  local primes=primaryStats(best.primes)
+  for i,name in ipairs(Rules.order) do
+    if primes[name] then details[#details+1]=name.." "..labels[tonumber(best.values:sub(i,i))] end
+  end
+  return table.concat(grades," · "),table.concat(details," · ")
 end
 function Insights.stopText(r,labels)
   local stop=r.firstStop

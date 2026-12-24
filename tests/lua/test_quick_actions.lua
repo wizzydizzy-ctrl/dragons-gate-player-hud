@@ -62,7 +62,7 @@ local function fixture()
     runes={items={{name="Cached",remaining=0}}},skills={items={{name="Brawling",remain=0,level=1}}}}}
   function c:request(command,done)
     self.requests[#self.requests+1]=command; self.callbacks[#self.callbacks+1]=done
-    local sent,err=f:sendCommand(command=="info mag" and self.canonicalize and "info magic" or command)
+    local sent,err=f:sendCommand(command=="info mag" and self.canonicalize and "info magick" or command)
     if sent==false or err~=nil then return nil,err or "request send failed" end
     return true
   end
@@ -134,19 +134,19 @@ local function rejected(name,result,err)
   eq(q:busy(),false); eq(f:pending(),0); f:advance(10); eq(f:actions(),""); eq(#f.sent,1)
 end
 
-test("quick actions request exact info magic and wait for fresh callback, ignoring cache",function()
+test("quick actions request exact info magick and wait for fresh callback, ignoring cache",function()
   local q,f,c=fixture()
-  assert(q:start("shoprenew")); eq(q:busy(),true); eq(c.requests[1],"info magic")
-  eq(f.sent[1].command,"info magic"); eq(f.sent[1].marked,true); eq(q.sending,false)
+  assert(q:start("shoprenew")); eq(q:busy(),true); eq(c.requests[1],"info magick")
+  eq(f.sent[1].command,"info magick"); eq(f.sent[1].marked,true); eq(q.sending,false)
   f:advance(10); eq(#f.sent,1); eq(f:pending(),0)
   c:reply(runes({"Force",19})); eq(#f.sent,1); eq(f:pending(),1)
   f:advance(1); eq(f:actions(),"shop renew force"); eq(q:busy(),false)
 end)
 for _,name in ipairs({"shoprenew","shoprenewall"}) do
-  test("quick actions "..name.." requests and sends info magic once without duplicate commands",function()
+  test("quick actions "..name.." requests and sends info magick once without duplicate commands",function()
     local q,f,c=fixture(); assert(q:start(name))
-    eq(#c.requests,1); eq(c.requests[1],"info magic")
-    eq(#f.sent,1); eq(f.sent[1].command,"info magic"); eq(f.sent[1].marked,true)
+    eq(#c.requests,1); eq(c.requests[1],"info magick")
+    eq(#f.sent,1); eq(f.sent[1].command,"info magick"); eq(f.sent[1].marked,true)
     local done=c.callbacks[1]; local result=runes({"Force",0})
     done(result); done(result); eq(#f.sent,1); eq(f:pending(),1)
     local stale=f.history[1].callback
@@ -170,7 +170,7 @@ test("quick actions renew 19 and 0 but not 20, sorted with one second cadence",f
 end)
 test("quick actions renew all unique runes even at 20 and above",function()
   local q,f,c=fixture()
-  assert(q:start("shoprenewall")); eq(c.requests[1],"info magic")
+  assert(q:start("shoprenewall")); eq(c.requests[1],"info magick")
   c:reply(runes({"Vigor",100},{"Force",0},{"Healing",20},{"healing",20}))
   f:advance(3); eq(f:actions(),"shop renew force,shop renew healing,shop renew vigor")
   eq(q:busy(),false)
@@ -366,13 +366,13 @@ test("quick actions fail closed if options.enabled throws",function()
 end)
 test("quick actions cancel user interference during capture and allow empty prompt nudges",function()
   local q,f,c=fixture(); c.canonicalize=true; assert(q:start("shoprenew"))
-  eq(f.sent[1].command,"info magic"); eq(q:busy(),true)
+  eq(f.sent[1].command,"info magick"); eq(q:busy(),true)
   assert(q:onOutgoing("")); eq(q:busy(),true); eq(#f.sent,1)
   assert(q:onOutgoing("look")); eq(q:busy(),false)
   c:reply(runes({"Force",0})); f:advance(3); eq(f:actions(),"")
 end)
 test("quick actions unmarked matching commands and skill filters still interrupt",function()
-  for _,command in ipairs({"info mag","info magic","shop renew force","skill","skill ready"," ","\n"}) do
+  for _,command in ipairs({"info mag","info magick","shop renew force","skill","skill ready"," ","\n"}) do
     local q,f,c=fixture(); assert(q:start("shoprenew")); c:reply(runes({"Force",0}))
     q:onOutgoing(command); f:advance(3); eq(q:busy(),false); eq(f:actions(),"")
   end
@@ -778,7 +778,7 @@ test("quick actions foreign outgoing commands during each initial request preven
   end
 end)
 test("quick actions unmarked outgoing commands during shoprenewall stop the pending renewals",function()
-  for _,command in ipairs({"train raise 42","info mag","info magic","shop renew barrier","skill ready","look"}) do
+  for _,command in ipairs({"train raise 42","info mag","info magick","shop renew barrier","skill ready","look"}) do
     local q,f,c=collectedFixture(); assert(q:start("shoprenewall"))
     local done=c.active.onComplete
     f:lines(pastedRuneLines()); c:onLine(">"); f:advance(1)

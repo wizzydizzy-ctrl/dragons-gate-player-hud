@@ -232,7 +232,7 @@ end)
 
 test("combined panel explicit choices survive resolution and invalid new fields cannot erase old choices",function()
   for _,enabled in ipairs({false,true}) do
-    for _,tab in ipairs({"skills","runes"}) do
+    for _,tab in ipairs({"skills","spells","tactical","runes"}) do
       local user={schema=1,display={combine_skills_runes=enabled,skills_runes_tab=tab,skill_filter=false,personal="keep"},update={auto_apply=true}}
       local resolved,migrated=Settings.resolve(defaults,user)
       eq(resolved.display.combine_skills_runes,enabled); eq(resolved.display.skills_runes_tab,tab)

@@ -936,7 +936,7 @@ end
 local function sessionSnapshot(r)
   assert(type(r.sessionSummary)=="function","planned Roller:sessionSummary() API is missing")
   local summary=r:sessionSummary(); assert(type(summary)=="table"); eq(getmetatable(summary),nil)
-  local allowed={active=true,rolls=true,stat_rolls=true,pool_rolls=true,best_total=true,average=true,maximum=true,phase=true,stats=true,pool=true,warning=true,unmet=true}
+  local allowed={active=true,rolls=true,stat_rolls=true,pool_rolls=true,best_total=true,average=true,maximum=true,phase=true,stats=true,pool=true,warning=true,unmet=true,arranged_fit=true,arranged_roll=true}
   for key,value in pairs(summary) do
     assert(allowed[key],"snapshot exposes an internal field: "..tostring(key))
     if key~="stats" and key~="pool" and key~="unmet" then
@@ -1501,6 +1501,145 @@ local function resultBoard(r,count,label)
   assert(r:onLine(count==12 and secondHeader or updatedSecondHeader))
   assert(r:onLine(repeatedRank(label or "Good",count==12 and 6 or 5)))
 end
+
+-- The last audited Anthian Fighter pool. The completed boards below are
+-- simulated replies: game adjustments need not preserve the raw labels.
+local function fighterPool(mode,mins)
+  local r,f,results=resultFixture({target_total=56,minimum_fit=9,arrange_mode=mode,
+    use_min_stats=mins~=nil,min_stats=mins,show_every_roll=false})
+  local rows={}
+  r.insights.store={append=function(_,row) rows[#rows+1]=row; return true end}
+  assert(r:command("build Anthian / Fighter"))
+  for _,line in ipairs({firstHeader,"-- -- -- -- -- --",updatedSecondHeader,"-- -- -- -- --",
+    "Pool: Great Great Good Good Fair Fair Aver Aver Aver Aver Aver",
+    "Fit for a Fighter: Awful    primes: STR DEX",arrangeResetPrompt}) do r:onLine(line) end
+  eq(r.state.last.total,56); eq(r.state.last.fit,nil); eq(r:sessionSummary().arranged_fit,nil)
+  return r,f,results,rows
+end
+local function placedBoard(r,last)
+  for _,line in ipairs({firstHeader,"Great Fair Aver Superb Good Good","",updatedSecondHeader,
+    last or "Fair Good Good Fair Good"}) do r:onLine(line) end
+end
+local fighterFit="  \27[32mFit for a Fighter: Good\27[0m    primes: STR DEX "
+
+test("final arranged Fit is informational in all placement modes and never an in-place observation",function()
+  for _,mode in ipairs({"manual","game_auto","minimums"}) do
+    local r,f,results,rows=fighterPool(mode,mode=="minimums" and {STR=7} or nil)
+    if mode=="manual" then
+      eq(#results,1); assert(r:onOutgoing("auto")); r:onLine("> auto")
+    elseif mode=="minimums" then
+      eq(f.sent[1],"str great"); r:onLine("STR placed: Great.")
+      placedBoard(r,"Fair Good Good Fair --")
+      r:onLine("Pool: Great Good Good Fair Fair Aver Aver Aver Aver Aver")
+      r:onLine("Fit for a Fighter: Superb primes: STR DEX"); r:onLine(arrangeResetPrompt)
+      eq(f.sent[2],"auto"); eq(r:sessionSummary().arranged_fit,nil)
+    end
+    if mode=="game_auto" then r:onLine("Pool: (empty)") end
+    placedBoard(r)
+    if mode~="game_auto" then r:onLine("Pool: (empty)") end
+    r:onLine(fighterFit)
+    eq(r:sessionSummary().arranged_fit,nil)
+    assert(not table.concat(f.messages,"\n"):find("Final Fit",1,true))
+    r:onLine(arrangeResetPrompt)
+    local summary=sessionSnapshot(r)
+    eq(summary.arranged_fit,6); eq(summary.arranged_roll,1); eq(summary.best_fit,nil)
+    eq(summary.rolls,1); eq(summary.pool_rolls,1); eq(summary.stat_rolls,0)
+    eq(summary.stats[1].value,nil); eq(r.state.last.fit,nil); eq(r.state.last.stats,nil)
+    eq(#rows,1); eq(rows[1].kind,"pool"); eq(rows[1].fit,nil); eq(rows[1].values,"77665544444")
+    eq(r:insightReport({kind="stats"}).count,0); eq(r:insightReport({kind="pool"}).fitCount,0)
+    eq(r:insightReport({kind="pool"}).finalPlacement,"Final Fit: Good · arranged pool #1")
+    eq(r:insightReport({kind="pool",history=true}).finalPlacement,nil)
+    eq(r:insightReport({kind="stats"}).finalPlacement,nil)
+    assert(f.messages[#f.messages]:find("Final Fit: Good",1,true))
+    eq(#results,1); eq(results[1].roll.fit,nil)
+    if mode~="manual" then assert(results[1].reason:find("Final Fit: Good",1,true)) end
+    local before=#f.messages; r:onLine(arrangeResetPrompt); eq(#f.messages,before)
+    for _,command in ipairs({"last","stats","status"}) do
+      assert(r:command(command)); assert(f.messages[#f.messages]:find("Final Fit: Good",1,true))
+    end
+    eq(table.concat(f.sent,","),mode=="manual" and "" or mode=="game_auto" and "auto" or "str great,auto")
+    eq(f.next,0); eq(r.state.result_held,true); noAcceptance(f)
+  end
+end)
+
+test("missing, ambiguous and stale placement Fit stay unknown without changing automatic success",function()
+  for _,variant in ipairs({"absent","malformed","duplicate","wrong class","before board","redraw","expired"}) do
+    local r,f,results=fighterPool("game_auto")
+    if variant=="before board" then r:onLine(fighterFit) end
+    placedBoard(r); r:onLine("Pool: (empty)")
+    if variant=="malformed" then r:onLine("Fit for a Fighter: Good")
+    elseif variant=="wrong class" then r:onLine("Fit for a Psion: Great primes: INT WIS WIL")
+    elseif variant=="duplicate" then r:onLine(fighterFit); r:onLine(fighterFit)
+    elseif variant=="redraw" then r:onLine(fighterFit); placedBoard(r); r:onLine("Pool: (empty)")
+    elseif variant=="expired" then r:onLine(fighterFit); for i=1,9 do r:onLine("unrelated") end end
+    assert(r:onLine(arrangePrompt)); eq(#results,1); checkResult(r,results[1],"complete","arrange")
+    eq(r:sessionSummary().arranged_fit,nil); eq(r.context.class,"Fighter")
+    assert(f.messages[#f.messages]:find("Final Fit: unknown",1,true))
+    eq(#f.sent,1); eq(f.sent[1],"auto"); eq(f.next,0)
+  end
+end)
+
+test("held placement needs fresh rows, empty pool and matching prompt and clears on reuse",function()
+  local r,f,results,rows=fighterPool("manual")
+  for _,variant in ipairs({"partial","nonempty","missing pool","wrong prompt","no board","wrong layout","interrupted"}) do
+    if variant=="wrong layout" then
+      r:onLine(firstHeader); r:onLine(repeatedRank("Good",6)); r:onLine(currentSecondHeader); r:onLine(repeatedRank("Good",5))
+    elseif variant~="no board" then placedBoard(r,variant=="partial" and "Fair Good Good Fair --" or nil) end
+    if variant~="missing pool" then r:onLine(variant=="nonempty" and "Pool: Good" or "Pool: (empty)") end
+    r:onLine(fighterFit)
+    if variant=="wrong prompt" then r:onLine(creatorPrompt) end
+    if variant=="interrupted" then r:onOutgoing("help") end
+    r:onLine(arrangePrompt); eq(r:sessionSummary().arranged_roll,nil)
+  end
+  assert(not table.concat(f.messages,"\n"):find("Final Fit",1,true))
+  placedBoard(r); r:onLine("Pool: (empty)"); r:onLine(fighterFit); r:onLine(arrangePrompt)
+  eq(r:sessionSummary().arranged_fit,6)
+  r:onOutgoing("reset"); eq(r:sessionSummary().arranged_roll,nil)
+  placedBoard(r); r:onLine("Pool: (empty)"); r:onLine(arrangePrompt)
+  assert(f.messages[#f.messages]:find("Final Fit: unknown",1,true))
+  r:onLine("> clear"); eq(r:sessionSummary().arranged_roll,nil)
+  placedBoard(r); r:onLine("Pool: (empty)"); r:onLine(fighterFit); r:onLine(arrangePrompt)
+  assert(r:onOutgoing("reroll")); eq(r:sessionSummary().arranged_roll,nil)
+  placedBoard(r); r:onLine("Fit for a Fighter: Superb primes: STR DEX"); r:onLine(creatorPrompt)
+  eq(#rows,2); eq(rows[2].kind,"stats"); eq(rows[2].fit,9); eq(r:sessionSummary().stat_rolls,1)
+  eq(#results,2); eq(#f.sent,0); eq(f.next,0)
+end)
+
+test("the last named minimum requires its own acknowledgement even with a complete Fit display",function()
+  local mins={}; for _,name in ipairs(sessionNames) do mins[name]=1 end
+  for _,confirmed in ipairs({false,true}) do
+    local r,f,results,rows=fighterPool("minimums",mins)
+    local labels={"Great","Great","Good","Good","Fair","Fair","Aver","Aver","Aver","Aver","Aver"}
+    for index,name in ipairs(sessionNames) do
+      local label=table.remove(labels,1)
+      eq(f.sent[index],name:lower().." "..label:lower())
+      if index<11 or confirmed then r:onLine(name.." placed: "..label..".") end
+      if index==11 then placedBoard(r) end
+      r:onLine(poolLine(labels)); r:onLine(fighterFit); r:onLine(arrangePrompt)
+    end
+    eq(#f.sent,11); eq(#results,confirmed and 1 or 0); eq(#rows,1); eq(rows[1].fit,nil)
+    eq(r:sessionSummary().arranged_fit,confirmed and 6 or nil); eq(r.state.result_held,true)
+    if not confirmed then assert(not table.concat(f.messages,"\n"):find("Final Fit",1,true)) end
+  end
+end)
+
+test("held placement evidence cannot cross a creator, build or session boundary",function()
+  for _,change in ipairs({"Assign","method","build","disconnect","stop","done","step"}) do
+    local r,f,results=fighterPool("manual")
+    placedBoard(r); r:onLine("Pool: (empty)"); r:onLine(fighterFit)
+    if change=="Assign" then r:onLine("Potential [########........] Fit for a Fighter: Good primes: STR DEX")
+    elseif change=="method" then r:onLine("Method (1-3) [1] ? 2")
+    elseif change=="build" then r:command("build Psycian / Psion")
+    elseif change=="disconnect" then r:onDisconnect()
+    elseif change=="stop" then r:command("stop")
+    elseif change=="done" then r:onOutgoing("done")
+    else r:onLine("Step 8 of 10 - Appearance") end
+    r:onLine(arrangeResetPrompt)
+    eq(r:sessionSummary().arranged_roll,nil); eq(#results,1); eq(#f.sent,0); eq(f.next,0)
+    assert(not table.concat(f.messages,"\n"):find("Final Fit",1,true))
+  end
+end)
+
 local function resultCapture(r,route,label)
   label=label or "Good"
   if route=="legacy" then

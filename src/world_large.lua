@@ -182,8 +182,8 @@ function Large:choose(item)
     if not v.snapshot or not v.snapshot.labels or v.snapshot.labels[item.index]~=item.label then return end
     if v:send({op="landmark",index=item.index}) then
       self:reset()
-      if not self.action then self.note="Viewing a label · Choose a room to plan a walk" end
-      self:display()
+      -- Let the next camera or route update replace this one-time hint.
+      self:display("Viewing a label · Choose a room to plan a walk")
     end
     return
   end
@@ -239,7 +239,7 @@ local function footer(self)
 end
 
 local actions={walk="Walk",confirm="Walk anyway?",stop="Stop",detour="Find detour"}
-function Large:display()
+function Large:display(hint)
   local v=active(self)
   if not v then return end
   local block=self:recover(v)
@@ -256,9 +256,17 @@ function Large:display()
   end
   paint(self.info,info,"#e9d6a2")
   self.image:setToolTip(escape(info))
+  local browsing,tip=self:recenterHint(v)
+  -- The header can shrink to just a drag handle. Keep the cue on the
+  -- existing button, separate from room details and the route controls.
+  paint(self.center,"Recenter",browsing and "#ffb152" or nil,tip,browsing and "Browsing" or nil)
   local color=self.warning and "#ffb152" or "#91e4c1"
   local status=self.readOnly and "Read-only preview · Drag to pan · Scroll to zoom"
-    or self.note or self.message or "Click a room to preview a route · Drag to pan · Scroll to zoom"
+    or self.note or self.message
+    or not v.known[v.current] and "No current room yet · Drag to pan · Scroll to zoom"
+    or hint
+    or browsing and "Recenter to follow your room"
+    or "Click a room to preview a route · Drag to pan · Scroll to zoom"
   local brief=status
   if self.action=="confirm" and #status*7>self.width-110 then
     brief=v.preview and v.preview.returnable==false and "No mapped return!" or "Return unknown!"
@@ -278,14 +286,6 @@ function Large:display()
   end
   paint(self.status,brief,color,status)
   paint(self.caption,actions[self.action] or "",color,status)
-end
-
-function Large:reset()
-  self.interruption=nil
-  self.hover,self.selected,self.action,self.message,self.note,self.warning=nil,nil,nil,nil,nil,nil
-  if not self.readOnly and self.hud.walker and self.hud.walker:active() then
-    self.action,self.message="stop","Walking"
-  end
 end
 
 function Large:notice(data)
@@ -671,7 +671,7 @@ local function create(self,current,data)
 
   self.search=widget(self,"Search","#253d33",true)
   for _,key in ipairs({"prompt","count","info","status"}) do self[key]=widget(self,key,"transparent") end
-  for key,title in pairs({caption="",retry="Retry route",zoomOut="−",zoomIn="+",center="Center",close="Close",clear="Clear",
+  for key,title in pairs({caption="",retry="Retry route",zoomOut="−",zoomIn="+",center="Recenter",close="Close",clear="Clear",
       legend="Icon legend",areas="Areas",prev="‹",next="›"}) do
     self[key]=widget(self,key)
     paint(self[key],title)

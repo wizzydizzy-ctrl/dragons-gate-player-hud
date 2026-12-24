@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-Applies to DGHUD **v0.4.3**.
+This guide covers DGHUD **v0.4.10** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -41,21 +41,21 @@ Do not delete the profile or `DGHUDData` folder as a first response. They contai
 
 ## The HUD is visible but one panel is blank
 
-Enter:
+Run `dghud refresh` once. To see a single report, type its command manually. Your results stay visible.
 
-```text
-dghud refresh
-```
+| Panel | Game command |
+| --- | --- |
+| Skills | `skill` or `skills` |
+| Tactical ranks | `tac` |
+| Combat | `stat` or `status` |
+| Inventory | `inventory` |
+| Roundtime | `delay` |
+| Identity, needs, vitals fallback and characteristics | `info` |
+| Faith and favors | `info religion` |
+| Prepared spells, shortcuts and cast counts | `info runespells` |
+| Elemental rune weaves | `info magick` |
 
-Wait for all seven source commands to complete. If only one section is blank, run its command manually:
-
-- Inventory: `inventory`
-- Combat: `stat`
-- Identity, needs, vitals fallback, and characteristics: `info`
-- Faith and favors: `info religion`
-- Runes: `info magic`
-- Skills: `skill`
-- Game clock: `time`
+For the game clock, enter `time` separately. The refresh group omits `TIME`.
 
 DGHUD generally keeps the previous valid value when a response is incomplete. Rune requests intentionally clear the old rune variables and list first, then repopulate them when the elemental table ends or the final prompt arrives. Renewal shortcuts still require a complete, validated response before sending commands.
 
@@ -71,12 +71,12 @@ For a command-line alternative, use `rr set PRE off` for Presence or `rr set LUK
 
 ## A `skill` command repeats at the login menu
 
-DGHUD refreshes skills after character login; it does not send `skill` every minute at the character-selection menu. Open Mudlet's **Timers** editor and check for a separate personal `skill` timer, especially one set to **59 seconds**. Deactivate only that timer, then **Save Profile**. Keep your other timers, triggers, aliases, and packages intact. If it still repeats, report the timer names and when it happens; do not share passwords or your complete profile.
+DGHUD runs its timed checks only while a character is active in the game world. It sends no refresh commands at the character-selection menu. Open Mudlet's **Timers** editor and check for a separate personal `skill` timer, especially one set to **59 seconds**. Deactivate only that timer, then **Save Profile**. Keep your other timers, triggers, aliases, and packages intact. If it still repeats, report the timer names and when it happens. Do not share passwords or your complete profile.
 
 ## Filtered skills leave a blank gap or seem stuck
 
 1. Run `dghud check` and update if your installed version is older than **0.3.89**.
-2. Wait for the current startup/refresh sequence or skill request to finish, then enter `skill bite`, `skill weapons`, or another filter once.
+2. Wait for the current refresh or skill request to finish, then enter `skill bite`, `skill weapons`, or another filter once.
 3. Use `skill` or `skill all` for the complete list again. The sidebar always keeps every captured skill.
 4. If a gap remains on v0.3.98, send a report with the command, filter and formatting toggles, whether you were reading scrollback, and a screenshot of the window.
 
@@ -118,15 +118,15 @@ The panel data is not deleted.
 
 ## The character refresh seems delayed
 
-The commands run sequentially. DGHUD waits for a complete prompt so one response does not contaminate the next. Skills and inventory can take longer because their output may contain many lines.
+DGHUD sends the [nine commands](DGHUD_GUIDE.md#what-happens-after-character-login) together at character login and on `dghud refresh`. It hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Only at login does `who all` show the roster once after the group.
 
-For inventory, stat, info, religion, and magic responses, DGHUD may request a blank prompt nudge and uses bounded recovery timeouts before continuing. It does **not** send those extra Enters for `skill` or `time`. A delayed or cancelled request is kept separate from the next one. Do not repeatedly send the same refresh commands while the startup sequence is active.
+While your character is active in the game world, DGHUD checks every 30 seconds. If another read or automation conflicts, it skips that check. Missed checks never queue up. Wait for the current activity to finish, then use `dghud refresh` if the panel is still stale.
 
 ## Roundtime is stuck
 
 DGHUD counts down locally once per second. Printed action delays can accumulate, including double attacks and fumbles; GMCP snapshots are reconciled to reduce duplicate counting. A repeated unchanged GMCP value does not restart the bar.
 
-After a printed-delay burst, DGHUD can make a throttled `delay` check and use the game's remaining total. Only a proven HUD-requested, isolated response is hidden. Your manually entered `delay` result stays visible; ambiguous overlapping replies stay visible too. Automatic checks pause during startup collection, updates, and autorolling, and suspend after a failed or timed-out check rather than repeatedly polling.
+In addition to the grouped `delay` command, DGHUD can check the remaining time after a burst of printed delays. Only a proven HUD-requested, isolated response is hidden. Manual `delay` results and ambiguous overlapping replies stay visible. These extra checks pause during character refreshes, updates and autorolling, and after a failure or timeout.
 
 If the bar looks wrong, enter:
 

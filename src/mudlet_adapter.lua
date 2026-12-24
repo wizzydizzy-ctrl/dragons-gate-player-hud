@@ -507,6 +507,21 @@ function Adapter:addLineTrigger(fn)
     fn(value or "")
   end)
 end
+local function refreshCurrentLine(api)
+  if type(api.getCurrentLine)~="function" then return nil end
+  local ok,value,err=pcall(api.getCurrentLine)
+  if ok and err==nil and type(value)=="string" and not value:match("^ERROR:") then return value end
+end
+function Adapter:addRefreshTrigger(fn)
+  -- Register after the observers. The full match is the original row even
+  -- if an earlier script changed the console or reassigned the global line.
+  return tempRegexTrigger("^.*$",function()
+    local source=type(matches)=="table" and matches[1] or line
+    if source==nil then source=refreshCurrentLine(_G) end
+    -- A failed read isn't a blank separator.
+    if type(source)=="string" then fn(source) end
+  end)
+end
 function Adapter:addColorizerTrigger(fn)
   -- Keep recognition in output_colorizer.lua. A broad owned trigger prevents
   -- new independently configurable categories from being silently excluded
@@ -1227,7 +1242,7 @@ function Adapter:alertLatentPsion()
   if type(rawget(_G,"beep"))=="function" then pcall(beep) elseif type(rawget(_G,"echo"))=="function" then pcall(echo,"\a") end
   return true
 end
-function Adapter:reportCharacterRefresh() cecho("\n<gold>[DGHUD]<reset> Refreshing inventory, combat, character, religion, runes, skills, and time…\n"); return true end
+function Adapter:reportCharacterRefresh() cecho("\n<gold>[DGHUD]<reset> Refreshing inventory, combat, character, religion, runes, prepared spells, skills, and time…\n"); return true end
 function Adapter:reportDisplayTextScale(name) cecho("\n<gold>[DGHUD]<reset> HUD text size: <white>"..tostring(name or "Normal").."<reset>.\n"); return true end
 function Adapter:reportLayoutStatus(status)
   status=type(status)=="table" and status or {}
@@ -1357,10 +1372,12 @@ function Adapter.displaySettingsSnapshot(config)
   if skillFilter==nil then skillFilter=true elseif type(skillFilter)~="boolean" then return nil,"skill filters must be a boolean" end
   local visibilityStatus=config.visibility_status
   if visibilityStatus==nil then visibilityStatus=true elseif type(visibilityStatus)~="boolean" then return nil,"Visibility display must be ON or OFF" end
+  local movementButtons=config.movement_buttons
+  if movementButtons==nil then movementButtons=false elseif type(movementButtons)~="boolean" then return nil,"Movement buttons must be ON or OFF" end
   local combineSkillsRunes=config.combine_skills_runes
   if combineSkillsRunes==nil then combineSkillsRunes=true elseif type(combineSkillsRunes)~="boolean" then return nil,"Combined Skills / Runes must be ON or OFF" end
   local skillsRunesTab=config.skills_runes_tab
-  if skillsRunesTab==nil then skillsRunesTab="skills" elseif skillsRunesTab~="skills" and skillsRunesTab~="runes" and skillsRunesTab~="tactical" then return nil,"Choose Skills, Runes or Tactical" end
+  if skillsRunesTab==nil then skillsRunesTab="skills" elseif skillsRunesTab~="skills" and skillsRunesTab~="runes" and skillsRunesTab~="spells" and skillsRunesTab~="tactical" then return nil,"Choose Skills, Runes, Spells or Tactical" end
   local sorts={}
   local quick={}
   for _,key in ipairs({"shoprenew","shoprenewall","trainall"}) do
@@ -1376,7 +1393,7 @@ function Adapter.displaySettingsSnapshot(config)
   end
   return {side_text_scale=scale,auto_wrap=autoWrap,align_input=alignInput,main_skills=mainSkills,skill_filter=skillFilter,visibility_status=visibilityStatus,
     shoprenew=quick.shoprenew,shoprenewall=quick.shoprenewall,trainall=quick.trainall,
-    combine_skills_runes=combineSkillsRunes,skills_runes_tab=skillsRunesTab,
+    movement_buttons=movementButtons,combine_skills_runes=combineSkillsRunes,skills_runes_tab=skillsRunesTab,
     main_skill_sort=sorts.main_skill_sort,sidebar_skill_sort=sorts.sidebar_skill_sort}
 end
 function Adapter:saveDisplaySettings(config)
@@ -1388,7 +1405,7 @@ function Adapter:saveDisplaySettings(config)
     return string.format("{primary=%q,direction=%q,secondary=%q,secondary_direction=%q}",
       value.primary,value.direction,value.secondary,value.secondary_direction)
   end
-  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, trainall=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.trainall),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
+  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, trainall=%s, movement_buttons=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.trainall),tostring(snapshot.movement_buttons),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
   local closed,closeErr=file:close(); if closed==nil then os.remove(temp); return nil,closeErr end
   local backup=destination..".bak"; os.remove(backup); local existing=io.open(destination,"rb"); if existing then existing:close(); local moved,moveErr=os.rename(destination,backup); if not moved then os.remove(temp); return nil,moveErr end end
   local ok,renameErr=os.rename(temp,destination); if not ok then os.rename(backup,destination); return nil,renameErr end; os.remove(backup); return true
@@ -1399,8 +1416,9 @@ function Adapter.loadDisplaySettings()
   -- Bad/legacy sorting values cannot erase unrelated saved display choices.
   value.main_skill_sort=SkillSort.normalize(value.main_skill_sort)
   value.sidebar_skill_sort=SkillSort.normalize(value.sidebar_skill_sort)
+  value.movement_buttons=value.movement_buttons==true
   if type(value.combine_skills_runes)~="boolean" then value.combine_skills_runes=true end
-  if value.skills_runes_tab~="skills" and value.skills_runes_tab~="runes" and value.skills_runes_tab~="tactical" then value.skills_runes_tab="skills" end
+  if value.skills_runes_tab~="skills" and value.skills_runes_tab~="runes" and value.skills_runes_tab~="spells" and value.skills_runes_tab~="tactical" then value.skills_runes_tab="skills" end
   local snapshot=Adapter.displaySettingsSnapshot(value); return snapshot
 end
 local function chatSettingsPath() return Adapter.dataBase().."/chat-settings.lua" end
@@ -1607,6 +1625,43 @@ function Adapter:reportQuickAction(message)
   cecho("\n<gold>[DGHUD Quick Commands]<reset> "..tostring(message).."\n")
   return true
 end
+local refreshCommands={
+  skills=true,tac=true,status=true,inventory=true,delay=true,info=true,
+  ["info religion"]=true,["info runespells"]=true,["info magick"]=true,
+}
+function Adapter:sendRefreshCommand(command,api)
+  if type(command)~="string" or not refreshCommands[command] then return nil,"Invalid character refresh command" end
+  if api==nil then api=_G end
+  if type(api)~="table" or type(api.send)~="function" then return nil,"Mudlet send API is unavailable" end
+  local ok,result,err=pcall(api.send,command,false)
+  if not ok then return nil,tostring(result) end
+  if err~=nil or (result~=true and result~=nil) then return nil,tostring(err or "Character refresh command was not sent") end
+  return true
+end
+function Adapter:hideRefreshLine(source,api)
+  if api==nil then api=_G end
+  if type(api)~="table" or type(api.deleteLine)~="function" or type(source)~="string" or #source>2048 then return false end
+  -- Strip color only for the safety checks. Never trim or normalize the
+  -- classified row for comparison, including empty and space-padded rows.
+  local plain=source:gsub("\27%[[%d;]*m",""):gsub("^[ \t]+","")
+  if plain:find("[%z\1-\8\10-\31\127]") or Adapter.characterPrompt(plain)
+    or plain:find(">%s*$") or plain:lower():find("^error:") then return false end
+  if api.isPrompt~=nil then
+    local ok,prompt,err=pcall(api.isPrompt)
+    if not ok or prompt~=false or err~=nil then return false end
+  end
+  -- Mudlet dispatches before wrapping or appending the next row. A moved
+  -- cursor can point at identical text, especially another blank separator.
+  if api.getLineNumber~=nil or api.getLastLineNumber~=nil then
+    local read,row,rowErr=pcall(api.getLineNumber)
+    local measured,last,lastErr=pcall(api.getLastLineNumber)
+    if not read or not measured or rowErr~=nil or lastErr~=nil or type(row)~="number"
+      or row<0 or row%1~=0 or row~=last then return false end
+  end
+  if refreshCurrentLine(api)~=source then return false end
+  local deleted,result,err=pcall(api.deleteLine)
+  return deleted and err==nil and (result==true or result==nil)
+end
 function Adapter:sendRoundtimeCheck(api)
   api=api or _G
   if type(api.send)~="function" then return nil,"Mudlet send API is unavailable" end
@@ -1620,7 +1675,7 @@ function Adapter:hideRoundtimeCheckLine(source,api)
   if type(source)~="string" or #source>2048 or type(api.getCurrentLine)~="function" or type(api.deleteLine)~="function" then return false end
   local function plain(value) return type(value)=="string" and value:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\r",""):match("^%s*(.-)%s*$") or nil end
   local expected=plain(source)
-  if not expected or not (expected:match("^You have %d+ second%(s%) remaining!$") or expected:match("^You have %d+ seconds? remaining!$")) then return false end
+  if not expected or not (expected=="You may act at any time!" or expected:match("^You have %d+ second%(s%) remaining!$") or expected:match("^You have %d+ seconds? remaining!$")) then return false end
   -- Other triggers or command echoes may have moved the current row. Never
   -- delete any row unless it is still the exact isolated response we parsed.
   local read,current=pcall(api.getCurrentLine)

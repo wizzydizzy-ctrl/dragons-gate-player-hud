@@ -384,7 +384,7 @@ test("parses an undedicated staff character religion response",function()
   local r=assert(Parser.parseReligion(lines)); eq(r.rank,"None"); eq(r.deity,"None"); eq(r.balance,"Balanced"); eq(Parser.isComplete("info religion",lines),true)
 end)
 test("parses both rune columns and sorts lowest remaining first",function()
-  local r=assert(Parser.parseRunes(runes)); eq(#r.items,5); eq(r.items[1].name,"Healing"); eq(r.items[1].remaining,14); eq(r.items[2].name,"Holy"); eq(r.items[5].name,"Vigor"); eq(Parser.isComplete("info magic",runes),true); eq(Parser.isComplete("info mag",runes),true)
+  local r=assert(Parser.parseRunes(runes)); eq(#r.items,5); eq(r.items[1].name,"Healing"); eq(r.items[1].remaining,14); eq(r.items[2].name,"Holy"); eq(r.items[5].name,"Vigor"); eq(Parser.isComplete("info magick",runes),true); eq(Parser.isComplete("info mag",runes),true)
   eq(Parser.parseRunes({runes[1],runes[2]}),nil); eq(Parser.parseRunes({runes[2],">"}),nil)
 end)
 test("parses every skill and ranks by level then lowest remaining uses",function()
@@ -446,7 +446,7 @@ local function actionLines(header,rows,ending)
 end
 for _,case in ipairs(invalidActionRuneRows) do
   test("action response validator rejects rune "..case.name.." rather than accepting a parsed subset",function()
-    for _,command in ipairs({"info mag","info magic"}) do
+    for _,command in ipairs({"info mag","info magic","info magick"}) do
       local valid,err=Parser.validateActionResponse(command,actionLines(actionRuneHeader,case.rows))
       eq(valid,nil); eq(type(err),"string"); assert(#err>0)
     end
@@ -461,7 +461,7 @@ test("action response validator rejects malformed skill rows and unconsumed suff
   end
 end)
 test("action response validator accepts complete two-column rune tables with ANSI and staff prompts",function()
-  for _,command in ipairs({"info mag","info magic"}) do
+  for _,command in ipairs({"info mag","info magic","info magick"}) do
     for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
       local lines={"\27[33m"..actionRuneHeader.."\27[0m","",
         "\27[32m  force - 3 weaves remain   healing - 20 weaves remain\27[0m",
@@ -475,10 +475,10 @@ end)
 test("action response validator accepts confirmed empty rune tables but rejects a missing header",function()
   for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
     local lines={actionRuneHeader,"",prompt}
-    local valid,err=Parser.validateActionResponse("info magic",lines); eq(valid,true); eq(err,nil)
+    local valid,err=Parser.validateActionResponse("info magick",lines); eq(valid,true); eq(err,nil)
     eq(#assert(Parser.parseRunes(lines)).items,0)
   end
-  local valid,err=Parser.validateActionResponse("info magic",{"force - 3 weaves remain",">"})
+  local valid,err=Parser.validateActionResponse("info magick",{"force - 3 weaves remain",">"})
   eq(valid,nil); eq(type(err),"string"); assert(#err>0)
 end)
 
@@ -513,7 +513,7 @@ local function assertTailRunes(parsed)
   end
 end
 test("rune tail headings validate and modifier and shape lists stay out of action data",function()
-  for _,command in ipairs({"info mag","info magic"}) do
+  for _,command in ipairs({"info mag","info magic","info magick"}) do
     for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
       local lines=tailRuneResponse(nil,prompt)
       local original={}; for index,line in ipairs(lines) do original[index]=line end
@@ -537,7 +537,7 @@ test("each recognized rune tail boundary accepts a complete elemental table",fun
     local lines=tailRuneResponse(tail,">")
     lines[1]="\27[33m"..lines[1].."\27[0m"
     lines[#tailRuneRows+1]="\27[32m"..lines[#tailRuneRows+1].."\27[0m"
-    local valid,err,vetted=Parser.validateActionResponse("info magic",lines)
+    local valid,err,vetted=Parser.validateActionResponse("info magick",lines)
     eq(valid,true); eq(err,nil); assertTailRunes(assert(Parser.parseRunes(vetted)))
   end
 end)
@@ -545,7 +545,7 @@ test("a recognized rune tail never excuses malformed elemental rows before it",f
   for _,case in ipairs(invalidActionRuneRows) do
     local lines=tailRuneResponse(nil,">")
     for index=#case.rows,1,-1 do table.insert(lines,#tailRuneRows+1,case.rows[index]) end
-    local valid,err=Parser.validateActionResponse("info magic",lines)
+    local valid,err=Parser.validateActionResponse("info magick",lines)
     eq(valid,nil); eq(type(err),"string"); assert(#err>0)
   end
 end)
@@ -565,11 +565,11 @@ test("partial modifier and shape lists are irrelevant to runes but still require
       {modifierHeading," small average",shapeHeading," au"},{runeFooter}}) do
     local lines=tailRuneResponse(tail)
     table.insert(lines,1,">") -- A stale prompt before the rune header is not terminal.
-    eq(Parser.parseRunes(lines),nil); eq(Parser.isComplete("info magic",lines),false)
-    local valid,err=Parser.validateActionResponse("info magic",lines)
+    eq(Parser.parseRunes(lines),nil); eq(Parser.isComplete("info magick",lines),false)
+    local valid,err=Parser.validateActionResponse("info magick",lines)
     eq(valid,nil); eq(type(err),"string")
     lines[#lines+1]=">"
-    valid,err=Parser.validateActionResponse("info magic",lines)
+    valid,err=Parser.validateActionResponse("info magick",lines)
     eq(valid,true); eq(err,nil); assertTailRunes(assert(Parser.parseRunes(lines)))
   end
 end)
@@ -578,20 +578,20 @@ test("rune preview parsing and strict validation require a recognized tail bound
   for _,tail in ipairs({{modifierHeading},{shapeHeading},{runeFooter}}) do
     local lines=tailRuneResponse(tail)
     assertTailRunes(assert(Parser.parseRunes(lines,true)))
-    for _,command in ipairs({"info mag","info magic"}) do
+    for _,command in ipairs({"info mag","info magic","info magick"}) do
       local valid,err,vetted=Parser.validateActionResponse(command,lines,true)
       eq(valid,true); eq(err,nil); eq(type(vetted),"table")
       assertTailRunes(assert(Parser.parseRunes(vetted,true)))
       valid,err=Parser.validateActionResponse(command,lines)
       eq(valid,nil); eq(type(err),"string")
     end
-    eq(Parser.parseRunes(lines),nil); eq(Parser.isComplete("info magic",lines),false)
+    eq(Parser.parseRunes(lines),nil); eq(Parser.isComplete("info magick",lines),false)
   end
   for _,lines in ipairs({{actionRuneHeader,tailRuneRows[2]},
       {actionRuneHeader,tailRuneRows[2],""},tailRuneResponse({""}),
       {modifierHeading," small average"},{shapeHeading," spirit"},{runeFooter}}) do
     eq(Parser.parseRunes(lines,true),nil)
-    local valid,err=Parser.validateActionResponse("info magic",lines,true)
+    local valid,err=Parser.validateActionResponse("info magick",lines,true)
     eq(valid,nil); eq(type(err),"string")
   end
 end)
@@ -617,7 +617,7 @@ test("rune parsing rejects conflicting duplicate counts in columns rows and norm
       local parsed,err=Parser.parseRunes(lines,preview)
       eq(parsed,nil); eq(type(err),"string"); assert(#err>0)
       -- A terminal prompt ends the capture even when parsing must reject its counts.
-      eq(Parser.isComplete("info magic",lines),not preview)
+      eq(Parser.isComplete("info magick",lines),not preview)
     end
   end
 end)
@@ -647,7 +647,7 @@ test("recognized conflicting chat rune counts never override raw or vetted rune 
     local parsed,err=Parser.parseRunes(lines,preview)
     eq(err,nil); eq(type(parsed),"table"); eq(#parsed.items,1)
     eq(parsed.items[1].name,"Force"); eq(parsed.items[1].remaining,97)
-    local valid,validationError,vetted=Parser.validateActionResponse("info magic",lines,preview)
+    local valid,validationError,vetted=Parser.validateActionResponse("info magick",lines,preview)
     eq(valid,true); eq(validationError,nil)
     parsed=assert(Parser.parseRunes(vetted,preview))
     eq(#parsed.items,1); eq(parsed.items[1].name,"Force"); eq(parsed.items[1].remaining,97)
@@ -666,7 +666,7 @@ test("action response validator ignores recognized interleaved chat and training
   local notices={'Aerin (ELDER): "healing - 0 weaves remain"','Tester (ESP): "force - 0 weaves remain"',
     "[GM] Aerin: Future Skill 0 999",'Aerin says, "life force - 0 weaves remain"',
     "You now feel more skilled in Brawling."}
-  for _,command in ipairs({"info magic","skill"}) do
+  for _,command in ipairs({"info magick","skill"}) do
     local lines={command=="skill" and "Skill Remain Level" or actionRuneHeader,
       command=="skill" and "Brawling 0 4" or "force - 3 weaves remain"}
     for _,notice in ipairs(notices) do lines[#lines+1]=notice end
@@ -698,7 +698,7 @@ test("vetted rune preview and prompt-only data exclude recognized ESP chat betwe
   for _,ending in ipairs({modifierHeading,">","[199] 301/301 hp, 173/173 ftg >"}) do
     local preview=not Parser.isPrompt(ending)
     local lines={actionRuneHeader," force - 97 weaves remain",notice," vigor - 39 weaves remain",ending}
-    for _,command in ipairs({"info mag","info magic"}) do
+    for _,command in ipairs({"info mag","info magic","info magick"}) do
       local valid,err,vetted=Parser.validateActionResponse(command,lines,preview)
       eq(valid,true); eq(err,nil); eq(#vetted,4)
       local parsed=assert(Parser.parseRunes(vetted,preview))
@@ -717,7 +717,7 @@ test("rune parsing stops at the first terminal prompt before later rows and resp
       local lines={">",actionRuneHeader," force - 3 weaves remain",prompt}
       for _,line in ipairs(later) do lines[#lines+1]=line end
       lines[#lines+1]=prompt
-      local valid,err,vetted=Parser.validateActionResponse("info magic",lines)
+      local valid,err,vetted=Parser.validateActionResponse("info magick",lines)
       eq(valid,true); eq(err,nil); eq(#assert(Parser.parseRunes(vetted)).items,1)
       local parsed=assert(Parser.parseRunes(lines))
       eq(#parsed.items,1); eq(parsed.items[1].name,"Force"); eq(parsed.items[1].remaining,3)
@@ -734,7 +734,7 @@ for _,notice in ipairs(otherRecognizedRuneChat) do
   test("owned rune validation ignores recognized "..notice.name.." in elemental and tail output",function()
     assert(require("chat_parser").parse(notice.line,"Tester"))
     for _,inTail in ipairs({false,true}) do
-      for _,command in ipairs({"info mag","info magic"}) do
+      for _,command in ipairs({"info mag","info magic","info magick"}) do
         for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
           local lines={actionRuneHeader," force - 3 weaves remain"}
           if not inTail then lines[#lines+1]=notice.line end
@@ -806,7 +806,7 @@ for _,case in ipairs(extendedRuneChat) do
             end
             if not preview then lines[#lines+1]=prompt end
             local original={}; for index,line in ipairs(lines) do original[index]=line end
-            for _,command in ipairs({"info mag","info magic"}) do
+            for _,command in ipairs({"info mag","info magic","info magick"}) do
               local valid,err,vetted=Parser.validateActionResponse(command,lines,preview)
               eq(valid,true); eq(err,nil)
               for _,parsed in ipairs({assert(Parser.parseRunes(lines,preview)),

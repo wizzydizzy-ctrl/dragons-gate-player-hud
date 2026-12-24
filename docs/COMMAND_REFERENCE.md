@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.9.
+This reference covers DGHUD v0.4.10 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -18,7 +18,7 @@ Most features are also available through **OPTIONS**. Destructive map commands c
 | `dghud recover` | Emergency clean reinstall through the independent recovery companion. |
 | `dghud safe update` | Run the installed migration bridge after a differing-personal-data warning; stop the autoroller first. See [safe-upgrade steps](UPDATES_AND_RECOVERY.md#update-stopped-safely-run-the-safe-upgrade-bridge) if the command is unknown. |
 | `dghud reload` | Rebuild the currently installed HUD using saved settings. |
-| `dghud refresh` | Run inventory, stat, info, religion, runes, skills, and time refreshes without reinstalling. |
+| `dghud refresh` | Run the [quiet nine-command refresh](#normal-game-commands-dghud-reads) once without reinstalling the HUD. |
 | `dghud config` | Print the profile's persistent DGHUD data location. |
 | `dghud chatstatus` | Report chat filter, visible count, storage key, and latest storage error. |
 | `dghud text small` | Use the Small HUD text preset. |
@@ -57,8 +57,8 @@ These shortcuts start **ON**. Change each independently under **OPTIONS → Skil
 
 | Command | What it does |
 | --- | --- |
-| `shoprenew` | Request fresh `info magic`, then send `shop renew <rune>` for each rune with **fewer than 20** weaves. A rune at exactly 20 is not renewed. |
-| `shoprenewall` | Request fresh `info magic`, then renew every rune in that response. |
+| `shoprenew` | Request fresh `info magick`, then send `shop renew <rune>` for each rune with **fewer than 20** weaves. A rune at exactly 20 is not renewed. |
+| `shoprenewall` | Request fresh `info magick`, then renew every rune in that response. |
 | `trainall` | Request fresh `skill`, then send `train raise <skill number>` for each known skill with **0 uses**. |
 | `shoprenewstop` | Stop the current renewal or training queue. |
 | `trainallstop` | Also stop the current renewal or training queue. |
@@ -126,7 +126,7 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md) for what each feature highlights
 
 ## Roundtime check
 
-`delay` is a normal game command. Its remaining-time response stays visible when you run it manually and also corrects the HUD countdown. DGHUD may request its own throttled check after printed delay bursts; only an isolated reply proven to belong to that automatic check is hidden. See [Roundtime troubleshooting](TROUBLESHOOTING.md#roundtime-is-stuck).
+Each character refresh includes `delay`. DGHUD can also request a separate check after a burst of printed delays. It hides only replies it can identify as its own. Type `delay` yourself to see the remaining time and correct the countdown. See [Roundtime troubleshooting](TROUBLESHOOTING.md#roundtime-is-stuck).
 
 ## Mapper and walking commands
 
@@ -243,20 +243,23 @@ See the [Autoroller Guide](AUTOROLLER.md) before changing hard-stop or automatic
 
 ## Normal game commands DGHUD reads
 
-These remain Dragons Gate commands, not DGHUD aliases:
+At character login, on `dghud refresh` and every 30 seconds while your character is active in the game world, DGHUD sends these commands together in order.
 
 ```text
+skills
+tac
+status
 inventory
-inv
-stat
+delay
 info
 info religion
-info magic
-skill
-time
+info runespells
+info magick
 ```
 
-DGHUD observes their complete responses and refreshes the matching panel. HUD-generated rune requests always use exact `info magic`; manually entered `info mag` remains recognized for compatibility. The skills forms with an argument are DGHUD aliases described [above](#skills-commands).
+DGHUD skips a timed check if another read or automation conflicts. Checks never stack. At login only, `who all` follows the group and shows the roster once. Type `time` separately to sync the game clock.
+
+DGHUD hides only recognized refresh replies. Unrecognized or interleaved output and manual results stay visible. You can type `skill` or `skills`, `stat` or `status`, and `inv` or `inventory`. The shorter `info mag` and `info magic` still show elemental weaves, and `info rune` shows prepared spells. See [skill filters](#skills-commands) for targeted skill commands.
 
 ## Chat history commands
 

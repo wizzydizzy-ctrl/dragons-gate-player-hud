@@ -379,3 +379,63 @@ test("Compare races is confined to History in-place mode and hides stale rows at
     assert(items.session.click()); eq(items.sameClass.visible,false); eq(#io.sent,0)
   end
 end)
+
+test("Fit breakdown replays stop rules, includes unknowns and shows a single real qualifying offer",function()
+  local r,io=actor({target_total=60,hard_stop=80,minimum_fit=5})
+  local function row(digits,grade)
+    io.rows[#io.rows+1]={values=digits,fit=grade,session="5",kind="stats",primes="WIS INT WIL",race="Psycian",class="Psion"}
+  end
+  row("99999999999",nil)
+  row("44444444444",9)
+  row("68666664666",6)
+  row("66666668666",6)
+  row("66666666666",nil)
+  row("66666666666",4)
+  local q={history=true}
+  local s=r:insightReport(q)
+  local grades,example=Insights.fitDetails(s,Roller.labels)
+  eq(grades,"Superb 0/1 · Good 2/2 · Aver 0/1 · Unknown 1/2")
+  eq(s.bestQualifiedFit.number,4); eq(s.bestQualifiedFit.total,68)
+  assert(example:find("INT Good · WIS Good · WIL Excel",1,true))
+  eq(s.qualified,3); eq(s.reviews,1)
+  s.fitGrades[6].qualified=100; s.bestQualifiedFit.grade=2
+  local second=r:insightReport(q);eq(second.fitGrades[6].qualified,2); eq(second.bestQualifiedFit.grade,6)
+  q.rules={target_total=99,hard_stop=65,minimum_fit=9}
+  local changed=r:insightReport(q)
+  local text,best=Insights.fitDetails(changed,Roller.labels)
+  assert(text:find("Aver 1/1",1,true)); assert(best:find("total override",1,true))
+  eq(r.cfg.hard_stop,80); eq(#io.sent,0)
+end)
+
+test("Fit details do not leak between pools, summary, session and eligible comparisons",function()
+  local r,io=actor({target_total=60})
+  sampleRace(io,100,"Psycian","Psion",6,"WIS INT WIL","2")
+  sampleRace(io,99,"Human","Psion",7,"INT WIS WIL","1")
+  sampleRace(io,1,"Human","Psion",nil,"INT WIS WIL","3","pool")
+  local v=panel(r,320); assert(v:openRollInsights(true))
+  local items=v.roller_insight_items
+  assert(items.fitBreakdown.click()); assert(items.fitGrades.html:find("Good 100/100",1,true))
+  assert(items.sameClass.click());eq(items.race1Grades,nil);eq(items.race2Grades,nil)
+  sampleRace(io,1,"Human","Psion",7,"INT WIS WIL","1")
+  r.insights.history=nil; assert(v:refreshRollInsights())
+  assert(items.race1Grades.html:find("Great 100/100",1,true))
+  assert(items.race2Grades.html:find("Good 100/100",1,true))
+  assert(items.race1Example.html:find("Best qualifying Fit Great",1,true))
+  assert(items.pool.click()); eq(items.fitBreakdown.visible,false); eq(items.race1Grades.visible,false)
+  eq(items.fitGrades.visible,false);eq(items.fitExample.visible,false)
+  assert(items.stats.click()); assert(items.fitSummary.click());eq(items.race1Example.visible,false)
+  assert(items.session.click()); eq(items.fitBreakdown.visible,false); eq(#io.sent,0)
+end)
+
+test("arranged Fit is only visible in the current pool session",function()
+  local r=actor({target_total=99})
+  r.state.placement={roll=5,fit=8,complete=true}
+  local v=panel(r,320); assert(v:openRollInsights(false))
+  local items=v.roller_insight_items
+  assert(items.pool.click()); assert(items.finalPlacement.html:find("arranged pool #5",1,true))
+  assert(items.history.click()); eq(items.finalPlacement.visible,false)
+  assert(items.session.click()); eq(items.finalPlacement.visible,true)
+  assert(items.stats.click()); eq(items.finalPlacement.visible,false)
+  r.state.placement=nil
+  assert(items.pool.click()); eq(items.finalPlacement.visible,false)
+end)

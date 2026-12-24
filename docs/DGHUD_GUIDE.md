@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.4.9**. Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.10** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -19,12 +19,20 @@ dghud check
 ```
 
 - `dghud help` opens the built-in command guide.
-- `dghud refresh` refreshes character information without reinstalling anything.
+- `dghud refresh` runs a [quiet character refresh](#what-happens-after-character-login) without reinstalling anything.
 - `dghud check` checks whether a newer release exists without installing it.
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.9
+## What's new in v0.4.10
+
+- **Quiet refresh** updates skills, tactical ranks, combat status, inventory, roundtime, character details, religion, prepared spells and rune weaves at login, on `dghud refresh` and every 30 seconds in the world. Login still shows `who all`. Commands you type remain visible. Use `time` to sync the game clock.
+- **Spells** sits next to **Runes**. Use `info runespells` for prepared corridors and `info magick` for weave counts.
+- **Combat** moves below your character details. The right sidebar has more space for Inventory and the shared list. Enable **OPTIONS → MOVEMENT BUTTONS** to bring back the compass and GO buttons.
+- **Roll Insights** adds a fit breakdown and final pool fit. **Character Insights** shows training progress and session shopping totals.
+- **Map browsing** lets each map keep its position when you pan. Recenter to follow your character again.
+
+## Previous changes in v0.4.9
 
 - **Tactical** now shows complete rank lists even when combat continues without a prompt. Typing `tac` again or queuing an attack keeps the latest target counts and distances visible. Combat and movement still mark the list stale so you know when to refresh.
 
@@ -258,29 +266,32 @@ With **SKILL FILTERS ON**, filtering remains independent of custom or disabled c
 - **Top-center chatbox:** Saved communication with category filters.
 - **Center:** The normal Dragons Gate game display.
 - **Bottom-center:** Resource bars without covering the command line.
-- **Identity and navigation side:** Name, race, profession or dragon stage, physical details, faith, favors, alignment, hunger, thirst, equipment readiness, location, mapper, compass, travel buttons, and the roundtime bar.
-- **Information side:** In the normal [combined layout](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar), content-sized Combat sits above Inventory and the combined Skills / Runes card. The two list cards have the same height and width and evenly split the available space below Combat across window sizes and MultiView panes. Inventory keeps Equipped / Carried tabs; Skills is selected initially in the lower card. Both lists update in the background; switching tabs sends no command. Existing fonts, sorting, colors, columns, tab choices, and both scrollbars remain.
+- The left side shows your character details, Combat, equipment when space allows, your room and map. Enable **OPTIONS → MOVEMENT BUTTONS** if you use the compass or GO buttons.
+- The right side splits the available height evenly between **Inventory** and the **Skills / Runes / Spells / Tactical** tabs. [Spells](HUD_SCREEN_AND_CHARACTER_DATA.md#spells) shows prepared corridors from `info runespells`. **Runes** shows elemental weave counts from `info magick`.
 
-**OPTIONS → COMBINED SKILLS / RUNES** defaults to ON; OFF restores separate boxes. The preference and selected Skills / Runes tab persist per profile through updates, restarts, and character changes.
-
-DGHUD responds to window resizing and each MultiView pane. If both equal-sized cards cannot safely fit complete rows, tabs, and the Inventory footer at a short height, the existing three-way Inventory / Runes / Skills compact/tabbed fallback continues without forcing tiny fonts or clipping. Narrow windows retain their existing compact behavior. At smaller sizes, optional sections may hide so the game display and command line remain usable. This does not erase their data.
+Use **OPTIONS → COMBINED SKILLS / RUNES** to give Skills a separate card. Short windows use compact tabs. See the [sidebar guide](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
 ## What happens after character login
 
-After Dragons Gate prints the character welcome message, DGHUD gathers information once, in sequence:
+DGHUD combines GMCP data with replies to nine commands. At character login and whenever you run `dghud refresh`, it sends all nine together in this order.
 
 ```text
-inventory
-stat
-info
-info religion
-info magic
-skill
-time
-who all
+SKILLS
+TAC
+STATUS
+INVENTORY
+DELAY
+INFO
+INFO RELIGION
+INFO RUNESPELLS
+INFO MAGICK
 ```
 
-The game may not provide all of this through GMCP, so DGHUD combines structured GMCP data with these command responses. It also captures the same commands when you enter them manually. The final `who all` shows who is online. Manual `time`, `dghud refresh` and an in-game HUD reload leave the WHO list alone.
+DGHUD runs `WHO ALL` once after the login group to show the roster. Later refreshes and HUD reloads leave the roster alone. The group omits `TIME`, so enter `time` manually to sync the game clock.
+
+While your character is active in the game world, DGHUD repeats the group every 30 seconds. It skips a check if another read or automation would conflict. Missed checks never queue up.
+
+DGHUD hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Manual commands and their results stay visible too, including `skill`, `skills`, `stat` and `status`.
 
 ## Safe-use rules
 

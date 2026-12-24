@@ -75,6 +75,17 @@ function Embed:retryRoute(e)
   self:display()
 end
 
+-- Use the camera's follow flag even if the player happens to walk into view.
+function Embed:recenterHint(v)
+  if self.readOnly or v.readOnly then return false,"Return to the starting view of this read-only preview." end
+  if not v.known[v.current] then return false,"No current room yet. Return to the starting view." end
+  if v.follow==false then
+    local button=self.large and "Recenter" or "Use ◎ above to recenter"
+    return true,"Browsing · "..button.." on #"..v.current.." to follow your room again."
+  end
+  return false,"Following your current room (#"..v.current..")."
+end
+
 function Embed:display()
   local v=active(self)
   if not v then return end
@@ -95,6 +106,16 @@ function Embed:display()
   end
   if self.hover and not self.action then text=name end
   local color=self.warning and "#ffb152" or "#a1e5cf"
+  local browsing,tip=self:recenterHint(v)
+  if browsing then
+    hint=hint.." · "..tip
+    -- The caption still opens Large Map or operates the route. Point to the
+    -- toolbar without displacing a room under inspection or a route action.
+    if not self.action and not self.message and not self.hover and not self.selected then
+      text=self.width>=150 and "Browsing · ◎ to recenter" or "Browsing ◎"
+      color="#efdb9d"
+    end
+  end
   self.caption:echo('<center><span style="font-size:11px;color:'..color..';">'..safe(text)..'</span></center>')
   self.caption:setToolTip(safe(hint..(self.note and (" · "..self.note) or "")))
   self.image:setToolTip(safe(hint))
@@ -126,16 +147,22 @@ function Embed:notice(data)
 end
 
 function Embed:reset()
-  self.interruption=nil
-  self.hover,self.selected,self.message,self.note,self.action,self.warning=nil,nil,nil,nil,nil,nil
-  if self.hud.walker:active() then
-    self.action="stop"
-    self.message="Walking · Stop ■"
+  -- A room update invalidates route selections, but a stationary camera
+  -- keeps the room under the pointer. Camera changes clear hover separately.
+  self.selected,self.interruption=nil,nil
+  if not self.readOnly and self.hud.walker and self.hud.walker:active() then
+    -- Changing the displayed floor should not erase progress or a pause.
+    if self.action=="stop" then return end
+    self.action,self.message="stop",self.large and "Walking" or "Walking · Stop ■"
+  else
+    self.action,self.message=nil,nil
   end
+  self.note,self.warning=nil,nil
 end
 
 function Embed:setFrame(v,frame)
   if v.frame and (v.frame.area~=frame.area or v.frame.z~=frame.z) then
+    self.hover=nil
     v.preview=nil
     self:reset()
   end
@@ -199,7 +226,7 @@ function Embed:bind()
       return
     end
     self:reset()
-    self.selected=id
+    self.hover,self.selected=nil,id
     if id and id~=v.current and v.current then v:receive("preview "..id.."\n")
     else v.preview=nil; v:send({op="preview",destination=id});self:display() end
   end)

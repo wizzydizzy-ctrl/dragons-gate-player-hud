@@ -13,6 +13,7 @@ local function duration(n)
   return string.format("%dh %02dm %02ds",math.floor(n/3600),math.floor(n/60)%60,n%60)
 end
 local Shopping=require("shopping")
+local SkillSort=require("skill_sort")
 local function amount(row)
   if row.silver==nil or (row.count and row.count>0 and row.unknown==row.count) then return "Unknown" end
   return Shopping.money(row.gold,row.silver)
@@ -89,6 +90,33 @@ local function shoppingRows(p,shop,add)
   add("dghud shop budget 500sp")
 end
 
+local function pendingSkills(data)
+  local seen,alerts={},{}
+  for _,skill in ipairs(data.ready_now or {}) do
+    seen[SkillSort.canonicalName(skill.name) or skill.name]=true
+  end
+  for _,name in ipairs(data.ready_alerts or {}) do
+    if not seen[name] then alerts[#alerts+1]=name end
+  end
+  return alerts
+end
+
+local function progressRows(data,add)
+  local uses,levels=false,false
+  for _,row in ipairs(data.skill_changes or {}) do
+    if row.used then
+      if not uses then add("Skill progress","Used","Left",true); uses=true end
+      add(row.name,row.used,row.left)
+    end
+  end
+  for _,row in ipairs(data.skill_changes or {}) do
+    if row.to then
+      if not levels then add("Level gains","From","To",true); levels=true end
+      add(row.name,row.from,row.to)
+    end
+  end
+end
+
 local function rows(data,page,p)
   local result={}
   local function add(a,b,c,heading)
@@ -100,6 +128,11 @@ local function rows(data,page,p)
       add("Skill","Level","Number",true)
       for _,skill in ipairs(data.ready_now) do add(skill.name,skill.level,skill.id or "—") end
       if #data.ready_now==0 then add("No skills at zero uses") end
+    end
+    local pending=pendingSkills(data)
+    if #pending>0 then
+      add("New notices","Check","Number",true)
+      for _,name in ipairs(pending) do add(name,"skill",SkillSort.skillId(name) or "—") end
     end
     return result
   end
@@ -113,7 +146,22 @@ local function rows(data,page,p)
   if page=="summary" then
     add("Activity","Session","Lifetime",true)
     for _,field in ipairs(metrics) do line(field[1],field[2],s,l) end
+    if data.active then
+      local pending=pendingSkills(data)
+      add("Training","At zero","To check",true)
+      add("Skills",data.skills_known and #data.ready_now or "—",#pending)
+      if data.shopping and data.shopping.totals then
+        local totals=data.shopping.totals
+        add("This session","Items","Known",true)
+        for _,field in ipairs({{"Purchases","buy"},{"Sales","sell"},{"Renewals","renew"}}) do
+          local t=totals[field[2]]
+          add(field[1],t.count,amount(t))
+          if t.unknown>0 then add("Unpriced",t.unknown,"—") end
+        end
+      end
+    end
   else
+    progressRows(data,add)
     for _,def in ipairs({{"Skill gains","skills"},{"Stat gains","attributes"},{"Ready notices","ready"}}) do
       local a,b=s[def[2]],l[def[2]]
       local names={}
@@ -225,6 +273,8 @@ function panel.attach(View,helpers)
         if shop and shop.prices then note="Past prices only. Use Newer or Older to select a location."
         elseif shop and shop.history then note="Saving the last 30 visits on this device. Preview never starts a walk."
         else note="Receipts stay in this session. Turn Save on for future visits." end
+      elseif page=="ready" and #pendingSkills(data)>0 then note="New notices need a skill refresh to confirm zero uses."
+      elseif page=="gains" and #(data.skill_changes or {})>0 then note="Progress compares your first and latest skill lists this session."
       elseif page=="ready" then note=data.skills_known and "Zero uses in your last skill list. Type skill to refresh." or "Type skill to check which skills have zero uses."
       elseif not data.enabled then note="Session only. Saved history stays on this device."
       else note="Lifetime includes this session. Counts start when tracking begins." end

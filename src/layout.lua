@@ -1,48 +1,76 @@
 local ChatSize=require("chat_size")
 local Layout={}
+-- The character cards and the bottom-anchored room panel share one left rail.
+-- Card positions are relative to the root, room controls to their panel.
 function Layout.lowerPanelGeometry(layout,psiVisible,webVisible,roundtimeActive)
-  local available=math.max(0,(layout.window_height or 0)-(layout.header_height or 0)-(layout.command_line_clearance or 0))
-  local inset=layout.lower_panel_padding
-  local compass=layout.lower_compass_cell*3
-  local utility=layout.lower_utility_height*2+5
-  local roundtime=roundtimeActive and (layout.lower_roundtime_height or 0) or 0
-  local roundtime_gap=roundtime>0 and (layout.lower_roundtime_gap or 0) or 0
-  local fixed_bottom=inset+roundtime+roundtime_gap+utility+6+compass
-  local function contentTop() return inset end
-  local room=layout.lower_room_height
-  local mapper=layout.mapper_visible and layout.lower_mapper_height or 0
-  local mapper_min=(layout.lower_mapper_min_height or 0)+(layout.lower_mapper_toolbar_height or 0)
-  local room_min=layout.lower_room_min_height or 1
-  local function required(r,m)
-    return contentTop()+r+layout.lower_row_gap+fixed_bottom+(m>0 and (m+layout.lower_mapper_gap) or 0)
+  local top=layout.header_height
+  local remaining=layout.mode=="compact" and 0 or math.max(0,layout.window_height-top-layout.command_line_clearance)
+  local function take(height)
+    local used=math.min(height,remaining)
+    remaining=remaining-used
+    return used
   end
-  local pressure=math.max(0,required(room,mapper)-available)
-  local cut=math.min(pressure,room-room_min); room=room-cut; pressure=pressure-cut
-  cut=math.min(pressure,math.max(0,mapper-mapper_min)); mapper=mapper-cut; pressure=pressure-cut
-  if pressure>0 and mapper>0 then mapper=0; pressure=math.max(0,required(room,mapper)-available) end
-  cut=math.min(pressure,room-room_min); room=room-cut; pressure=pressure-cut
-  local panel=math.min(available,required(room,mapper))
-  local content_top=contentTop()
-  local roundtime_y=roundtime>0 and panel-inset-roundtime or panel-inset
-  local utility_y=roundtime_y-roundtime_gap-utility
-  local compass_y=utility_y-6-compass
-  local mapper_y=mapper>0 and compass_y-layout.lower_mapper_gap-mapper or compass_y
-  return {panel_height=panel,optional_count=(psiVisible and 1 or 0)+(webVisible and 1 or 0),show_psi=psiVisible==true,
+  local gap=10
+  local inset=layout.lower_panel_padding
+  local identity=take(layout.heading_font+layout.body_font+2*layout.panel_padding+10)
+  local details=0
+  if remaining>=gap+layout.combat_line_height+2*layout.combat_padding then
+    details=take(gap+layout.details_height)-gap
+  end
+
+  -- Keep the room heading and a usable map ahead of optional equipment and
+  -- extra lines. Hidden groups consume neither their padding nor their gaps.
+  local roundtime,room,mapper,compass,utility=0,0,0,0,0
+  if roundtimeActive and remaining>=2*inset+layout.lower_roundtime_height then
+    roundtime=take(2*inset+layout.lower_roundtime_height)-2*inset
+  end
+  local room_cost=layout.lower_room_min_height+(roundtime>0 and layout.lower_roundtime_gap or 2*inset)
+  if remaining>=room_cost then
+    take(room_cost)
+    room=layout.lower_room_min_height
+    local movement=layout.lower_compass_cell*3+6+layout.lower_utility_height*2+5+layout.lower_row_gap
+    if layout.movement_buttons and remaining>=movement then
+      take(movement)
+      compass=layout.lower_compass_cell*3
+      utility=layout.lower_utility_height*2+5
+    end
+    local minimum=layout.lower_mapper_min_height+layout.lower_mapper_toolbar_height
+    if layout.mapper_visible and remaining>=minimum+layout.lower_mapper_gap then
+      take(minimum+layout.lower_mapper_gap)
+      mapper=minimum
+      -- The embedded chart needs 56px above the native 61px area picker.
+      local chart=math.min(layout.lower_mapper_height,layout.lower_mapper_toolbar_height+56+61)
+      mapper=mapper+take(math.max(0,chart-mapper))
+    end
+  end
+  identity=identity+take(layout.identity_height-identity)
+  local equipment=0
+  if remaining>=gap+layout.equipment_height then equipment=take(gap+layout.equipment_height)-gap end
+  if room>0 then room=room+take(layout.lower_room_height-room) end
+  if mapper>0 then mapper=mapper+take(layout.lower_mapper_height-mapper) end
+
+  local details_y=top+identity+gap
+  local equipment_y=details_y+details+gap
+  local mapper_y=inset+room+(mapper>0 and layout.lower_mapper_gap or 0)
+  local compass_y=mapper_y+mapper+(compass>0 and layout.lower_row_gap or 0)
+  local utility_y=compass_y+compass+(compass>0 and 6 or 0)
+  local roundtime_y=utility_y+utility+(roundtime>0 and room>0 and layout.lower_roundtime_gap or 0)
+  local panel=(roundtime>0 or room>0) and roundtime_y+roundtime+inset or 0
+  return {identity_height=identity,details_y=details_y,details_height=details,
+    equipment_y=equipment_y,equipment_height=equipment,
+    panel_height=panel,optional_count=(psiVisible and 1 or 0)+(webVisible and 1 or 0),show_psi=psiVisible==true,
     show_web=webVisible==true,room_height=room,
-    mapper_height=mapper,content_top=content_top,mapper_y=mapper_y,compass_y=compass_y,
+    mapper_height=mapper,content_top=inset,mapper_y=mapper_y,compass_y=compass_y,
     utility_y=utility_y,compass_height=compass,utility_height=utility,
     roundtime_visible=roundtime>0,roundtime_y=roundtime_y,roundtime_height=roundtime}
 end
-function Layout.detailsPlacement() return "right" end
+function Layout.detailsPlacement() return "left" end
 function Layout.detailsColumns(contentWidth,font)
   return contentWidth>=font*16 and 2 or 1
 end
 -- Narrow cards put stance and roundtime values on their own lines and retain
 -- OR, DR and posture. Include one spare line for Qt's rich-text metrics.
 function Layout.detailsCardRows(columns) return columns==1 and 11 or 6 end
-function Layout.detailsFit(rail_bottom,inventory_y,details_height,minimum_inventory_height)
-  return (tonumber(rail_bottom) or 0)-(tonumber(details_height) or 0)-12-(tonumber(inventory_y) or 0)>=(tonumber(minimum_inventory_height) or 0)
-end
 local function clamp(value,minimum,maximum) return math.max(minimum,math.min(maximum,math.floor(value+0.5))) end
 local function finiteChatMetric(value,fallback,minimum,maximum)
   local number=(type(value)=="number" or type(value)=="string") and tonumber(value) or nil
@@ -119,7 +147,22 @@ local function metrics(width,height,layout,chatSettings,mapperSettings,vitals,di
   layout.panel_padding=clamp(basePanelPadding*textScale,8,26); layout.gauge_height=clamp(layout.small_font+10,34,54); layout.row_gap=clamp(baseRowGap*textScale,8,18)
   layout.equipment_padding=clamp(layout.panel_padding*.7,6,16)
   layout.combat_font=clamp(math.max(13,baseEquipmentFont-1)*textScale,12,20); layout.combat_line_height=layout.combat_font+5; layout.combat_padding=clamp(layout.equipment_padding-1,5,14)
-  layout.details_columns=Layout.detailsColumns(layout.right-layout.panel_padding*2-layout.combat_padding*2,layout.combat_font)
+  layout.movement_buttons=displaySettings.movement_buttons==true
+  -- On laptop rails, first use the card margins, then at most one font
+  -- pixel, to fit both Combat columns. Narrow panes keep stacked values.
+  local inner=layout.left-layout.combat_padding*2
+  local fit=math.floor((inner-8)/16)
+  if fit>=12 and fit==layout.combat_font-1 then
+    layout.combat_font=fit
+    layout.combat_line_height=fit+5
+  end
+  layout.details_inset=layout.panel_padding
+  if fit>=layout.combat_font then
+    layout.details_inset=math.min(layout.panel_padding,math.floor((inner-layout.combat_font*16)/2))
+  end
+  layout.details_columns=Layout.detailsColumns(inner-2*layout.details_inset,layout.combat_font)
+  layout.details_height=layout.combat_line_height*Layout.detailsCardRows(layout.details_columns)+layout.combat_padding*2+4
+  layout.equipment_height=layout.equipment_font+2*layout.equipment_line_height+layout.equipment_padding*2+10
   layout.title_height=layout.heading_font+30
   layout.room_height=layout.heading_font+layout.body_font*6+54; layout.exit_height=layout.small_font+16
   layout.identity_height=layout.heading_font+layout.body_font*7+56
@@ -163,7 +206,7 @@ local function metrics(width,height,layout,chatSettings,mapperSettings,vitals,di
   layout.compact_band_top=layout.compact_minimal_header and 28 or 62
   layout.lower_mapper_gap=layout.lower_row_gap
   if layout.mode=="compact" or (type(mapperSettings)=="table" and mapperSettings.enabled==false) then
-    layout.mapper_visible=false; layout.lower_mapper_height=0; layout.lower_mapper_min_height=0; layout.lower_mapper_toolbar_height=0; layout.lower_room_visible_height=0
+    layout.mapper_visible=false; layout.lower_mapper_height=0; layout.lower_mapper_min_height=0; layout.lower_mapper_toolbar_height=0
   else
     mapperSettings=type(mapperSettings)=="table" and mapperSettings or {}
     local responsiveMinimum=layout.mode=="wide" and 140 or 90
@@ -171,7 +214,7 @@ local function metrics(width,height,layout,chatSettings,mapperSettings,vitals,di
     local toolbar=scaled(30)
     layout.lower_mapper_min_height=minimum
     layout.lower_mapper_toolbar_height=toolbar
-    local available=math.max(0,height-layout.top)
+    local available=math.max(0,height-layout.header_height-layout.command_line_clearance)
     local percent=math.max(.20,math.min(.70,tonumber(mapperSettings.height_percent) or .40))
     local maximum=clamp(tonumber(mapperSettings.maximum_height) or 380,minimum,700)
     local desired=clamp(available*percent,minimum,maximum)
@@ -179,15 +222,18 @@ local function metrics(width,height,layout,chatSettings,mapperSettings,vitals,di
     -- the map fits, including the space for roundtime and movement controls.
     layout.mapper_visible=true
     layout.lower_mapper_height=desired+toolbar
-    if Layout.lowerPanelGeometry(layout,false,false,true).mapper_height==0 then
-      layout.lower_mapper_min_height=math.max(90,math.floor(tonumber(mapperSettings.minimum_height) or 90))
-      if Layout.lowerPanelGeometry(layout,false,false,true).mapper_height==0 then
-        layout.mapper_visible=false
-        layout.lower_mapper_height=0
-      end
-    end
-    layout.lower_room_visible_height=layout.lower_room_height
   end
+  local lower=Layout.lowerPanelGeometry(layout,false,false,true)
+  if layout.mapper_visible and lower.mapper_height==0 then
+    local minimum=math.max(90,math.floor(tonumber(mapperSettings.minimum_height) or 90))
+    if minimum<layout.lower_mapper_min_height then
+      layout.lower_mapper_min_height=minimum
+      lower=Layout.lowerPanelGeometry(layout,false,false,true)
+    end
+    if lower.mapper_height==0 then layout.mapper_visible=false; layout.lower_mapper_height=0 end
+  end
+  layout.lower_room_visible_height=lower.room_height
+  layout.show_room_compass=lower.compass_height>0
   return layout
 end
 function Layout.compute(width,height,chatSettings,mapperSettings,vitals,displaySettings)
@@ -200,9 +246,9 @@ function Layout.compute(width,height,chatSettings,mapperSettings,vitals,displayS
   if width>=1000 then rail=math.max(190,rail) end
   rail=math.min(rail,math.max(0,math.floor((width-520)/2)))
   local result
-  if width>=1400 then result=metrics(width,height,{mode="wide",left=rail,right=rail,top=74,bottom=0,show_character_rail=true,show_room_compass=height>=700,vitals_side="center"},chatSettings,mapperSettings,vitals,displaySettings)
-  elseif width>=800 then result=metrics(width,height,{mode="medium",left=rail,right=rail,top=66,bottom=0,show_character_rail=true,show_room_compass=height>=650,vitals_side="center"},chatSettings,mapperSettings,vitals,displaySettings)
-  else result=metrics(width,height,{mode="compact",left=0,right=0,top=210,bottom=0,show_character_rail=false,show_room_compass=false,vitals_side="center"},chatSettings,mapperSettings,vitals,displaySettings) end
+  if width>=1400 then result=metrics(width,height,{mode="wide",left=rail,right=rail,top=74,bottom=0,show_character_rail=true,vitals_side="center"},chatSettings,mapperSettings,vitals,displaySettings)
+  elseif width>=800 then result=metrics(width,height,{mode="medium",left=rail,right=rail,top=66,bottom=0,show_character_rail=true,vitals_side="center"},chatSettings,mapperSettings,vitals,displaySettings)
+  else result=metrics(width,height,{mode="compact",left=0,right=0,top=210,bottom=0,show_character_rail=false,vitals_side="center"},chatSettings,mapperSettings,vitals,displaySettings) end
   result.window_width=width
   result.window_height=height
   result.narrow_rails=result.mode~="compact" and rail<205

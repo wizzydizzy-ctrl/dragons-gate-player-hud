@@ -67,16 +67,22 @@ local function update(v,m)
     f.x,f.y=f.x-(m.dx or 0)/f.scale,f.y+(m.dy or 0)/f.scale
     v.follow=false
   elseif op=="area" then
-    if f.area==m.area then return true end
-    local here=v.known[v.current]
-    local match=(here and here.area==m.area and here) or chooseArea(v,m.area)
+    local here=not v.readOnly and v.known[v.current]
+    local home=here and here.area==m.area
+    if f.area==m.area and (v.follow or not home) then return true end
+    local match=home and here or chooseArea(v,m.area)
     if not match then return false end
     v.follow=match==here
-    if not v.hud.walker:active() then hl.selected,hl.route=nil,nil; v.preview=nil end
+    -- Returning to the current area after a pan keeps any route preview.
+    if f.area~=m.area and (not v.hud.walker or not v.hud.walker:active()) then
+      hl.selected,hl.route=nil,nil
+      v.preview=nil
+    end
     focus(v,match)
   elseif op=="center" then
-    if v.current and v.known[v.current] then v.follow=true;focus(v,v.known[v.current])
-    else focus(v,v.initial) end
+    -- With no location yet, follow the next confirmed room after resetting.
+    v.follow=not v.readOnly
+    focus(v,v.known[v.current] or v.initial)
   elseif op=="landmark" then
     local l=v.snapshot.labels and v.snapshot.labels[m.index]
     if not l or not tonumber(l.x) or not tonumber(l.y) or not tonumber(l.area) or not tonumber(l.z) then return false end
@@ -85,7 +91,7 @@ local function update(v,m)
     if not v.hud.walker or not v.hud.walker:active() then v.preview=nil; hl.selected,hl.route=nil,nil end
   elseif op=="focus" then
     if not v.known[m.id] then return false end
-    v.follow=false
+    v.follow=not v.readOnly and m.id==v.current
     focus(v,v.known[m.id])
   elseif op=="move" then
     if v.readOnly then return true end
@@ -130,7 +136,7 @@ function Canvas.open(window,hud,current,embed,data,known,readOnly)
     room_count=#data.rooms,label_count=#(data.labels or {}),drawing=require("world_drawing").new(),
     camera={width=math.floor(embed.width),height=math.floor(embed.height),scale=embed.large and 20 or 14},
     collection=hud.map_collections and (hud.map_collections:active() or {}).id,
-    follow=true,highlights={}},window)
+    follow=not readOnly,highlights={}},window)
   for i,r in ipairs(data.rooms) do v.byID[r.id]=i end
   v.initial=known[data.current] or known[1431] or data.rooms[1]
   if not v.initial then return nil,"No mapped rooms to show yet." end

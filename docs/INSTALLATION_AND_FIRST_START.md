@@ -1,6 +1,6 @@
 # DGHUD Installation and First Start
 
-Applies to DGHUD **v0.4.0**.
+This guide covers DGHUD **v0.4.10** including the [quiet character refresh](#first-character-login).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -45,40 +45,29 @@ The exact arrangement changes with window width and height. A very narrow window
 
 DGHUD waits until you enter a character. It does not run character commands at the account or character-selection menu.
 
-After a character welcome line, it gathers the information that Dragons Gate does not currently send through GMCP. You may briefly see these commands:
+After the welcome message, DGHUD quietly fills your panels by sending these commands together in order.
 
 ```text
-inventory
-stat
-info
-info religion
-info magic
-skill
-time
-who all
+SKILLS
+TAC
+STATUS
+INVENTORY
+DELAY
+INFO
+INFO RELIGION
+INFO RUNESPELLS
+INFO MAGICK
 ```
 
-They run one at a time so the responses do not become mixed together. DGHUD uses the results to fill inventory, combat, identity, religion, runes, skills, needs, characteristics, and game time. The last command shows the online roster once per character login.
+At login only, `WHO ALL` follows the group and shows the roster once. The group omits `TIME`, so enter `time` manually to sync the game clock.
+
+While your character is active in the game world, DGHUD checks every 30 seconds. If another read or automation would conflict, it skips that check without queuing a retry.
 
 ## If a section remains blank
 
-Wait until the startup sequence has finished, then enter:
+Once the current refresh finishes, run `dghud refresh` to repeat the same quiet group without reinstalling the HUD.
 
-```text
-dghud refresh
-```
-
-This refreshes character data only. It does not download, uninstall, or reinstall DGHUD.
-
-You can also enter one source command manually. For example:
-
-```text
-skill
-info magic
-inventory
-```
-
-DGHUD captures a complete manual response and updates the matching panel.
+For a single panel, type its command yourself. Try `skill` or `skills` for skills, `stat` or `status` for combat, `inventory` for bags, `info runespells` for spells or `info magick` for runes. Manual results, unrecognized lines and interleaved messages stay visible.
 
 ## Existing installations from 0.3.15 or older
 

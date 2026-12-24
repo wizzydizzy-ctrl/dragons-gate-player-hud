@@ -313,6 +313,9 @@ local function responseChatter(line)
   end
   return false
 end
+function Parser.runeHeader(value)
+  return trim(value)==RUNE_HEADER
+end
 function Parser.runeSectionBoundary(value)
   local line=trim(value)
   if line==RUNE_MODIFIERS then return "modifiers" end
@@ -379,7 +382,7 @@ end
 -- Manual/startup parsing remains tolerant of unrelated output; owned actions
 -- validate every table row and parse only the vetted rows below.
 function Parser.validateActionResponse(command,lines,tableBoundary)
-  if command~="skill" and command~="info mag" and command~="info magic" then return true,nil,lines end
+  if command~="skill" and command~="info mag" and command~="info magic" and command~="info magick" then return true,nil,lines end
   if type(lines)~="table" or #lines>1024 then return nil,"The game response could not be confirmed. No actions were sent." end
   local header=false; local vetted={}; local complete=false; local rows=0; local runeTail
   for _,raw in ipairs(lines) do
@@ -455,9 +458,9 @@ function Parser.parseTime(lines)
 end
 
 function Parser.isComplete(command,lines)
-  local fn={inventory=Parser.parseInventory,stat=Parser.parseStat,info=Parser.parseInfo,["info religion"]=Parser.parseReligion,["info mag"]=Parser.parseRunes,["info magic"]=Parser.parseRunes,skill=Parser.parseSkills,time=Parser.parseTime}
+  local fn={inventory=Parser.parseInventory,stat=Parser.parseStat,info=Parser.parseInfo,["info religion"]=Parser.parseReligion,["info mag"]=Parser.parseRunes,["info magic"]=Parser.parseRunes,["info magick"]=Parser.parseRunes,skill=Parser.parseSkills,time=Parser.parseTime}
   if not fn[command] or type(lines)~="table" or #lines==0 or not isPrompt(lines[#lines]) then return false end
-  if command=="info mag" or command=="info magic" then
+  if command=="info mag" or command=="info magic" or command=="info magick" then
     -- A recognized response ends at the prompt even when its counts are bad;
     -- finish() must reject it promptly, not stall on a parser failure.
     for _,line in ipairs(lines) do if trim(line)==RUNE_HEADER then return true end end

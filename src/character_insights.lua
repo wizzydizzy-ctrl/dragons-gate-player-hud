@@ -1,6 +1,7 @@
 -- Controller owns identity, live input, disconnects and checkpoint scheduling.
 -- The only durable state is aggregate data for the confirmed character.
 local Storage=require("character_storage")
+local SkillSort=require("skill_sort")
 local Insights={}
 Insights.__index=Insights
 
@@ -127,11 +128,57 @@ function Insights:setEnabled(value)
   return result(self)
 end
 
+local function skillName(label)
+  return SkillSort.canonicalName(label) or label
+end
+
+-- Use the first complete personal SKILL list of this run as a baseline.
+-- A new level resets uses. Never infer how many uses crossed that boundary.
+function Insights:onSkills(items)
+  if not active(self) or type(items)~="table" or #items==0 or #items>Storage.maxSkills then return end
+  local run=self.run
+  local current,duplicates={},{}
+  for _,item in ipairs(items) do
+    if Storage.skill(item.name) and type(item.level)=="number" and type(item.remain)=="number"
+        and item.remain>=0 and item.remain<math.huge and item.level>=0 and item.level<math.huge then
+      local name=skillName(item.name)
+      if current[name] then duplicates[name]=true end
+      current[name]={level=item.level,remain=item.remain}
+    end
+  end
+  for name in pairs(duplicates) do current[name]=nil end
+  if not next(current) then return end
+  local changes={}
+  for name,last in pairs(current) do
+    if run.readyAlerts then run.readyAlerts[name]=nil end
+    local first=run.skillBaseline and run.skillBaseline[name]
+    if first then
+      if last.level>first.level then
+        changes[#changes+1]={name=name,from=first.level,to=last.level}
+      elseif last.level==first.level and last.remain<first.remain then
+        changes[#changes+1]={name=name,used=first.remain-last.remain,left=last.remain}
+      end
+    end
+  end
+  table.sort(changes,function(a,b) return a.name<b.name end)
+  run.skillBaseline=run.skillBaseline or current
+  run.skillChanges=changes
+end
+
 function Insights:snapshot()
   advance(self)
   local run=self.run
   if run and run.lease~=self.lease then run=nil end
+  local alerts,changes={},{}
+  if run and active(self) then
+    for name in pairs(run.readyAlerts or {}) do alerts[#alerts+1]=name end
+    table.sort(alerts)
+    for i,row in ipairs(run.skillChanges or {}) do
+      changes[i]={name=row.name,from=row.from,to=row.to,used=row.used,left=row.left}
+    end
+  end
   return {active=active(self)==true,name=run and run.name,enabled=self.enabled,
+    ready_alerts=alerts,skill_changes=changes,
     error=self.preferenceError or (run and (run.error or run.limitError)),
     session=Storage.summary(run and run.session),lifetime=Storage.summary(run and run.lifetime)}
 end
@@ -292,6 +339,10 @@ function Insights:onLine(raw)
   if not canAdd(run.session,field,label) or (run.lifetime and not canAdd(run.lifetime,field,label)) then
     run.limitError="Skill history is full."
     return false
+  end
+  if kind=="train_ready" then
+    run.readyAlerts=run.readyAlerts or {}
+    run.readyAlerts[skillName(label)]=true
   end
   increment(run.session,kind,field,label)
   if run.lifetime then increment(run.lifetime,kind,field,label); run.dirty=true end

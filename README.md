@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.9**.
+Documentation covers **DGHUD v0.4.10** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.9
+## Latest changes — v0.4.10
+
+- **Quiet refresh** updates skills, tactical ranks, combat status, inventory, roundtime, character details, religion, prepared spells and rune weaves at login, on `dghud refresh` and every 30 seconds in the world. Login still shows `who all`. Commands you type remain visible. Use `time` to sync the game clock.
+- **Spells** sits next to **Runes**. Use `info runespells` for prepared corridors and `info magick` for weave counts.
+- **Combat** moves below your character details. The right sidebar has more space for Inventory and the shared list. Enable **OPTIONS → MOVEMENT BUTTONS** to bring back the compass and GO buttons.
+- **Roll Insights** adds a fit breakdown and final pool fit. **Character Insights** shows training progress and session shopping totals.
+- **Map browsing** lets each map keep its position when you pan. Recenter to follow your character again.
+
+## Previous changes — v0.4.9
 
 - **Tactical** now shows complete rank lists even when combat continues without a prompt. Typing `tac` again or queuing an attack keeps the latest target counts and distances visible. Combat and movement still mark the list stale so you know when to refresh.
 
@@ -269,15 +277,37 @@ See [outgoing CONTACT and combined LINK settings](docs/CHATBOX.md#outgoing-conta
 
 ### Combined Skills / Runes sidebar
 
-The normal combined layout keeps **Combat** at the top, sized to its contents. Below it, **Inventory** and the combined **Skills / Runes** card have the same height and width, evenly splitting the available sidebar space after the normal gaps across window sizes and Mudlet MultiView panes. Inventory retains its **Equipped** / **Carried** tabs; the card below it has **Skills** and **Runes** tabs, with Skills selected initially.
+**Combat** sits on the left between your character details and room information. Use **OPTIONS → MOVEMENT BUTTONS** to show the compass and four GO buttons. They start off and have no effect on keypad bindings.
 
-**OPTIONS → COMBINED SKILLS / RUNES** defaults to **ON**. Turn it **OFF** to return to separate Runes and Skills boxes. The preference and selected combined-card tab are saved per profile through updates, restarts, and character changes. Both lists continue updating in the background; switching tabs only shows saved information and sends no game command. Existing fonts, sorting, colors, aligned columns, and horizontal/vertical scrollbars remain unchanged.
+The right sidebar splits evenly between **Inventory** and a shared **Skills / Runes / Spells / Tactical** card. **OPTIONS → COMBINED SKILLS / RUNES** lets you give Skills a separate card. Smaller panes can use compact tabs. See [the sidebar guide](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
-If the window is too short for both equal-sized cards to fit complete rows, tabs, and the Inventory footer safely, the existing three-way Inventory / Runes / Skills compact/tabbed fallback continues without forcing tiny fonts or clipping. Narrow windows retain their existing compact behavior. The separate layout with **COMBINED SKILLS / RUNES OFF** is unchanged. See [the sidebar guide](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar) and [the layout option](docs/OPTIONS_AND_DISPLAY.md#combined-skills--runes).
+Use `info magick` for rune weaves and `info runespells` for prepared spells, shortcuts and cast counts. Switching tabs sends no commands.
+
+### Quiet character refresh
+
+DGHUD quietly refreshes your panels at character login and every 30 seconds while your character is active in the game world. Run `dghud refresh` or choose **OPTIONS → Refresh Character Data** to refresh now. DGHUD sends all nine commands together in this order.
+
+```text
+SKILLS
+TAC
+STATUS
+INVENTORY
+DELAY
+INFO
+INFO RELIGION
+INFO RUNESPELLS
+INFO MAGICK
+```
+
+At login only, DGHUD runs `WHO ALL` once after the group and shows the roster. The group omits `TIME`. Enter `time` manually to sync the game clock.
+
+If another read or automation would conflict, DGHUD skips that timed check. Missed checks never stack up.
+
+Only recognized refresh replies are hidden. Unrecognized or interleaved output stays visible. Commands you type and their results stay visible too, including `skill`, `skills`, `stat` and `status`.
 
 ### Other features
 
-The header shows the player's local computer time and a synchronized Dragons Gate clock. Game time advances at the configurable 2× default, labels 6:00 AM–5:59 PM as `Daytime` and 6:00 PM–5:59 AM as `Night`, and resynchronizes from startup or manually entered `time` output.
+The header shows your computer’s local time and the Dragons Gate clock. Between `time` readings, game time advances locally at 2× speed by default. The header shows **Daytime** from 6:00 AM through 5:59 PM and **Night** otherwise.
 
 The compact `OPTIONS ▾` control includes Automatic Updates, a **MUDLET UI** toggle, persistent `HUD TEXT`, and **AUTO MAIN WRAP** toggles, plus Help & Commands, Color Settings, Map Settings, Autoroller, and Support. Automatic updates are off by default. Mudlet's optional starter dock (its extra map/chat/vitals panel) is hidden by default when the HUD first encounters it; turn **MUDLET UI** on if you want that dock, and Mudlet remembers your choice across sessions and HUD updates. This does not hide game text or the command line. Automatic main-window wrapping is on by default; turn it off to keep full manual control of Mudlet's profile wrap preference. `HUD TEXT` cycles through Small, Normal, and Large for the side cards without changing the main game-console font. Each section opens its own responsive settings box, so the top menu stays short and every related change can be made in one place. Every highlight is on by default and can be toggled independently in Color Settings: room titles, exits/directions, currency, travel objects, attacks aimed at you, damage received, danger/movement blocks, recovery, ongoing costs, spell threats, and discoveries/loot. Normal room prose and chat remain unchanged. Preferences survive HUD reloads and updates without changing personal Mudlet triggers or colors.
 
@@ -308,9 +338,9 @@ Integrations can read `DGHUD.colors.getStyle("direction")` and save a validated 
 
 Run `dghud help` to open the scrollable, color-coded command guide. Everyday commands are green, descriptions are neutral, and potentially destructive package/map cleanup commands are red. The guide closes with its `× CLOSE` button and remains open and properly bounded during window resizing.
 
-Choose **OPTIONS → Refresh Character Data** or run `dghud refresh` whenever inventory, combat values, character details, religion, runes, skills, or time look stale. This reruns only the normal character-data commands; it does not download or reinstall the HUD. `dghud text small`, `dghud text normal`, and `dghud text large` provide the same persistent side-panel sizing as the OPTIONS control, while `dghud text status` reports the current choice.
+`dghud text small`, `dghud text normal`, and `dghud text large` provide the same persistent side-panel sizing as the OPTIONS control, while `dghud text status` reports the current choice.
 
-The HUD runs `info magic` during character startup and whenever that command is entered manually. The shorter `info mag` remains supported for compatibility. All elemental runes are retained and sorted by lowest remaining weaves first. In the combined layout, view them on the **Runes** tab below Inventory; turning **COMBINED SKILLS / RUNES OFF** restores the separate Runes card above Skills. List height adapts to available space, with the existing shared compact tabs used only when needed. Trigger scripts can still read `DGHUD.runes.items`, `DGHUD.runes.by_name["force"].remaining`, `DGHUD.runes.remaining.force`, `DGHUD.runes.get("force")`, or `DGHUD.runes.getRemaining("force")`.
+The HUD requests `info magick` for elemental weaves. Manually entered `info mag` and `info magic` still work. All elemental runes are retained and sorted by lowest remaining weaves first. In the combined layout, view them on the **Runes** tab below Inventory; turning **COMBINED SKILLS / RUNES OFF** restores the separate Runes card above Skills. List height adapts to available space, with the existing shared compact tabs used only when needed. Trigger scripts can still read `DGHUD.runes.items`, `DGHUD.runes.by_name["force"].remaining`, `DGHUD.runes.remaining.force`, `DGHUD.runes.get("force")`, or `DGHUD.runes.getRemaining("force")`.
 
 ## Skills and combat updates
 
@@ -338,7 +368,9 @@ Formatted output uses aligned **Number / Skill / LVL / USES** columns. The catal
 
 Skill rows with **0 uses remaining are green**, combat skills are **blue**, and utility skills are **yellow**. Zero uses takes priority over the skill category. Customize or disable these colors under **OPTIONS → COLOR SETTINGS → TEXT STYLES → Skills**, or use the **SKILL ROW COLORS** category switch. The right-hand Skills panel keeps its existing appearance.
 
-Printed roundtime penalties accumulate instead of replacing one another, including double attacks and fumbles. Text and GMCP are reconciled within a 0.5-second window to reduce duplicate counting; without game-provided delay event IDs, perfectly identifying each delay is not possible. After printed delay bursts, the HUD can send a quiet, throttled `delay` check to replace the countdown with the game's reported remaining time. It hides only a proven HUD-requested, isolated reply; manually entered `delay` results remain visible and also correct the countdown. Overlapping manual requests or uncertain ownership leave replies visible, and failed/timed-out checks pause automatic requests rather than continuously polling. Checks do not run during character-data collection, autorolling, or updates. Stale unchanged snapshots do not restart the countdown, and character exits/disconnects clear it. STAT combat fields and confirmed attack-strategy messages update immediately, including **Frenzied**, even if another command interrupts STAT.
+Printed roundtime penalties accumulate instead of replacing one another, including double attacks and fumbles. Text and GMCP are reconciled within a 0.5-second window to reduce duplicate counting. Without game-provided delay event IDs, perfectly identifying each delay is not possible.
+
+Each character refresh includes `delay`. After a burst of printed delays, the HUD can also send a separate, throttled check to correct the countdown. It hides only an isolated reply known to belong to that check. Manual `delay` replies also correct the countdown and stay visible. Overlapping or uncertain replies stay visible too. Extra checks pause during character refreshes, autorolling and updates, and after a failure or timeout. Stale unchanged snapshots do not restart the countdown, and character exits/disconnects clear it. STAT combat fields and confirmed attack-strategy messages update immediately, including **Frenzied**, even if another command interrupts STAT.
 
 ## Autoroller alerts and session highs
 
@@ -455,7 +487,7 @@ The community map library also stays inside the HUD. `dghud map library` opens t
 
 ## Embedded automapper
 
-The native Mudlet map is embedded in the lower-left HUD immediately above the compass. While the mapper is enabled, each valid `gmcp.Room.Info.num` is the canonical Dragons Gate room ID. Revisiting that GMCP number refreshes safe descriptive data on the same native room; it never creates a duplicate or relocates its saved area, partition, or coordinates. Walking through the twelve standard directions (`n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw`, `up`, `down`, `in`, and `out`) discovers rooms, creates advertised exit stubs, and confirms links only after the destination room arrives through GMCP. Teleports do not invent links.
+The native Mudlet map is embedded in the lower-left HUD above any enabled movement buttons. While the mapper is enabled, each valid `gmcp.Room.Info.num` is the canonical Dragons Gate room ID. Revisiting that GMCP number refreshes safe descriptive data on the same native room; it never creates a duplicate or relocates its saved area, partition, or coordinates. Walking through the twelve standard directions (`n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw`, `up`, `down`, `in`, and `out`) discovers rooms, creates advertised exit stubs, and confirms links only after the destination room arrives through GMCP. Teleports do not invent links.
 
 Rapidly entered directions are retained in order until each corresponding GMCP room update arrives. A failed direction removes only that queued step, so fast sequences such as `north`, `north`, `west` do not lose their origin or create accidental isolated areas.
 

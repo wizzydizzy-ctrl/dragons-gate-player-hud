@@ -3259,28 +3259,30 @@ test("skill prefix rejects overlapping queries while waiting collecting and awai
   end
 end)
 
-test("manual bare skill clears waiting collecting and deferred filters including late callbacks",function()
-  for _,phase in ipairs({"waiting","collecting","pending"}) do
-    withSkillPrefix(true,function(f,hud)
-      assert(hud:requestSkills("sh"))
-      if phase=="collecting" then
-        skillPrefixLine(f,hud,skillPrefixLines[1],1); skillPrefixLine(f,hud,skillPrefixLines[2],2)
-      elseif phase=="pending" then skillPrefixResponse(f,hud) end
-      local timer=hud.skill_display.timer; local late=assert(f.timers[timer])
-      f:sendCommand("  sKiLl  ")
-      eq(hud.skill_display:filterPending(),false); eq(f.timers[timer],nil); eq(hud.skills_filter_sending,nil)
-      late(); eq(#f.skillBatches,0); eq(f.skillSendOwnership[2],false); eq(f.sentCommands[2],"  sKiLl  ")
-      skillPrefixResponse(f,hud,false,20); flushSkillPrefix(f,hud); assertFullSkillSnapshot(hud)
-      local text=skillPrefixText(f,20)
-      for _,name in ipairs({"Sharps","Shield Use","Dodging","First Aid"}) do assert(text:find(name,1,true)) end
-    end)
+test("manual bare skill and skills clear waiting collecting and deferred filters including late callbacks",function()
+  for _,command in ipairs({"  sKiLl  ","  SkIlLs  "}) do
+    for _,phase in ipairs({"waiting","collecting","pending"}) do
+      withSkillPrefix(true,function(f,hud)
+        assert(hud:requestSkills("sh"))
+        if phase=="collecting" then
+          skillPrefixLine(f,hud,skillPrefixLines[1],1); skillPrefixLine(f,hud,skillPrefixLines[2],2)
+        elseif phase=="pending" then skillPrefixResponse(f,hud) end
+        local timer=hud.skill_display.timer; local late=assert(f.timers[timer])
+        f:sendCommand(command)
+        eq(hud.skill_display:filterPending(),false); eq(f.timers[timer],nil); eq(hud.skills_filter_sending,nil)
+        late(); eq(#f.skillBatches,0); eq(f.skillSendOwnership[2],false); eq(f.sentCommands[2],command)
+        skillPrefixResponse(f,hud,false,20); flushSkillPrefix(f,hud); assertFullSkillSnapshot(hud)
+        local text=skillPrefixText(f,20)
+        for _,name in ipairs({"Sharps","Shield Use","Dodging","First Aid"}) do assert(text:find(name,1,true)) end
+      end)
+    end
   end
 end)
 
-test("only exact trimmed bare skill outgoing clears a queued prefix filter",function()
+test("indirect skill commands leave a queued prefix filter in place",function()
   withSkillPrefix(true,function(f,hud)
     assert(hud:requestSkills("sh"))
-    for _,command in ipairs({"skill sh","skills","info skill"}) do
+    for _,command in ipairs({"skill sh","info skills","info skill"}) do
       f:emit("sysDataSendRequest",nil,command); eq(hud.skill_display:filterPending(),true)
     end
     eq(#f.sentCommands,1); skillPrefixResponse(f,hud); flushSkillPrefix(f,hud)

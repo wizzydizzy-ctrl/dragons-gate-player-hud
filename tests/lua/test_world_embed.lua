@@ -54,6 +54,50 @@ test("mini drops old walk confirmations across floors and areas but retains Stop
   e.caption.setClickCallbackValue();eq(v.request,"stop\n")
 end)
 
+test("embedded browsing keeps inspected room details and the Large Map shortcut",function()
+  local e,v,image=fixture()
+  function e.hud:mapToolbarAction(action) self.toolbar=action end
+  v.follow=false
+  e:display()
+  assert(e.caption.echoValue:find("Browsing",1,true))
+  assert(e.caption.echoValue:find("◎ to recenter",1,true))
+  e.caption.setClickCallbackValue()
+  eq(e.hud.toolbar,"large"); eq(v.request,nil); eq(v.sent,nil)
+  image.setMoveCallbackValue({x=145,y=70})
+  assert(e.caption.echoValue:find("&lt;bank&gt;",1,true))
+  assert(image.setToolTipValue:find("Unexplored: N",1,true))
+  assert(image.setToolTipValue:find("Browsing",1,true))
+  assert(image.setToolTipValue:find("◎ above to recenter",1,true))
+  image.setOnLeaveValue()
+  assert(e.caption.echoValue:find("Browsing",1,true))
+  v.current=nil; e:display()
+  assert(not e.caption.echoValue:find("Browsing"))
+  assert(not image.setToolTipValue:find("follow"))
+end)
+
+test("embedded browsing never replaces route warnings, progress or retry actions",function()
+  local e,v=fixture()
+  v.follow=false
+  v.preview={returnable=false,steps=2}
+  e:notice({op="preview",route={1,2},destination=2,warning=true,status="No mapped return!"})
+  assert(e.caption.echoValue:find("Walk anyway?",1,true))
+  assert(e.caption.setToolTipValue:find("No mapped return!",1,true))
+  assert(e.caption.setToolTipValue:find("recenter",1,true))
+  e.hud.walker.active=function() return true end
+  e:notice({kind="step",short="2/3 · n",status="Step 2/3"})
+  e:setFrame(v,{area=2,z=1}); e:display()
+  assert(e.caption.echoValue:find("2/3 · n · Stop",1,true))
+  eq(v.preview,nil)
+  e.hud.walker.active=function() return false end
+  e.hud.walker.last_interruption={destination=2,from=1,command="n",reason="Locked"}
+  e:notice({kind="stopped",blocked=2,status="Locked"})
+  assert(e.caption.echoValue:find("Retry route",1,true))
+  assert(e.caption.echoValue:find("Find detour",1,true))
+  assert(e.caption.setToolTipValue:find("Locked",1,true))
+  assert(e.caption.setToolTipValue:find("recenter",1,true))
+  eq(v.request,nil); eq(v.sent,nil)
+end)
+
 test("mini ignores missing, out-of-bounds and stale frame coordinates",function()
   local e,v=fixture()
   eq(e:hit({}),nil);eq(e:hit({x="145",y=70}),nil)

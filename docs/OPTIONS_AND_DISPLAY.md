@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-Applies to DGHUD **v0.4.3**.
+This guide covers DGHUD **v0.4.10** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -56,21 +56,15 @@ For more explanation than the in-game panel can hold, see the [Command Reference
 
 ## Refresh Character Data
 
-**REFRESH CHARACTER DATA** runs the normal character-information sequence again. Use it when inventory, skills, runes, religion, combat information, characteristics, needs, or time looks stale.
+**REFRESH CHARACTER DATA** and `dghud refresh` run the same [quiet group of commands](DGHUD_GUIDE.md#what-happens-after-character-login) as character login. Neither reinstalls the HUD or repeats the login roster. Type `time` separately to sync the game clock.
 
-Equivalent command:
-
-```text
-dghud refresh
-```
-
-This is not an update. It does not contact GitHub or reinstall the HUD.
+DGHUD also checks every 30 seconds while your character is active in the game world. It skips conflicting checks without queuing them. There is no new setting to configure.
 
 ## Automatic Updates
 
 The button shows whether automatic updates are **ON** or **OFF**. The default is off.
 
-When enabled, DGHUD checks for and applies a newer verified release after character entry, then refreshes character data. When disabled, login performs only the character-data refresh. Your selection is saved outside the replaceable package and is not reset by an update.
+When enabled, DGHUD checks for and applies a newer verified release after character entry, then refreshes character data. With updates off, DGHUD goes straight to the login refresh. Your selection is saved outside the replaceable package and is not reset by an update.
 
 For the most predictable experience, leave this off and use:
 
@@ -102,17 +96,15 @@ dghud text status
 
 The setting is saved and survives updates.
 
+## Movement buttons
+
+**OPTIONS → MOVEMENT BUTTONS** starts **OFF**. Turn it on for the compass and the four travel buttons below the map. This choice stays with your profile. It leaves keyboard movement, keypad bindings and map controls alone. If space is tight, enlarge your pane to show the controls.
+
 ## Combined Skills / Runes
 
-DGHUD v0.3.98 keeps Skills and Runes in one tabbed card by default.
+**OPTIONS → COMBINED SKILLS / RUNES** starts **ON**. Inventory and the shared **Skills / Runes / Spells / Tactical** card split the right sidebar evenly. **Skills** opens initially. Choose a tab to see its last report without sending a command.
 
-**OPTIONS → COMBINED SKILLS / RUNES** defaults to **ON**. In the normal combined layout, Combat stays at the top and sizes to its contents. Below it, Inventory and the combined **Skills / Runes** card have the same height and width and evenly split the available space after the normal gaps. This follows window resizing and each Mudlet MultiView profile pane. Inventory retains its **Equipped** / **Carried** tabs.
-
-Click **Skills** or **Runes** to choose the visible list. **Skills** is selected initially. Both lists continue updating in the background; changing tabs displays saved information without sending a game command. Existing fonts, sorting, colors, column alignment, and vertical/horizontal scrolling are preserved.
-
-Turn the option **OFF** to return to separate Runes and Skills boxes; their normal sizing is unchanged in v0.3.98. The preference and chosen combined-card tab are saved per Mudlet profile and survive updates, restarts, and character changes.
-
-This option controls the normal sidebar layout. If the window is too short for both equal-sized cards to fit complete rows, tabs, and the Inventory footer safely, the existing three-way Inventory / Runes / Skills compact/tabbed fallback continues without forcing tiny fonts or clipping. Narrow windows retain their existing compact behavior; turning the combined option off does not disable that small-window protection. See [Right sidebar](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
+Turn it **OFF** to keep Skills separate below the Runes, Spells and Tactical tabs. The layout and selected shared tab are saved per profile. Short windows may still use compact tabs. See [Right sidebar](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
 ## Main-window word wrap
 
@@ -124,7 +116,7 @@ Turn **AUTO MAIN WRAP: OFF** when you want to control Mudlet's main-window wrap 
 
 Open **OPTIONS → SKILLS & RUNES** for skill display/filter/sort choices and the **Quick Commands** switches. `shoprenew`, `shoprenewall`, and `trainall` each default **ON** and can be turned off independently. **Save** keeps your choices across restarts and updates; **Cancel** discards this draft. Disabling a running shortcut stops its remaining queue only after Save.
 
-The renewal shortcuts request fresh `info magic`: `shoprenew` renews runes below 20 weaves; `shoprenewall` renews them all. `trainall` checks fresh skills and sends `train raise <game ID>` for zero-use skills. Each sends one command per second. Be at the appropriate shop/trainer, with the required currency/resources. `shoprenewstop` or `trainallstop` stops the active queue. [Full command details](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+The renewal shortcuts request fresh `info magick`: `shoprenew` renews runes below 20 weaves; `shoprenewall` renews them all. `trainall` checks fresh skills and sends `train raise <game ID>` for zero-use skills. Each sends one command per second. Be at the appropriate shop/trainer, with the required currency/resources. `shoprenewstop` or `trainallstop` stops the active queue. [Full command details](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 
 **SKILL FILTERS: ON/OFF** is a control in **OPTIONS → Skills & Runes**. It defaults **ON** when no choice is saved (the boolean `display.skill_filter`). ON enables the HUD's group and name-prefix searches. Turn it **OFF** and click **Save** to send native staff commands such as `skill Rath` to the game.
 
@@ -236,11 +228,11 @@ These submissions do not require a GitHub account or browser. See [Support, Priv
 
 DGHUD recalculates panel sizes, font-aware spacing, chat wrapping, list scrollbars, map height, and resource bars when the Mudlet window changes size. Main game-console wrapping also follows the window while **AUTO MAIN WRAP** is on.
 
-In Mudlet MultiView, these sizes use the individual profile pane, not the entire application window. On narrow panes, Combat stacks its fields so OR, DR, position, and posture remain visible, with its height sized to the resulting lines. In the normal combined layout, Inventory and the Skills / Runes card keep equal height and width and evenly split the remaining space below Combat after the normal gaps. Inventory, Runes, and Skills start at the top of their scrollable space; long names and columns remain available through horizontal scrolling. Existing fonts, columns, sorting, tab choices, and both scrollbars are unchanged.
+Mudlet MultiView uses the size of each profile pane. Combat sits below the character details on the left. Its fields stack on narrow panes. Scroll the lists on the right to see longer names and columns.
 
 In a very short window, Inventory keeps room for readable item rows. If the money and carry summary cannot fit below the list, it moves inside the list: scroll to the bottom to see it. It returns to its fixed position when you make the window taller.
 
-At wide and medium widths, the side panels use roughly 17 percent of the window each, with a small gap beside the main display. In the normal combined layout, equal-sized **Inventory** and **Skills / Runes** cards evenly share the available space below content-sized Combat. **COMBINED SKILLS / RUNES OFF** restores the unchanged separate Runes and Skills boxes. When height is too short to fit complete rows, tabs, and the Inventory footer safely in both equal-sized cards, **Inventory**, **Runes**, and **Skills** use the existing three-way compact/tabbed fallback without forced tiny fonts or clipping; no list is discarded. Narrow panes retain their existing compact behavior. At compact widths the side rails hide, but those same three scrollable tabs move into a compact strip above the chatbox. On an exceptionally short window, normal game output takes priority and the optional strip returns automatically when enough height is available.
+Wide and medium layouts give each side panel about 17 percent of the window. Compact panes share a single tab strip across Inventory, Runes, Spells, Skills and Tactical. In exceptionally short windows, enlarge the pane to bring the strip back.
 
 If something disappears after resizing:
 

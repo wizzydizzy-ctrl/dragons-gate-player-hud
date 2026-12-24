@@ -15,6 +15,7 @@ local function response(raw)
   if plain:find("[%z\1-\31\127]") then return nil end
   local content, prompts = plain:gsub("^%[%d+%] +%d+/%d+ +hp, +%d+/%d+ +ftg *> *", "", 1)
   if prompts == 0 then content, prompts = plain:gsub("^> *", "", 1) end
+  if content == "You may act at any time!" then return 0, prompts == 0 end
   local digits = content:match("^You have (%d+) second%(s%) remaining!$")
     or content:match("^You have (%d+) seconds? remaining!$")
   local value = digits and tonumber(digits)
@@ -22,6 +23,8 @@ local function response(raw)
   -- A native whole-line gag must never erase a prompt sharing the response.
   return value, prompts == 0
 end
+
+Check.remaining=response
 
 function Check.new(adapter, onRemaining, canSend)
   return setmetatable({

@@ -201,7 +201,7 @@ function View.detailsContent(combat,attributes,t,layout,vitals)
   local status=posture and "<b>"..posture.."</b>" or ""
   if vitals.unconscious then status="<span style='color:"..(t.hp or "#ef806f").."'>"..status.."</span>" end
   local protected=combat.novice_protected==true
-  local available=(layout.right or math.huge)-2*((layout.panel_padding or 0)+(layout.combat_padding or 0))
+  local available=(layout.left or math.huge)-2*((layout.details_inset or layout.panel_padding or 0)+(layout.combat_padding or 0))
   local narrow=layout.details_columns==1 and available<(layout.combat_font or 14)*10
   local badge=protected and "<span style='color:"..(t.jade or t.accent).."'><b>"..(narrow and "N" or "Novice").."</b></span>" or ""
   local position="Position <b>"..esc(vitals.position~=nil and vitals.position or "—").."</b>"
@@ -355,6 +355,11 @@ local function gauge(name,parent,color,theme)
   return g
 end
 local function place(item,x,y,w,h) item:move(x,y); item:resize(w,h); item:show() end
+local function hideMovementButtons(self)
+  self.compass_area:hide(); self.compass_center:hide(); self.utility_area:hide()
+  for _,entry in ipairs(self.direction_buttons) do entry.label:hide() end
+  for _,entry in ipairs(self.utility_buttons) do entry.label:hide() end
+end
 local function widgetVisible(item)
   if not item or item.hidden or item.auto_hidden then return false end
   -- Native Geyser tracks hidden flags; some adapters expose a visible flag.
@@ -455,6 +460,9 @@ local help_entries={
   {command="skill utility",description="Show all utility skills, including ready-to-train skills. Zero-use rows stay green."},
   {command="skill train",description="Show green skills with 0 uses left, ready for training. Only displays the list; never sends a game train command."},
   {command="skill <prefix>",description="With SKILL FILTERS on, show matching skills: skill claw, skill bite, skill c, skill id, or skill ste. Matching ignores case and supports shortened names. OPTIONS > SKILLS & RUNES… > SKILL FILTERS: OFF sends arguments to the game instead, allowing staff skill Rath."},
+  {command="info religion",description="Update deity, devotion and favors in your character details."},
+  {command="info magick",description="Update elemental runes and remaining weaves on the Runes tab."},
+  {command="info runespells",description="Update the Spells tab with prepared corridors, shortcuts and cast counts."},
   {command="shoprenew",description="Renew runes with fewer than 20 weaves remaining (including 0)."},
   {command="shoprenewall",description="Renew all possessed runes, regardless of weaves remaining."},
   {command="trainall",description="Train skills with 0 uses remaining using train raise <authoritative skill ID> for each skill."},
@@ -469,7 +477,7 @@ local help_entries={
   {command="rr build",description="Store separate roller targets with rr build save <name>. Use list, load <name> or remove <name>. Review and save a loaded draft to apply."},
   {command="dghud map area <name>",description="Browse an area in the embedded map. Use dghud map area here to follow your room again."},
   {command="dghud insights",description="Compare session and lifetime gains for this character and see skills at zero uses."},
-  {command="dghud refresh",description="Refresh inventory, combat, character, religion, runes, skills, and time without reinstalling."},
+  {command="dghud refresh",description="Quietly update skills, tactics, combat, inventory, roundtime, character, religion, prepared spells and runes."},
   {command="dghud text small|normal|large|status",description="Adjust persistent HUD text sizing while leaving the main game-console font unchanged."},
   {command="dghud layout",description="Show safe window, rail, font, list-mode, and wrap diagnostics for layout troubleshooting."},
   {command="rr start|stop|status|show|stats|last|reset|help",description="Control both 11-characteristic rolling methods; status explains what it is waiting for, and show lists every saved setting."},
@@ -570,13 +578,16 @@ function View:renderVersion()
   versionLabel:echo(View.withFont("<center><b>"..safeText(labelText).."</b></center>",font))
   return true
 end
-local pairTabs={"skills","runes"}
-local sharedLists={"skills","runes","tactical"}
-local listLabels={inventory="INVENTORY",runes="RUNES",skills="SKILLS",tactical="TACTICAL"}
-local shortLabels={inventory="INV",runes="RUN",skills="SKL",tactical="TAC"}
+local combinedTabs={"skills","runes","spells"}
+local sharedLists={"skills","runes","spells","tactical"}
+local outerLists={"inventory","runes","spells","skills","tactical"}
+local listLabels={inventory="INVENTORY",runes="RUNES",spells="SPELLS",skills="SKILLS",tactical="TACTICAL"}
+local shortLabels={inventory="INV",runes="RUN",spells="SPL",skills="SKL",tactical="TAC"}
+local function reportTab(tab) return tab=="spells" or tab=="tactical" end
+local function sharedTab(tab) return tab=="skills" or tab=="runes" or reportTab(tab) end
 local function savedList(display)
   local tab=display and display.skills_runes_tab
-  return (tab=="runes" or tab=="tactical") and tab or "skills"
+  return sharedTab(tab) and tab or "skills"
 end
 function View.new(settings)
   local self=setmetatable({settings=settings,geyser=Geyser,direction_buttons={},utility_buttons={},exit_available={},main_input_aligned=false},View); local t=settings.theme
@@ -634,6 +645,10 @@ function View.new(settings)
   actionLabels.skill_settings="SKILLS & RUNES…"
   actionLabels.combine_skills_runes="COMBINED SKILLS / RUNES: ON"
   for index,key in ipairs(self.option_action_order) do if key=="text_size" then table.insert(self.option_action_order,index+1,"combine_skills_runes"); break end end
+  actionLabels.movement_buttons="MOVEMENT BUTTONS: OFF"
+  for index,key in ipairs(self.option_action_order) do
+    if key=="map_settings" then table.insert(self.option_action_order,index,"movement_buttons"); break end
+  end
   actionLabels.character_insights="CHARACTER INSIGHTS"
   table.insert(self.option_action_order,2,"character_insights")
   for index,key in ipairs(self.option_action_order) do if key=="main_skills" then table.insert(self.option_action_order,index+1,"skill_settings"); break end end
@@ -641,6 +656,7 @@ function View.new(settings)
   for _,key in ipairs(self.option_action_order) do local button=label("DGHUD.Header.Options."..key,self.options_scroll); button.option_text=actionLabels[key]; button:setClickCallback(function() return self:selectOptionsAction(key) end); self.option_action_buttons[key]=button end
   self:setMainSkillsEnabled(not (self.settings.display and self.settings.display.main_skills==false))
   self:setVisibilityDisplay(not (self.settings.display and self.settings.display.visibility_status==false))
+  self:setMovementButtons(self.settings.display and self.settings.display.movement_buttons==true)
   self:setCombinedSkillsRunes(not (self.settings.display and self.settings.display.combine_skills_runes==false))
   self:createSkillSettings()
   self:setSkillSortPreferences(self.settings.display)
@@ -770,21 +786,25 @@ function View.new(settings)
   self.skills_title=label("DGHUD.Skills.Title",self.root,"background:transparent;color:"..t.accent..";")
   self.skills_output=Geyser.ScrollBox:new({name="DGHUD.Skills.Output",x=0,y=0,width=100,height=100},self.root)
   self.skills_content=label("DGHUD.Skills.Content",self.skills_output,"background:#101713;color:"..t.text..";")
+  self.spells=label("DGHUD.Spells",self.root,"background:#101713;border:1px solid "..t.border..";border-radius:7px;")
+  self.spells_output=Geyser.ScrollBox:new({name="DGHUD.Spells.Output",x=0,y=0,width=100,height=100},self.root)
+  self.spells_content=label("DGHUD.Spells.Content",self.spells_output)
+  self.spells:hide(); self.spells_output:hide(); self.spells_content:hide()
   self.tactical=label("DGHUD.Tactical",self.root,"background:#101713;border:1px solid "..t.border..";border-radius:7px;")
   self.tactical_output=Geyser.ScrollBox:new({name="DGHUD.Tactical.Output",x=0,y=0,width=100,height=100},self.root)
   self.tactical_refresh=label("DGHUD.Tactical.Refresh",self.tactical_output,"background:#193024;border:1px solid "..t.jade..";border-radius:4px;color:"..t.jade..";")
   self.tactical_content=label("DGHUD.Tactical.Content",self.tactical_output)
   self:hideTactical()
   self.skills_runes_active=savedList(self.settings.display)
-  self.right_list_tab_order={"inventory","runes","skills","tactical"}
-  self.right_list_active=self.skills_runes_active=="tactical" and "tactical" or "inventory"; self.right_list_tabs={}
+  self.right_list_tab_order=viewCopy(outerLists)
+  self.right_list_active=reportTab(self.skills_runes_active) and self.skills_runes_active or "inventory"; self.right_list_tabs={}
   for _,key in ipairs(self.right_list_tab_order) do
     local button=label("DGHUD.RightLists.Tab."..key,self.root,"background:#111713;border:1px solid "..t.border..";border-radius:4px;color:"..t.muted..";font-weight:700;")
     button.option_text=listLabels[key]; button:hide(); self.right_list_tabs[key]=button
   end
   self.list_measure=label("DGHUD.List.Measure",self.root,"background:transparent;color:transparent;")
   self.skills_runes_tabs={}
-  for _,key in ipairs(pairTabs) do
+  for _,key in ipairs(combinedTabs) do
     local button=label("DGHUD.SkillsRunes.Tab."..key,self.root,"background:#111713;border:1px solid "..t.border..";border-radius:4px;color:"..t.muted..";font-weight:700;")
     button.option_text=key:upper()
     button:hide(); self.skills_runes_tabs[key]=button
@@ -846,10 +866,11 @@ function View.new(settings)
     button:setClickCallback(function() if self.map_zoom_callback then return self.map_zoom_callback(action) end end)
   end
   self.compass_area=Geyser.Container:new({name="DGHUD.Compass",x=0,y=0,width=100,height=100},self.right)
-  self.compass_center=label("DGHUD.Compass.Center",self.compass_area,"background:transparent;color:"..t.muted..";"); self.compass_center:echo("<center>◆</center>")
+  self.compass_center=label("DGHUD.Compass.Center",self.compass_area,"background:transparent;color:"..t.muted..";")
   for i,direction in ipairs(Navigation.directions) do local b=label("DGHUD.Compass."..direction.key,self.compass_area); b:setClickCallback(function() if self.exit_available[direction.key] then send(direction.command) end end); self.direction_buttons[i]={label=b,direction=direction} end
   self.utility_area=Geyser.Container:new({name="DGHUD.Utilities",x=0,y=0,width=100,height=60},self.right)
   for i,utility in ipairs(Navigation.utilities) do local b=label("DGHUD.Utility."..i,self.utility_area); b:setClickCallback(function() send(utility.command) end); self.utility_buttons[i]={label=b,utility=utility} end
+  hideMovementButtons(self)
   self.roundtime_bar=gauge("DGHUD.Roundtime",self.right,"#a86532",t)
   self.roundtime_bar:setValue(0,1,"Roundtime  READY"); self.roundtime_bar:hide(); self.roundtime_remaining=0; self.roundtime_total=1
   self.bottom=label("DGHUD.Bottom",self.root,"background:#151713;border-top:1px solid "..t.border..";color:"..t.muted..";padding:9px 15px;")
@@ -1254,33 +1275,109 @@ function View:renderChatTabs(categories,activeFilter)
 end
 local function listTabs(view,buttons,keys,active,x,y,width,height,gap)
   local theme=view.settings.theme
-  local w=(width-gap*(#keys-1))/#keys
-  local font=math.min(view.layout.list_font,math.max(9,math.floor((w-3)/2.4)))
+  -- Give longer captions more room at the same font size. Shorten Inventory
+  -- and Tactical before falling back to three-letter tabs on tiny rails.
+  local usable=width-gap*(#keys-1)
+  local captions,letters,font={}
+  for _,limit in ipairs({9,6,3}) do
+    letters=0
+    for i,key in ipairs(keys) do
+      captions[i]=#listLabels[key]<=limit and listLabels[key] or shortLabels[key]
+      letters=letters+#captions[i]
+    end
+    font=math.floor((usable-4*#keys)/(.75*letters))
+    if font>=10 then break end
+  end
+  font=math.min(view.layout.list_font,math.max(8,font))
+  local pad=(usable-letters*font*.75)/#keys
   for i,key in ipairs(keys) do
     -- Tactical keeps one button and callback across all four presentations.
     local button=buttons[key] or view.right_list_tabs[key]; local selected=key==active
-    local text=w>=#listLabels[key]*font*.8+8 and listLabels[key] or shortLabels[key]
-    place(button,x+(i-1)*(w+gap),y,w,height)
+    local text=captions[i]
+    local w=pad+#text*font*.75
+    place(button,x,y,w,height)
+    x=x+w+gap
     button:setStyleSheet("background:"..(selected and "#193024" or "#111713")..";border:1px solid "..(selected and theme.jade or theme.border)..";border-radius:4px;color:"..(selected and theme.jade or theme.muted)..";font-weight:700;font-size:"..font.."px;")
     button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
   end
+end
+
+-- The heading scrolls with the corridors. Keep the cast count and full names
+-- even on narrow rails, adding alignment only when it needs no extra scroll.
+function View:renderSpells(viewport,glyph)
+  local spells=self.last_state and self.last_state.spells or {}
+  local items=spells.known and spells.items or {}
+  local theme=self.settings.theme
+  local lines,columns={},0
+  if #items==0 then
+    if spells.known then lines[1]="No prepared spells" end
+    lines[#lines+1]="<span style='color:"..theme.accent.."'>Type info runespells</span>"
+    columns=spells.known and #"No prepared spells" or #"Type info runespells"
+  else
+    local rows={{"#","Spell","Alias","Al","Casts"}}
+    local widths={}
+    for i,heading in ipairs(rows[1]) do widths[i]=#heading end
+    for _,spell in ipairs(items) do
+      local row={spell.number,spell.name,spell.alias,spell.alignment,spell.casts}
+      for i=1,#widths do
+        row[i]=safeChatText(row[i])
+        widths[i]=math.max(widths[i],runeTextColumns(row[i]))
+      end
+      rows[#rows+1]=row
+    end
+    columns=widths[1]+widths[2]+widths[3]+widths[5]+3
+    local align=(columns+widths[4]+1)*glyph<=viewport
+    if align then columns=columns+widths[4]+1 end
+    -- In the shortest compact band a horizontal scrollbar can cover the
+    -- only row. Put the alias and casts below the name in that case.
+    local split=columns*glyph>viewport and widgetHeight(self.spells_output)<
+      self.layout.list_row_height+self.layout.list_horizontal_scrollbar_height
+    if split then columns=widths[1]+1+math.max(widths[2],widths[3]+1+widths[5]) end
+    for index,row in ipairs(rows) do
+      local function cell(i)
+        local pad=string.rep("&nbsp;",widths[i]-runeTextColumns(row[i]))
+        local text=esc(row[i]):gsub(" ","&nbsp;")
+        if index>1 and i==3 then text="<span style='color:"..theme.jade.."'>"..text.."</span>" end
+        return (i==1 or i==5) and pad..text or text..pad
+      end
+      local name=cell(1).."&nbsp;"..cell(2)
+      local casts=cell(3).."&nbsp;"..(align and cell(4).."&nbsp;" or "")..cell(5)
+      if split then
+        lines[#lines+1]=name
+        lines[#lines+1]=string.rep("&nbsp;",widths[1]+1)..casts
+      else lines[#lines+1]=name.."&nbsp;"..casts end
+    end
+    for i=1,split and 2 or 1 do lines[i]="<span style='color:"..theme.accent.."'><b>"..lines[i].."</b></span>" end
+  end
+  local html="<div style='white-space:nowrap'>"..table.concat(lines,"<br>").."</div>"
+  if self.spells_signature~=html then self.spells_content:echo(html); self.spells_signature=html end
+  self.spells_content_width=math.max(viewport,math.ceil(columns*glyph))
+  self.spells_horizontal_overflow=self.spells_content_width>viewport
+  place(self.spells_content,0,0,self.spells_content_width,math.ceil(#lines*self.layout.list_row_height)+2)
 end
 
 function View:hideTactical()
   self.tactical:hide(); self.tactical_output:hide(); self.tactical_refresh:hide(); self.tactical_content:hide()
 end
 
--- Keep the refresh button in the scroll box so even the shortest pane
--- can reach every rank. No game action is associated with selecting a tab.
-function View:layoutTactical(x,y,width,height,listX,top,bottom)
-  self.tactical_placed=true
+-- Both reports use the same slot, with independent native scroll positions.
+function View:layoutReport(key,x,y,width,height,listX,top,bottom)
+  self.placed_report=key
   local layout,t=self.layout,self.settings.theme
-  local data=self.last_state and self.last_state.tactical or {}
+  local card,output=self[key],self[key.."_output"]
   local outer=self.list_outer_width
-  place(self.tactical,x,y,width,height)
-  place(self.tactical_output,listX,top,outer,math.max(1,bottom-top))
-  local viewport=listViewportWidth(self.tactical_output,outer,self.list_scrollbar_width)
+  place(card,x,y,width,height)
+  place(output,listX,top,outer,math.max(1,bottom-top))
+  local viewport=listViewportWidth(output,outer,self.list_scrollbar_width)
   local glyph=math.max(1,self.list_character_width)
+  if key=="spells" then
+    self:renderSpells(viewport,glyph)
+    View.raiseCards({card,output,self.spells_content})
+    return
+  end
+  -- Keep Tactical's refresh button inside its scroll box so short panes
+  -- can reach every rank. Selecting either tab sends no game commands.
+  local data=self.last_state and self.last_state.tactical or {}
   local columns=math.max(6,math.floor(viewport/glyph))
   local heading=math.max(18,layout.list_row_height+2)
   local button=self.tactical_refresh
@@ -1353,8 +1450,8 @@ function View:layoutCompactLists(layout,top)
   local fixedColumns=self.skill_level_width+self.skill_use_width; self.skill_column_gaps=math.min(2,math.max(0,self.skill_character_capacity-fixedColumns-1)); self.skill_name_width=math.min(20,math.max(1,self.skill_character_capacity-fixedColumns-self.skill_column_gaps))
   for key,widgets in pairs(listWidgets) do if key~=active then for _,widget in ipairs(widgets) do widget:hide() end end end
   local inventory_rows=#inventoryItems; local rune_rows=runeRows(self.last_state); local skill_rows=self.last_state and self.last_state.skills and #(self.last_state.skills.items or {}) or 0
-  if active=="tactical" then
-    self:layoutTactical(card_x,card_y,card_w,card_h,list_x,card_y+rp,card_y+card_h-rp)
+  if reportTab(active) then
+    self:layoutReport(active,card_x,card_y,card_w,card_h,list_x,card_y+rp,card_y+card_h-rp)
   elseif active=="inventory" then
     local vitals=self.last_state and self.last_state.vitals or {}; local footer_capacity=math.max(4,math.floor(list_w/math.max(1,self.list_character_width*((layout.list_font+2)/math.max(1,layout.list_font))))); self.inventory_footer_capacity=footer_capacity
     local footer_lines=View.inventoryFooterLines(vitals,t,footer_capacity); local footer_h=math.max(math.ceil(layout.list_row_height*(layout.list_font+2)/math.max(1,layout.list_font)),math.ceil((layout.list_font+2)*1.3))*#footer_lines+3; local inner_h=math.max(1,card_h-rp*2)
@@ -1390,10 +1487,10 @@ end
 
 function View:applyLayout(layout)
   self.world_size=nil
-  self.layout=layout; local top,bottom=layout.header_height or layout.top,0; local t=self.settings.theme; local p=layout.panel_padding; local lp=layout.lower_panel_padding
+  self.layout=layout; local top=layout.header_height or layout.top; local t=self.settings.theme; local p=layout.panel_padding; local lp=layout.lower_panel_padding
   local was_inventory_footer_scrolling=self.inventory_footer_scrolling
   self.right_lists_presentation="hidden"
-  self.tactical_placed=false
+  self.placed_report=nil
   if self.skills_runes_active~="tactical" or not self.last_state or not self.last_state.tactical
       or self.last_state.tactical.pending then self.tactical_refresh_error=nil end
   for _,button in pairs(self.skills_runes_tabs or {}) do button:hide(); if button.setFontSize then button:setFontSize(layout.list_font) end end
@@ -1403,7 +1500,7 @@ function View:applyLayout(layout)
   self.header:setStyleSheet("background:"..t.background..";border-bottom:1px solid "..t.border..";color:"..t.text..";padding:"..header_top_padding.."px "..p.."px 6px "..p.."px;font-size:"..layout.body_font.."px;")
   self.clock_header:setStyleSheet("background:transparent;color:"..t.text..";padding:8px "..p.."px;text-align:right;")
   self.attribute_strip:setStyleSheet("background:transparent;color:"..t.text..";padding:10px 12px;font-size:"..layout.attribute_strip_font.."px;")
-  self.identity:setStyleSheet("background:"..t.panel..";border-right:1px solid "..t.border..";border-bottom:1px solid "..t.border..";color:"..t.text..";padding:"..p.."px;font-size:"..layout.body_font.."px;")
+  self.identity:setStyleSheet("background:"..t.panel..";border-right:1px solid "..t.border..";border-bottom:1px solid "..t.border..";color:"..t.text..";padding:"..p.."px;font-size:"..layout.body_font.."px;qproperty-alignment: 'AlignTop | AlignLeft';")
   self.details:setStyleSheet("background:"..t.panel..";border:1px solid "..t.border..";border-radius:7px;color:"..t.text..";padding:"..(layout.combat_padding or layout.equipment_padding or p).."px;font-size:"..(layout.combat_font or layout.equipment_font or layout.body_font).."px;qproperty-alignment: 'AlignTop | AlignLeft';")
   self.left:setStyleSheet("background:"..t.panel..";border-left:1px solid "..t.border..";color:"..t.text..";padding:"..p.."px;font-size:"..layout.body_font.."px;")
   self.equipment:setStyleSheet("background:#101713;border:1px solid "..t.border..";border-radius:7px;color:"..t.text..";padding:"..(layout.equipment_padding or p).."px;font-size:"..(layout.equipment_font or layout.body_font).."px;")
@@ -1413,7 +1510,7 @@ function View:applyLayout(layout)
     footer:setStyleSheet("background:transparent;color:"..t.text..";font-size:"..(layout.list_font+2).."px;")
     if footer.setFontSize then footer:setFontSize(layout.list_font+2) end
   end
-  for _,widget in ipairs({self.inventory_content,self.runes_content,self.skills_content,self.tactical_content,self.list_measure}) do
+  for _,widget in ipairs({self.inventory_content,self.runes_content,self.skills_content,self.spells_content,self.tactical_content,self.list_measure}) do
     if widget.setFont then widget:setFont(self.list_font_family) end
     if widget.setFontSize then widget:setFontSize(layout.list_font) end
   end
@@ -1437,9 +1534,11 @@ function View:applyLayout(layout)
   layout.list_row_height=layout.list_viewport_height/5
   self.list_row_height=layout.list_row_height
   -- QLabel otherwise vertically centers short lists in their tall scroll area.
-  for _,content in ipairs({self.inventory_content,self.runes_content,self.skills_content,self.tactical_content}) do content:setStyleSheet("background:#101713;color:"..t.text..";font-family:'"..self.list_font_family.."';font-size:"..layout.list_font.."px;qproperty-alignment: 'AlignTop | AlignLeft';") end
+  for _,content in ipairs({self.inventory_content,self.runes_content,self.skills_content,self.spells_content,self.tactical_content}) do content:setStyleSheet("background:#101713;color:"..t.text..";font-family:'"..self.list_font_family.."';font-size:"..layout.list_font.."px;qproperty-alignment: 'AlignTop | AlignLeft';") end
   self.right_title:setStyleSheet("background:transparent;color:"..t.accent..";font-size:"..layout.lower_body_font.."px;font-weight:700;padding:"..lp.."px;")
-  self.room:setStyleSheet("background:#101a16;border:1px solid #385044;border-radius:7px;color:"..t.text..";padding:"..lp.."px;font-size:"..layout.lower_body_font.."px;")
+  -- Leave room for the name and room number even at the minimum height.
+  local room_pad=math.min(lp,math.max(2,math.floor((layout.lower_room_visible_height-layout.lower_heading_font-layout.lower_body_font-12)/2)))
+  self.room:setStyleSheet("background:#101a16;border:1px solid #385044;border-radius:7px;color:"..t.text..";padding:"..room_pad.."px "..lp.."px;font-size:"..layout.lower_body_font.."px;qproperty-alignment: 'AlignTop | AlignLeft';")
   self.bottom:setStyleSheet("background:#151713;border-top:1px solid "..t.border..";color:"..t.muted..";padding:9px "..p.."px;font-size:"..layout.small_font.."px;")
   self.compact:setStyleSheet("background:"..t.panel..";border-bottom:1px solid "..t.border..";color:"..t.text..";padding:10px "..p.."px;font-size:"..layout.body_font.."px;")
   for _,g in ipairs({self.hp,self.fatigue,self.psi,self.web}) do g.text:setStyleSheet("background:transparent;color:"..t.text..";font-size:"..layout.lower_small_font.."px;font-weight:700;"); if g.text.setFontSize then g.text:setFontSize(layout.lower_small_font) end end
@@ -1465,17 +1564,23 @@ function View:applyLayout(layout)
   if layout.mode=="wide" or layout.mode=="medium" then
     self.compact:hide()
     place(self.left_bg,0,top,layout.left,"100%-"..top)
-    place(self.identity,0,top,layout.left,layout.identity_height)
     place(self.left,"100%-"..layout.right,top,layout.right,"100%-"..(top+side_bottom))
-    local available=math.max(100,(layout.window_height or 800)-top-side_bottom)
     local psi_visible=self.last_state and self.last_state.vitals.psi.visible or false
     local web_visible=self.last_state and self.last_state.vitals.web.visible or false
     local lower=Layout.lowerPanelGeometry(layout,psi_visible,web_visible,true)
-    local panel_height=math.min(available,lower.panel_height)
     layout.lower_geometry=lower
-    place(self.right,0,"100%-"..(side_bottom+panel_height),layout.left,panel_height)
-    local lower_y=(layout.window_height or 800)-side_bottom-panel_height
-    local card_x="100%-"..(layout.right-p); local card_w=layout.right-p*2; local eq_rows=2
+    if lower.identity_height>0 then place(self.identity,0,top,layout.left,lower.identity_height) else self.identity:hide() end
+    if lower.details_height>0 then
+      place(self.details,layout.details_inset,lower.details_y,layout.left-2*layout.details_inset,lower.details_height)
+    else self.details:hide() end
+    if lower.equipment_height>0 then
+      place(self.equipment,p,lower.equipment_y,layout.left-2*p,lower.equipment_height)
+    else self.equipment:hide() end
+    -- The legacy "right" container holds the lower left room and map.
+    if lower.panel_height>0 then
+      place(self.right,0,"100%-"..(side_bottom+lower.panel_height),layout.left,lower.panel_height)
+    else self.right:hide() end
+    local card_x="100%-"..(layout.right-p); local card_w=layout.right-p*2
     local rp=layout.list_padding or p; local list_x="100%-"..(layout.right-p-rp); local list_w=card_w-rp*2
     self.list_outer_width=list_w
     self.list_viewport_width,self.list_resolved_scrollbar_width=listViewportWidth(self.skills_output,self.list_outer_width,self.list_scrollbar_width)
@@ -1500,23 +1605,12 @@ function View:applyLayout(layout)
     self.inventory_content:resize(self.inventory_content_width,math.max(layout.list_row_height*5,inventory_rows*layout.list_row_height))
     self.runes_content:resize(self.runes_content_width,math.max(layout.list_row_height*5,rune_rows*layout.list_row_height))
     self.skills_content:resize(self.skills_content_width,math.max(layout.list_row_height*5,skill_rows*layout.list_row_height))
-    local equipment_padding=layout.equipment_padding or p
-    local equipment_h=(layout.equipment_font or layout.body_font)+eq_rows*(layout.equipment_line_height or layout.details_line_height)+equipment_padding*2+10
-    local identity_bottom=top+layout.identity_height
-    if lower_y-identity_bottom>=equipment_h+20 then place(self.equipment,p,identity_bottom+10,layout.left-p*2,equipment_h) else self.equipment:hide() end
-    local details_placement=Layout.detailsPlacement()
-    self.details:hide()
-    local combat_padding=layout.combat_padding or equipment_padding
-    layout.details_columns=Layout.detailsColumns(card_w-combat_padding*2,layout.combat_font or layout.equipment_font or layout.body_font)
-    local right_details_h=(layout.combat_line_height or layout.details_line_height)*Layout.detailsCardRows(layout.details_columns)+combat_padding*2+4
-    local combat_y=top+p
-    place(self.details,card_x,combat_y,card_w,right_details_h)
     if self.last_state then
       self.details:echo(View.detailsContent(self.last_state.combat,self.last_state.attributes,t,layout,self.last_state.vitals))
       local protected=self.last_state.combat and self.last_state.combat.novice_protected==true
       if self.details.setToolTip then self.details:setToolTip(protected and "Novice protection confirmed by STAT." or "") end
     end
-    local inventory_y=combat_y+right_details_h+10; local rail_bottom=(layout.window_height or 800)-side_bottom-12
+    local inventory_y=top+p; local rail_bottom=(layout.window_height or 800)-side_bottom-12
     local title_h=layout.list_row_height+4
     local footer_character_width=self.list_character_width*((layout.list_font+2)/math.max(1,layout.list_font)); local footer_capacity=math.max(4,math.floor(list_w/math.max(1,footer_character_width)))
     local footer_lines=View.inventoryFooterLines(self.last_state and self.last_state.vitals or {},t,footer_capacity); self.inventory_footer_rows=#footer_lines; self.inventory_footer_capacity=footer_capacity
@@ -1562,8 +1656,8 @@ function View:applyLayout(layout)
       local tab_left=(layout.window_width or 800)-layout.right+p+rp
       listTabs(self,self.skills_runes_tabs,sharedLists,active,tab_left,shared_y+rp,list_w,shared_tab_h,3)
       local title_y=shared_y+rp+shared_tab_h+3
-      if active=="tactical" then
-        self:layoutTactical(card_x,shared_y,card_w,shared_h,list_x,title_y,shared_y+shared_h-rp)
+      if reportTab(active) then
+        self:layoutReport(active,card_x,shared_y,card_w,shared_h,list_x,title_y,shared_y+shared_h-rp)
       else
         local viewport_h=shared_h-rp*2-shared_tab_h-3-title_h-4
         local widgets=listWidgets[active]
@@ -1589,12 +1683,12 @@ function View:applyLayout(layout)
       place(self.inventory,card_x,inventory_y,card_w,inventory_h); place(self.inventory_title,list_x,inventory_y+rp,list_w,title_h); place(self.inventory_output,list_x,inventory_y+rp+title_h,list_w,inventory_view_h); place(self.inventory_footer,list_x,inventory_y+inventory_h-rp-footer_h,list_w,footer_h)
       -- Runes already draws its column headings inside the scroll area.
       -- Reuse the empty header above it without shrinking the Skills card.
-      local middle=self.skills_runes_active=="tactical" and "tactical" or "runes"
+      local middle=reportTab(self.skills_runes_active) and self.skills_runes_active or "runes"
       local tab_left=(layout.window_width or 800)-layout.right+p+rp
-      listTabs(self,self.right_list_tabs,{"runes","tactical"},middle,tab_left,runes_y+rp,list_w,title_h-2,3)
-      if middle=="tactical" then
+      listTabs(self,self.right_list_tabs,{"runes","spells","tactical"},middle,tab_left,runes_y+rp,list_w,title_h-2,3)
+      if reportTab(middle) then
         hideList("runes")
-        self:layoutTactical(card_x,runes_y,card_w,runes_h,list_x,runes_y+rp+title_h,runes_y+runes_h-rp)
+        self:layoutReport(middle,card_x,runes_y,card_w,runes_h,list_x,runes_y+rp+title_h,runes_y+runes_h-rp)
       else
         place(self.runes,card_x,runes_y,card_w,runes_h); place(self.runes_title,list_x,runes_y+rp,list_w,title_h); place(self.runes_output,list_x,runes_y+rp+title_h,list_w,runes_view_h)
       end
@@ -1610,9 +1704,10 @@ function View:applyLayout(layout)
       listTabs(self,self.right_list_tabs,self.right_list_tab_order,active,tab_left,inventory_y,card_w,tab_h,3)
       for _,key in ipairs(self.right_list_tab_order) do if key~=active then hideList(key) end end
       local card_y=inventory_y+tab_h+4; local card_h=math.max(1,rail_bottom-card_y); local viewport_h
-      if active=="tactical" then
-        local padding=math.min(rp,math.max(0,math.floor((card_h-layout.list_row_height)/2)))
-        self:layoutTactical(card_x,card_y,card_w,card_h,list_x,card_y+padding,card_y+card_h-padding)
+      if reportTab(active) then
+        local row=layout.list_row_height+(active=="spells" and layout.list_horizontal_scrollbar_height or 0)
+        local padding=math.min(rp,math.max(0,math.floor((card_h-row)/2)))
+        self:layoutReport(active,card_x,card_y,card_w,card_h,list_x,card_y+padding,card_y+card_h-padding)
       elseif active=="inventory" then
         local minimum_viewport=layout.list_row_height+inventory_scroll_h
         local inventory_title_h=title_h; local inventory_padding_y=rp
@@ -1664,10 +1759,12 @@ function View:applyLayout(layout)
     if self.right_lists_presentation=="combined" then for _,button in pairs(self.skills_runes_tabs or {}) do button:raise() end end
   else
     self.left_bg:hide(); self.identity:hide(); self.details:hide(); self.left:hide(); self.equipment:hide(); self.mapper_frame:hide(); self.mapper:hide(); self.map_zoom_out:hide(); self.map_center:hide(); self.map_zoom_in:hide(); self.map_large:hide(); self.map_clear_all:hide(); self.roundtime_bar:hide(); self.right:hide(); self.attribute_strip:hide(); self:layoutCompactLists(layout,top)
+    self.right_bg:hide(); self.room:hide(); hideMovementButtons(self)
     if self.map_change then self.map_change:hide() end
-      if self.map_large_zoom_out then self.map_large_zoom_out:hide(); self.map_large_zoom_in:hide() end
+    if self.map_large_zoom_out then self.map_large_zoom_out:hide(); self.map_large_zoom_in:hide() end
   end
-  if not self.tactical_placed then self:hideTactical() end
+  if self.placed_report~="tactical" then self:hideTactical() end
+  if self.placed_report~="spells" then self.spells:hide(); self.spells_output:hide(); self.spells_content:hide() end
   do
     local vitals=self.last_state and self.last_state.vitals or {}; local bars={self.hp,self.fatigue}
     if vitals.psi and vitals.psi.visible then bars[#bars+1]=self.psi else self.psi:hide() end
@@ -1680,9 +1777,9 @@ function View:applyLayout(layout)
     self.carry:hide(); self.vitals_right:raise()
   end
   if layout.mode~="compact" then
-    place(self.right_bg,0,0,"100%","100%"); self.right_title:hide()
-    local panel_height=tonumber(self.right.height) or math.max(0,(layout.window_height or 800)-top-bottom)
-    local lower=layout.lower_geometry or Layout.lowerPanelGeometry(layout,false,false,true)
+    local lower=layout.lower_geometry
+    if lower.panel_height>0 then place(self.right_bg,0,0,"100%","100%") else self.right_bg:hide() end
+    self.right_title:hide()
     local inset=lp
     local compass_h,utility_h=lower.compass_height,lower.utility_height
     local utility_y,compass_y=lower.utility_y,lower.compass_y
@@ -1709,6 +1806,12 @@ function View:applyLayout(layout)
         local available=frame_w-large_group_w-52
         self.map_settings_compact_caption=available<94
         clear_w=self.map_settings_compact_caption and 22 or math.min(110,available)
+      end
+      -- The narrowest MultiView panes can have eight icons in one toolbar.
+      if frame_w-clear_w-large_group_w-10<30 and self.map_change and stockZoomW>0 then
+        local icon=math.floor((frame_w-10)/8)
+        change_w,large_w,stockZoomW,clear_w=icon,icon,icon,icon
+        large_group_w=4*icon
       end
       local zoom_w=math.max(10,math.min(24,math.floor((frame_w-clear_w-large_group_w-10)/3)))
       place(self.map_zoom_out,4,3,zoom_w,button_h); place(self.map_center,4+zoom_w,3,zoom_w,button_h); place(self.map_zoom_in,4+zoom_w*2,3,zoom_w,button_h)
@@ -1742,13 +1845,17 @@ function View:applyLayout(layout)
       end
       self.map_zoom_out:raise(); self.map_center:raise(); self.map_zoom_in:raise(); self.map_clear_all:raise()
     else self.mapper_frame:hide(); self.mapper:hide(); self.map_zoom_out:hide(); self.map_center:hide(); self.map_zoom_in:hide(); self.map_large:hide(); self.map_clear_all:hide()
+      if self.map_change then self.map_change:hide() end
       if self.map_large_zoom_out then self.map_large_zoom_out:hide(); self.map_large_zoom_in:hide() end
     end
-    place(self.compass_area,inset,compass_y,"100%-"..(inset*2),compass_h); self.compass_area:raise()
-    local cell_width=33.333; for _,entry in ipairs(self.direction_buttons) do local d=entry.direction; place(entry.label,(d.col-1)*cell_width.."%",(d.row-1)*layout.lower_compass_cell,cell_width.."%",layout.lower_compass_cell) end
-    place(self.compass_center,cell_width.."%",layout.lower_compass_cell,cell_width.."%",layout.lower_compass_cell)
-    place(self.utility_area,inset,utility_y,"100%-"..(inset*2),utility_h); self.utility_area:raise()
-    for i,entry in ipairs(self.utility_buttons) do local col=(i-1)%2; local row=math.floor((i-1)/2); place(entry.label,(col*50).."%",row*(layout.lower_utility_height+2),"49%",layout.lower_utility_height) end
+    if compass_h>0 then
+      place(self.compass_area,inset,compass_y,"100%-"..(inset*2),compass_h); self.compass_area:raise()
+      local cell_width=33.333; for _,entry in ipairs(self.direction_buttons) do local d=entry.direction; place(entry.label,(d.col-1)*cell_width.."%",(d.row-1)*layout.lower_compass_cell,cell_width.."%",layout.lower_compass_cell) end
+      place(self.compass_center,cell_width.."%",layout.lower_compass_cell,cell_width.."%",layout.lower_compass_cell)
+      place(self.utility_area,inset,utility_y,"100%-"..(inset*2),utility_h); self.utility_area:raise()
+      for i,entry in ipairs(self.utility_buttons) do local col=(i-1)%2; local row=math.floor((i-1)/2); place(entry.label,(col*50).."%",row*(layout.lower_utility_height+2),"49%",layout.lower_utility_height) end
+      self:renderNavigation(self.last_state and self.last_state.room and self.last_state.room.exits)
+    else hideMovementButtons(self) end
     if lower.roundtime_visible then
       place(self.roundtime_bar,inset,lower.roundtime_y,"100%-"..(inset*2),lower.roundtime_height)
       self.roundtime_bar.text:setStyleSheet("background:transparent;color:"..self.settings.theme.text..";font-size:"..layout.lower_roundtime_font.."px;font-weight:700;")
@@ -3304,6 +3411,14 @@ function View:setMainSkillsEnabled(enabled)
   if self.color_menu_visible then self:renderColorOptions() end
   return self.main_skills_enabled
 end
+function View:setMovementButtons(enabled)
+  local button=self.option_action_buttons and self.option_action_buttons.movement_buttons
+  if button then
+    button.option_text="MOVEMENT BUTTONS: "..(enabled and "ON" or "OFF")
+    if button.setToolTip then button:setToolTip("Show the compass and GO buttons below the map. Keypad bindings are separate.") end
+  end
+  if self.color_menu_visible then self:renderColorOptions() end
+end
 function View:setCombinedSkillsRunes(enabled)
   self.combine_skills_runes=enabled~=false
   self.settings.display=type(self.settings.display)=="table" and self.settings.display or {}
@@ -3311,21 +3426,24 @@ function View:setCombinedSkillsRunes(enabled)
   local button=self.option_action_buttons and self.option_action_buttons.combine_skills_runes
   if button then
     button.option_text="COMBINED SKILLS / RUNES: "..(self.combine_skills_runes and "ON" or "OFF")
-    if button.setToolTip then pcall(button.setToolTip,button,"Share a taller box with Skills and Runes tabs. OFF keeps separate boxes when space allows. Both lists keep updating; switching tabs sends no game command.") end
+    if button.setToolTip then pcall(button.setToolTip,button,"Share a taller box for Skills, Runes, Spells and Tactical. OFF keeps Skills separate when space allows. Switching tabs sends no game command.") end
   end
   if self.layout then self:applyLayout(self.layout) end
   if self.color_menu_visible then self:renderColorOptions() end
   return self.combine_skills_runes
 end
 function View:bindSkillsRunesCallbacks()
-  for _,key in ipairs(pairTabs) do
+  for _,button in ipairs({self.skills_runes_tabs.spells,self.right_list_tabs.spells}) do
+    if button.setToolTip then button:setToolTip("Prepared spells by corridor. Type info runespells to update the list.") end
+  end
+  for _,key in ipairs(combinedTabs) do
     local button=self.skills_runes_tabs and self.skills_runes_tabs[key]
     if button then button:setClickCallback(function() return self:selectSkillsRunesTab(key) end) end
   end
   for _,key in ipairs(self.right_list_tab_order) do
     self.right_list_tabs[key]:setClickCallback(function()
       if self.disposed or not self.root then return nil,"HUD view is unavailable." end
-      if key~="inventory" and (self.combine_skills_runes~=false or key=="tactical" or self.skills_runes_active=="tactical") then
+      if key~="inventory" and (self.combine_skills_runes~=false or reportTab(key) or reportTab(self.skills_runes_active)) then
         local selected,err=self:selectSkillsRunesTab(key)
         if not selected then return nil,err end
       end
@@ -3352,11 +3470,11 @@ function View:bindSkillsRunesCallbacks()
   return true
 end
 function View:setSkillsRunesTab(tab)
-  if tab~="skills" and tab~="runes" and tab~="tactical" then return nil,"Choose Skills, Runes or Tactical." end
+  if not sharedTab(tab) then return nil,"Choose Skills, Runes, Spells or Tactical." end
   self.skills_runes_active=tab
   self.settings.display=type(self.settings.display)=="table" and self.settings.display or {}
   self.settings.display.skills_runes_tab=tab
-  if tab=="tactical" or self.right_list_active=="tactical" or
+  if reportTab(tab) or reportTab(self.right_list_active) or
       (self.combine_skills_runes~=false and (self.right_lists_presentation=="tabbed" or self.right_lists_presentation=="compact-tabs")) then
     self.right_list_active=tab
   end
@@ -3365,7 +3483,7 @@ function View:setSkillsRunesTab(tab)
 end
 function View:selectSkillsRunesTab(tab)
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
-  if tab~="skills" and tab~="runes" and tab~="tactical" then return nil,"Choose Skills, Runes or Tactical." end
+  if not sharedTab(tab) then return nil,"Choose Skills, Runes, Spells or Tactical." end
   if self.options_action_callback then
     -- The controller saves first. Never change the active tab on a failed save.
     local saved,err=self.options_action_callback("skills_runes_tab",tab)
@@ -3696,7 +3814,8 @@ function View:centerMap(roomID)
   return self.map_center_callback(roomID)
 end
 function View:renderNavigation(exits)
-  if not self.layout or self.layout.mode=="compact" then return end
+  if not self.layout or not self.layout.show_room_compass then return end
+  self.compass_center:echo("<center>◆</center>")
   local t=self.settings.theme; self.exit_available=Navigation.availability(exits)
   for _,entry in ipairs(self.direction_buttons) do local active=self.exit_available[entry.direction.key]; entry.label:setStyleSheet("background:"..(active and "#193024" or "rgba(16,23,19,0.28)")..";border:1px solid "..(active and "#5d9b71" or "#273029")..";border-radius:5px;color:"..(active and "#b8efc2" or "#536058")..";font-weight:700;"); entry.label:echo(View.withFont("<center><b>"..entry.direction.label.."</b></center>",self.layout.lower_compass_font)) end
   for _,entry in ipairs(self.utility_buttons) do entry.label:setStyleSheet("background:#17231c;border:1px solid #385044;border-radius:5px;color:"..t.jade..";font-weight:700;"); entry.label:echo(View.withFont("<center><b>"..entry.utility.label.."</b></center>",self.layout.lower_utility_font)) end
@@ -3712,7 +3831,9 @@ function View:updateRoundtime(remaining,total)
     self.roundtime_bar:setValue(remaining,total,"Roundtime  "..tostring(math.ceil(remaining)).."s")
   end
   local isActive=self.roundtime_remaining>0
-  if self.layout and self.layout.mode~="compact" then self.roundtime_bar:show(); self.roundtime_bar:raise() end
+  if self.layout and self.layout.lower_geometry and self.layout.lower_geometry.roundtime_visible then
+    self.roundtime_bar:show(); self.roundtime_bar:raise()
+  end
   return isActive
 end
 function View:renderInventory(s)
@@ -3896,7 +4017,7 @@ function View:update(s)
   self.room:echo(View.withFont("<span style='color:"..t.accent..";font-size:"..layout.lower_heading_font.."px'><b>"..esc(s.room.name).."</b></span><br><span style='color:"..t.muted.."'>Room "..esc(s.room.num or "—").." · Area "..esc(s.room.area or "—").."</span><br><br>"..esc(s.room.environment).."<br>Players &nbsp; <b>"..#s.room.players.."</b><br>Flags &nbsp; "..esc(table.concat(s.room.flags,", ")),layout.lower_body_font))
   self.compact:echo(View.withFont("<span style='color:"..t.accent.."'><b>"..esc(s.room.name).."</b></span> &nbsp; EXITS "..esc(table.concat(s.room.exits,", ")).." &nbsp; · &nbsp; <span style='color:"..(t.gold or "#e0b84f").."'><b>"..esc(v.gold or 0).."gp</b></span> <span style='color:"..(t.silver or "#c0c0c0").."'><b>"..esc(v.silver or 0).."sp</b></span>",layout.body_font))
   self.bottom:echo(View.withFont("EXITS &nbsp; <b>"..esc(table.concat(s.room.exits,", ")).."</b> &nbsp;&nbsp; | &nbsp;&nbsp; CARRY &nbsp; <b>"..v.carry.current.." / "..v.carry.maximum.."</b> &nbsp;&nbsp; | &nbsp;&nbsp; ROUND &nbsp; <b>"..(v.roundtime==0 and "READY" or v.roundtime).."</b>",layout.small_font))
-  if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s); self:renderNavigation(s.room.exits) end
+  if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
 end
 function View:updateClock(clock)
   local layout=self.layout or {mode="wide",body_font=16,heading_font=20}; local t=self.settings.theme
@@ -4002,11 +4123,15 @@ function View.validateReusable(candidate,settings)
   for index=1,#colorPalette do if not reusableLabel(candidate.custom_highlight_swatches[index]) then return nil,"preserved HUD custom highlight palette is incomplete" end end
   for index,key in ipairs({"background_enabled","bold","underline","enabled"}) do if candidate.custom_highlight_toggle_order[index]~=key or not reusableLabel(candidate.custom_highlight_toggles[key]) then return nil,"preserved HUD custom highlight toggles are incomplete" end end
   if type(candidate.right_list_tab_order)~="table" or type(candidate.right_list_tabs)~="table" then return nil,"preserved HUD list tabs are incomplete" end
-  for index,name in ipairs({"inventory","runes","skills","tactical"}) do
+  if #candidate.right_list_tab_order~=#outerLists then return nil,"preserved HUD list tabs are incomplete" end
+  for index,name in ipairs(outerLists) do
     local button=candidate.right_list_tabs[name]
     if candidate.right_list_tab_order[index]~=name or not reusableLabel(button) or button.container~=candidate.root
         or type(button.setClickCallback)~="function" then return nil,"preserved HUD list tabs are incomplete" end
   end
+  if not reusableLabel(candidate.spells) or candidate.spells.container~=candidate.root
+      or not reusableWidget(candidate.spells_output) or candidate.spells_output.container~=candidate.root
+      or not reusableLabel(candidate.spells_content) or candidate.spells_content.container~=candidate.spells_output then return nil,"preserved HUD spells list is incomplete" end
   if not reusableLabel(candidate.tactical) or candidate.tactical.container~=candidate.root
       or not reusableWidget(candidate.tactical_output) or candidate.tactical_output.container~=candidate.root
       or not reusableLabel(candidate.tactical_content) or candidate.tactical_content.container~=candidate.tactical_output
@@ -4014,11 +4139,11 @@ function View.validateReusable(candidate,settings)
       or type(candidate.tactical_refresh.setClickCallback)~="function" then return nil,"preserved HUD tactical list is incomplete" end
   if candidate.right_list_active~=nil and not candidate.right_list_tabs[candidate.right_list_active] then return nil,"preserved HUD active list tab is invalid" end
   if type(candidate.skills_runes_tabs)~="table" or type(candidate.combine_skills_runes)~="boolean" then return nil,"preserved HUD skills/runes tabs are incomplete" end
-  for _,name in ipairs(pairTabs) do
+  for _,name in ipairs(combinedTabs) do
     local button=candidate.skills_runes_tabs[name]
     if not reusableLabel(button) or button.container~=candidate.root or type(button.setClickCallback)~="function" then return nil,"preserved HUD skills/runes tabs are incomplete" end
   end
-  if candidate.skills_runes_active~="tactical" and not candidate.skills_runes_tabs[candidate.skills_runes_active] then return nil,"preserved HUD active skills/runes tab is invalid" end
+  if not sharedTab(candidate.skills_runes_active) then return nil,"preserved HUD active skills/runes tab is invalid" end
   if not reusableLabel(candidate.option_action_buttons and candidate.option_action_buttons.combine_skills_runes) then return nil,"preserved HUD combined-list option is missing" end
   if type(candidate.chat_sounds)~="table" or not Sounds.validate(candidate.chat_sounds) or type(candidate.chat_sound_order)~="table" or type(candidate.chat_sound_rows)~="table" then return nil,"preserved HUD sound controls are incomplete" end
   for index,key in ipairs(Sounds.tabOrder) do if candidate.chat_sound_order[index]~=key then return nil,"preserved HUD sound tabs are incomplete" end end
@@ -4088,14 +4213,16 @@ function View:prepareForReuse(settings)
   self:bindSkillSettingsCallbacks()
   self:setSkillSortPreferences(self.settings.display)
   self:ensureVersionLabel(); self:renderVersion()
-  -- Keep the selected tab, but never reuse another runtime's rank snapshot.
+  -- Keep the selected tab, but discard reports from the previous runtime.
   self.tactical_signature=nil; self.tactical_refresh_error=nil
-  if self.last_state and self.last_state.tactical then
+  self.spells_signature=nil; self.spells_content:echo("")
+  if self.last_state and (self.last_state.tactical or self.last_state.spells) then
     local current={}
-    for k,v in pairs(self.last_state) do if k~="tactical" then current[k]=v end end
+    for k,v in pairs(self.last_state) do if not reportTab(k) then current[k]=v end end
     self.last_state=current
   end
   self.tactical_content:echo("")
+  self:setMovementButtons(self.settings.display and self.settings.display.movement_buttons==true)
   self:setCombinedSkillsRunes(not (self.settings.display and self.settings.display.combine_skills_runes==false))
   self:setSkillsRunesTab(savedList(self.settings.display))
   self:bindSkillsRunesCallbacks()

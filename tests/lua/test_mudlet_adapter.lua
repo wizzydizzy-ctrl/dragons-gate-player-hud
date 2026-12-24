@@ -114,7 +114,7 @@ test("combined display snapshot defaults legacy fields and validates exact enum 
   local legacy=assert(Adapter.displaySettingsSnapshot({side_text_scale=1}))
   eq(legacy.combine_skills_runes,true); eq(legacy.skills_runes_tab,"skills")
   for _,enabled in ipairs({false,true}) do
-    for _,tab in ipairs({"skills","runes"}) do
+    for _,tab in ipairs({"skills","spells","tactical","runes"}) do
       local config={side_text_scale=.9,combine_skills_runes=enabled,skills_runes_tab=tab,skill_filter=false,main_skills=false,auto_wrap=false,align_input=true}
       local snapshot=assert(Adapter.displaySettingsSnapshot(config))
       eq(snapshot.combine_skills_runes,enabled); eq(snapshot.skills_runes_tab,tab)
@@ -151,9 +151,9 @@ test("combined settings serialize privately per profile and retain saved choices
     loadfile=function(name) if not files[name] then return nil,"missing" end; return loadstring(files[name]) end
     local config={side_text_scale=.9,combine_skills_runes=false,skills_runes_tab="runes",auto_wrap=false,align_input=true,main_skills=false,skill_filter=false,shoprenew=false,shoprenewall=true,trainall=false}
     for _,enabled in ipairs({false,true}) do
-      for _,tab in ipairs({"skills","runes"}) do
-        config.combine_skills_runes=enabled; config.skills_runes_tab=tab; assert(Adapter.new():saveDisplaySettings(config))
-        local loaded=assert(Adapter.loadDisplaySettings()); eq(loaded.combine_skills_runes,enabled); eq(loaded.skills_runes_tab,tab)
+      for _,tab in ipairs({"skills","spells","tactical","runes"}) do
+        config.movement_buttons=enabled; config.combine_skills_runes=enabled; config.skills_runes_tab=tab; assert(Adapter.new():saveDisplaySettings(config))
+        local loaded=assert(Adapter.loadDisplaySettings()); eq(loaded.combine_skills_runes,enabled); eq(loaded.skills_runes_tab,tab); eq(loaded.movement_buttons,enabled)
         eq(loaded.auto_wrap,false); eq(loaded.align_input,true); eq(loaded.main_skills,false); eq(loaded.skill_filter,false)
         eq(loaded.shoprenew,false); eq(loaded.shoprenewall,true); eq(loaded.trainall,false)
         local resolved=Settings.resolve(require("defaults"),{schema=1,display=loaded,update={auto_apply=true}})
@@ -281,5 +281,117 @@ test("an unavailable system verifier cannot trap a map switch in minutes of Lua 
     eq(calls,4)
   end)
   io,os,lfs,saveMap,getRooms=oldIo,oldOs,oldLfs,oldSave,oldRooms
+  if not ok then error(err,0) end
+end)
+
+test("refresh sends only the nine exact commands once each with local echo off",function()
+  local adapter=Adapter.new(); local sent={}
+  local api={send=function(...) sent[#sent+1]={...}; return true end}
+  local commands={"skills","tac","status","inventory","delay","info","info religion","info runespells","info magick"}
+  for i,command in ipairs(commands) do
+    assert(adapter:sendRefreshCommand(command,api))
+    eq(#sent,i); eq(#sent[i],2); eq(sent[i][1],command); eq(sent[i][2],false)
+    eq(adapter:sendRefreshCommand(command:upper(),api),nil)
+  end
+  for _,bad in ipairs({"","skill","stat","time","info magic","info mag","info  religion"," delay","tac ",
+      "skills;delay","info\n","status\r","info\0magick",42,false,{}}) do
+    local result,err=adapter:sendRefreshCommand(bad,api)
+    eq(result,nil); eq(type(err),"string")
+  end
+  eq(adapter:sendRefreshCommand(nil,api),nil); eq(#sent,#commands)
+end)
+
+test("refresh send failures never retry or fall back to a visible command",function()
+  local adapter=Adapter.new(); local attempts=0
+  eq(adapter:sendRefreshCommand("status",{}),nil)
+  for _,failure in ipairs({function() return false end,function() return nil,"failed" end,function() error("failed") end}) do
+    local result,err=adapter:sendRefreshCommand("status",{send=function() attempts=attempts+1; return failure() end})
+    eq(result,nil); eq(type(err),"string")
+  end
+  eq(attempts,3)
+end)
+
+test("refresh hides one exact current row including blank and padded output",function()
+  local adapter=Adapter.new(); local count=0
+  for i,source in ipairs({"","  ","  Row  12  ","See <example> for details.","\27[32mExample\27[0m"}) do
+    local api={getCurrentLine=function() return source end,isPrompt=function() return false end,
+      getLineNumber=function() return 8 end,getLastLineNumber=function() return 8 end,
+      deleteLine=function(...) count=count+1; eq(select("#",...),0); return true end}
+    eq(adapter:hideRefreshLine(source,api),true); eq(count,i)
+  end
+end)
+
+test("refresh leaves changed rows, prompts, malformed lines and Mudlet diagnostics visible",function()
+  local adapter=Adapter.new(); local current; local count=0
+  local api={getCurrentLine=function() return current end,deleteLine=function() count=count+1 end}
+  for _,row in ipairs({">","  >example","\27[32m> \27[0mExample","[7] 8/9 hp, 3/4 ftg >",
+      "  [7] 8/9 hp, 3/4 ftg >Example","Custom > ","ERROR: invalid line number","ERROR: mini console does not exist",
+      "row\nrow","row\r","row\0text",string.rep("x",2049),false,7,{}}) do
+    current=row; eq(adapter:hideRefreshLine(row,api),false)
+  end
+  current=nil; eq(adapter:hideRefreshLine(nil,api),false)
+  current="Row"
+  for _,source in ipairs({"","row"," Row","Row ","\27[32mRow\27[0m","Row\n","Other"}) do
+    eq(adapter:hideRefreshLine(source,api),false)
+  end
+  current=" "; eq(adapter:hideRefreshLine("",api),false); eq(count,0)
+end)
+
+test("refresh skips ambiguous cursor and prompt reads and never retries a failed deletion",function()
+  local adapter=Adapter.new(); local count=0
+  local function fail() error("unavailable") end
+  local function row() return "" end
+  local function remove() count=count+1 end
+  for _,api in ipairs({{}, {deleteLine=remove}, {getCurrentLine=row}, {getCurrentLine=fail,deleteLine=remove},
+      {getCurrentLine=function() return "","unavailable" end,deleteLine=remove},
+      {getCurrentLine=row,deleteLine=remove,isPrompt=function() return true end},
+      {getCurrentLine=row,deleteLine=remove,isPrompt=function() return nil end},
+      {getCurrentLine=row,deleteLine=remove,isPrompt=function() return false,"unknown" end},
+      {getCurrentLine=row,deleteLine=remove,isPrompt=fail},
+      {getCurrentLine=row,deleteLine=remove,getLineNumber=function() return 2 end,getLastLineNumber=function() return 3 end},
+      {getCurrentLine=row,deleteLine=remove,getLineNumber=fail,getLastLineNumber=function() return 3 end}}) do
+    eq(adapter:hideRefreshLine("",api),false)
+  end
+  eq(count,0)
+  for i,failure in ipairs({fail,function() return false end,function() return nil,"unavailable" end}) do
+    local api={getCurrentLine=row,deleteLine=function() remove(); return failure() end}
+    eq(adapter:hideRefreshLine("",api),false); eq(count,i)
+  end
+end)
+
+test("late refresh trigger forwards raw rows after observers without consuming other triggers",function()
+  local savedTrigger,savedLine,savedMatches,savedRead=tempRegexTrigger,line,matches,getCurrentLine
+  local ok,err=xpcall(function()
+    local adapter=Adapter.new(); local callbacks,observed,received={},{},{}
+    tempRegexTrigger=function(pattern,callback)
+      eq(pattern,"^.*$"); callbacks[#callbacks+1]=callback; return #callbacks
+    end
+    local current,deleted=nil,0
+    getCurrentLine=function() return current end
+    local api={getCurrentLine=getCurrentLine,deleteLine=function() deleted=deleted+1; current="ERROR: invalid line number" end}
+    eq(adapter:addLineTrigger(function(raw)
+      observed[#observed+1]=raw
+      if raw=="You have 2 seconds remaining!" then assert(adapter:hideRoundtimeCheckLine(raw,api)) end
+    end),1)
+    eq(adapter:addRefreshTrigger(function(raw)
+      received[#received+1]=raw
+      if raw~="unowned" then adapter:hideRefreshLine(raw,api) end
+    end),2)
+    eq(#callbacks,2)
+    for i,raw in ipairs({"  Example  ","","unowned","You have 2 seconds remaining!"}) do
+      line,current,matches=raw,raw,{raw}
+      callbacks[1](); eq(observed[i],raw); eq(#received,i-1)
+      callbacks[2](); eq(received[i],raw)
+    end
+    eq(deleted,3) -- two refresh rows and one automatic delay response
+    line,current,matches="edited","edited",{"original"}
+    callbacks[2](); eq(received[5],"original"); eq(deleted,3)
+    matches=nil; line="unowned"; callbacks[2](); eq(received[6],"unowned")
+    line=nil; current=""; callbacks[2](); eq(received[7],""); eq(deleted,4)
+    callbacks[2]() -- a deleted row is not a new separator
+    getCurrentLine=function() error("read failed") end; callbacks[2]()
+    getCurrentLine=nil; callbacks[2](); eq(#received,7); eq(deleted,4)
+  end,debug.traceback)
+  tempRegexTrigger,line,matches,getCurrentLine=savedTrigger,savedLine,savedMatches,savedRead
   if not ok then error(err,0) end
 end)

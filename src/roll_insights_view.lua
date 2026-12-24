@@ -110,6 +110,7 @@ function Panel.attach(View,helpers)
         q.targets=q[action.."Targets"]; q.style=nil; q.key=nil
       end
       q.kind=action
+    elseif action=="fitSummary" or action=="fitBreakdown" then q.fitDetails=action=="fitBreakdown"
     elseif action=="allBuilds" or action=="sameClass" then q.sameClass=action=="sameClass"
     elseif action=="prev" or action=="next" then q.step=action=="next" and 1 or -1; q.style=nil
     elseif action=="reset" then
@@ -245,6 +246,15 @@ function Panel.attach(View,helpers)
       end
       return text
     end
+    local function showGrades(id,sample)
+      if not q.fitDetails or pool then return end
+      local grades,best=Insights.fitDetails(sample,labels)
+      if grades~="" then info(id.."Grades","Qualified / seen by Fit · "..grades) end
+      if best then info(id.."Example",best,t.jade) end
+    end
+    if not pool and r.count>0 then
+      buttons({"fitSummary","fitBreakdown"},{"Fit summary","Fit breakdown"},q.fitDetails and "fitBreakdown" or "fitSummary")
+    end
     local comparison=r.raceComparison
     if comparison then
       local message="Compare races · "..(r.class or "Unknown").." · "..ruleText(r.rules)
@@ -265,6 +275,7 @@ function Panel.attach(View,helpers)
             local means={}
             for j,stat in ipairs(row.averages) do means[j]=string.format("%s %.1f",stat.name,stat.value) end
             info("raceMeans"..i,"Prime averages · "..table.concat(means," · "),t.muted)
+            showGrades("race"..i,row)
           else
             if row.count<comparison.minimum then label=label.." · "..(comparison.minimum-row.count).." more needed" end
             info("raceRow"..i,label,t.muted)
@@ -274,8 +285,12 @@ function Panel.attach(View,helpers)
       end
     end
     local average=r.average and string.format("%.2f",r.average) or "—"
+    if pool and r.finalPlacement then info("finalPlacement",r.finalPlacement,t.jade) end
     info("totals",r.count.." offers · Average "..average..(r.count>0 and (" · "..Insights.bestText(r,labels)) or ""))
-    if not pool and r.count>0 then info("fit",Insights.fitText(r,labels),t.jade) end
+    if not pool and r.count>0 then
+      info("fit",Insights.fitText(r,labels),t.jade)
+      showGrades("fit",r)
+    end
     if r.history then
       local unknown=r.unknownSessions>0 and (" · "..r.unknownSessions.." older rolls without a session ID") or ""
       info("sessions",r.sessions.." recorded sessions"..unknown,t.muted)

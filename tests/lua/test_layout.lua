@@ -206,7 +206,7 @@ test("chat height follows supplied percentage while retaining reference target",
   eq(default.chat_height,240); eq(taller.chat_height>default.chat_height,true)
 end)
 test("medium screens preserve the seventeen sixty-six seventeen split",function()
-  local r=Layout.compute(1200,800); eq(r.mode,"medium"); eq(r.left,204); eq(r.right,204); eq(r.console_gutter,6); eq(r.console_left,210); eq(r.console_width,780); eq(r.header_height,66); eq(r.show_character_rail,true); eq(r.show_room_compass,true); eq(r.vitals_side,"center")
+  local r=Layout.compute(1200,800); eq(r.mode,"medium"); eq(r.left,204); eq(r.right,204); eq(r.console_gutter,6); eq(r.console_left,210); eq(r.console_width,780); eq(r.header_height,66); eq(r.show_character_rail,true); eq(r.show_room_compass,false); eq(r.vitals_side,"center")
 end)
 test("compact screens move all status out of side rails",function()
   local r=Layout.compute(760,700); eq(r.mode,"compact"); eq(r.left,0); eq(r.right,0); eq(r.header_height,210); eq(r.right_lists_mode,"compact-tabs"); eq(r.bottom,r.vitals_strip_height+r.command_line_clearance); eq(r.bottom>0,true); eq(r.show_room_compass,false)
@@ -290,7 +290,7 @@ test("Combat switches columns using padded seventeen-percent rail width rather t
   for _,width in ipairs({800,900,960,1000,1075,1100,1400,1920,2560,3840}) do
     for _,scale in ipairs({.8,1,1.2}) do
       local r=Layout.compute(width,1000,nil,nil,nil,{side_text_scale=scale})
-      local contentWidth=r.right-r.panel_padding*2-r.combat_padding*2
+      local contentWidth=r.left-r.details_inset*2-r.combat_padding*2
       eq(r.details_columns,Layout.detailsColumns(contentWidth,r.combat_font))
       eq(r.list_font>=12,true); eq(r.combat_font>=12,true)
     end
@@ -321,18 +321,50 @@ test("new cards derive dimensions from responsive fonts",function()
     local r=Layout.compute(size[1],size[2]); eq(r.inventory_row_height>=r.inventory_font+8,true); eq(r.details_line_height>=r.body_font+4,true); eq(r.compass_cell>=r.compass_font+10,true); eq(r.utility_height>=r.utility_font+10,true); eq(r.console_width>=math.floor(size[1]*.65),true)
   end
 end)
-test("combat details stay in the right rail",function()
-  eq(Layout.detailsPlacement(240,26,500),"right")
-  eq(Layout.detailsPlacement(120,26,300),"right")
+test("Combat fits below identity and above the left room panel across text scales",function()
+  eq(Layout.detailsPlacement(),"left")
+  for _,size in ipairs({{800,408},{960,600},{1024,600},{1200,650},{1280,720},{1366,768},{1440,900},{1920,1080},{2560,1400}}) do
+    for _,scale in ipairs({.8,1,1.2}) do for _,enabled in ipairs({false,true}) do
+      local r=Layout.compute(size[1],size[2],nil,nil,nil,{movement_buttons=enabled,side_text_scale=scale})
+      local g=Layout.lowerPanelGeometry(r,false,false,true)
+      eq(g.details_y,r.header_height+g.identity_height+10)
+      local bottom=g.details_y+g.details_height
+      if g.equipment_height>0 then
+        eq(g.equipment_y,bottom+10); eq(g.equipment_height,r.equipment_height)
+        bottom=g.equipment_y+g.equipment_height
+      end
+      assert(bottom<=r.window_height-g.panel_height)
+      if size[2]>=600 then eq(g.details_height,r.details_height) end
+      if scale==1 and size[2]>=600 then
+        assert(g.room_height>=r.lower_room_min_height); eq(g.roundtime_visible,true)
+        if not enabled or size[2]>=720 then assert(g.mapper_height>=r.lower_mapper_min_height+r.lower_mapper_toolbar_height) end
+        eq(g.compass_height>0,enabled)
+      end
+    end end
+  end
 end)
 test("combat details reserve armor stance roundtime and position rows",function()
   eq(Layout.detailsCardRows(1),11)
   eq(Layout.detailsCardRows(2),6)
   eq(Layout.detailsCardRows(4),6)
 end)
-test("right rail preserves minimum inventory before showing character details",function()
-  eq(Layout.detailsFit(900,400,240,140),true)
-  eq(Layout.detailsFit(700,400,240,140),false)
+test("movement requires explicit opt-in and returns all button heights and gaps when off",function()
+  for _,display in ipairs({{}, {movement_buttons=false}, {movement_buttons="true"}, {movement_buttons=1}}) do
+    local r=Layout.compute(1920,1080,nil,nil,nil,display)
+    eq(r.movement_buttons,false); eq(r.show_room_compass,false)
+    local g=Layout.lowerPanelGeometry(r,false,false,true)
+    eq(g.compass_height,0); eq(g.utility_height,0)
+    eq(g.mapper_y+g.mapper_height+r.lower_roundtime_gap,g.roundtime_y)
+    eq(g.room_height,g.mapper_y-g.content_top-r.lower_mapper_gap)
+  end
+  local off=Layout.compute(1920,1080)
+  local on=Layout.compute(1920,1080,nil,nil,nil,{movement_buttons=true})
+  eq(on.movement_buttons,true); eq(on.show_room_compass,true)
+  local a,b=Layout.lowerPanelGeometry(off,false,false,true),Layout.lowerPanelGeometry(on,false,false,true)
+  eq(b.compass_height,3*on.lower_compass_cell); eq(b.utility_height,2*on.lower_utility_height+5)
+  eq(a.mapper_height-b.mapper_height,b.compass_height+6+b.utility_height+on.lower_row_gap)
+  local compact=Layout.compute(760,700,nil,nil,nil,{movement_buttons=true})
+  eq(compact.show_room_compass,false); eq(Layout.lowerPanelGeometry(compact,false,false,true).panel_height,0)
 end)
 test("right-side vitals stack uses compact readable gauge typography",function()
   local r=Layout.compute(1920,1080)
@@ -347,10 +379,11 @@ test("right-side vitals stack uses compact readable gauge typography",function()
     {r.lower_utility_height,r.utility_height}
   }) do eq(pair[1],math.floor(pair[2]*.8+.5)) end
 end)
-test("embedded mapper is allocated immediately above compass on wide screens",function()
-  local r=Layout.compute(1920,1080)
+test("embedded mapper is allocated immediately above enabled compass on wide screens",function()
+  local r=Layout.compute(1920,1080,nil,nil,nil,{movement_buttons=true})
   eq(r.mapper_visible,true); eq(r.lower_mapper_height>=300,true)
-  eq(r.lower_mapper_gap,r.lower_row_gap)
+  local g=Layout.lowerPanelGeometry(r,false,false,true)
+  eq(g.mapper_y+g.mapper_height+r.lower_row_gap,g.compass_y)
 end)
 
 test("moving vitals out of the navigation rail increases usable mapper space",function()
@@ -394,8 +427,8 @@ test("the chat height does not hide the map at the wide layout breakpoint",funct
       local rail=Layout.lowerPanelGeometry(layout,false,false,true)
       eq(layout.mapper_visible,true)
       assert(rail.mapper_height>=layout.lower_mapper_min_height+layout.lower_mapper_toolbar_height)
-      assert(rail.mapper_y+rail.mapper_height<=rail.compass_y)
-      assert(rail.panel_height<=550-layout.header_height)
+      eq(rail.mapper_y+rail.mapper_height+layout.lower_roundtime_gap,rail.roundtime_y)
+      assert(rail.panel_height<=550-rail.details_y-rail.details_height)
     end
   end
   eq(Layout.compute(1400,550,nil,{minimum_height=300}).mapper_visible,false)

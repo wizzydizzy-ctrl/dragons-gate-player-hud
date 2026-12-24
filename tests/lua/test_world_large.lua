@@ -64,7 +64,7 @@ local function fixture(fn)
     e:display()
     return v
   end
-  local ok,err=pcall(fn,h,data)
+  local ok,err=pcall(fn,h,data,open)
   Window.open,_G.Geyser=open,geyser
   assert(ok,err)
 end
@@ -72,6 +72,148 @@ end
 local function contains(label,s)
   assert(label.html:find(s,1,true),label.html)
 end
+
+-- Exercise both real cameras and the room-update path without a Mudlet profile.
+local function maps(fn)
+  fixture(function(h,data,open)
+    Window.open=open
+    local rooms={}
+    for _,r in ipairs(data.rooms) do rooms[r.id]=r end
+    h.map={listRooms=function() return {1,2,20} end,isOwned=function(_,id) return rooms[id]~=nil end,api={
+      getRoomCoordinates=function(id) local r=rooms[id]; return r.x,r.y,r.z end,
+      getRoomArea=function(id) return rooms[id].area end,
+      getAreaTable=function() return {Spur=1,["<North>"]=2} end,
+      getRoomUserData=function(id,key) return key=="dghud.room_name" and rooms[id].name or rooms[id].detail end,
+      getRoomChar=function(id) return rooms[id].symbol end,
+      getRoomExits=function() return {} end,getSpecialExits=function() return {} end,
+      getMapLabels=function(area) if area==1 then return {"Market"} end end,
+      getMapLabel=function() return {Text="Market",X=7,Y=9,Z=0,Width=2,Height=2} end,
+      getAreaUserData=function() end}}
+    h.mapperEnabled=function() return true end
+    h.automapper={currentRoom=function() return 1 end}
+    function h.map:route(from,to) return {rooms={from,to},commands={"e"}} end
+    function h:routeShape(_,_,raw) return raw end
+    function h:walkTo() error("browsing started a walk") end
+    local home,image,file,remove,fs=getMudletHomeDir,setBackgroundImage,io.open,os.remove,lfs
+    _G.getMudletHomeDir=function() return "/test" end
+    _G.setBackgroundImage=function() return true end
+    _G.lfs=nil
+    io.open=function() return {write=function() return true end,close=function() return true end} end
+    os.remove=function() return true end
+    local ok,err=pcall(fn,h,data)
+    _G.getMudletHomeDir,_G.setBackgroundImage,io.open,os.remove,_G.lfs=home,image,file,remove,fs
+    assert(ok,err)
+  end)
+end
+
+test("Large Map and embedded browsing stay independent through movement and Recenter",function()
+  maps(function(h)
+    local large=assert(Large.open(h,1))
+    local e=large.embed
+    local Embed=require("world_embed")
+    local m=setmetatable({hud=h,width=92,height=80,top=0,
+      image=Geyser.Label:new({name="mini"}),caption=Geyser.Label:new({})},Embed)
+    m:bind()
+    local mini=assert(Window.open(h,1,m))
+    e.areas.ClickCallback()
+    for _,row in ipairs(e.rows) do if row.item and row.item.area==2 then row.ClickCallback(); break end end
+    eq(large.frame.area,2); eq(large.follow,false); contains(e.center,"Browsing")
+    contains(e.center,"Recenter"); contains(e.info,"&lt;North&gt;")
+    eq(mini.follow,true); contains(m.caption,"Bridge")
+    m.image.ClickCallback({x=46,y=40}); m.image.MoveCallback({x=60,y=40}); m.image.ReleaseCallback({x=60,y=40})
+    eq(mini.frame.x,-1); eq(mini.follow,false); contains(m.caption,"Browsing"); contains(m.caption,"◎")
+    e.image.MoveCallback({x=e.width/2,y=e.height/2}); contains(e.info,"North Gate")
+    m.image.MoveCallback({x=60,y=40}); contains(m.caption,"Bridge")
+    assert(large:move(2)); assert(mini:move(2))
+    eq(large.current,2); eq(large.frame.area,2); eq(large.frame.z,1)
+    eq(mini.current,2); eq(mini.frame.x,-1); contains(m.caption,"Bridge")
+    contains(e.info,"North Gate"); contains(e.center,"Browsing")
+    m.image.OnLeave(); contains(m.caption,"Browsing")
+    assert(m.caption.ToolTip:find("recenter",1,true)); assert(m.image.ToolTip:find("#2",1,true))
+    e.center.ClickCallback()
+    eq(large.follow,true); eq(large.frame.area,1); eq(large.frame.x,1); eq(e.hover,nil)
+    assert(not e.center.html:find("Browsing")); contains(e.info,"#2")
+    eq(mini.follow,false); assert(mini:send({op="center"}))
+    eq(mini.follow,true); eq(mini.frame.x,1); contains(m.caption,"&lt;Gold")
+    assert(large:move(20)); assert(mini:move(20))
+    eq(large.frame.z,1); eq(mini.frame.z,1); eq(mini.frame.area,2)
+    assert(mini:send({op="area",area=1})); eq(mini.follow,false); contains(m.caption,"Browsing")
+    assert(mini:send({op="area",area=2})); eq(mini.follow,true); contains(m.caption,"North Gate")
+  end)
+end)
+
+test("Room and label search suspend following until returning to the current room",function()
+  maps(function(h)
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    e.search.Action("#2"); e.rows[1].ClickCallback()
+    eq(v.follow,false); eq(v.frame.x,1); contains(e.center,"Browsing")
+    contains(e.info,"#2"); contains(e.caption,"Walk"); contains(e.status,"1 step")
+    e.image.WheelCallback({angleDeltaX=120})
+    eq(v.frame.x,-1); eq(v.preview.destination,2); contains(e.caption,"Walk")
+    assert(v:send({op="area",area=1}))
+    eq(v.follow,true); eq(v.frame.x,0); eq(v.preview.destination,2); contains(e.caption,"Walk")
+    e.image.WheelCallback({angleDeltaX=120}); eq(v.follow,false)
+    e.search.Action("#1"); e.rows[1].ClickCallback()
+    eq(v.follow,true); eq(v.preview,nil); eq(v.frame.x,0); assert(not e.center.html:find("Browsing"))
+    e.search.Action("Market"); e.rows[1].ClickCallback()
+    eq(v.frame.x,8); eq(v.frame.y,8); eq(v.follow,false); contains(e.center,"Browsing")
+    eq(v.preview,nil); eq(e.action,nil); contains(e.status,"Viewing a label")
+    e.center.ClickCallback()
+    eq(v.follow,true); eq(v.frame.x,0); assert(not e.status.html:find("Viewing a label"))
+    e.zoomIn.ClickCallback(); eq(v.follow,true)
+    e.search.Action("#20"); e.rows[1].ClickCallback()
+    eq(v.preview.destination,20); eq(v.frame.area,2)
+    assert(v:move(2)); eq(v.current,2); eq(v.frame.area,2); eq(v.follow,false)
+    eq(v.preview,nil); eq(e.action,nil); eq(v.highlights.route,nil)
+    contains(e.status,"Recenter to follow"); contains(e.center,"Browsing")
+  end)
+end)
+
+test("Compact Large Map keeps Recenter distinct from progress and interruption controls",function()
+  maps(function(h)
+    h.w,h.h=240,150
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    h.moving=true
+    v:notice({op="status",kind="paused",status="Paused for time"})
+    e.image.WheelCallback({angleDeltaX=120})
+    assert(e.compact and not e.center.hidden and e.center.x+e.center.width<e.close.x)
+    contains(e.center,"Browsing"); contains(e.status,"Paused for time"); contains(e.caption,"Stop")
+    assert(v:send({op="area",area=2})); e.center.ClickCallback()
+    contains(e.status,"Paused for time"); contains(e.caption,"Stop"); eq(v.follow,true)
+    h.moving=false
+    h.walker.last_interruption={from=1,destination=2,command="e",requirement="stand"}
+    v:notice({op="status",kind="stopped",blocked=2,status="Stand first"})
+    e.image.WheelCallback({angleDeltaX=120})
+    contains(e.center,"Browsing"); contains(e.info,"Stand up first")
+    contains(e.retry,"Retry route"); contains(e.caption,"Find detour")
+    e.center.ClickCallback()
+    eq(v.follow,true); eq(e.interruption,h.walker.last_interruption); eq(e.action,"detour")
+  end)
+end)
+
+test("Recenter without a current room resets the view and a preview never promises tracking",function()
+  maps(function(h,data)
+    local v=assert(Large.open(h,nil))
+    local e=v.embed
+    e.image.WheelCallback({angleDeltaX=120})
+    assert(not e.center.html:find("Browsing")); assert(e.center.ToolTip:find("current room",1,true))
+    contains(e.status,"No current room")
+    e.center.ClickCallback(); eq(v.frame.x,v.initial.x); eq(v.current,nil)
+    assert(v:move(2)); eq(v.frame.x,1); eq(v.follow,true)
+    h.walker=nil
+    local p=assert(Large.open(h,1,data))
+    e=p.embed
+    e.search.Action("#20"); e.rows[1].ClickCallback()
+    eq(p.frame.area,2); contains(e.status,"Read-only"); contains(e.info,"North Gate")
+    assert(not e.center.html:find("Browsing")); assert(not e.center.ToolTip:lower():find("follow"))
+    e.center.ClickCallback(); eq(p.frame.area,1); eq(p.current,nil); eq(e.action,nil)
+    assert(p:send({op="area",area=2})); eq(p.follow,false); contains(e.status,"Read-only")
+    e.center.ClickCallback()
+    p:move(2); eq(p.frame.x,0); eq(data.current,nil)
+  end)
+end)
 
 test("Large Map searches all rooms by name, exact ID, area and secondary service",function()
   fixture(function(h)

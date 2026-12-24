@@ -95,14 +95,14 @@ test("quick command aliases refresh runes export counts and send renewals one se
     local hud=runtime({display={skill_filter=false}},f); _G.DGHUD.controller=hud; Main.installRunesApi(_G.DGHUD)
     local alias
     for _,entry in pairs(f.aliases) do if entry.pattern=="^(?i:shoprenew)$" then alias=entry.fn end end
-    assert(alias); assert(alias()); eq(f.sent[1],"info magic"); eq(hud.collector.active.command,"info magic")
+    assert(alias); assert(alias()); eq(f.sent[1],"info magick"); eq(hud.collector.active.command,"info magick")
     for _,line in ipairs({"You have the following elemental runes available to you...",
         "  disruption - 3 weaves remain   force - 20 weaves remain","  light - 19 weaves remain",">"}) do hud.collector:onLine(line) end
     eq(_G.DGHUD.runes.values.disruption,3); eq(_G.DGHUD.runes.disruption,3); eq(_G.disruption,3)
     eq(_G.DGHUD.runes.getRemaining("force"),20); eq(#f.sent,1)
     f:fireQuickTimer(); eq(f.sent[2],"shop renew disruption")
     f:fireQuickTimer(); eq(f.sent[3],"shop renew light"); eq(hud.quick_actions:busy(),false)
-    assert(hud:runQuickAction("shoprenewall")); eq(f.sent[4],"info magic")
+    assert(hud:runQuickAction("shoprenewall")); eq(f.sent[4],"info magick")
     eq(_G.disruption,nil); eq(_G.DGHUD.runes.getRemaining("disruption"),nil); eq(_G.DGHUD.runes.values.disruption,nil)
     hud.collector:onLine("You have the following elemental runes available to you...")
     hud.collector:onLine("  force - 100 weaves remain"); hud.collector:onLine(">")
@@ -159,7 +159,7 @@ local function fireRenewal(hud,f)
 end
 
 for _,name in ipairs({"shoprenew","shoprenewall"}) do
-  test(name.." alias requests and sends info magic once through outgoing events",function()
+  test(name.." alias requests and sends info magick once through outgoing events",function()
     withRuneRuntime(function(hud,f)
       local requests={}; local request=hud.collector.request
       function hud.collector:request(command,done)
@@ -173,8 +173,8 @@ for _,name in ipairs({"shoprenew","shoprenewall"}) do
       local alias
       for _,entry in pairs(f.aliases) do if entry.pattern=="^(?i:"..name..")$" then alias=entry.fn end end
       assert(alias); assert(alias())
-      eq(#requests,1); eq(requests[1],"info magic")
-      eq(#f.sent,1); eq(f.sent[1],"info magic"); eq(hud.collector.active.command,"info magic")
+      eq(#requests,1); eq(requests[1],"info magick")
+      eq(#f.sent,1); eq(f.sent[1],"info magick"); eq(hud.collector.active.command,"info magick")
       eq(hud.quick_actions:busy(),true)
       for _,line in ipairs({runeHeader," force - 0 weaves remain",">"}) do hud.collector:onLine(line) end
       eq(#f.sent,1); fireRenewal(hud,f)
@@ -186,10 +186,10 @@ end
 
 test("shoprenewall clears old variables and publishes elementals once before the full magic tail finishes",function()
   withRuneRuntime(function(hud,f)
-    hud.collector:onOutgoing("info magic")
+    hud.collector:onOutgoing("info magick")
     for _,line in ipairs({runeHeader," force - 3 weaves remain   healing - 14 weaves remain",">"}) do hud.collector:onLine(line) end
     eq(_G.force,3); eq(_G.healing,14)
-    assert(hud:runQuickAction("shoprenewall")); eq(f.sent[1],"info magic")
+    assert(hud:runQuickAction("shoprenewall")); eq(f.sent[1],"info magick")
     eq(_G.force,nil); eq(_G.healing,nil); eq(next(_G.DGHUD.runes.values),nil)
     eq(_G.DGHUD.runes.getRemaining("force"),nil); eq(#_G.DGHUD.runes.all(),0)
     eq(#f.view.state.runes.items,0)
@@ -215,8 +215,8 @@ test("shoprenewall clears old variables and publishes elementals once before the
     eq(#f.sent,4); eq(hud.quick_actions:busy(),false)
   end)
 end)
-test("manual info magic immediately refreshes sidebar and legacy rune APIs at each recognized boundary",function()
-  for _,command in ipairs({"info mag","info magic"}) do
+test("manual info magick immediately refreshes sidebar and legacy rune APIs at each recognized boundary",function()
+  for _,command in ipairs({"info mag","info magic","info magick"}) do
     for _,heading in ipairs({modifierHeading,shapeHeading,runeFooter}) do
       withRuneRuntime(function(hud,f)
         hud.collector:onOutgoing(command)
@@ -269,10 +269,10 @@ end)
 test("conflicting rune counts fail closed in the sidebar variables and legacy API",function()
   for _,owned in ipairs({false,true}) do
     withRuneRuntime(function(hud,f)
-      hud.collector:onOutgoing("info magic"); elementalLines(hud)
+      hud.collector:onOutgoing("info magick"); elementalLines(hud)
       hud.collector:onLine(modifierHeading); hud.collector:onLine(">")
       assertElementalRunes(hud,f)
-      if owned then assert(hud:runQuickAction("shoprenewall")) else hud.collector:onOutgoing("info magic") end
+      if owned then assert(hud:runQuickAction("shoprenewall")) else hud.collector:onOutgoing("info magick") end
       for _,line in ipairs({runeHeader," force - 3 weaves remain   force - 4 weaves remain",modifierHeading}) do hud.collector:onLine(line) end
       local function assertCleared()
         eq(#hud.collector.snapshot.runes.items,0); eq(#hud.last_state.runes.items,0); eq(#f.view.state.runes.items,0)
@@ -295,7 +295,7 @@ end)
 test("validated rune refresh preserves owned counts and unrelated or user edited globals",function()
   withRuneRuntime(function(hud,f)
     _G.force=777; _G.DGHUD.runes.force=888
-    hud.collector:onOutgoing("info magic"); elementalLines(hud)
+    hud.collector:onOutgoing("info magick"); elementalLines(hud)
     hud.collector:onLine(modifierHeading); hud.collector:onLine(">")
     for _=1,3 do
       hud:refresh()
@@ -307,7 +307,7 @@ test("validated rune refresh preserves owned counts and unrelated or user edited
     end
     _G.disruption=12345; hud:refresh()
     eq(_G.disruption,12345); eq(_G.DGHUD.runes.values.disruption,61)
-    hud.collector:onOutgoing("info magic")
+    hud.collector:onOutgoing("info magick")
     eq(next(_G.DGHUD.runes.values),nil); eq(#_G.DGHUD.runes.all(),0)
     eq(_G.DGHUD.runes.getRemaining("force"),nil); eq(_G.DGHUD.runes.getRemaining("disruption"),nil)
     eq(_G.force,777); eq(_G.DGHUD.runes.force,888); eq(_G.disruption,12345); eq(_G.vigor,nil)
@@ -316,7 +316,7 @@ test("validated rune refresh preserves owned counts and unrelated or user edited
 end)
 test("legacy rune API rejects injected conflicts without mutating valid exported globals",function()
   withRuneRuntime(function(hud,f)
-    hud.collector:onOutgoing("info magic"); elementalLines(hud)
+    hud.collector:onOutgoing("info magick"); elementalLines(hud)
     hud.collector:onLine(modifierHeading); hud.collector:onLine(">")
     assertElementalRunes(hud,f)
     local rows={{name="Force",remaining=3},{name="force",remaining=4}}
@@ -358,7 +358,7 @@ test("legacy rune sync preserves exporter keys after whitespace normalization an
 end)
 test("legacy rune sync rejects malformed lists without changing owned exports and recovers on refresh",function()
   withRuneRuntime(function(hud,f)
-    hud.collector:onOutgoing("info magic"); elementalLines(hud)
+    hud.collector:onOutgoing("info magick"); elementalLines(hud)
     hud.collector:onLine(modifierHeading); hud.collector:onLine(">")
     for _,rows in ipairs({{[2]={name="Force",remaining=3}},setmetatable({},{}),{{name="Force",remaining="3"}}}) do
       local valid,err=Main.syncRunesApi({runes={items=rows}})
@@ -373,7 +373,7 @@ test("legacy rune sync rejects malformed lists without changing owned exports an
 end)
 test("legacy rune sync rejects an explicit false list instead of treating it as empty",function()
   withRuneRuntime(function(hud,f)
-    hud.collector:onOutgoing("info magic"); elementalLines(hud)
+    hud.collector:onOutgoing("info magick"); elementalLines(hud)
     hud.collector:onLine(modifierHeading); hud.collector:onLine(">")
     local valid,err=Main.syncRunesApi({runes={items=false}})
     eq(valid,nil); eq(type(err),"string")
@@ -385,14 +385,14 @@ end)
 test("a valid capture after a rejected refresh restores sidebar and rune API parity",function()
   for _,owned in ipairs({false,true}) do
     withRuneRuntime(function(hud,f)
-      hud.collector:onOutgoing("info magic"); elementalLines(hud)
+      hud.collector:onOutgoing("info magick"); elementalLines(hud)
       hud.collector:onLine(modifierHeading); hud.collector:onLine(">")
       assertElementalRunes(hud,f)
-      if owned then assert(hud:runQuickAction("shoprenewall")) else hud.collector:onOutgoing("info magic") end
+      if owned then assert(hud:runQuickAction("shoprenewall")) else hud.collector:onOutgoing("info magick") end
       for _,line in ipairs({runeHeader," force - 3 weaves remain   force - 4 weaves remain",modifierHeading,">"}) do hud.collector:onLine(line) end
       eq(hud.collector.active,nil); eq(hud.quick_actions:busy(),false)
       eq(#f.view.state.runes.items,0); eq(#_G.DGHUD.runes.all(),0); eq(_G.force,nil)
-      if owned then assert(hud:runQuickAction("shoprenewall")) else hud.collector:onOutgoing("info magic") end
+      if owned then assert(hud:runQuickAction("shoprenewall")) else hud.collector:onOutgoing("info magick") end
       for _,line in ipairs({runeHeader," force - 0 weaves remain",modifierHeading}) do hud.collector:onLine(line) end
       eq(#f.view.state.runes.items,1); eq(f.view.state.runes.items[1].remaining,0)
       eq(_G.force,0); eq(_G.DGHUD.runes.values.force,0); eq(_G.DGHUD.runes.force,0)
@@ -420,6 +420,27 @@ test("identical rune counts deduplicate display variables legacy API and renewal
     eq(f.sent[2],"shop renew force"); eq(#f.sent,2); eq(hud.quick_actions:busy(),false)
   end)
 end)
+test("native skill lookups before trainall never supply another character's zero-use rows",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local hud,f=runtime({display={skill_filter=false}})
+    local c=hud.collector
+    c:onOutgoing("skill Other"); c:onLine(">"); c:onLine("")
+    assert(not hud:runQuickAction("trainall")); eq(#f.sent,0)
+    c:onOutgoing("skill"); eq(c.active,nil)
+    for _,v in ipairs({"Skill  Remain Level","Stealth   0   3",">"}) do c:onLine(v) end
+    assert(not hud:runQuickAction("trainall")); eq(c.snapshot.skills,nil)
+    for _,v in ipairs({"Skill  Remain Level","Clawing   9   3",""}) do c:onLine(v) end
+    eq(c.snapshot.skills,nil); eq(#f.sent,0)
+    assert(hud:runQuickAction("trainall")); eq(#f.sent,1); eq(f.sent[1],"skill")
+    for _,v in ipairs({"Skill  Remain Level","Clawing   9   3",">"}) do c:onLine(v) end
+    eq(c.snapshot.skills.items[1].name,"Clawing"); eq(#f.sent,1)
+    c:onOutgoing("skill Unknown"); function f:epoch() return 111 end
+    c:onOutgoing("skill"); eq(c.active.command,"skill")
+    assert(hud:shutdown())
+  end)
+end)
+
 test("trainall uses fresh authoritative game IDs independently of skill filters and stops on settings changes",function()
   withRoot(function()
     _G.DGHUD={}
@@ -457,7 +478,7 @@ test("quick settings retain explicit OFF through unrelated saves and request int
     local restored,g=runtime({display=f.saved}); eq(restored:quickActionEnabled("shoprenew"),false)
     eq(restored:runQuickAction("shoprenew"),nil); eq(#g.sent,0)
     local enabled=restored:skillSettings(); enabled.shoprenew=true; assert(restored:setSkillSettings(enabled))
-    assert(restored:runQuickAction("shoprenew")); eq(g.sent[1],"info magic")
+    assert(restored:runQuickAction("shoprenew")); eq(g.sent[1],"info magick")
     restored.collector:onOutgoing("skill")
     eq(restored.quick_actions:busy(),false)
     restored.collector:onLine("Skill Remain Level"); restored.collector:onLine("Sharp Weapons 0 2"); restored.collector:onLine(">")
@@ -496,7 +517,7 @@ test("combined panel rejects invalid setter arguments before saving or applying"
   local hud,f=runtime(); local count=f.view_sets
   for _,invalid in ipairs({"false","true",0,1,{},function() end}) do
     local result,err=hud:setCombinedSkillsRunes(invalid); eq(result,nil); assert(err:find("ON or OFF",1,true))
-    result,err=hud:setSkillsRunesTab(invalid); eq(result,nil); assert(err:find("Skills, Runes or Tactical",1,true))
+    result,err=hud:setSkillsRunesTab(invalid); eq(result,nil); assert(err:find("Skills, Runes, Spells or Tactical",1,true))
   end
   for _,invalid in ipairs({"SKILLS","RUnes","inventory","","skills; runes"}) do eq(hud:setSkillsRunesTab(invalid),nil) end
   eq(hud:setCombinedSkillsRunes(nil),nil); eq(hud:setSkillsRunesTab(nil),nil)
@@ -735,9 +756,36 @@ test("shopping refresh buttons never run together or run on read and aliases sta
     assert(f.options("shopping","bags")); eq(f.sent[1],"inventory")
     eq(f.options("shopping","weaves"),nil); eq(#f.sent,1)
     hud.collector:cancelActive()
-    assert(f.options("shopping","weaves")); eq(f.sent[2],"info magic")
+    assert(f.options("shopping","weaves")); eq(f.sent[2],"info magick")
     eq(f.options("shopping","bags"),nil); eq(#f.sent,2)
     hud:shutdown()
+  end)
+end)
+
+test("startup uses full INFO subjects once and skips incomplete spells without a recovery Enter",function()
+  withRoot(function()
+    local hud,f=runtime()
+    function f:sendCommand(command)
+      self.sent[#self.sent+1]=command
+      for _,event in pairs(self.events) do
+        if event.name=="sysDataSendRequest" then event.fn(event.name,command) end
+      end
+      return true
+    end
+    local c=hud.collector
+    assert(hud:onCharacterEntry("Tester"))
+    for i=1,5 do c:finish(nil) end
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,info runespells")
+    eq(hud.spells.pending.waiting,1); eq(c.prompt_nudge,nil)
+    c:onLine("You have prepared the following corridors...")
+    c:onLine("Corridor Name Name Al #cast")
+    c:onLine("1 Force fist (fist)[N] 4")
+    local late=assert(f.timers[c.timeout]); late()
+    eq(f.sent[7],"skill"); eq(c.active.command,"skill"); eq(hud.spells.pending,nil)
+    c:onLine(""); late(); eq(#f.sent,7); eq(hud.spells:status().known,false)
+    c:onLine("Skill Remain Level"); c:onLine("Clawing 9 2"); c:onLine(">")
+    eq(f.sent[8],"time"); eq(c.snapshot.skills.items[1].name,"Clawing")
+    assert(hud:shutdown())
   end)
 end)
 
@@ -746,12 +794,16 @@ test("named character entry ends with who all while HUD reattachment only refres
     local hud,f=runtime()
     if login then hud.collector:onLine("Welcome to Dragon's Gate, Tester!")
     else hud:onCharacterEntry() end
-    for _,cmd in ipairs({"inventory","stat","info","info religion","info magic","skill","time"}) do
+    for _,cmd in ipairs({"inventory","stat","info","info religion","info magick","info runespells","skill","time"}) do
       eq(hud.collector.active.command,cmd)
-      hud.collector:finish(nil)
+      if cmd=="info runespells" then
+        for _,line in ipairs({"You have prepared the following corridors...","","Corridor   Name Name Al #cast",
+            "1 Force fist (fist    )[N] 4",""}) do hud.collector:onLine(line) end
+        eq(f.view.state.spells.items[1].alias,"fist")
+      else hud.collector:finish(nil) end
     end
-    eq(#f.sent,login and 8 or 7)
-    eq(f.sent[#f.sent],login and "who all" or "time")
+    eq(#f.sent,login and 9 or 8)
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,info runespells,skill,time"..(login and ",who all" or ""))
     eq(hud.collector.active,nil)
     hud:shutdown()
   end
@@ -782,4 +834,234 @@ test("Tactical refresh and typed tac both reach the HUD before a practice-room p
     eq(#f.sent,sent+1); eq(f.sent[#f.sent],"tac")
     hud:shutdown()
   end)
+end)
+
+test("Character Insights refreshes only from complete personal skill tables",function()
+  withRoot(function()
+    local hud,f=runtime()
+    assert(hud:onCharacterEntry("Dace"));local c=hud.collector;c:cancelActive()
+    local function sheet(cmd,value)
+      c:onOutgoing(cmd);c:onLine("Skill    Remain Level");c:onLine("Clawing   "..value.."    3");c:onLine(">")
+    end
+    local sent=#f.sent
+    sheet("skill",77)
+    hud.insights:onLine("You now feel prepared to train further in Clawing.")
+    c.native_skill_arguments=true;sheet("skill Other",0)
+    eq(#hud:characterReport().ready_alerts,1);eq(#hud:characterReport().ready_now,0)
+    c:onOutgoing("skill");c:onLine("Skill  Remain Level");c:onLine("Clawing   0    3");c:cancelActive()
+    eq(#hud:characterReport().ready_alerts,1);eq(#hud:characterReport().skill_changes,0)
+    sheet("skill",0)
+    local s=hud:characterReport()
+    eq(#s.ready_alerts,0);eq(#s.ready_now,1);eq(s.skill_changes[1].used,77)
+    eq(#f.sent,sent)
+    hud:shutdown()
+  end)
+end)
+
+test("movement buttons are opt-in, persist with Spells, and stay unchanged if saving fails",function()
+  withRoot(function()
+    local hud,f=runtime()
+    local sent=#f.sent
+    function f.view:setMovementButtons(value) self.buttons=value end
+    eq(hud:displayPreferences().movement_buttons,false)
+    eq(hud:setMovementButtons("yes"),nil)
+    assert(f.options("movement_buttons")); eq(f.view.buttons,true); eq(f.saved.movement_buttons,true)
+    eq(f.options("skills_runes_tab","spells"),"spells")
+    eq(f.saved.movement_buttons,true); eq(f.saved.skills_runes_tab,"spells")
+    eq(hud:skillsRunesTab(),"spells")
+    f.failure="throw"
+    eq(f.options("movement_buttons"),nil);eq(f.view.buttons,true);eq(hud:displayPreferences().movement_buttons,true)
+    f.failure=nil
+    eq(f.options("movement_buttons"),false);eq(f.view.buttons,false);eq(f.saved.movement_buttons,false)
+    eq(f.saved.skills_runes_tab,"spells"); eq(#f.sent,sent)
+    hud:shutdown()
+  end)
+end)
+
+test("manually queued skill, tac, info rune and info mag populate separate sidebar lists",function()
+  for _,blanks in ipairs({true,false}) do
+    withRoot(function()
+      local hud,f=runtime();assert(hud:onCharacterEntry("Tester"));hud.collector:cancelActive()
+      local sent=#f.sent
+      local function outgoing(cmd)
+        for _,event in pairs(f.events) do if event.name=="sysDataSendRequest" then event.fn(event.name,cmd) end end
+      end
+      local function incoming(line)
+        if line=="" and not blanks then return end
+        for index=1,f.next do if f.triggers[index] then f.triggers[index](line) end end
+      end
+      for _,cmd in ipairs({"skill","tac",blanks and "info rune" or "INFO RUNESPELLS",blanks and "info mag" or "INFO MAGICK"}) do outgoing(cmd) end
+      for _,line in ipairs({
+        "","Skill                     Remain Level","*Sharp Weapons 0 5"," Thrown Weapons 141 5","",
+        "Standing in front of you at 4 UDs, is:","practice target, practice target, practice target",
+        "Standing in this rank is:","Tester","",
+        "You have prepared the following corridors...","","Corridor   Name                 Name       Al #cast",
+        "1          Force fist           (fist    )[N] 4",
+        "2          Warrior's agility    (or      )[N] 4","",
+        "You have the following elemental runes available to you...","",
+        "   force       -  62 weaves remain   metal       -  59 weaves remain","",
+        "You may use the following modifier runes upon them...","None.",
+        "You may use them with the following shapes...","  armor  aura  blast",
+        "See INFO RUNESPELLS for memorized corridors."
+      }) do incoming(line) end
+      local state=f.view.state
+      eq(#state.skills.items,2);eq(state.skills.items[2].remain,141)
+      eq(#state.tactical.ranks,2);eq(state.tactical.ranks[1].groups[1].count,3)
+      eq(#state.spells.items,2);eq(state.spells.items[2].alias,"or");eq(state.spells.items[1].casts,4)
+      eq(#state.runes.items,2);eq(state.runes.items[1].remaining,59)
+      eq(hud.collector.active,nil);eq(#f.sent,sent)
+      hud:onCharacterExit();hud:refresh()
+      eq(#f.view.state.spells.items,0);eq(f.view.state.spells.known,false)
+      hud:shutdown()
+    end)
+  end
+end)
+
+-- Real event registration order with the silent adapter capability enabled.
+local refreshCommands="skills,tac,status,inventory,delay,info,info religion,info runespells,info magick"
+local function quietRuntime(reload)
+  local f=fake()
+  f.clock=200; f.quiet={}; f.hidden={}; f.visible={}
+  f.connected=reload==true
+  function f:epoch() return self.clock end
+  function f:isCharacterActive() return self.connected end
+  function f:startClockTimer(fn) self.tick=fn; return 101 end
+  function f:stopClockTimer() self.tick=nil end
+  function f:event(name,value)
+    for id=1,self.next do
+      local event=self.events[id]
+      if event and event.name==name then event.fn(name,value) end
+    end
+  end
+  function f:sendCommand(cmd)
+    self.sent[#self.sent+1]=cmd
+    self:event("sysDataSendRequest",cmd)
+    return true
+  end
+  function f:sendRefreshCommand(cmd)
+    self.quiet[#self.quiet+1]=cmd
+    self:event("sysDataSendRequest",cmd)
+    return cmd~=self.fail
+  end
+  f.addRefreshTrigger=f.addLineTrigger
+  function f:hideRefreshLine(line)
+    eq(line,self.line); self.hidden[#self.hidden+1]=line; self.deleted=true; return true
+  end
+  function f:input(line)
+    self.deleted=false; self.line=line; self.number=(self.number or 0)+1
+    for id=1,self.next do if self.triggers[id] then self.triggers[id](line,self.number) end end
+    if not self.deleted then self.visible[#self.visible+1]=line end
+    return self.deleted
+  end
+  function f:advance(n)
+    self.clock=self.clock+n; self.tick()
+  end
+  function f:login()
+    self.connected=true; self:input("Welcome to Dragon's Gate, Tester Example!")
+  end
+  local hud=runtime(nil,f)
+  return hud,f
+end
+local quietLines={
+  "Skill                     Remain Level"," Biting   749  5","*Dodging   0   1","",
+  "Standing in front of you at 3 UDs, is:","practice target, practice target, practice target",
+  "Standing in this rank is:","Tester",
+  "Body Armor: 4%.","","OR:  33  DR: 97  Move Rate: 9/9 UDs  Dam Bonus: Good/None  Stance: Aggressive","",
+  "You are towards the back of the area at 3 UDs from center!","",
+  "You are still protected by the 80 hour novice protection.","","  ::: Equipment Readied :::","",
+  "  A wooden boomerang.","","Items equipped:","","  A wooden boomerang [1.1 lb] (right hand)","",
+  "Items carried:","","  Some tin armor [22.0 lbs]","","You have 59 silver pieces and 0 gold pieces.",
+  "You are carrying a total net worth of 59 silver.","","Your inventory totals 23.1 lbs.","","You have 3 second(s) remaining!","",
+  [[You are Tester Example, a delicate boned and skinny bodied 28 year old Entropic Male young Monitanian.  You are 7'0" and weigh 247 lbs.  You are ]],
+  "thirsty.","","HP: 213 of 213  Ftg:  39 of  80  Carry: 23.1 of 365.0 lbs.","",
+  " Str   Int   Wis   Dex   Agi   Con   Cha   Wil   Pre   Per   Luk","Excel Good  Great Super Great Excel Good  Great Good  Great Excel ","",
+  "Use: INFO <subject> for more info.","(Valid subjects: RELIGION, MAGICK, LANGUAGES, MARTIALARTS, MONEY, RUNESPELLS, TITLES, DISGUISE, PSIONICS)","",
+  "You are a Devoted follower of Unknown.","","You have earned 40000 favors.","","You are Balanced within your Entropic alignment.","",
+  "You have prepared the following corridors...","","Corridor   Name                 Name       Al #cast",
+  "1          Force fist           (fist    )[N] 4","2          Warrior's agility    (or      )[N] 4","",
+  "You have the following elemental runes available to you...","",
+  "   force       -  62 weaves remain   metal       -  59 weaves remain","",
+  "You may use the following modifier runes upon them...","","None.","","You may use them with the following shapes...","",
+  " armor       aura        burst       chant       fist        shield     "," strike     ","",
+  "See INFO RUNESPELLS for memorized corridors."
+}
+test("quiet login and refresh batch all nine reads once and preserve unrelated lines",function()
+  for _,mode in ipairs({"plain","no blanks","prompts"}) do
+    withRoot(function()
+      local hud,f=quietRuntime()
+      f:advance(90); eq(#f.quiet,0)
+      f:login(); f:login()
+      eq(table.concat(f.quiet,","),refreshCommands); eq(table.concat(f.sent,","),"who all")
+      eq(hud.collector.active,nil); eq(hud.collector.prompt_nudge,nil); eq(hud.roundtime_check.pending[1],nil)
+      assert(not hud:runQuickAction("trainall")); assert(not hud:runQuickAction("shoprenewall"))
+      eq(f:input(""),true)
+      for _,line in ipairs(quietLines) do
+        if line=="Items equipped:" then
+          for _,extra in ipairs({'Friend says, "Hello!"',"You throw your simple wooden boomerang at the practice target!","[3 sec. delay]","I don't see what you are referring to."}) do
+            eq(f:input(extra),false)
+          end
+        end
+        if line~="" or mode~="no blanks" then
+          local hidden=f:input(line)
+          if line~="" then assert(hidden,"unexpected visible line "..line) end
+          if mode=="prompts" and line=="" then eq(f:input(">"),false) end
+        end
+      end
+      eq(hud.quiet_refresh.active,nil)
+      local s=f.view.state
+      eq(#s.skills.items,2); eq(#s.tactical.ranks,2); eq(s.tactical.ranks[1].groups[1].count,3)
+      eq(s.combat.stance,"Aggressive"); eq(s.combat.or_rating,33); eq(#s.equipment.items,1)
+      eq(#s.inventory.items,2); eq(s.vitals.roundtime,3); eq(s.character.physical.age,28)
+      eq(s.character.favors,40000); eq(s.character.religion,"Devoted")
+      eq(#s.spells.items,2); eq(s.spells.items[2].alias,"or"); eq(#s.runes.items,2); eq(s.runes.items[1].remaining,59)
+      eq(f:input(""),true); eq(f:input("You notice 19 adventurers."),false); eq(f:input("With a crash, everything it was carrying falls to the ground before you."),false)
+      eq(f:input(">"),false); eq(#f.sent,1)
+      f:advance(29); eq(#f.quiet,9); f:advance(1); eq(#f.quiet,18)
+      for _,v in ipairs(quietLines) do
+        if v=="You have 3 second(s) remaining!" then eq(f:input("You may act at any time!"),true)
+        else f:input(v) end
+      end
+      eq(f.view.state.vitals.roundtime,0)
+      assert(hud:refreshCharacterData()); eq(#f.quiet,27)
+      eq(table.concat(f.quiet,","),table.concat({refreshCommands,refreshCommands,refreshCommands},","))
+      eq(#f.sent,1); f:input("Dragon's Gate Menu"); f:advance(32); eq(#f.quiet,27)
+      assert(hud:shutdown())
+    end)
+  end
+end)
+test("quiet timer survives missing footer and skips work in progress, exit and disconnect",function()
+  withRoot(function()
+    local hud,f=quietRuntime(true);eq(#f.quiet,9);eq(#f.sent,0)
+    f:input("Skill Remain Level"); f:input("Swimming 12 2")
+    f:advance(11);eq(hud.quiet_refresh.active,nil);eq(#f.sent,0)
+    eq(f:input("Swimming 12 2"),false)
+    f:sendCommand("SKILL"); f:advance(19); eq(#f.quiet,9)
+    for _,v in ipairs({"Skill Remain Level","Swimming 12 2",">"}) do eq(f:input(v),false) end
+    eq(f.view.state.skills.items[1].remain,12)
+    f:advance(30);eq(#f.quiet,18)
+    f:event("sysDisconnectionEvent"); f:advance(90); eq(#f.quiet,18)
+    eq(f:input("Skill Remain Level"),false)
+    f:login();eq(#f.quiet,27);eq(f.sent[#f.sent],"who all")
+    local late=f.tick;assert(hud:shutdown());late();eq(#f.quiet,27)
+  end)
+end)
+test("manual commands stay visible during quiet requests and full spellings update individually",function()
+  for _,cmd in ipairs({"skill","SKILLS","tac","STATUS","stat","inventory","delay","info","info religion","info rune","info magick"}) do
+    withRoot(function()
+      local hud,f=quietRuntime(true)
+      f:sendCommand(cmd)
+      local row=({skill="Skill Remain Level",SKILLS="Skill Remain Level",tac="Standing in this rank is:",
+        STATUS="Body Armor: 4%.",stat="Body Armor: 4%.",inventory="Items equipped:",delay="You have 3 second(s) remaining!",
+        info="You are Tester Example, a character.",["info religion"]="You are a Devoted follower of Unknown.",
+        ["info rune"]="You have prepared the following corridors...",["info magick"]="You have the following elemental runes available to you..."})[cmd]
+      eq(f:input(row),false);eq(#f.sent,1);eq(f.sent[1],cmd)
+      if cmd=="SKILLS" then
+        eq(f:input("Biting 11 5"),false);eq(f:input(">"),false);eq(f.view.state.skills.items[1].remain,11)
+      elseif cmd=="STATUS" then
+        eq(f:input("OR:  33  DR: 97  Move Rate: 9/9 UDs  Dam Bonus: Good/None  Stance: Frenzied"),false)
+        f:input(">");eq(f.view.state.combat.stance,"Frenzied")
+      end
+      assert(hud:shutdown())
+    end)
+  end
 end)

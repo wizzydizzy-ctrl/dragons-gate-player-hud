@@ -112,6 +112,58 @@ local function placementCommand(command)
   for _,name in ipairs(supportedStats) do if stat==name:lower() then return true end end
   return false
 end
+-- A placement is a display-only follow-up to one confirmed pool. The raw
+-- offer, the live command acknowledgements and Roll Insights stay untouched.
+local function placementText(s)
+  local p=s.placement
+  if p and p.complete then return "Final Fit: "..(rankLabels[p.fit] or "unknown").." · arranged pool #"..p.roll end
+end
+local function clearPlacement(p)
+  p.screen=nil; p.complete=nil; p.fit=nil
+end
+local function confirmPlacement(p)
+  local board=p.screen
+  p.complete=true; p.screen=nil
+  p.fit=board and board.full and board.empty and rankLabels[board.fit] and board.fit or nil
+end
+local function fullRow(line,names)
+  local values=assignmentValues(line,names)
+  if not values then return false end
+  for _,value in ipairs(values) do if not value then return false end end
+  return true
+end
+local function observePlacement(self,line,bare,poolKind,event,fit)
+  local s=self.state; local p=s.placement; local board=p.screen
+  if line=="" or line:match("^Your race and build adjust these once") then return end
+  if bare=="clear" or bare=="reset" or placementCommand(bare) then clearPlacement(p); return end
+  -- The live sequence can accumulate acknowledgements across lines. For Fit
+  -- require one fresh display, including both rows in this pool's layout.
+  if headerMatches(line,creatorFirst) then
+    local emptyFirst=board and board.empty and not board.started
+    clearPlacement(p)
+    p.screen={started=true,empty=emptyFirst,expected=creatorFirst}
+  elseif poolKind then
+    if poolKind~="empty" then clearPlacement(p); return end
+    if not board then p.screen={empty=true} else board.empty=true end
+  elseif not board then return
+  elseif promptProtocol(line)=="arrange" then
+    -- Automatic placement publishes only via the existing success path.
+    if s.result_held then
+      if board.full and board.empty then
+        confirmPlacement(p)
+        self:echo(placementText(s)..". Review the placement before entering done.")
+        self:notifySession()
+      else p.screen=nil end
+    end
+  elseif board.full and event=="fit" then
+    if board.fit~=nil then board.fit=false else board.fit=fit end
+  elseif board.expected and fullRow(line,board.expected) then
+    board.full=board.expected==p.second
+    board.expected=nil
+  elseif board.started and not board.expected and not board.full and headerMatches(line,p.second) then
+    board.expected=p.second
+  else p.screen=nil end
+end
 local function onOff(value,defaultEnabled)
   local enabled=value
   if enabled==nil then enabled=defaultEnabled==true end
@@ -173,8 +225,9 @@ function Roller:cancelReroll()
   if s.timer then pcall(self.adapter.cancelTimer,self.adapter,s.timer) end
   s.timer=nil; return true
 end
-function Roller:clearCapture()
+function Roller:clearCapture(keepPlacement)
   local s=self.state; if not s then return true end
+  if not keepPlacement then s.placement=nil elseif s.placement then s.placement.screen=nil end
   s.pending_fit=nil; s.before_offer=nil
   s.expected=nil; s.partial=nil; s.pending_stats=nil; s.pending_pool=nil; s.arrangement=nil; s.passive_lines=0; s.capture_lines=0; s.protocol=nil; s.characteristic_order=nil; s.fresh_roll=false; s.awaiting_new_roll=false; s.expected_echo=nil; s.owned_outgoing=nil; return true
 end
@@ -195,7 +248,11 @@ function Roller:clearResult()
   return true
 end
 function Roller:insightReport(request)
-  return self.insights:report(request,self.cfg,self.context)
+  local report=self.insights:report(request,self.cfg,self.context)
+  if report.kind=="pool" and not report.history then
+    report.finalPlacement=placementText(self.state)
+  end
+  return report
 end
 function Roller:reset()
   self.insights:reset()
@@ -209,6 +266,9 @@ end
 function Roller:sessionSummary()
   local s=self.state or {}; local best=s.observed_best; local summary={active=s.active==true,rolls=s.observed_rolls or 0,stat_rolls=s.stat_rolls or 0,pool_rolls=s.pool_rolls or 0,best_total=best and best.total or nil,average=(s.observed_rolls or 0)>0 and s.observed_sum/s.observed_rolls or 0,maximum=best and best.maximum or maximumTotal,phase=self:phaseText(),stats={},pool={},unmet={}}
   local fit=s.observed_best_fit
+  if s.placement and s.placement.complete then
+    summary.arranged_roll=s.placement.roll; summary.arranged_fit=s.placement.fit
+  end
   summary.best_total_fit=best and best.fit
   if fit then summary.best_fit=fit.fit; summary.best_fit_roll=fit.roll; summary.best_fit_total=fit.total end
   for _,name in ipairs(s.stat_order or order) do
@@ -321,7 +381,7 @@ end
 function Roller:stop(reason,holdResult,review)
   local heldProtocol=self.state.protocol or self.state.held_protocol
   self.state.review_reason=review and reason or nil
-  self.state.active=false; self:cancelReroll(); self:clearCapture(); self.state.result_held=holdResult==true; self.state.held_protocol=holdResult==true and heldProtocol or nil; self.state.phase=holdResult==true and "held" or "idle"
+  self.state.active=false; self:cancelReroll(); self:clearCapture(holdResult); self.state.result_held=holdResult==true; self.state.held_protocol=holdResult==true and heldProtocol or nil; self.state.phase=holdResult==true and "held" or "idle"
   self:report(reason or "Stopped"); self:log(reason or "Stopped")
   if not holdResult and self.state.log and self.adapter.closeRollerLog then pcall(self.adapter.closeRollerLog,self.adapter,self.state.log); self.state.log=nil end
   if not holdResult then self:clearResult() end
@@ -333,6 +393,10 @@ function Roller:holdTargetResult(reason,placement)
   -- Only verified success routes call this helper. A cancellation can also
   -- hold the prompt, so result_held alone must never announce a target hit.
   local result={kind="target_hit",reason=reason,roll=copy(s.last),rolls=s.rolls,protocol=s.protocol or s.last.protocol,placement=placement}
+  if placement=="complete" and s.placement then
+    confirmPlacement(s.placement)
+    result.reason=reason.." · "..placementText(s)
+  end
   s.result_notified=true
   self:stop(reason,true)
   if type(self.onResult)=="function" then pcall(self.onResult,result) end
@@ -344,6 +408,7 @@ function Roller:rollText(roll)
 end
 function Roller:report(reason)
   local s=self.state; local summary=self:sessionSummary(); local lines={reason or "Roller statistics","Confirmed rolls: "..summary.rolls.."  Average: "..string.format("%.2f",summary.average)}
+  lines[#lines+1]=placementText(s)
   if s.observed_best_fit then lines[#lines+1]="Best Fit: "..self:rollText(s.observed_best_fit) end
   if s.observed_best then lines[#lines+1]="Best: "..self:rollText(s.observed_best) end; if s.observed_worst then lines[#lines+1]="Worst: "..self:rollText(s.observed_worst) end
   for _,line in ipairs(self:sessionLines()) do lines[#lines+1]=line end
@@ -403,7 +468,7 @@ function Roller:onLatentPsion()
 end
 function Roller:statusLines()
   local s=self.state or {}; local protocol=s.protocol or s.held_protocol
-  return {
+  local lines={
     "Autoroller status",
     "State: "..(s.active and "ACTIVE" or "INACTIVE"),
     "Protocol: "..protocolText(protocol),
@@ -414,6 +479,8 @@ function Roller:statusLines()
     "Safety: DGHUD never sends done; final acceptance is always manual.",
     "Rare safety: latent psion discovery stops all automatic input and opens a persistent HUD alert.",
   }
+  lines[#lines+1]=placementText(s)
+  return lines
 end
 function Roller:statusText() return table.concat(self:statusLines(),"\n") end
 function Roller:settingsText()
@@ -501,6 +568,7 @@ function Roller:captureExpected(line)
   return true
 end
 function Roller:prepareForReroll(protocol)
+  self.state.placement=nil
   self.state.pending_fit=nil; self.state.before_offer=nil; self.state.review_reason=nil
   self.state.observation_transaction=self.state.observation_transaction+1
   local s=self.state; self:cancelReroll(); s.expected=nil; s.partial=nil; s.pending_stats=nil; s.pending_pool=nil; s.arrangement=nil; s.characteristic_order=nil; s.capture_lines=0; s.passive_lines=0; s.fresh_roll=false; s.result_held=false; s.held_protocol=nil; s.protocol=protocol or s.protocol; s.awaiting_new_roll=true; s.phase="waiting_new_roll"; self:clearResult(); self:notifySession(); return true
@@ -533,6 +601,10 @@ function Roller:onOutgoing(command)
   local s=self.state
   if s.owned_outgoing==normalized then s.owned_outgoing=nil; return true end
   if normalized:match("^rr%s") or normalized=="rr" or normalized:match("^dghud%s") or normalized=="dghud" then return false end
+  if s.placement then
+    s.placement.screen=nil
+    if normalized=="clear" or normalized=="reset" or placementCommand(normalized) then clearPlacement(s.placement) end
+  end
   if not s.active and (s.pending_stats or s.pending_pool or s.partial) then self:clearCapture() end
   if normalized=="reroll" or (normalized=="n" and (s.protocol=="legacy" or s.held_protocol=="legacy")) then return self:rearmForManualReroll(normalized=="n" and "legacy" or nil) end
   if s.active and s.rolls==0 and s.protocol==nil and s.phase=="observing" then
@@ -569,6 +641,7 @@ function Roller:reroll(protocol)
   if not id then self:stop("Could not schedule reroll: "..tostring(err)); return nil,err end; self.state.timer=id; self:notifySession(); return true
 end
 function Roller:sendArrangementCommand(entry)
+  if self.state.placement then self.state.placement.screen=nil end
   local sequence=self.state.arrangement; entry.confirmed=false; entry.pool_confirmed=false; entry.pool_empty=false; entry.board_complete=false; sequence.awaiting=entry
   if entry.auto then sequence.display_expected=nil; sequence.display_stats={}; sequence.auto_board_complete=false end
   local sent,err=self:sendOwnedCommand(entry.command)
@@ -591,6 +664,8 @@ function Roller:advanceArrangement()
   return self:sendArrangementCommand(entry)
 end
 function Roller:beginArrangement(roll,reason)
+  local second=#roll.pool==12 and creatorSecond or roll.order[9]=="PRE" and currentCreatorSecond or legacyCreatorSecond
+  self.state.placement={roll=roll.roll,second=second}
   local mode=self.cfg.arrange_mode or "manual"
   if mode=="manual" then self:echo("TARGET HIT — pool left waiting for your placements and manual done.\n"..self:rollText(roll)); return self:holdTargetResult(reason,"manual") end
   local commands={}
@@ -631,11 +706,13 @@ function Roller:onLine(line)
   -- Never keep a Fit between screens. Assign can be selected with a blank
   -- Enter and also prints a complete board before its Potential bar.
   if event=="assign" or cleaned=="raise <stat> lower <stat> reset done ? help" then
+    s.placement=nil
     if s.active then self:stop("Assign method selected")
     elseif not s.result_held then self:clearCapture() end
     return false
   end
   if event=="selection" or lower:match("^that set was too weak to offer") or cleaned:match("^Method %(1%-3%) %[1%] %? ?[123]?$") then
+    s.placement=nil
     if s.fresh_roll or s.pending_stats or s.pending_pool or s.partial then
       discardOffer(self)
     end
@@ -683,6 +760,13 @@ function Roller:onLine(line)
   end
 
   local poolKind,pool=parsePool(line)
+  if s.placement then
+    if event=="fit" and priorClass and priorClass~=self.context.class then
+      self.context.class,self.context.primes=priorClass,priorPrimes
+      fit=false
+    end
+    observePlacement(self,cleaned,bare,poolKind,event,fit)
+  end
   if s.arrangement then
     local sequence=s.arrangement; local awaiting=sequence.awaiting
     local stat,label=trim(cleanLine(line)):match("^([A-Za-z]+)%s+placed:%s*([A-Za-z]+)%.?$")
@@ -882,6 +966,7 @@ function Roller:command(action)
       return false
     end
     if self.state.pending_stats or self.state.fresh_roll then self.state.pending_fit=false end
+    self.state.placement=nil
     self:echo("Next confirmed rolls use "..self.context.race.." / "..self.context.class..". Earlier rolls stay unchanged.")
     self:notifySession(); return true
   end
@@ -889,7 +974,12 @@ function Roller:command(action)
     if self.openInsights then return self.openInsights(lower=="history") end
     self:echo(table.concat(Insights.lines(self:insightReport({history=lower=="history"}),rankLabels),"\n")); return true
   end
-  if lower=="start" then return self:start() elseif lower=="stop" then self.state.auto_suppressed=true; return self:stop("Manual stop") elseif lower=="status" then self:echo(self:statusText()); return true elseif lower=="show" or lower=="config" or lower=="settings" then self:echo(self:settingsText()); return true elseif lower=="stats" then return self:report("Roller statistics") elseif lower=="last" then if self.state.last then self:echo(self:rollText(self.state.last)) else self:echo("No roll captured yet.") end; return true elseif lower=="reset" then self:reset(); self:echo("Reset complete."); return true end
+  if lower=="last" then
+    local last=self.state.last
+    local lines={last and self:rollText(last) or "No roll captured yet.",placementText(self.state)}
+    self:echo(table.concat(lines,"\n")); return true
+  end
+  if lower=="start" then return self:start() elseif lower=="stop" then self.state.auto_suppressed=true; return self:stop("Manual stop") elseif lower=="status" then self:echo(self:statusText()); return true elseif lower=="show" or lower=="config" or lower=="settings" then self:echo(self:settingsText()); return true elseif lower=="stats" then return self:report("Roller statistics") elseif lower=="reset" then self:reset(); self:echo("Reset complete."); return true end
   local key,value=action:match("^[Ss][Ee][Tt]%s+(%S+)%s+(%S+)%s*$"); if key then local ok,err=self:set(key,value); if not ok then self:echo(err) end; return ok,err end
   self:echo("Commands: rr start|stop|status|show|stats|last|reset|help. Try rr insights, rr history, or rr build Usil Elf / RuneMage. rr set total|hard|fit|max|delay|greats|goodplus|arrange|STAT <value>. Use rr status to see what the roller is waiting for and rr show to display every saved setting. Roll-and-arrange modes: manual, game_auto, minimums. The HUD never sends done."); return true
 end
