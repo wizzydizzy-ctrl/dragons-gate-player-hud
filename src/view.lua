@@ -476,7 +476,7 @@ local help_entries={
   {command="dghud reload",description="Reload the HUD using your saved preferences."},
   {command="rr build",description="Store separate roller targets with rr build save <name>. Use list, load <name> or remove <name>. Review and save a loaded draft to apply."},
   {command="dghud map area <name>",description="Browse an area in the embedded map. Use dghud map area here to follow your room again."},
-  {command="dghud insights",description="Compare session and lifetime gains for this character and see skills at zero uses."},
+  {command="dghud insights",description="Compare session and lifetime totals. Open Combat or Skills and press Restart for a timed practice interval."},
   {command="dghud refresh",description="Quietly update skills, tactics, combat, inventory, roundtime, character, religion, prepared spells and runes."},
   {command="dghud text small|normal|large|status",description="Adjust persistent HUD text sizing while leaving the main game-console font unchanged."},
   {command="dghud layout",description="Show safe window, rail, font, list-mode, and wrap diagnostics for layout troubleshooting."},

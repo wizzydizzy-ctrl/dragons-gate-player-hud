@@ -162,7 +162,7 @@ function Collector:forceRefresh()
   return self:refresh()
 end
 function Collector:restartRefresh()
-  if self.quiet then return self.quiet:request(false) end
+  if self.quiet then return self.quiet:request(false,true) end
   self:cancelActive()
   self.refreshed=false
   return self:refresh()

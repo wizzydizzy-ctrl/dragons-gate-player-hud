@@ -568,8 +568,8 @@ function Main:refreshCharacterData()
   local active=self.character_entry_started==true
   if self.adapter.isCharacterActive then local ok,value=pcall(self.adapter.isCharacterActive,self.adapter); active=active and ok and value==true end
   if not active then return failed("Log into a character before refreshing HUD data.") end
-  local started=self.collector:restartRefresh()
-  if not started then return failed("Another request is in progress. Wait a moment and try again.") end
+  local started,err=self.collector:restartRefresh()
+  if not started then return failed(err or "Another request is in progress. Wait a moment and try again.") end
   if not self.quiet_refresh and self.adapter.reportCharacterRefresh then self.adapter:reportCharacterRefresh() end
   return true
 end
@@ -2143,6 +2143,14 @@ function Main:start()
       return report
     end
     if action=="character_insights" then return self:characterReport() end
+    if action=="practice_reset" then
+      local ok,err=self.insights:restartPractice()
+      if not ok then return nil,err end
+      -- Establish a new baseline from a fresh list. If already busy, the
+      -- next normal sample will start measurement without charging old uses.
+      if self.quiet_refresh and not self.quiet_refresh:busy() then self.quiet_refresh:request(false) end
+      return true
+    end
     if action=="character_history" then
       local was=self.insights.enabled
       if self.shopping and was and not key then self.shopping:checkpoint() end
@@ -2504,7 +2512,9 @@ function Main:start()
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear$",function() return self:clearVisibleChat() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved$",function() if self.adapter.reportCommandError then self.adapter:reportCommandError("This permanently deletes saved DGHUD chat logs. Run: dghud chat clear saved confirm") end; return nil,"confirmation required" end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved confirm$",function() return self:clearSavedChat(true) end)
-  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud insights$",function() return self.view:showCharacterInsights() end)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud insights(?: (combat|skills))?$",function(value)
+    return self.view:showCharacterInsights(aliasArgument(value))
+  end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud shop(?: (.*))?$",function(value)
     local args=tostring(aliasArgument(value) or ""):match("^%s*(.-)%s*$")
     local action,arg=args:match("^(%S*)%s*(.*)$")

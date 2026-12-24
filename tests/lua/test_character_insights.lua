@@ -654,3 +654,74 @@ test("Insights compares personal lists once per session, preserves levels and is
   assert(b:stop());assert(b:start("Alpha"));eq(b:snapshot().lifetime.train_ready,2)
   eq(#b:snapshot().ready_alerts,0);eq(#b:snapshot().skill_changes,0)
 end)
+
+local function observe(h,n,a,l)
+  h:onSkills({{name="Shield Use",level=l or 2,remain=n},{name="First Aid",level=3,remain=a}})
+end
+test("practice counts observed uses once across refreshes, aliases, levels and fresh intervals",function()
+  local f=fixture(); local h=f:new()
+  assert(not h:restartPractice());assert(h:start("Alpha"))
+  observe(h,100,60);f.t=1900
+  h:onSkills({{name="Shield Parry",level=2,remain=95},{name="First Aid",level=3,remain=58}})
+  observe(h,95,58);observe(h,100,60);observe(h,95,58)
+  local p=h:snapshot().practice
+  eq(p.session.uses["Shield Use"],5);eq(p.session.uses["First Aid"],2)
+  eq(p.interval.seconds,1800);eq(p.lifetime.seconds,1800)
+  p.session.uses["Shield Use"]=999;eq(h:snapshot().practice.session.uses["Shield Use"],5)
+  assert(h:restartPractice());eq(h:snapshot().practice.waiting,true)
+  observe(h,90,57);f.t=2200;observe(h,85,56);observe(h,200,56,3);observe(h,198,56,3)
+  p=h:snapshot().practice
+  eq(p.waiting,false);eq(p.interval.seconds,300);eq(p.interval.uses["Shield Use"],7)
+  eq(p.interval.uses["First Aid"],1);eq(p.session.seconds,2100)
+  eq(p.session.uses["Shield Use"],17);eq(p.lifetime.uses["First Aid"],4)
+  assert(h:stop());f.t=8200
+  h=f:new();assert(h:start("Alpha"));observe(h,125,25,3)
+  p=h:snapshot().practice
+  eq(p.interval.seconds,0);eq(p.lifetime.seconds,2100)
+  eq(p.session.uses["First Aid"],0);eq(p.lifetime.uses["First Aid"],4)
+  eq(p.lifetime.uses["Shield Use"],17)
+end)
+
+test("practice handoff keeps active interval and history opt-out cannot backfill uses",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  observe(h,100,50);observe(h,90,42);assert(h:checkpoint())
+  assert(h:restartPractice());observe(h,90,42)
+  assert(h:setEnabled(false));observe(h,85,35);eq(h:snapshot().practice.lifetime,nil)
+  local token=h:handoff();assert(h:stop());local b=f:new(token);assert(b:start("Alpha"))
+  assert(b:setEnabled(true));observe(b,80,31);observe(b,75,30)
+  local p=b:snapshot().practice
+  eq(p.interval.uses["Shield Use"],15);eq(p.session.uses["First Aid"],20)
+  eq(p.lifetime.uses["Shield Use"],15);eq(p.lifetime.uses["First Aid"],9)
+  assert(b:start("Beta"));eq(next(b:snapshot().practice.lifetime.uses),nil)
+end)
+
+test("combat and skill tracking stores only personal totals, preserves history and excludes idle offline time",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function strike(outcome)
+    h:onLine("You claw at the practice target!");h:onLine(outcome)
+  end
+  strike("The attack is a good slash to the torso.");strike("The attack misses.")
+  f.t=120;assert(h:restartPractice());strike("The attack misses.")
+  f.t=135;local p=h:snapshot().practice
+  eq(p.session.hits,1);eq(p.session.misses,2);eq(p.interval.hits,0);eq(p.interval.misses,1)
+  eq(p.interval.seconds,15);eq(p.session.seconds,35);eq(p.lifetime.hits,1)
+  assert(h:stop());assert(not f.files[f.path]:find("target",1,true))
+  f.t=9999;local b=f:new();assert(b:start("Alpha"));p=b:snapshot().practice
+  eq(p.session.hits,0);eq(p.lifetime.hits,1);eq(p.lifetime.misses,2);eq(p.lifetime.seconds,35)
+end)
+
+test("previous character histories load without adding old time to the new practice rates",function()
+  local f=fixture()
+  local old=seed(f)
+  local body=old:match("^[^\n]+\n(.-)p\tseconds\t")
+  assert(body)
+  local a,b=1,0
+  for i=1,#body do a=(a+body:byte(i))%65521;b=(b+a)%65521 end
+  f.files[f.path]=("DGHUD-Character-1\t%04x%04x\n"):format(b,a)..body
+  local h=f:new(); assert(h:start("Alpha"))
+  eq(h:snapshot().lifetime.seconds,5);eq(h:snapshot().practice.lifetime.seconds,0)
+  f.t=115;observe(h,12,23);observe(h,10,20);assert(h:stop())
+  local b=f:new();assert(b:start("Alpha"));local x=b:snapshot()
+  eq(x.lifetime.seconds,15);eq(x.lifetime.skill_gains,1)
+  eq(x.practice.lifetime.seconds,10);eq(x.practice.lifetime.uses["First Aid"],3)
+end)

@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.10** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.11** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.10
+## Latest changes — v0.4.11
+
+- **Refresh confirmation** appears in the main window after login or a manual refresh. Automatic checks stay quiet and remove matching extra `>` prompts.
+- **Character Insights → Combat** shows hits, misses, hit rate, hourly rates, fumbles and measured damage.
+- **Character Insights → Skills** shows uses and uses per hour for each skill. **Restart** times a new practice interval without clearing your session or lifetime totals.
+
+## Previous changes — v0.4.10
 
 - **Quiet refresh** updates skills, tactical ranks, combat status, inventory, roundtime, character details, religion, prepared spells and rune weaves at login, on `dghud refresh` and every 30 seconds in the world. Login still shows `who all`. Commands you type remain visible. Use `time` to sync the game clock.
 - **Spells** sits next to **Runes**. Use `info runespells` for prepared corridors and `info magick` for weave counts.
@@ -284,6 +290,10 @@ The right sidebar splits evenly between **Inventory** and a shared **Skills / Ru
 Use `info magick` for rune weaves and `info runespells` for prepared spells, shortcuts and cast counts. Switching tabs sends no commands.
 
 ### Quiet character refresh
+
+After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+
+The 30-second checks skip these notices. DGHUD hides extra bare `>` prompts that it can match to its own reports. Prompts with your health or a command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 DGHUD quietly refreshes your panels at character login and every 30 seconds while your character is active in the game world. Run `dghud refresh` or choose **OPTIONS → Refresh Character Data** to refresh now. DGHUD sends all nine commands together in this order.
 

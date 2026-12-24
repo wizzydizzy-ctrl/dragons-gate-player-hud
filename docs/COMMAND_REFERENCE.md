@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.10 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.11 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -44,6 +44,8 @@ See [Shopping and rune renewals](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-r
 | Command | Purpose |
 |---|---|
 | `dghud insights` | Open Character Insights. |
+| `dghud insights combat` | Compare incoming and outgoing hit rates and average measured damage. |
+| `dghud insights skills` | Check uses per hour for each skill. [Restart the practice interval](HUD_SCREEN_AND_CHARACTER_DATA.md#combat-and-skill-practice) to time a new run. |
 | `dghud shop` | Review purchases, sales, renewals and unanswered requests. |
 | `dghud shop find <text>` | Find previous purchases and prices. |
 | `dghud shop want <item>` | Add a supply for this session. |

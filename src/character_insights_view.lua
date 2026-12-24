@@ -1,7 +1,9 @@
 -- A profile-local report. Opening it, switching pages and repainting never
 -- request fresh game data. The Ready page uses the last complete self list.
 local panel={}
-local tabs={"summary","gains","ready","shopping"}
+local tabs={"summary","gains","ready","shopping","combat","skills"}
+local practiceActions={"session","lifetime","interval","restart"}
+local function practicePage(page) return page=="combat" or page=="skills" end
 local actions={"newer","older","preview","finish","bags","weaves","remember","forget"}
 local metrics={
   {"Online time","seconds"},{"Rooms entered","visits"},{"Different rooms","unique_rooms"},
@@ -117,12 +119,56 @@ local function progressRows(data,add)
   end
 end
 
-local function rows(data,page,p)
+local function practiceRows(page,stats,scope,add)
+  if not stats then
+    add(scope=="lifetime" and "Lifetime unavailable" or "No data yet")
+    return
+  end
+  local seconds=stats.seconds or 0
+  local function hourly(n)
+    return seconds>0 and string.format("%.1f",n*3600/seconds) or "—"
+  end
+  if page=="skills" then
+    local uses,names=stats.uses or {},{}
+    for name in pairs(uses) do names[#names+1]=name end
+    table.sort(names,function(a,b)
+      if uses[a]==uses[b] then return a<b end
+      return uses[a]>uses[b]
+    end)
+    add("Skill","Uses","Uses/hour",true)
+    for _,name in ipairs(names) do add(name,uses[name],hourly(uses[name])) end
+    if #names==0 then add("No skills recorded") end
+    return
+  end
+
+  local function rate(hits,misses)
+    local attempts=hits+misses
+    return attempts>0 and string.format("%.1f%%",100*hits/attempts) or "—"
+  end
+  local function average(damage,count)
+    return count>0 and string.format("%.1f",damage/count) or "—"
+  end
+  local hits,misses=stats.hits or 0,stats.misses or 0
+  local taken,avoided=stats.takenHits or 0,stats.takenMisses or 0
+  local measured,received=stats.damagingHits or 0,stats.takenAmounts or 0
+  add("Combat","Outgoing","Incoming",true)
+  add("Hits",hits,taken)
+  add("Misses",misses,avoided)
+  add("Hit rate",rate(hits,misses),rate(taken,avoided))
+  add("Hits/hour",hourly(hits),hourly(taken))
+  add("Misses/hour",hourly(misses),hourly(avoided))
+  add("Avg dmg / measured hit",average(stats.damage or 0,measured),average(stats.takenDamage or 0,received))
+  add("Measured hits",measured,received)
+  add("Fumbles",stats.fumbles or 0,"—")
+end
+
+local function rows(data,page,p,stats)
   local result={}
   local function add(a,b,c,heading)
     result[#result+1]={a,b,c,heading}
   end
   if page=="shopping" then shoppingRows(p,data.shopping,add); return result end
+  if practicePage(page) then practiceRows(page,stats,p.scope,add); return result end
   if page=="ready" then
     if data.skills_known then
       add("Skill","Level","Number",true)
@@ -184,7 +230,7 @@ function panel.attach(View,helpers)
   end
   local function create(view)
     local t,g=view.settings.theme,view.geyser
-    local p={cells={}}
+    local p={cells={},scope="session"}
     view.character_panel=p
     p.shade=label("DGHUD.Character.Shade",view.root,"background:rgba(0,0,0,0.65);",g)
     p.box=g.Container:new({name="DGHUD.Character.Panel",x=0,y=0,width=560,height=480},view.root)
@@ -208,6 +254,19 @@ function panel.attach(View,helpers)
         view:renderCharacterInsights(true)
       end)
     end
+    for _,key in ipairs(practiceActions) do
+      button(key,function()
+        if not practicePage(view.character_page) then return end
+        p.warning=nil
+        if key=="restart" then
+          local ok,err=view.options_action_callback("practice_reset")
+          if not ok then p.warning=err or "Could not restart."
+          else p.scope="interval" end
+        else p.scope=key end
+        view:renderCharacterInsights(true)
+      end)
+    end
+    if p.restart.setToolTip then p.restart:setToolTip("Restart Combat and Skills together. Session and Lifetime totals stay.") end
     for _,key in ipairs(actions) do
       button(key,function()
         if view.character_page~="shopping" then return end
@@ -258,17 +317,24 @@ function panel.attach(View,helpers)
     local page=self.character_page
     local shopping=page=="shopping"
     local shop=shopping and data.shopping
-    local lines=rows(data,page,p)
+    local practice=practicePage(page)
+    local stats=practice and data.practice and data.practice[p.scope]
+    local lines=rows(data,page,p,stats)
     if p.confirm and p.confirm~="history" and p.confirm~=p.receipt then p.confirm,p.warning=nil,nil end
     local w=p.width
-    local font=w<470 and 11 or 13
+    local font=w<540 and 11 or 13
     local width=w-46
     local first=math.floor(width*.50)
     local last=math.floor((width-first)/2)
     p.enabled=data.enabled
     local note=p.warning or (shop and shop.error) or data.error
     if not note then
-      if not data.active then note="Enter the world to start tracking a character."
+      if practice then
+        if data.active==false then note="Enter the world to start tracking."
+        elseif p.scope=="interval" and data.practice and data.practice.waiting then note="Waiting for SKILLS…"
+        elseif data.enabled==false then note="Turn History on for lifetime totals."
+        else note="Lifetime history is on by default." end
+      elseif not data.active then note="Enter the world to start tracking a character."
       elseif shopping then
         if shop and shop.prices then note="Past prices only. Use Newer or Older to select a location."
         elseif shop and shop.history then note="Saving the last 30 visits on this device. Preview never starts a walk."
@@ -280,7 +346,8 @@ function panel.attach(View,helpers)
       else note="Lifetime includes this session. Counts start when tracking begins." end
     end
     put(p.title,"<b>"..safe(data.name or "Character").." · Insights</b>",font+2)
-    put(p.note,safe(note),font)
+    local elapsed=stats and ("Elapsed "..duration(math.floor(stats.seconds or 0)).."<br>") or ""
+    put(p.note,elapsed..safe(note),font)
     local function button(key,title,selected)
       local item=p[key]
       local style="background:"..(selected and "#264638" or "#141f19")..";color:"..(selected and t.jade or t.text)..";border:1px solid "..(selected and t.jade or t.border)..";border-radius:4px;"
@@ -292,13 +359,30 @@ function panel.attach(View,helpers)
     button("gains","GAINS",page=="gains")
     button("ready",w<540 and "READY" or "READY TO TRAIN",page=="ready")
     button("shopping",w<440 and "SHOP" or "SHOPPING",shopping)
-    if force or p.shopLayout~=shopping then
-      p.shopLayout=shopping
-      local top=shopping and 145 or 83
-      place(p.list,12,top,w-24,math.max(36,p.height-top-67))
+    button("combat","COMBAT",page=="combat")
+    button("skills","SKILLS",page=="skills")
+    if practice then
+      button("session","Session",p.scope=="session")
+      button("lifetime","Lifetime",p.scope=="lifetime")
+      button("interval","Since Reset",p.scope=="interval")
+      button("restart","Restart")
+    end
+    if force or p.layoutPage~=page then
+      p.layoutPage=page
+      local step=p.compact and 26 or 31
+      local top=p.controlsTop+(shopping and 2 or practice and 1 or 0)*step+3
+      place(p.list,12,top,w-24,math.max(28,p.height-top-p.footer))
       local col=math.floor((w-36)/4)
       for i,key in ipairs(actions) do
-        if shopping then place(p[key],12+((i-1)%4)*(col+4),79+math.floor((i-1)/4)*31,col,28)
+        if shopping then place(p[key],12+((i-1)%4)*(col+4),p.controlsTop+math.floor((i-1)/4)*step,col,step-3)
+        else p[key]:hide() end
+      end
+      local x=12
+      for _,key in ipairs(practiceActions) do
+        if practice then
+          local size=col+(key=="interval" and 18 or -6)
+          place(p[key],x,p.controlsTop,size,step-3)
+          x=x+size+4
         else p[key]:hide() end
       end
     end
@@ -357,12 +441,27 @@ function panel.attach(View,helpers)
     place(p.shade,0,0,w,h)
     place(p.box,math.floor((w-pw)/2),math.floor((h-ph)/2),pw,ph)
     place(p.bg,0,0,pw,ph)
-    place(p.title,14,8,pw-94,30)
-    place(p.close,pw-76,8,64,28)
-    local col=math.floor((pw-36)/4)
-    for i,key in ipairs(tabs) do place(p[key],12+(i-1)*(col+4),44,col,30) end
-    place(p.note,12,ph-64,pw-153,58)
-    place(p.history,pw-132,ph-48,120,32)
+    p.compact=ph<350
+    local top,step=p.compact and 34 or 44,p.compact and 26 or 34
+    place(p.title,14,4,pw-94,top-8)
+    place(p.close,pw-76,4,64,math.min(28,top-8))
+    local columns=pw<540 and 3 or 6
+    local col=math.floor((pw-20)/columns)-4
+    local x=12
+    for i,key in ipairs(tabs) do
+      -- Give READY TO TRAIN the spare width from the two shortest captions.
+      local size=col
+      if columns==6 then
+        if key=="ready" then size=col+42
+        elseif key=="gains" or key=="skills" then size=col-21 end
+      end
+      place(p[key],x,top+math.floor((i-1)/columns)*step,size,step-4)
+      x=i%columns==0 and 12 or x+size+4
+    end
+    p.controlsTop=top+(#tabs/columns)*step+1
+    p.footer=p.compact and 49 or 67
+    place(p.note,12,ph-p.footer+3,pw-153,p.footer-8)
+    place(p.history,pw-132,ph-math.floor(p.footer/2)-16,120,32)
     self:renderCharacterInsights(true)
     if p.shade.raise then p.shade:raise() end
     if p.box.raise then p.box:raise() end
@@ -374,7 +473,8 @@ function panel.attach(View,helpers)
     self:hideSkillSettings(); self:hideChatSettings(); self:hideKeybindingSettings(); self:hideColorSettings(); self:hideSupport()
     self:setColorMenuVisible(false)
     self.character_insights_visible=true
-    self.character_page=page=="shopping" and "shopping" or "summary"
+    self.character_page="summary"
+    for _,key in ipairs(tabs) do if page==key then self.character_page=key end end
     local p=self.character_panel
     if p then p.index,p.warning,p.confirm=1,nil,nil end
     self:layoutCharacterInsights(self.layout)

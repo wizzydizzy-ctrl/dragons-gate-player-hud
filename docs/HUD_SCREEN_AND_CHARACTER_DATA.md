@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.10 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.11 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -50,6 +50,17 @@ Run `skill` once near the start of a session and again after practicing. In **Ga
 A **New notices** entry means the game reported a skill ready after your last check. Run `skill` to confirm its current count. The HUD clears the notice when that skill appears in the refreshed list.
 
 Tracking begins when the HUD identifies the character. The lifetime count includes the current session and starts when tracking begins. It does not import old logs. History is on by default and saved locally by character first name in the current Mudlet profile. The same name after a reroll shares history. Switch **History** off for session-only tracking across this profile. Existing history remains saved. Profile-wide chat is separate.
+
+### Combat and skill practice
+
+Open **Options → Character Insights** and choose **Combat** or **Skills**. The shortcuts are `dghud insights combat` and `dghud insights skills`.
+
+- **Session** starts when you enter the world. **Lifetime** includes prior sessions for this character while History was on. These counters start with v0.4.11, so hours played before the update won't dilute the rates.
+- **Restart** starts a new timed interval for both tabs and selects **Since Reset**. It leaves Session, Lifetime, and the game’s own skill progress intact. Restart again to compare another practice period. Disconnecting ends the interval.
+- **Combat** separates attacks you made from attacks against you. Hit rate uses confirmed hits and misses. Fumbles appear separately. The HUD only averages damage when the game reports a number. A dash means there is no measurement yet.
+- **Skills** shows the number of uses recorded for each skill and the rate per hour. A drop in remaining uses at the same level counts once. A new level starts a fresh baseline. Once a skill reaches zero, the HUD can no longer measure more uses from that counter.
+
+For example, open **Skills** and press **Restart** just before practice. Let the first skill list arrive. Restart requests a quiet reading when available. If the HUD is busy, wait for the next check or type `skills`. If **Shield Use** drops from 550 to 540 and **First Aid** drops from 303 to 300 over 30 minutes, the rates are 20 and 6 uses per hour. Rates include time spent resting while logged in. Short samples can fluctuate considerably.
 
 ## Shopping and rune renewals
 
@@ -264,6 +275,10 @@ The bars immediately above Mudlet's command line show:
 The bars divide the main-display width according to how many are visible and may use two rows in compact layouts. Profession- or race-based bars can appear before their values arrive. Health, Fatigue, PSI, and Web prefer GMCP Vitals, with INFO values as a fallback. Carry is shown under Inventory instead of taking a resource bar.
 
 ## Refreshing information
+
+After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+
+The 30-second checks skip these notices. DGHUD hides extra bare `>` prompts that it can match to its own reports. Prompts with your health or a command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. Use `time` separately for the clock.
 

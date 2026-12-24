@@ -921,7 +921,13 @@ end)
 local refreshCommands="skills,tac,status,inventory,delay,info,info religion,info runespells,info magick"
 local function quietRuntime(reload)
   local f=fake()
-  f.clock=200; f.quiet={}; f.hidden={}; f.visible={}
+  f.clock=200; f.quiet={}; f.hidden={}; f.visible={}; f.reports={}
+  function f:reportRefreshResult(ok,message)
+    self.reports[#self.reports+1]={ok=ok,message=message,deleted=self.deleted}
+  end
+  function f:hideRefreshPrompt(source)
+    assert(source:match("^%s*>%s*$")); return self:hideRefreshLine(source)
+  end
   f.connected=reload==true
   function f:epoch() return self.clock end
   function f:isCharacterActive() return self.connected end
@@ -1004,7 +1010,7 @@ test("quiet login and refresh batch all nine reads once and preserve unrelated l
         if line~="" or mode~="no blanks" then
           local hidden=f:input(line)
           if line~="" then assert(hidden,"unexpected visible line "..line) end
-          if mode=="prompts" and line=="" then eq(f:input(">"),false) end
+          if mode=="prompts" and line=="" then f:input(">") end
         end
       end
       eq(hud.quiet_refresh.active,nil)
@@ -1064,4 +1070,85 @@ test("manual commands stay visible during quiet requests and full spellings upda
       assert(hud:shutdown())
     end)
   end
+end)
+
+local function groupReply(f,skip)
+  for _,line in ipairs(quietLines) do if not skip or not skip(line) then f:input(line) end end
+end
+test("refresh announces only a fully read login or button response, never the timer",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login(); eq(#f.reports,0); groupReply(f)
+    eq(#f.reports,1); eq(f.reports[1].ok,true); eq(f.reports[1].deleted,true)
+    eq(f:input("You notice 8 adventurers."),false);eq(f:input(">"),false)
+    f:advance(30); groupReply(f);eq(#f.reports,1)
+    for i=1,9 do eq(f:input(i%2==0 and "> " or ">"),true) end
+    eq(f:input(">"),false)
+    assert(h:refreshCharacterData()); eq(#f.reports,1); groupReply(f)
+    eq(#f.reports,2); eq(f.reports[2].ok,true)
+    eq(f:input(">look"),false); eq(f:input(">"),false)
+    assert(h:shutdown())
+  end)
+end)
+test("refresh errors identify missing data or failed send, ignore stale snapshots, and preserve quiet retries",function()
+  withRoot(function()
+    local h,f=quietRuntime(); f:login(); groupReply(f)
+    assert(h:refreshCharacterData())
+    groupReply(f,function(s) return s:find("second(s)",1,true) or s:find("corridors...",1,true) end)
+    eq(#f.reports,2);eq(f.reports[2].ok,false)
+    assert(f.reports[2].message:find("DELAY") and f.reports[2].message:find("INFO RUNESPELLS"))
+    eq(#h.spells.items,2)
+    assert(h:refreshCharacterData());f:input("Skill Remain Level");f:advance(11)
+    eq(#f.reports,3);eq(f.reports[3].ok,false)
+    f.fail="status";assert(not h:refreshCharacterData());assert(f.error:find("STATUS"))
+    f:advance(30);eq(#f.reports,3)
+    h:shutdown()
+    local other,g=quietRuntime();g.fail="inventory";g:login()
+    eq(#g.reports,1);eq(g.reports[1].ok,false);assert(g.reports[1].message:find("INVENTORY"))
+    g:advance(30);eq(#g.reports,1);other:shutdown()
+  end)
+end)
+test("prompt cleanup needs matching reports, expires rapidly and yields to user input",function()
+  withRoot(function()
+    local h,f=quietRuntime(true)
+    eq(f:input(">"),false);f:input(quietLines[1]);eq(f:input(">"),true)
+    eq(f:input(">"),false)
+    f:sendCommand("look");eq(f:input(">"),false);groupReply(f)
+    eq(f:input(">"),false);eq(#f.reports,0)
+    f:advance(30);groupReply(f);f:advance(2);eq(f:input(">"),false)
+    f:advance(30);groupReply(f);eq(f:input("[9006] 299/299 hp, 188/188 ftg >"),false);eq(f:input(">"),false)
+    f:advance(30);groupReply(f);f:sendCommand("skill");eq(f:input(">"),false)
+    h:shutdown()
+  end)
+end)
+test("practice restart quietly establishes a fresh baseline and keeps the current session",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login();groupReply(f)
+    local function data() return f.options("character_insights").practice end
+    eq(data().session.uses.Biting,0)
+    f:input("You claw at the practice target!");f:input("The attack misses.")
+    eq(data().session.misses,1)
+    assert(f.options("practice_reset"));eq(data().interval.misses,0)
+    eq(data().session.misses,1);eq(#f.quiet,18);eq(data().waiting,true)
+    for _,s in ipairs(quietLines) do f:input((s:gsub("749","740"))) end
+    eq(data().waiting,false);eq(data().session.uses.Biting,9);eq(data().interval.uses.Biting,0)
+    f:advance(30);for _,s in ipairs(quietLines) do f:input((s:gsub("749","738"))) end
+    eq(data().interval.uses.Biting,2);eq(#f.reports,1);eq(#f.sent,1)
+    assert(h:shutdown())
+  end)
+end)
+
+test("one insights alias opens the overview or a named practice tab without sending",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    function f.view:showCharacterInsights(page) return page or "summary" end
+    local open
+    for _,entry in pairs(f.aliases) do
+      if entry.pattern=="^dghud insights(?: (combat|skills))?$" then open=entry.fn end
+    end
+    eq(open({}),"summary");eq(open({"dghud insights combat","combat"}),"combat")
+    eq(open("skills"),"skills");eq(#f.sent,0);eq(#f.quiet,0)
+    assert(h:shutdown())
+  end)
 end)

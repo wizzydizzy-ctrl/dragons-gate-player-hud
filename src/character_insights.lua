@@ -2,6 +2,7 @@
 -- The only durable state is aggregate data for the confirmed character.
 local Storage=require("character_storage")
 local SkillSort=require("skill_sort")
+local Combat=require("combat_events")
 local Insights={}
 Insights.__index=Insights
 
@@ -26,8 +27,11 @@ local function advance(self)
   self.last=t
   local run=self.run
   run.session.seconds=run.session.seconds+elapsed
+  run.session.practice.seconds=run.session.practice.seconds+elapsed
+  run.interval.seconds=run.interval.seconds+elapsed
   if run.lifetime then
     run.lifetime.seconds=run.lifetime.seconds+elapsed
+    run.lifetime.practice.seconds=run.lifetime.practice.seconds+elapsed
     run.dirty=true
   end
 end
@@ -43,6 +47,7 @@ end
 local function loadLifetime(self)
   local run=self.run
   run.lifetime,run.expected,run.dirty,run.error=nil,nil,false,nil
+  run.lifetimeSamples={}
   if not self.enabled then return end
   local data,bytes=self.store:load(run.key)
   if data then run.lifetime,run.expected=data,bytes else run.error=bytes end
@@ -81,6 +86,15 @@ function Insights:start(name)
     self.run={name=name,key=key,session=Storage.empty(),lease=self.lease}
     loadLifetime(self)
   end
+  -- Update handoff may contain a prior release's unextended session.
+  local run=self.run
+  run.session.practice=run.session.practice or Storage.practice()
+  if run.lifetime then run.lifetime.practice=run.lifetime.practice or Storage.practice() end
+  run.interval=run.interval or Storage.practice()
+  run.samples=run.samples or {}
+  run.intervalSamples=run.intervalSamples or {}
+  run.lifetimeSamples=run.lifetimeSamples or {}
+  run.combat=Combat.new()
   self.last=now(self)
   self.running=true
   if not ok then return nil,err end
@@ -132,6 +146,33 @@ local function skillName(label)
   return SkillSort.canonicalName(label) or label
 end
 
+-- Independent baselines prevent attributing a pre-reset or history-off
+-- interval to a new measurement. A refresh is an observation, not a use.
+local function sample(stats,previous,current)
+  local count=0
+  for _ in pairs(stats.uses) do count=count+1 end
+  for name,item in pairs(current) do
+    if stats.uses[name] or count<Storage.maxSkills then
+      if not stats.uses[name] then stats.uses[name]=0; count=count+1 end
+      local first=previous[name]
+      if not first or item.level>first.level then
+        previous[name]=item
+      elseif item.level==first.level and item.remain<first.remain then
+        stats.uses[name]=stats.uses[name]+first.remain-item.remain
+        previous[name]=item
+      end
+    end
+  end
+end
+function Insights:restartPractice()
+  if not active(self) then return nil,"Enter the world first." end
+  advance(self)
+  self.run.interval=Storage.practice()
+  self.run.intervalSamples={}
+  self.run.combat=Combat.new()
+  return true
+end
+
 -- Use the first complete personal SKILL list of this run as a baseline.
 -- A new level resets uses. Never infer how many uses crossed that boundary.
 function Insights:onSkills(items)
@@ -140,7 +181,8 @@ function Insights:onSkills(items)
   local current,duplicates={},{}
   for _,item in ipairs(items) do
     if Storage.skill(item.name) and type(item.level)=="number" and type(item.remain)=="number"
-        and item.remain>=0 and item.remain<math.huge and item.level>=0 and item.level<math.huge then
+        and item.remain>=0 and item.remain<1e9 and item.remain%1==0
+        and item.level>=0 and item.level<1e9 and item.level%1==0 then
       local name=skillName(item.name)
       if current[name] then duplicates[name]=true end
       current[name]={level=item.level,remain=item.remain}
@@ -148,6 +190,12 @@ function Insights:onSkills(items)
   end
   for name in pairs(duplicates) do current[name]=nil end
   if not next(current) then return end
+  sample(run.session.practice,run.samples,current)
+  sample(run.interval,run.intervalSamples,current)
+  if run.lifetime then
+    sample(run.lifetime.practice,run.lifetimeSamples,current)
+    run.dirty=true
+  end
   local changes={}
   for name,last in pairs(current) do
     if run.readyAlerts then run.readyAlerts[name]=nil end
@@ -179,6 +227,9 @@ function Insights:snapshot()
   end
   return {active=active(self)==true,name=run and run.name,enabled=self.enabled,
     ready_alerts=alerts,skill_changes=changes,
+    practice=run and {session=Storage.practice(run.session.practice),
+      lifetime=run.lifetime and Storage.practice(run.lifetime.practice) or nil,
+      interval=Storage.practice(run.interval),waiting=next(run.intervalSamples)==nil} or nil,
     error=self.preferenceError or (run and (run.error or run.limitError)),
     session=Storage.summary(run and run.session),lifetime=Storage.summary(run and run.lifetime)}
 end
@@ -307,12 +358,23 @@ local function kill(line)
     and target~="nobody" and not target:match("^yourself ")
 end
 
+local function recordCombat(stats,event)
+  for _,key in ipairs(Storage.practiceFields) do
+    if key~="seconds" and event[key] then stats[key]=stats[key]+event[key] end
+  end
+end
 function Insights:onLine(raw)
   if not active(self) then return false end
   local run=self.run
+  local event=run.combat:line(raw)
+  if event then
+    recordCombat(run.session.practice,event)
+    recordCombat(run.interval,event)
+    if run.lifetime then recordCombat(run.lifetime.practice,event); run.dirty=true end
+  end
   local line=content(raw)
   if line=="" then return false end
-  if not line then run.batch=nil; return false end
+  if not line then run.batch=nil; return event~=nil end
   local kind,field,label=progression(line)
   if kind then
     if repeated(run,kind,label,now(self)) then return false end
@@ -334,7 +396,7 @@ function Insights:onLine(raw)
       kind="deaths"
     elseif kill(line) then
       kind="kills" -- target text is never retained
-    else return false end
+    else return event~=nil end
   end
   if not canAdd(run.session,field,label) or (run.lifetime and not canAdd(run.lifetime,field,label)) then
     run.limitError="Skill history is full."

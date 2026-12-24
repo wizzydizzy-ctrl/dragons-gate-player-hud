@@ -26,6 +26,7 @@ function Quiet.new(hud)
 end
 function Quiet:reset()
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
+  self.prompt=nil; self.notice=nil
 end
 function Quiet:owned(command)
   return self.sending and type(command)=="string" and self.sending==command:lower():match("^%s*(.-)%s*$")
@@ -35,6 +36,8 @@ function Quiet:onOutgoing(command)
   self.tail=nil
   local batch=self.active
   if batch then
+    -- No command IDs. Once the player sends anything, preserve all prompts.
+    if not (batch.who and command=="who all") then batch.preservePrompts=true end
     local key=report(command)
     if key then
       -- A typed command (or another script) wins. The game provides no
@@ -59,7 +62,13 @@ function Quiet:busy()
     or (h.roller and h.roller.state and h.roller.state.active)
     or (h.walker and h.walker:active()) or h.update_handoff or (h.updater and h.updater.lock)
 end
-function Quiet:request(login)
+local function notify(self,ok,message)
+  if self.adapter.reportRefreshResult then
+    pcall(self.adapter.reportRefreshResult,self.adapter,ok,message)
+  end
+end
+
+function Quiet:request(login,manual)
   local h=self.hud
   if not h.character_entry_started or not h.started then return false end
   if self:busy() then
@@ -71,7 +80,7 @@ function Quiet:request(login)
   self.loginPending=nil; self.tail=nil
   self.due=now(self)+PERIOD
   local batch={reader=Reports.new(),rows={},visible={},expires=now(self)+DEADLINE,
-    room=h.tactical.room,count=0}
+    room=h.tactical.room,count=0,announce=login or manual,seen={},prompts=0}
   self.active=batch
   h.collector.refreshed=true
   for _,command in ipairs(COMMANDS) do
@@ -81,12 +90,21 @@ function Quiet:request(login)
     self.sending=nil
     if not ok or not sent then
       self.active=nil
+      batch.error="Refresh failed. Could not send "..command:upper()..". Run dghud refresh to retry."
       break
     end
   end
   -- Queue WHO behind the nine reads, once on a real welcome only. It uses
   -- the normal visible send and has no section in the quiet report reader.
-  if login and h.character_entry_started then self.adapter:sendCommand("who all") end
+  if login and h.character_entry_started then
+    batch.who=true
+    self.adapter:sendCommand("who all")
+    batch.who=nil
+  end
+  if batch.error then
+    if login then notify(self,false,batch.error) end
+    return nil,batch.error
+  end
   return self.active==batch or batch.completed==true
 end
 
@@ -101,18 +119,22 @@ local function publish(h,batch,key,lines)
     if t.ranks then
       h.tactical.ranks=t.ranks; h.tactical.recorded=t.recorded
       h.tactical.stale=nil; h.tactical.failure=nil
+      return true
     end
   elseif key=="info runespells" then
     local s=Spells.new(h.adapter)
     s:onOutgoing(key)
     for _,line in ipairs(lines) do s:onLine(line) end
     s:onLine(">")
-    if s.items then h.spells.items=s.items end
+    if s.items then h.spells.items=s.items; return true end
   else
     -- A confirmed next report or rune footer ends the previous section.
     -- This sentinel is local parser input only. It never sends an Enter.
     lines[#lines+1]=">"
-    h.collector:acceptSection(key,lines)
+    local result=h.collector:acceptSection(key,lines)
+    -- A failed publication can clear the parsed values during onChange.
+    if key=="info magick" and h.collector.snapshot.runes~=result then return end
+    return result
   end
 end
 function Quiet:finish(batch,complete)
@@ -120,20 +142,37 @@ function Quiet:finish(batch,complete)
   batch.completed=complete
   self.active=nil
   self.applying=true
+  local missing={}
   for _,command in ipairs(COMMANDS) do
     local key=report(command)
+    local valid=key=="delay" and batch.delay
     if key~="delay" and (complete or key~=batch.last) then
-      -- A bad section cannot take out unrelated panels.
-      pcall(publish,self.hud,batch,key,batch.rows[key])
+      -- Never use a previous snapshot as proof of a fresh reply.
+      local ok,result=pcall(publish,self.hud,batch,key,batch.rows[key])
+      valid=ok and result
     end
+    if not valid then missing[#missing+1]=command:upper() end
   end
   self.applying=nil
-  self.hud:refresh()
+  local rendered,updated=pcall(self.hud.refresh,self.hud)
+  if not batch.announce then return end
+  local message
+  if not complete then message="Refresh incomplete. The full reply never arrived."
+  elseif #missing>0 then message="Refresh incomplete. Could not confirm "..table.concat(missing,", ").."."
+  elseif not rendered or not updated then message="Refresh failed. Could not update the display." end
+  if message then message=message.." Run dghud refresh to retry." end
+  -- Printing before the last trigger could move the cursor off the rune footer.
+  if self.row then self.notice={ok=not message,message=message}
+  else notify(self,not message,message) end
 end
 function Quiet:tick()
   local h=self.hud
   if not self.due or not h.started or not h.character_entry_started then return end
   local clock=now(self)
+  if self.notice then
+    local notice=self.notice; self.notice=nil
+    notify(self,notice.ok,notice.message)
+  end
   if self.active and clock>=self.active.expires then self:finish(self.active,false) end
   if clock<self.due then return end
   self.due=clock+PERIOD
@@ -142,10 +181,20 @@ function Quiet:tick()
   self:request(self.loginPending)
 end
 function Quiet:onLine(value)
-  self.row=nil
+  self.row=nil; self.prompt=nil
   local batch=self.active
+  -- A bare prompt can arrive between reports, or all nine may arrive together
+  -- just after the last line. Spend at most one per recognized report.
+  local owner=batch or self.tail
+  if owner and not owner.preservePrompts and owner.prompts>0
+      and (batch and now(self)<batch.expires or not batch and now(self)<=owner.expires)
+      and value:gsub("\27%[[0-9;]*m",""):match("^[ \t]*>[ \t\r]*$") then
+    owner.prompts=owner.prompts-1
+    self.row=value; self.prompt=true
+    return true
+  end
   -- Some servers surround the whole response with several blank rows.
-  -- Limit cleanup to the immediate separators. Never consume a prompt.
+  -- Limit cleanup to the immediate separators.
   local blank=value:match("^[ \t\r]*$")~=nil
   if not batch then
     if blank and self.tail and self.tail.clock==now(self) and self.tail.left>0 then
@@ -160,7 +209,7 @@ function Quiet:onLine(value)
     return false
   end
   local ok,key,done=pcall(batch.reader.line,batch.reader,value)
-  if not ok then self.active=nil; return false end
+  if not ok then self:finish(batch,false); return false end
   if not key then
     if blank and not batch.interrupted and batch.count<=3 then self.row=value; return true end
     return false
@@ -168,10 +217,13 @@ function Quiet:onLine(value)
   batch.last=key
   local owned=not batch.visible[key]
   if owned then
+    if not batch.seen[key] then
+      batch.seen[key]=true; batch.prompts=batch.prompts+1
+    end
     self.row=value
     if key=="delay" then
       local seconds=RoundtimeCheck.remaining(value)
-      if seconds then self.hud:onRoundtime(seconds,"delay") end
+      if seconds then self.hud:onRoundtime(seconds,"delay"); batch.delay=true end
     else
       local rows=batch.rows[key] or {}
       batch.rows[key]=rows
@@ -179,16 +231,21 @@ function Quiet:onLine(value)
     end
   end
   if done then
-    if not batch.interrupted then self.tail={clock=now(self),left=3} end
+    if not batch.interrupted then
+      local clock=now(self)
+      self.tail={clock=clock,left=3,prompts=batch.prompts,expires=clock+1,preservePrompts=batch.preservePrompts}
+    end
     self:finish(batch,true)
   end
   return owned
 end
 function Quiet:hide(value)
-  local expected=self.row
-  self.row=nil
+  local expected,prompt,notice=self.row,self.prompt,self.notice
+  self.row=nil; self.prompt=nil; self.notice=nil
   if expected~=nil and value==expected then
-    pcall(self.adapter.hideRefreshLine,self.adapter,value)
+    if prompt then pcall(self.adapter.hideRefreshPrompt,self.adapter,value)
+    else pcall(self.adapter.hideRefreshLine,self.adapter,value) end
   end
+  if notice then notify(self,notice.ok,notice.message) end
 end
 return Quiet

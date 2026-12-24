@@ -1,8 +1,8 @@
-# DGHUD v0.4.10 manual acceptance checklist
+# DGHUD v0.4.11 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
-For v0.4.10, complete the [Roll Insights checks](#roll-insights) below.
+For v0.4.11, complete the [Roll Insights checks](#roll-insights) below.
 
 For v0.4.5, upgrade a disposable profile with a saved World Map from v0.4.0 or later. Verify that an edited or renamed map survives restart without a new prompt. Repeat with a personal map selected. Check that clicking **Use World Map** twice opens only one copy and a failed verification preserves the previous map.
 
@@ -42,6 +42,10 @@ Rune columns and quick-command acceptance (use synthetic responses and a local s
 - Confirm recognized group replies update the panels quietly. Unrecognized lines and interleaved messages must remain visible, along with manual commands and their replies. Check `skill`, `skills`, `stat`, `status` and each command in the group.
 - Verify both renewal shortcuts and Check Weaves request only `info magick` for rune data. Check that manual `info mag`, `info magic` and `info rune` still update the appropriate panel without another send.
 
+- Confirm one green result for nine verified reports after login and after pressing the refresh button. Drop one report while keeping the final footer. Expect one red result. Check the timeout and a failed send separately.
+- Replay nine plain prompts after a quiet refresh. Keep manual commands, health prompts and unrelated output visible. Expect no timer notices.
+- In Character Insights, switch between Combat and Skills, press Restart and compare all three periods. Record two different skill drops, repeat the same list and then change levels. Check that only confirmed drops count. Reopen the profile and check lifetime history and a new session.
+
 Combined sidebar acceptance (repeat in both editions, only in disposable profiles):
 
 - With no saved choice, confirm **COMBINED SKILLS / RUNES ON**, **Skills** initially selected, and Combat on the left below identity, followed by the room panel with any visible equipment between them. Check Inventory on the right with its **Equipped** / **Carried** tabs and the combined **Skills** / **Runes** card.
@@ -70,7 +74,7 @@ Input alignment acceptance: turn **OPTIONS → ALIGN INPUT** on with an unsent d
 
 Mudlet starter UI acceptance: in a disposable Mudlet 5 profile that has the `mudlet-base-ui` package, install DGHUD while the starter dock has no saved show/hide choice. Confirm only the extra dock hides, leaving main game text, input, native toolbar, and DGHUD mapper usable. Choose **OPTIONS → MUDLET UI: OFF** to show it and **ON** to hide it; resize in MultiView and verify the Options button remains reachable. Show it again, reload/update DGHUD, and restart the profile; the explicit choice must survive. Remove the starter package in the disposable profile and confirm clicking the option reports unavailability without sending a command to the game.
 
-1. Build the v0.4.10 package locally and install it only into the disposable profile. Record the profile's existing personal triggers, aliases, scripts, packages, map data, and settings before installation.
+1. Build the v0.4.11 package locally and install it only into the disposable profile. Record the profile's existing personal triggers, aliases, scripts, packages, map data, and settings before installation.
    - Check the first-run map prompt and **Options → Change Map** at normal and narrow widths. Confirm that Daemon, Merlin Client, the permission statement and the website are visible below the buttons. Opening the panel must leave the current map selected and the browser closed.
 2. Confirm Identity and optional Equipment are left, Combat plus Inventory/Runes/Skills are right, Location/mapper/compass are lower-left, and Vitals span the center immediately above the input line. Enter a character and confirm one quiet login group followed by a single visible `who all` roster.
 3. Compare inventory, weapon/shield readiness, attributes, physical details, armor, OR/DR, movement, damage bonus, stance, and novice protection with command output. Run each command manually and confirm its HUD section refreshes.

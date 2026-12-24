@@ -359,6 +359,65 @@ test("refresh skips ambiguous cursor and prompt reads and never retries a failed
   end
 end)
 
+test("owned refresh prompts accept only a bare greater-than sign with optional spaces",function()
+  local adapter=Adapter.new(); local current,flag,count=nil,true,0
+  local api={getCurrentLine=function() return current end,isPrompt=function() return flag end,
+    getLineNumber=function() return 8 end,getLastLineNumber=function() return 8 end,
+    deleteLine=function(...) count=count+1; eq(select("#",...),0); return true end}
+  for i,row in ipairs({">","> ","  >  "}) do
+    current=row; flag=i~=2
+    eq(adapter:hideRefreshLine(row,api),false)
+    eq(adapter:hideRefreshPrompt(row,api),true); eq(count,i)
+  end
+  for _,row in ipairs({""," ","  >>",">look","> look"," >  look ","[7] 8/9 hp, 3/4 ftg >",
+      "Custom >","\27[32m>\27[0m","\t>",">\t",">\n",">\r",">\0",string.rep(" ",2048)..">",false,7,{}}) do
+    current=row; eq(adapter:hideRefreshPrompt(row,api),false)
+  end
+  eq(adapter:hideRefreshPrompt(nil,api),false)
+  for _,row in ipairs({">look","> "," >",">>","ERROR: invalid line number"}) do
+    current=row; eq(adapter:hideRefreshPrompt(">",api),false)
+  end
+  eq(count,3)
+end)
+
+test("refresh prompt requires a verified tail row and never retries a failed deletion",function()
+  local adapter=Adapter.new(); local count=0
+  local function fail() error("unavailable") end
+  local function remove() count=count+1 end
+  local function row() return ">" end
+  local function last() return 8 end
+  for _,api in ipairs({{}, {getLineNumber=last}, {getLastLineNumber=last},
+      {getLineNumber=function() return 7 end,getLastLineNumber=last},
+      {getLineNumber=last,getLastLineNumber=fail},
+      {getLineNumber=function() return 8,"error" end,getLastLineNumber=last},
+      {getLineNumber=last,getLastLineNumber=last,getCurrentLine=fail},
+      {getLineNumber=last,getLastLineNumber=last,isPrompt=fail}}) do
+    api.getCurrentLine=api.getCurrentLine or row; api.deleteLine=remove
+    eq(adapter:hideRefreshPrompt(">",api),false)
+  end
+  eq(count,0)
+  local api={getLineNumber=last,getLastLineNumber=last,getCurrentLine=row}
+  eq(adapter:hideRefreshPrompt(">",api),false)
+  for i,failure in ipairs({fail,function() return false end,function() return nil,"unavailable" end}) do
+    api.deleteLine=function() remove(); return failure() end
+    eq(adapter:hideRefreshPrompt(">",api),false); eq(count,i)
+  end
+end)
+
+test("refresh result immediately prints one colored line and resets the color",function()
+  local adapter=Adapter.new(); local saved,output=cecho,{}
+  cecho=function(text) output[#output+1]=text end
+  local ok,err=pcall(function()
+    assert(adapter:reportRefreshResult(true,"ignored"))
+    eq(output[1],"\n<green>[DGHUD] Refresh completed.<reset>\n")
+    assert(adapter:reportRefreshResult(false,"Refresh timed out."))
+    eq(output[2],"\n<red>[DGHUD] Refresh timed out.<reset>\n")
+    eq(#output,2)
+  end)
+  cecho=saved
+  if not ok then error(err,0) end
+end)
+
 test("late refresh trigger forwards raw rows after observers without consuming other triggers",function()
   local savedTrigger,savedLine,savedMatches,savedRead=tempRegexTrigger,line,matches,getCurrentLine
   local ok,err=xpcall(function()
@@ -391,6 +450,8 @@ test("late refresh trigger forwards raw rows after observers without consuming o
     callbacks[2]() -- a deleted row is not a new separator
     getCurrentLine=function() error("read failed") end; callbacks[2]()
     getCurrentLine=nil; callbacks[2](); eq(#received,7); eq(deleted,4)
+    line,current,matches="edited","> ",{"> "}
+    callbacks[2](); eq(received[8],"> "); eq(deleted,4)
   end,debug.traceback)
   tempRegexTrigger,line,matches,getCurrentLine=savedTrigger,savedLine,savedMatches,savedRead
   if not ok then error(err,0) end

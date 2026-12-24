@@ -1243,6 +1243,12 @@ function Adapter:alertLatentPsion()
   return true
 end
 function Adapter:reportCharacterRefresh() cecho("\n<gold>[DGHUD]<reset> Refreshing inventory, combat, character, religion, runes, prepared spells, skills, and time…\n"); return true end
+function Adapter:reportRefreshResult(success,message)
+  -- In a trigger after deleteLine(), echo appends to the preceding row.
+  local text=success and "<green>[DGHUD] Refresh completed." or "<red>[DGHUD] "..tostring(message or "Refresh failed.")
+  cecho("\n"..text.."<reset>\n")
+  return true
+end
 function Adapter:reportDisplayTextScale(name) cecho("\n<gold>[DGHUD]<reset> HUD text size: <white>"..tostring(name or "Normal").."<reset>.\n"); return true end
 function Adapter:reportLayoutStatus(status)
   status=type(status)=="table" and status or {}
@@ -1638,21 +1644,14 @@ function Adapter:sendRefreshCommand(command,api)
   if err~=nil or (result~=true and result~=nil) then return nil,tostring(err or "Character refresh command was not sent") end
   return true
 end
-function Adapter:hideRefreshLine(source,api)
-  if api==nil then api=_G end
-  if type(api)~="table" or type(api.deleteLine)~="function" or type(source)~="string" or #source>2048 then return false end
-  -- Strip color only for the safety checks. Never trim or normalize the
-  -- classified row for comparison, including empty and space-padded rows.
-  local plain=source:gsub("\27%[[%d;]*m",""):gsub("^[ \t]+","")
-  if plain:find("[%z\1-\8\10-\31\127]") or Adapter.characterPrompt(plain)
-    or plain:find(">%s*$") or plain:lower():find("^error:") then return false end
+local function deleteRefreshRow(source,api,allowPrompt)
   if api.isPrompt~=nil then
     local ok,prompt,err=pcall(api.isPrompt)
-    if not ok or prompt~=false or err~=nil then return false end
+    if not ok or err~=nil or type(prompt)~="boolean" or (prompt and not allowPrompt) then return false end
   end
   -- Mudlet dispatches before wrapping or appending the next row. A moved
   -- cursor can point at identical text, especially another blank separator.
-  if api.getLineNumber~=nil or api.getLastLineNumber~=nil then
+  if allowPrompt or api.getLineNumber~=nil or api.getLastLineNumber~=nil then
     local read,row,rowErr=pcall(api.getLineNumber)
     local measured,last,lastErr=pcall(api.getLastLineNumber)
     if not read or not measured or rowErr~=nil or lastErr~=nil or type(row)~="number"
@@ -1661,6 +1660,24 @@ function Adapter:hideRefreshLine(source,api)
   if refreshCurrentLine(api)~=source then return false end
   local deleted,result,err=pcall(api.deleteLine)
   return deleted and err==nil and (result==true or result==nil)
+end
+function Adapter:hideRefreshLine(source,api)
+  if api==nil then api=_G end
+  if type(api)~="table" or type(api.deleteLine)~="function" or type(source)~="string" or #source>2048 then return false end
+  -- Strip color only for the safety checks. Never trim or normalize the
+  -- classified row for comparison, including empty and space-padded rows.
+  local plain=source:gsub("\27%[[%d;]*m",""):gsub("^[ \t]+","")
+  if plain:find("[%z\1-\8\10-\31\127]") or Adapter.characterPrompt(plain)
+    or plain:find(">%s*$") or plain:lower():find("^error:") then return false end
+  return deleteRefreshRow(source,api,false)
+end
+function Adapter:hideRefreshPrompt(source,api)
+  if api==nil then api=_G end
+  if type(api)~="table" or type(api.deleteLine)~="function" or type(source)~="string" or #source>2048 then return false end
+  -- Only quiet_refresh can establish ownership. A bare prompt may arrive
+  -- with or without a prompt flag, and requires a verified tail position.
+  if not source:match("^ *> *$") then return false end
+  return deleteRefreshRow(source,api,true)
 end
 function Adapter:sendRoundtimeCheck(api)
   api=api or _G

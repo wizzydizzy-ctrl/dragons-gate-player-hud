@@ -17,8 +17,19 @@ for name in ("Strength Intelligence Wisdom Dexterity Agility Constitution Charis
   attributes[name] = true
 end
 
+-- Practice time starts with this feature, never when the older history began.
+local practiceFields={"seconds","hits","misses","damage","damagingHits","fumbles",
+  "takenHits","takenMisses","takenDamage","takenAmounts"}
+Storage.practiceFields=practiceFields
+function Storage.practice(source)
+  local out={uses={}}
+  for _,key in ipairs(practiceFields) do out[key]=source and source[key] or 0 end
+  if source then for name,n in pairs(source.uses) do out.uses[name]=n end end
+  return out
+end
+
 function Storage.empty()
-  local t = {skills={}, ready={}, attributes={}, rooms={}, visited={}}
+  local t = {skills={}, ready={}, attributes={}, rooms={}, visited={}, practice=Storage.practice()}
   for _,field in ipairs(fields) do t[field] = 0 end
   return t
 end
@@ -74,7 +85,7 @@ local function checksum(bytes)
   return ("%04x%04x"):format(b,a)
 end
 
-local function encode(t)
+local function encode(t,legacy)
   local rows = {}
   for _,field in ipairs(fields) do
     if not integer(t[field],999999999999) then return end
@@ -96,13 +107,28 @@ local function encode(t)
     if not integer(id,2147483647) or id==0 then return end
     rows[#rows+1]="r\t"..id
   end
+  if not legacy then
+    local p=t.practice
+    if type(p)~="table" or type(p.uses)~="table" then return end
+    for _,key in ipairs(practiceFields) do
+      if not integer(p[key],999999999999) then return end
+      rows[#rows+1]="p\t"..key.."\t"..p[key]
+    end
+    local names={}
+    for name,n in pairs(p.uses) do
+      if #names>=MAX_SKILLS or not Storage.skill(name) or not integer(n,999999999999) then return end
+      names[#names+1]=name
+    end
+    table.sort(names)
+    for _,name in ipairs(names) do rows[#rows+1]="u\t"..name.."\t"..p.uses[name] end
+  end
   local body = table.concat(rows,"\n").."\n"
-  return "DGHUD-Character-1\t"..checksum(body).."\n"..body
+  return "DGHUD-Character-"..(legacy and "1" or "2").."\t"..checksum(body).."\n"..body
 end
 
 local function decode(bytes)
   if bytes==false then return Storage.empty() end
-  local digest,pos = bytes:match("^DGHUD%-Character%-1\t(%x%x%x%x%x%x%x%x)\n()")
+  local version,digest,pos = bytes:match("^DGHUD%-Character%-([12])\t(%x%x%x%x%x%x%x%x)\n()")
   if not pos or bytes:sub(-1)~="\n" or checksum(bytes:sub(pos))~=digest then return end
   local t,i = Storage.empty(),0
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
@@ -112,6 +138,14 @@ local function decode(bytes)
       local key,n=row:match("^([a-z_]+)\t(%d+)$")
       if key~=fields[i] then return end
       t[key]=tonumber(n)
+    elseif version=="2" and row:sub(1,2)=="p\t" then
+      local key,n=row:match("^p\t(%a+)\t(%d+)$")
+      if not key or type(t.practice[key])~="number" then return end
+      t.practice[key]=tonumber(n)
+    elseif version=="2" and row:sub(1,2)=="u\t" then
+      local name,n=row:match("^u\t([^\t]+)\t(%d+)$")
+      if not name or t.practice.uses[name] then return end
+      t.practice.uses[name]=tonumber(n)
     elseif row:sub(1,2)=="r\t" then
       local id=tonumber(row:match("^r\t(%d+)$") or "")
       if not id or t.visited[id] or #t.rooms>=MAX_ROOMS then return end
@@ -123,7 +157,7 @@ local function decode(bytes)
     end
   end
   -- Canonical encoding also validates field bounds, counts and labels.
-  if i>=#fields and encode(t)==bytes then return t end
+  if i>=#fields and encode(t,version=="1")==bytes then return t end
 end
 
 local function call(fn,...)
