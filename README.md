@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.11** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.12** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.11
+## Latest changes — v0.4.12
+
+- **Character Insights** now opens in front of the dimmed background. Click **Close** when you’re finished. Clicking the background leaves the panel open.
+- **Combat** shows total damage, damage per hour and the largest measured hit. Scroll down for full and partial shield defenses, armor absorption, First Aid outcomes and incoming damage by body location and type.
+- **Recovery** shows treatment attempts, success rate and other heals. HP totals appear when the game supplies a number.
+
+## Previous changes — v0.4.11
 
 - **Refresh confirmation** appears in the main window after login or a manual refresh. Automatic checks stay quiet and remove matching extra `>` prompts.
 - **Character Insights → Combat** shows hits, misses, hit rate, hourly rates, fumbles and measured damage.

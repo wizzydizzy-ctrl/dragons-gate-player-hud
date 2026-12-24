@@ -3,6 +3,7 @@
 local Storage=require("character_storage")
 local SkillSort=require("skill_sort")
 local Combat=require("combat_events")
+local Recovery=require("recovery_events")
 local Insights={}
 Insights.__index=Insights
 
@@ -29,9 +30,12 @@ local function advance(self)
   run.session.seconds=run.session.seconds+elapsed
   run.session.practice.seconds=run.session.practice.seconds+elapsed
   run.interval.seconds=run.interval.seconds+elapsed
+  run.session.practice.detailSeconds=run.session.practice.detailSeconds+elapsed
+  run.interval.detailSeconds=run.interval.detailSeconds+elapsed
   if run.lifetime then
     run.lifetime.seconds=run.lifetime.seconds+elapsed
     run.lifetime.practice.seconds=run.lifetime.practice.seconds+elapsed
+    run.lifetime.practice.detailSeconds=run.lifetime.practice.detailSeconds+elapsed
     run.dirty=true
   end
 end
@@ -88,13 +92,13 @@ function Insights:start(name)
   end
   -- Update handoff may contain a prior release's unextended session.
   local run=self.run
-  run.session.practice=run.session.practice or Storage.practice()
-  if run.lifetime then run.lifetime.practice=run.lifetime.practice or Storage.practice() end
-  run.interval=run.interval or Storage.practice()
+  run.session.practice=Storage.practice(run.session.practice)
+  if run.lifetime then run.lifetime.practice=Storage.practice(run.lifetime.practice) end
+  run.interval=Storage.practice(run.interval)
   run.samples=run.samples or {}
   run.intervalSamples=run.intervalSamples or {}
   run.lifetimeSamples=run.lifetimeSamples or {}
-  run.combat=Combat.new()
+  run.combat,run.recovery=Combat.new(),Recovery.new()
   self.last=now(self)
   self.running=true
   if not ok then return nil,err end
@@ -169,7 +173,7 @@ function Insights:restartPractice()
   advance(self)
   self.run.interval=Storage.practice()
   self.run.intervalSamples={}
-  self.run.combat=Combat.new()
+  self.run.combat,self.run.recovery=Combat.new(),Recovery.new()
   return true
 end
 
@@ -360,13 +364,30 @@ end
 
 local function recordCombat(stats,event)
   for _,key in ipairs(Storage.practiceFields) do
-    if key~="seconds" and event[key] then stats[key]=stats[key]+event[key] end
+    local n=event[key]
+    if n then
+      if key=="peakDamage" or key=="takenPeak" then
+        stats[key]=math.max(stats[key],n)
+        local seen=key=="peakDamage" and "peaks" or "takenPeaks"
+        stats[seen]=stats[seen]+1
+      else stats[key]=stats[key]+n end
+    end
+  end
+  for _,group in ipairs({"locations","types"}) do
+    if event[group] then
+      for key,n in pairs(event[group]) do stats[group][key]=(stats[group][key] or 0)+n end
+    end
   end
 end
 function Insights:onLine(raw)
   if not active(self) then return false end
   local run=self.run
   local event=run.combat:line(raw)
+  local treatment=run.recovery:line(raw)
+  if treatment then
+    if not event then event=treatment
+    else for key,n in pairs(treatment) do event[key]=n end end
+  end
   if event then
     recordCombat(run.session.practice,event)
     recordCombat(run.interval,event)

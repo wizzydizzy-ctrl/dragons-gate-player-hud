@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.11** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.12** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -115,6 +115,10 @@ Try:
 3. `dghud reload`.
 
 The panel data is not deleted.
+
+## Character Insights darkens the screen
+
+Version 0.4.12 raises the panel, its tabs and its list above the dimmed background. Use `dghud insights combat` to open Combat directly. Clicking outside leaves the panel open. Press **Close** to dismiss it.
 
 ## The character refresh seems delayed
 

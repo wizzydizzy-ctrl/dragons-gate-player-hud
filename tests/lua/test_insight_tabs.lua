@@ -51,14 +51,14 @@ end
 
 test("Combat separates outgoing and incoming hits and averages only measured damage",function()
   local v,p,data=fixture()
-  assert(text(p.note):find("0h 30m 00s") and text(p.note):find("on by default"))
+  assert(text(p.note):find("0h 30m 00s") and text(p.note):find("defense and healing"))
   checkRow(p,"Hits","6","2")
   checkRow(p,"Misses","2","3")
   checkRow(p,"Hit rate","75.0%","40.0%")
   checkRow(p,"Hits/hour","12.0","4.0")
   checkRow(p,"Misses/hour","4.0","6.0")
   checkRow(p,"Avg dmg / measured hit","10.5","19.0")
-  checkRow(p,"Fumbles","3","—")
+  checkRow(p,"Fumbles","3","0")
   data.practice.session={seconds=0,uses={Clawing=0}}
   v:renderCharacterInsights()
   checkRow(p,"Hit rate","—","—")
@@ -153,4 +153,42 @@ test("Practice controls and scrolling rows fit narrow and wide panels",function(
     end
     assert(p.list.height>=56)
   end
+end)
+
+test("a geometry-only container raises all native controls above the shade after open and resize",function()
+  local v,p=fixture()
+  local order={}
+  function p.shade:raise() order[#order+1]="shade" end
+  function p.box:raise() error("raising a virtual container leaves its children behind") end
+  function p.box:raiseAll() order[#order+1]="controls" end
+  for _,width in ipairs({1280,360}) do
+    v:layoutCharacterInsights({window_width=width,window_height=640})
+    eq(order[#order-1],"shade"); eq(order[#order],"controls")
+    p.shade.click();eq(v.character_insights_visible,true)
+    p.skills.click();eq(v.character_page,"skills")
+    p.combat.click();eq(v.character_page,"combat")
+  end
+  p.close.click();eq(v.character_insights_visible,false)
+end)
+
+test("Combat displays damage, separate defenses, confirmed treatment rate and measured healing",function()
+  local v,p,data=fixture()
+  local stats=data.practice.session
+  stats.detailSeconds=1800
+  stats.takenPeak=19;stats.takenPeaks=1
+  stats.shieldFull=5;stats.shieldPartial=3
+  stats.aidAttempts=5;stats.aidSuccess=3;stats.aidFailures=1
+  stats.locations={torso=12,head=7};stats.types={impact=19}
+  v:renderCharacterInsights()
+  checkRow(p,"Damage total","42","19")
+  checkRow(p,"Damage/hour","84.0","38.0")
+  checkRow(p,"Largest hit","—","19")
+  checkRow(p,"Shield defenses","5","3")
+  checkRow(p,"First Aid attempts","5","10.0")
+  checkRow(p,"Unconfirmed","1","—");checkRow(p,"Success rate","75.0%","")
+  checkRow(p,"Torso","12","63.2%");checkRow(p,"Impact","19","100.0%")
+  for _,row in ipairs(p.cells) do assert(text(row[1])~="Reported HP") end
+  stats.receivedAmounts=1;stats.healingReceived=7
+  v:renderCharacterInsights();checkRow(p,"Reported HP","—","7")
+  p.skills.click();checkRow(p,"Shield Use","9","18.0")
 end)

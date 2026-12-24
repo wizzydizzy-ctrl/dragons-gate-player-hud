@@ -58,7 +58,10 @@ test("near fumbles and wild swings miss, actual fumbles stand alone",function()
     local r=e:line("The shot "..s)
     eq(r.fumbles,1); eq(r.misses or 0,0)
   end
-  e:line(incoming); eq(e:line("The swing fumbles!"),nil)
+  e:line(incoming)
+  local f=e:line("The swing fumbles!")
+  eq(f.takenFumbles,1); eq(f.fumbles,nil); eq(f.takenMisses,nil)
+  eq(e:line("The swing fumbles!"),nil)
 end)
 
 test("bites, punches and rear legs have distinct result wording",function()
@@ -101,9 +104,13 @@ test("anonymous, unrelated, quoted and other-player outcomes never earn credit",
     eq(e:line(s),nil); eq(e:line(hit),nil)
   end
   for _,s in ipairs({"A fighter swings his axe at the guard!",'Someone says, "'..hit..'"',
-    "The shot misses.","Your head takes 4 points of slash damage!","The wolf takes 1 point of slash damage!",">"}) do
+    "The shot misses.","The wolf takes 1 point of slash damage!",">"}) do
     e:line(swing); eq(e:line(s),nil); eq(e:line(hit),nil)
   end
+  e:line(swing)
+  local personal=e:line("Your head takes 4 points of slash damage!")
+  eq(personal.takenDamage,4); eq(personal.takenHits,nil); eq(personal.damage,nil)
+  eq(personal.hits,nil); eq(e:line(hit),nil)
 end)
 
 test("pending state expires and is private to each parser",function()
@@ -114,4 +121,90 @@ test("pending state expires and is private to each parser",function()
   e:line(swing); e:line(hit)
   for i=1,8 do e:line("") end
   eq(e:line(damage),nil)
+end)
+
+test("personal notices measure damage without inventing an attack",function()
+  local e=Combat.new()
+  local line="Your torso takes 9 points of slash damage!"
+  local r=e:line("\27[32m> "..line.."\27[0m")
+  eq(r.takenDamage,9); eq(r.takenPeak,9); eq(r.takenAmounts,1); eq(r.takenHits,nil)
+  eq(r.locations.torso,9); eq(r.types.slash,9)
+  local b=e:line(line.." "..line.." Your left arm takes 1 point of impact damage!")
+  eq(b.takenDamage,19); eq(b.takenAmounts,3); eq(b.takenPeak,9); eq(b.takenHits,nil)
+  eq(b.locations.torso,18); eq(b.locations["left arm"],1)
+  eq(b.types.slash,18); eq(b.types.impact,1)
+  eq(e:line("The attack misses."),nil)
+end)
+
+test("shields count one defense per notice and only a total block misses",function()
+  local e=Combat.new()
+  local first="The attack is a strong blow to the torso, but is "
+  local last=" by your wooden shield!"
+  for _,action in ipairs({"deflected","blocked","stopped","parried"}) do
+    e:line(incoming)
+    local full=e:line(first.."totally "..action..last)
+    eq(full.shieldFull,1); eq(full.takenMisses,1); eq(full.takenHits,nil)
+    eq(full.shieldPartial,nil); eq(e:line("The attack misses."),nil)
+    for _,degree in ipairs({"barely","partially","almost completely"}) do
+      local partial=e:line(incoming.." "..first..degree.." "..action..last)
+      eq(partial.shieldPartial,1); eq(partial.takenHits,1); eq(partial.takenMisses,nil)
+      eq(partial.shieldFull,nil)
+      local n=e:line("Your torso takes 2 points of slash damage!")
+      eq(n.takenHits,nil); eq(n.takenDamage,2)
+    end
+  end
+  local solo=e:line(first.."totally blocked"..last)
+  eq(solo.shieldFull,1); eq(solo.takenMisses,nil)
+  local bundle=e:line(first.."barely blocked"..last.." Your torso takes 3 points of slash damage!")
+  eq(bundle.shieldPartial,1); eq(bundle.takenDamage,3); eq(bundle.takenHits,nil)
+  eq(e:line(first.."totally deflected by the guard's shield!"),nil)
+end)
+
+test("armor counts pieces and excludes none while preserving a delayed hit",function()
+  local e=Combat.new()
+  e:line(incoming); eq(e:line(hit).takenHits,1)
+  eq(e:line("Your leg guard absorbs none of the damage."),nil)
+  local armor=e:line("Your steel armor absorbs about half of the damage! "..
+    "Your natural protection absorbs a bit of the damage.")
+  eq(armor.absorbedPartial,2); eq(armor.takenHits,nil); eq(armor.absorbedFull,nil)
+  local n=e:line("Your left leg takes 4 points of impale damage!")
+  eq(n.takenHits,nil); eq(n.takenAmounts,1); eq(n.types.impale,4)
+  local full=e:line("Your helmet absorbs all of the damage!")
+  eq(full.absorbedFull,1); eq(full.takenAmounts,nil); eq(full.takenMisses,nil)
+  for _,degree in ipairs({"some","most","nearly all"}) do
+    eq(e:line("Your armor absorbs "..degree.." of the damage.").absorbedPartial,1)
+  end
+end)
+
+test("peak is the maximum measurement and an inline hit is counted once",function()
+  local e=Combat.new()
+  local r=e:line(swing.." "..hit.." "..damage.." The swing is a good blow to the head for 3 damage!")
+  eq(r.hits,2); eq(r.damagingHits,2); eq(r.damage,10); eq(r.peakDamage,7)
+  local x=e:line(incoming.." The swing is a good blow to the head for 8 points of burn damage!")
+  eq(x.takenHits,1); eq(x.takenPeak,8); eq(x.locations.head,8); eq(x.types.burn,8)
+  eq(e:line("Your head takes 8 points of burn damage!"),nil)
+  local z=e:line("Your head takes 0 points of burn damage!")
+  eq(z.takenAmounts,1); eq(z.takenPeak,0); eq(z.takenHits,nil)
+end)
+
+test("only fixed keys reach breakdowns and unsafe or unrelated amounts are ignored",function()
+  local e=Combat.new()
+  eq(table.concat(Combat.locations,","),"head,torso,left arm,right arm,left leg,right leg,left rear leg,right rear leg")
+  eq(table.concat(Combat.types,","),"slash,impact,impale,burn,crushing")
+  for _,part in ipairs(Combat.locations) do
+    local r=e:line("Your "..part.." takes 1 point of crushing damage!")
+    eq(r.locations[part],1); eq(r.types.crushing,1)
+  end
+  local unknown=e:line("Your torso takes 2 points of frost damage!")
+  eq(unknown.takenDamage,2); eq(unknown.types,nil)
+  local huge=string.rep("9",400)
+  local personal="Your head takes 8 points of burn damage!"
+  for _,line in ipairs({"[OOC] "..personal,'A guard says, "'..personal..'"',"The sign reads "..personal,
+    "Your companion's head takes 2 points of impact damage!","Your helmet takes 5 points of burn damage!",
+    "Your companion's armor absorbs all of the damage!",
+    "The guard's armor absorbs all of the damage!","Your head takes "..huge.." points of burn damage!",
+    swing.." The guard takes "..huge.." points of impact damage!",
+    swing.." The swing is a good blow to the head for "..huge.." damage!"}) do
+    eq(e:line(line),nil)
+  end
 end)

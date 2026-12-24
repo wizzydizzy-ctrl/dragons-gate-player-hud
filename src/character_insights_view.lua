@@ -159,7 +159,55 @@ local function practiceRows(page,stats,scope,add)
   add("Misses/hour",hourly(misses),hourly(avoided))
   add("Avg dmg / measured hit",average(stats.damage or 0,measured),average(stats.takenDamage or 0,received))
   add("Measured hits",measured,received)
-  add("Fumbles",stats.fumbles or 0,"—")
+  local function measuredValue(total,n)
+    if (n or 0)>0 then return total or 0 end
+    return "—"
+  end
+  add("Damage total",measuredValue(stats.damage,measured),measuredValue(stats.takenDamage,received))
+  add("Damage/hour",measuredValue(hourly(stats.damage or 0),measured),
+    measuredValue(hourly(stats.takenDamage or 0),received))
+  add("Largest hit",measuredValue(stats.peakDamage,stats.peaks),measuredValue(stats.takenPeak,stats.takenPeaks))
+  add("Fumbles",stats.fumbles or 0,stats.takenFumbles or 0)
+
+  add("Defense","Full","Partial",true)
+  add("Shield defenses",stats.shieldFull or 0,stats.shieldPartial or 0)
+  add("Absorption messages",stats.absorbedFull or 0,stats.absorbedPartial or 0)
+
+  local attempts,successes,failures=stats.aidAttempts or 0,stats.aidSuccess or 0,stats.aidFailures or 0
+  local function recovery(name,count)
+    local t=stats.detailSeconds or 0
+    add(name,count,t>0 and string.format("%.1f",count*3600/t) or "—")
+  end
+  add("Recovery","Count","Per hour",true)
+  recovery("First Aid attempts",attempts)
+  recovery("Successful treatments",successes)
+  recovery("Failed treatments",failures)
+  if attempts>successes+failures then add("Unconfirmed",attempts-successes-failures,"—") end
+  add("Success rate",rate(successes,failures),"")
+  recovery("Other heals received",stats.restored or 0)
+  if (stats.doneAmounts or 0)>0 or (stats.receivedAmounts or 0)>0 then
+    add("Healing","Done","Received",true)
+    add("Reported HP",measuredValue(stats.healingDone,stats.doneAmounts),
+      measuredValue(stats.healingReceived,stats.receivedAmounts))
+  end
+
+  local function breakdown(label,values)
+    local keys,sum={},0
+    for name,n in pairs(values or {}) do
+      if n>0 then keys[#keys+1]=name; sum=sum+n end
+    end
+    if sum==0 then return end
+    table.sort(keys,function(a,b)
+      if values[a]==values[b] then return a<b end
+      return values[a]>values[b]
+    end)
+    add(label,"Damage","Share",true)
+    for _,name in ipairs(keys) do
+      add((name:gsub("^%l",string.upper)),values[name],string.format("%.1f%%",100*values[name]/sum))
+    end
+  end
+  breakdown("Damage by location",stats.locations)
+  breakdown("Damage by type",stats.types)
 end
 
 local function rows(data,page,p,stats)
@@ -304,7 +352,8 @@ function panel.attach(View,helpers)
       view:renderCharacterInsights(true)
     end)
     button("close",function() return view:hideCharacterInsights() end)
-    p.shade:setClickCallback(function() if not view.disposed then view:hideCharacterInsights() end end)
+    -- A stray click outside the panel must not discard the current tab.
+    p.shade:setClickCallback(function() return false end)
     if p.history.setToolTip then p.history:setToolTip("Local to this profile. Turning history off stops future saving for all characters. Existing history is kept.") end
   end
 
@@ -333,7 +382,8 @@ function panel.attach(View,helpers)
         if data.active==false then note="Enter the world to start tracking."
         elseif p.scope=="interval" and data.practice and data.practice.waiting then note="Waiting for SKILLS…"
         elseif data.enabled==false then note="Turn History on for lifetime totals."
-        else note="Lifetime history is on by default." end
+        elseif page=="combat" then note="Scroll for defense and healing. Damage uses reported amounts."
+        else note="Uses come from changes in remaining skill uses." end
       elseif not data.active then note="Enter the world to start tracking a character."
       elseif shopping then
         if shop and shop.prices then note="Past prices only. Use Newer or Older to select a location."
@@ -464,7 +514,18 @@ function panel.attach(View,helpers)
     place(p.history,pw-132,ph-math.floor(p.footer/2)-16,120,32)
     self:renderCharacterInsights(true)
     if p.shade.raise then p.shade:raise() end
-    if p.box.raise then p.box:raise() end
+    -- Geyser.Container only groups geometry. Raising that name does not
+    -- lift any of its real windows above the full-screen input blocker.
+    if p.box.raiseAll then
+      p.box:raiseAll()
+    else
+      local function lift(item) if item and item.raise then item:raise() end end
+      lift(p.bg); lift(p.list); lift(p.title); lift(p.note)
+      for _,group in ipairs({tabs,actions,practiceActions}) do
+        for _,key in ipairs(group) do lift(p[key]) end
+      end
+      lift(p.history); lift(p.close)
+    end
   end
   function View:showCharacterInsights(page)
     if self.disposed or not self.options_action_callback or not self.root then return false end

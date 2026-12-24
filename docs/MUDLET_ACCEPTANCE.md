@@ -1,4 +1,4 @@
-# DGHUD v0.4.11 manual acceptance checklist
+# DGHUD v0.4.12 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
@@ -45,6 +45,9 @@ Rune columns and quick-command acceptance (use synthetic responses and a local s
 - Confirm one green result for nine verified reports after login and after pressing the refresh button. Drop one report while keeping the final footer. Expect one red result. Check the timeout and a failed send separately.
 - Replay nine plain prompts after a quiet refresh. Keep manual commands, health prompts and unrelated output visible. Expect no timer notices.
 - In Character Insights, switch between Combat and Skills, press Restart and compare all three periods. Record two different skill drops, repeat the same list and then change levels. Check that only confirmed drops count. Reopen the profile and check lifetime history and a new session.
+
+- Open Character Insights from Options and from the combat alias. Ensure the panel and its tabs receive clicks above the dim background at narrow and wide sizes, including after resizing and reopening. Check Close.
+- Test numeric incoming damage with and without an attack opener, shields, layered armor, successful and failed treatments and HP-free recovery messages. Verify each interval, including v0.4.11 history after upgrade.
 
 Combined sidebar acceptance (repeat in both editions, only in disposable profiles):
 

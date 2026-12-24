@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.11 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.12 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -61,6 +61,19 @@ Open **Options → Character Insights** and choose **Combat** or **Skills**. The
 - **Skills** shows the number of uses recorded for each skill and the rate per hour. A drop in remaining uses at the same level counts once. A new level starts a fresh baseline. Once a skill reaches zero, the HUD can no longer measure more uses from that counter.
 
 For example, open **Skills** and press **Restart** just before practice. Let the first skill list arrive. Restart requests a quiet reading when available. If the HUD is busy, wait for the next check or type `skills`. If **Shield Use** drops from 550 to 540 and **First Aid** drops from 303 to 300 over 30 minutes, the rates are 20 and 6 uses per hour. Rates include time spent resting while logged in. Short samples can fluctuate considerably.
+
+### Reading Combat Insights
+
+Use `dghud insights combat` or open **Options → Character Insights → Combat**. Scroll inside the panel for the sections below. Click **Close** to return to the game.
+
+| Section | How to read it |
+| --- | --- |
+| Combat | Outgoing covers your attacks. Incoming covers attacks against you. Total damage, the largest hit and damage per hour use reported amounts. A damage message can count toward the total even when the game omits the start of the attack. |
+| Defense | Shield defenses include full and partial blocks, parries and deflections. An armor or natural protection message counts once per absorbing layer. Multiple layers can absorb damage from one attack. |
+| Recovery | First Aid attempts, confirmed successes, failures and any unresolved attempts appear here. Success rate is successes divided by confirmed outcomes. Other heals include explicit restoration messages. HP done and received appear only with numerical healing reports. |
+| Damage by location and type | The largest amount comes first. The percentages apply to the amounts the game identified in that group. For example, torso damage is a share of damage with a known body location. |
+
+**Restart** clears the shared **Since Reset** interval for Combat and Skills. It preserves both the current session and lifetime data. The new breakdowns and peak values begin when v0.4.12 starts tracking. Existing hit counts and measured damage totals carry over. Passive HP gains never count as confirmed healing.
 
 ## Shopping and rune renewals
 

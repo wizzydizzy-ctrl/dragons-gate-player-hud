@@ -725,3 +725,55 @@ test("previous character histories load without adding old time to the new pract
   eq(x.lifetime.seconds,15);eq(x.lifetime.skill_gains,1)
   eq(x.practice.lifetime.seconds,10);eq(x.practice.lifetime.uses["First Aid"],3)
 end)
+
+test("damage, defense and treatment history survives restart, opt-out, handoff and a new login",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onLine("Your torso takes 9 points of slash damage!")
+  h:onLine("The attack is a strong blow to the torso, but is totally deflected by your wooden shield!")
+  h:onLine("The swing is a decent blow to the left arm, but is barely parried by your bone shield!")
+  h:onLine("Your natural protection absorbs a bit of the damage.")
+  h:onLine("You tend your wounds.");h:onLine("q c");h:onLine("You feel a little better.")
+  h:onLine("You tend your wounds.");h:onLine("More bandages down the drain...")
+  h:onLine("You are healed and restored to full vitality!")
+  h:onLine("You heal Example for 8 hit points.")
+  h:onLine("You are healed for 90000000000000 HP.")
+  f.t=160;assert(h:restartPractice())
+  h:onLine("Your left leg takes 5 points of impact damage!")
+  local p=h:snapshot().practice
+  eq(p.session.takenDamage,14);eq(p.session.takenPeak,9);eq(p.session.takenAmounts,2)
+  eq(p.interval.takenPeak,5);eq(p.interval.takenAmounts,1);eq(p.interval.aidAttempts,0)
+  eq(p.session.shieldFull,1);eq(p.session.shieldPartial,1);eq(p.session.absorbedPartial,1)
+  eq(p.session.aidSuccess,1);eq(p.session.aidFailures,1);eq(p.session.aidAttempts,2)
+  eq(p.session.restored,1);eq(p.session.healingDone,8);eq(p.session.healingReceived,0)
+  eq(p.session.detailSeconds,60);eq(p.lifetime.locations.torso,9)
+  p.session.locations.torso=777;eq(h:snapshot().practice.session.locations.torso,9)
+  local t=h:handoff();assert(h:stop())
+  local j=f:new(t);assert(j:start("Alpha"));eq(j:snapshot().practice.interval.takenPeak,5)
+  assert(j:checkpoint());assert(j:setEnabled(false))
+  j:onLine("Your torso takes 12 points of impact damage!")
+  assert(j:setEnabled(true));assert(j:stop())
+  assert(not f.files[f.path]:find("Example",1,true))
+  local k=f:new();assert(k:start("Alpha"));local v=k:snapshot().practice
+  eq(v.lifetime.takenPeak,9);eq(v.lifetime.shieldPartial,1);eq(v.lifetime.aidFailures,1)
+  eq(v.lifetime.types.slash,9);eq(v.lifetime.types.impact,5);eq(v.lifetime.locations["left leg"],5)
+  eq(v.session.takenDamage,0);eq(v.interval.aidSuccess,0)
+end)
+
+test("v0.4.11 character data carries into expanded insights without inventing past maximum hits",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onLine("Your torso takes 9 points of slash damage!")
+  observe(h,50,20);observe(h,48,16);f.t=120;assert(h:stop())
+  -- Recreate the preceding version's canonical format and checksum.
+  local _,endAt=f.files[f.path]:find("p\ttakenAmounts\t1\n")
+  local body=f.files[f.path]:match("^[^\n]+\n(.-)p\tdetailSeconds\t")..f.files[f.path]:sub(endAt+1):match("(u\t.*)$")
+  local a,b=1,0
+  for i=1,#body do a=(a+body:byte(i))%65521;b=(b+a)%65521 end
+  f.files[f.path]=("DGHUD-Character-2\t%04x%04x\n"):format(b,a)..body
+  local j=f:new();assert(j:start("Alpha"));f.t=125
+  local p=j:snapshot().practice.lifetime
+  eq(p.takenDamage,9);eq(p.takenPeaks,0);eq(p.uses["First Aid"],4)
+  eq(p.seconds,25);eq(p.detailSeconds,5)
+  j:onLine("Your torso takes 5 points of slash damage!");assert(j:stop())
+  local k=f:new();assert(k:start("Alpha"));local totals=k:snapshot().practice.lifetime
+  eq(totals.takenDamage,14);eq(totals.takenPeak,5);eq(totals.locations.torso,5)
+end)

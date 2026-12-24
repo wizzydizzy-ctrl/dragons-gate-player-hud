@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.11** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.12** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.11
+## What's new in v0.4.12
+
+- **Character Insights** now opens in front of the dimmed background. Click **Close** when you’re finished. Clicking the background leaves the panel open.
+- **Combat** shows total damage, damage per hour and the largest measured hit. Scroll down for full and partial shield defenses, armor absorption, First Aid outcomes and incoming damage by body location and type.
+- **Recovery** shows treatment attempts, success rate and other heals. HP totals appear when the game supplies a number.
+
+## Previous changes in v0.4.11
 
 - **Refresh confirmation** appears in the main window after login or a manual refresh. Automatic checks stay quiet and remove matching extra `>` prompts.
 - **Character Insights → Combat** shows hits, misses, hit rate, hourly rates, fumbles and measured damage.

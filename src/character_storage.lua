@@ -20,10 +20,26 @@ end
 -- Practice time starts with this feature, never when the older history began.
 local practiceFields={"seconds","hits","misses","damage","damagingHits","fumbles",
   "takenHits","takenMisses","takenDamage","takenAmounts"}
+local previousFields={}
+for i,key in ipairs(practiceFields) do previousFields[i]=key end
+for _,key in ipairs({"detailSeconds","peakDamage","takenPeak","peaks","takenPeaks","takenFumbles",
+    "shieldFull","shieldPartial","absorbedFull","absorbedPartial",
+    "aidAttempts","aidSuccess","aidFailures","restored","healingDone","healingReceived","doneAmounts","receivedAmounts"}) do
+  practiceFields[#practiceFields+1]=key
+end
 Storage.practiceFields=practiceFields
+-- Keep a bounded set of damage categories. Never persist targets or raw messages.
+local combat=require("combat_events")
+local categories={"locations","types"}
 function Storage.practice(source)
   local out={uses={}}
   for _,key in ipairs(practiceFields) do out[key]=source and source[key] or 0 end
+  for _,group in ipairs(categories) do
+    out[group]={}
+    if source and source[group] then
+      for _,key in ipairs(combat[group]) do out[group][key]=source[group][key] end
+    end
+  end
   if source then for name,n in pairs(source.uses) do out.uses[name]=n end end
   return out
 end
@@ -85,7 +101,8 @@ local function checksum(bytes)
   return ("%04x%04x"):format(b,a)
 end
 
-local function encode(t,legacy)
+local function encode(t,version)
+  version=version or "3"
   local rows = {}
   for _,field in ipairs(fields) do
     if not integer(t[field],999999999999) then return end
@@ -107,12 +124,24 @@ local function encode(t,legacy)
     if not integer(id,2147483647) or id==0 then return end
     rows[#rows+1]="r\t"..id
   end
-  if not legacy then
+  if version~="1" then
     local p=t.practice
     if type(p)~="table" or type(p.uses)~="table" then return end
-    for _,key in ipairs(practiceFields) do
+    for _,key in ipairs(version=="2" and previousFields or practiceFields) do
       if not integer(p[key],999999999999) then return end
       rows[#rows+1]="p\t"..key.."\t"..p[key]
+    end
+    if version=="3" then
+      for _,group in ipairs(categories) do
+        if type(p[group])~="table" then return end
+        for _,key in ipairs(combat[group]) do
+          local n=p[group][key]
+          if n~=nil then
+            if not integer(n,999999999999) then return end
+            rows[#rows+1]=group.."\t"..key.."\t"..n
+          end
+        end
+      end
     end
     local names={}
     for name,n in pairs(p.uses) do
@@ -123,12 +152,12 @@ local function encode(t,legacy)
     for _,name in ipairs(names) do rows[#rows+1]="u\t"..name.."\t"..p.uses[name] end
   end
   local body = table.concat(rows,"\n").."\n"
-  return "DGHUD-Character-"..(legacy and "1" or "2").."\t"..checksum(body).."\n"..body
+  return "DGHUD-Character-"..version.."\t"..checksum(body).."\n"..body
 end
 
 local function decode(bytes)
   if bytes==false then return Storage.empty() end
-  local version,digest,pos = bytes:match("^DGHUD%-Character%-([12])\t(%x%x%x%x%x%x%x%x)\n()")
+  local version,digest,pos = bytes:match("^DGHUD%-Character%-([123])\t(%x%x%x%x%x%x%x%x)\n()")
   if not pos or bytes:sub(-1)~="\n" or checksum(bytes:sub(pos))~=digest then return end
   local t,i = Storage.empty(),0
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
@@ -138,11 +167,15 @@ local function decode(bytes)
       local key,n=row:match("^([a-z_]+)\t(%d+)$")
       if key~=fields[i] then return end
       t[key]=tonumber(n)
-    elseif version=="2" and row:sub(1,2)=="p\t" then
+    elseif version~="1" and row:sub(1,2)=="p\t" then
       local key,n=row:match("^p\t(%a+)\t(%d+)$")
       if not key or type(t.practice[key])~="number" then return end
       t.practice[key]=tonumber(n)
-    elseif version=="2" and row:sub(1,2)=="u\t" then
+    elseif version=="3" and (row:sub(1,10)=="locations\t" or row:sub(1,6)=="types\t") then
+      local group,key,n=row:match("^(%a+)\t([a-z %-]+)\t(%d+)$")
+      if not key or t.practice[group][key] then return end
+      t.practice[group][key]=tonumber(n)
+    elseif version~="1" and row:sub(1,2)=="u\t" then
       local name,n=row:match("^u\t([^\t]+)\t(%d+)$")
       if not name or t.practice.uses[name] then return end
       t.practice.uses[name]=tonumber(n)
@@ -157,7 +190,7 @@ local function decode(bytes)
     end
   end
   -- Canonical encoding also validates field bounds, counts and labels.
-  if i>=#fields and encode(t,version=="1")==bytes then return t end
+  if i>=#fields and encode(t,version)==bytes then return t end
 end
 
 local function call(fn,...)

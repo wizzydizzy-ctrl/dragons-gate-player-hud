@@ -17,8 +17,26 @@ local misses={
   ["misses by a slim margin"]=true,["goes wild"]=true,["nearly fumbles"]=true,
 }
 local blows={blow=true,gouge=true,kick=true,punch=true,shot=true,slash=true}
-local parts={head=true,torso=true,["left arm"]=true,["right arm"]=true,
-  ["left leg"]=true,["right leg"]=true,["left rear leg"]=true,["right rear leg"]=true}
+Combat.locations={"head","torso","left arm","right arm","left leg","right leg","left rear leg","right rear leg"}
+Combat.types={"slash","impact","impale","burn","crushing"}
+local parts,types={},{}
+for _,name in ipairs(Combat.locations) do parts[name]=true end
+for _,name in ipairs(Combat.types) do types[name]=true end
+
+local absorption={all="absorbedFull",["a bit"]="absorbedPartial",some="absorbedPartial",
+  ["about half"]="absorbedPartial",most="absorbedPartial",["nearly all"]="absorbedPartial"}
+local shields={totally="shieldFull",barely="shieldPartial",partially="shieldPartial",
+  ["almost completely"]="shieldPartial"}
+local defenses={blocked=true,deflected=true,parried=true,stopped=true}
+
+local function increment(t,key,n)
+  t[key]=(t[key] or 0)+(n or 1)
+end
+
+-- Reject oversized measurements before number conversion, including inline rolls.
+local function measurement(digits)
+  if digits and #digits<=6 then return tonumber(digits) end
+end
 
 function Combat.new()
   return setmetatable({},Combat)
@@ -46,34 +64,32 @@ local function bridge(s)
   -- Command echoes, roundtime and armor can intervene before the next message.
   return s=="" or s:match("^%[%d+ sec%. delay%]$")
     or s:match("^you get a bonus of %d+ or because you are focusing your blows!$")
-    or s:match("^your [%w '%-]+ absorbs [a-z ]+ of the damage[.!]$")
     or s=="you are startled out of your rest!" or s=="you are knocked back!"
     or s=="you stumble and fall down!" or s:match("^you now feel prepared to train further in [a-z ]+%.$")
     or (#s<=48 and s:match("^[a-z][a-z%d ]*$"))
 end
 
-local function amount(s,attack)
-  local subject,n=s:match("^([%w '%-]+) takes (%d+) points? of [a-z %-]+ damage[.!]$")
-  if not n then subject,n=s:match("^([%w '%-]+) takes (%d+) points? of damage[.!]$") end
-  if not n then return end
-  local owner,part=subject:match("^(.+)'s ([a-z ]+)$")
-  if attack.kind=="incoming" then
-    part=subject:match("^your ([a-z ]+)$")
-    if not parts[part] then return end
-  elseif subject~=attack.target and (owner~=attack.target or not parts[part]) then
-    return
-  end
-  if not attack.part or attack.part==part or subject==attack.target then return tonumber(n) end
+local function amount(s)
+  local subject,digits,dtype=s:match("^([%w '%-]+) takes (%d+) points? of ([a-z %-]+) damage[.!]$")
+  if not digits then subject,digits=s:match("^([%w '%-]+) takes (%d+) points? of damage[.!]$") end
+  return subject,measurement(digits),dtype
 end
 
-local function record(e,inbound,n,alreadyHit)
+local function record(e,inbound,n,alreadyHit,part,dtype)
   local hit=inbound and "takenHits" or "hits"
-  local damage=inbound and "takenDamage" or "damage"
-  local amounts=inbound and "takenAmounts" or "damagingHits"
-  if not alreadyHit then e[hit]=(e[hit] or 0)+1 end
-  if n then
-    e[damage]=(e[damage] or 0)+n
-    e[amounts]=(e[amounts] or 0)+1
+  if not alreadyHit then increment(e,hit) end
+  if not n then return end
+  increment(e,inbound and "takenDamage" or "damage",n)
+  increment(e,inbound and "takenAmounts" or "damagingHits")
+  local peak=inbound and "takenPeak" or "peakDamage"
+  e[peak]=math.max(e[peak] or 0,n)
+  if inbound then
+    e.locations=e.locations or {}
+    increment(e.locations,part,n)
+    if types[dtype] then
+      e.types=e.types or {}
+      increment(e.types,dtype,n)
+    end
   end
 end
 
@@ -84,41 +100,71 @@ local function consume(self,s,e,bundle)
     return
   end
   local a=self.pending
-  if not a and bundle and s:match("^the %a+ ") then a=bundle end
-  if not a then return end
+  local armor,absorbed=s:match("^your ([%w '%-]+) absorbs ([a-z ]+) of the damage[.!]$")
+  if absorbed and not armor:find("'s ",1,true) and (absorption[absorbed] or absorbed=="none") then
+    if absorption[absorbed] then increment(e,absorption[absorbed]) end
+    return bundle,true
+  end
   if bridge(s) then return end
-  local inbound=a.kind=="incoming"
-  local n=self.pending and amount(s,a)
   self.pending=nil
+  local subject,n,dtype=amount(s)
   if n then
-    record(e,inbound,n,a.part)
+    local part=subject:match("^your ([a-z ]+)$")
+    if parts[part] then
+      -- Personal amounts are authoritative even if their opener was lost.
+      -- Only an unresolved incoming opener can also establish a new hit.
+      local inbound=a and a.kind=="incoming"
+      local duplicate=inbound and a.inline==n and a.part==part
+        and (not dtype or not a.dtype or dtype==a.dtype)
+      if not duplicate then
+        record(e,true,n,not inbound or a.part,part,dtype)
+      end
+      return inbound and a or nil,true
+    end
+    if not a or a.kind=="incoming" then return end
+    local owner,limb=subject:match("^(.+)'s ([a-z ]+)$")
+    if subject~=a.target and (owner~=a.target or not parts[limb] or a.part and a.part~=limb) then return end
+    record(e,false,n,a.part)
     return a
   end
+
   local roll,result=s:match("^the (%a+) (.+)[.!]$")
   if roll~="attack" and roll~="shot" and roll~="swing" then return end
   -- Successive rolls in one bundle may share an opener, never across lines.
-  if a.part and a~=bundle then return end
-  if not inbound and roll~=a.kind then return end
+  if not a or a.part then
+    a=bundle and {kind=bundle.kind,target=bundle.target}
+  end
+  local inbound=a and a.kind=="incoming"
+  if a and not inbound and roll~=a.kind then return end
   if result=="fumbles" or result=="badly fumbles" then
-    if not inbound then e.fumbles=(e.fumbles or 0)+1 end
+    if a then increment(e,inbound and "takenFumbles" or "fumbles") end
   elseif misses[result] then
-    local key=inbound and "takenMisses" or "misses"
-    e[key]=(e[key] or 0)+1
+    if a then increment(e,inbound and "takenMisses" or "misses") end
   else
-    local value=result:match(" for (%d+) damage$") or result:match(" for (%d+) points? of damage$")
-      or result:match(" for (%d+) points? of [a-z %-]+ damage$")
+    local digits,dtype=result:match(" for (%d+) points? of ([a-z %-]+) damage$")
+    digits=digits or result:match(" for (%d+) damage$") or result:match(" for (%d+) points? of damage$")
+    local value=measurement(digits)
+    if digits and not value then return end
     if value then result=result:gsub(" for %d+ .+$","") end
     local what,part,tail=result:match("^is an? [a-z %-]+ (%a+) to the ([a-z ]+)(.*)$")
     if not blows[what] or not parts[part] then return end
     if tail~="" and not tail:match("^, but is [a-z ]+ by [%w '%-]+$") then return end
-    if tail:find(" by your ",1,true) and not inbound then return end
+    local degree,action,item=tail:match("^, but is ([a-z ]+) (%a+) by your ([%w '%-]+)$")
+    if degree then
+      if (a and not inbound) or item:find("'s ",1,true) then return end
+      if defenses[action] and shields[degree] and (item=="shield" or item:match(" shield$")) then
+        increment(e,shields[degree])
+        if not a then return nil,true end
+      end
+    elseif inbound and tail~="" then return end
+    if not a then return end
     if tail:find(" totally ",1,true) then
-      local key=inbound and "takenMisses" or "misses"
-      e[key]=(e[key] or 0)+1
+      increment(e,inbound and "takenMisses" or "misses")
     else
-      record(e,inbound,tonumber(value))
-      if not value then
+      record(e,inbound,value,false,part,dtype)
+      if not value or inbound then
         a.part=part
+        a.inline,a.dtype=value,dtype
         a.left=5
         self.pending=a
       end
@@ -142,13 +188,15 @@ function Combat:line(raw)
     return
   end
   if bridge(line) then return end
-  if not self.pending and not line:match("^you ") and not line:find(" you!",1,true) then return end
+  if not self.pending and not line:match("^you ") and not line:match("^your ")
+      and not line:find(" you!",1,true) and not line:find(" by your ",1,true) then return end
   local e,bundle={},nil
   -- Never scan through a chat or narrative prefix looking for an attack.
   for s in line:gmatch("([^.!]+[.!]?)") do
     s=s:gsub("^ +","")
-    bundle=consume(self,s,e,bundle)
-    if not self.pending and not bundle then break end
+    local notice
+    bundle,notice=consume(self,s,e,bundle)
+    if not self.pending and not bundle and not notice then break end
   end
   if next(e) then return e end
 end
