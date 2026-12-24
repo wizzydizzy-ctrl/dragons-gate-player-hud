@@ -1,8 +1,10 @@
 local ChartMapper = require("world_mapper")
+local Model = require("mapper_model")
 local Walker = {}
 Walker.__index = Walker
 
 local DEFAULT_TIMEOUT = 12
+local SEARCH_LIMIT = 3
 local SETTLE_SECONDS = 0.20
 local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
 
@@ -11,10 +13,12 @@ local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
 -- Read-only state for Main: route, index (current origin's position), origin,
 -- destination, expected (only while a send is outstanding), waiting_roundtime.
 -- On a blocked or timed-out step, last_interruption holds {destination, reason,
--- from, command} until the next accepted walk, explicit stop or manual move.
+-- from, command} until the next accepted walk, explicit stop or unrelated move.
+-- Resolving a barrier manually never advances the old route.
 --
 -- Adapter methods (called with self):
 --   validateStep(from, to, command) -> true [, stored command] or nil, reason.
+--   confirmedRoom() -> current owned room ID or nil while a move is pending.
 --     Confirm the precise, persisted and owned edge. An optional replacement
 --     is the validated spelling of the same command, e.g. "n" for "north".
 --   sendCommand(command, true) -> true or nil, reason. Mark as HUD-generated
@@ -26,8 +30,9 @@ local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
 -- Main forwards GMCP room IDs, nonnegative roundtime remaining (including an
 -- explicit zero), wrong-direction events, and outgoing movement with its
 -- generated flag. onLine accepts raw game output for movement errors. For an
--- explicit movement-limit rejection, its second argument must be true only
--- when Main has retired the outstanding mapper intent for that same rejection.
+-- explicit movement-limit rejection, the second argument must be true only
+-- when Main retired the outstanding move. The third argument is the retired
+-- command for one unambiguous block, used only for missing passage searches.
 -- onStatus(kind, message, isError) reports walking, paused, arrived, stopped,
 -- or error (a start request was rejected).
 -- start accepts a replacement only between sends. After each intermediate
@@ -101,6 +106,11 @@ local function validateStep(self, route, index)
   if confirmed ~= true then return nil, validated or ("exit is not confirmed from " .. from .. " to " .. to) end
   if validated == nil then validated = command end
   if not singleCommand(validated) then return nil, "invalid stored route command at step " .. index end
+  if ChartMapper.commandKey(command) ~= ChartMapper.commandKey(validated) then
+    return nil, "stored passage changed at step " .. index
+  end
+  -- Legacy directional validators return a plain compass abbreviation.
+  if Model.swimDirection(command) then return command end
   return validated
 end
 
@@ -140,6 +150,7 @@ end
 local function finish(self, kind, message, isError)
   self.route, self.origin, self.expected, self.index, self.destination, self.waiting_roundtime = nil, nil, nil, nil, nil, nil
   self.retried_step, self.backing_off, self.sent_command = nil, nil, nil
+  self.searching, self.search_attempts = nil, nil
   local _, timerError = clearTimer(self)
   local _, generatedError = clearGenerated(self)
   local err = timerError or generatedError
@@ -152,8 +163,12 @@ local function finish(self, kind, message, isError)
 end
 
 function Walker:stop(reason, isError)
+  local blocked = self.last_interruption
   self.last_interruption = nil
-  if not self.route then return true end
+  if not self.route then
+    if blocked then status(self, "stopped", "Walk canceled") end
+    return true
+  end
   return finish(self, "stopped", "Walk stopped: " .. tostring(reason or "stopped"), isError)
 end
 
@@ -162,10 +177,11 @@ local function abort(self, reason)
   return nil, reason
 end
 
-local function interrupt(self, reason)
+local function interrupt(self, reason, requirement)
   -- Snapshot the validated spelling before cleanup and the status callback.
   self.last_interruption = {
     destination = self.destination, reason = reason, from = self.origin, command = self.sent_command,
+    requirement = requirement, awaiting_room = requirement == "location" or nil,
   }
   finish(self, "stopped", "Walk stopped: " .. reason .. " (destination " .. self.destination .. ")", true)
   return nil, reason
@@ -200,17 +216,67 @@ local function pause(self)
   return true
 end
 
+-- The search argument comes entirely from the validated map command.
+-- Strip only the ordinal for discovery. Always cross with the stored command.
+local function searchTarget(message,command)
+  local key=ChartMapper.commandKey(command)
+  local verb,object=(key or ""):match("^(%a+) (.+)$")
+  if not object or verb=="leave" or verb=="disembark" then return end
+  local target=object:gsub("^%d+%a%a ",""):gsub("^%d+ ",""):gsub(" %d+$","")
+  if #target>72 or not target:match("^[a-z][a-z' %-]*$") then return end
+  local value=message:lower():gsub("[.!?]$","")
+  if value=="i don't see what you are referring to" or value=="there is no "..object.." here"
+      or value=="there is no "..target.." here" then return target end
+end
+
+local function issueSearch(self)
+  local search=self.searching
+  if (self.search_attempts or 0)>=SEARCH_LIMIT then
+    return interrupt(self,"Passage still missing after three searches","search")
+  end
+  self.search_attempts=(self.search_attempts or 0)+1
+  search.phase,search.header,search.found="response",false,false
+  local timer,why=armTimer(self,math.max(10,self.timeout_seconds),function()
+    return interrupt(self,"No complete search response. Check the passage before retrying.","search")
+  end)
+  if not timer then return abort(self,why) end
+  status(self,"paused","Searching for "..search.target.." ("..self.search_attempts.."/"..SEARCH_LIMIT..")")
+  if self.searching~=search then return nil,"walk canceled" end
+  local ok,err=callAdapter(self,"sendCommand","search room for "..search.target,true)
+  if ok~=true or err then return abort(self,err or "search failed") end
+  return true
+end
+
 local function sendNext(self)
   if self.roundtime > 0 then return pause(self) end
   local route = self.route
+  if self.adapter.confirmedRoom then
+    local current = callAdapter(self, "confirmedRoom")
+    if self.route ~= route then return nil, "walk canceled" end
+    if roomID(current) ~= self.origin then return abort(self, "check your location before walking") end
+  end
+  if self.searching then
+    local command,reason=validateStep(self,route,self.index)
+    if self.route~=route then return nil,"walk canceled" end
+    if not command or command~=self.sent_command then return interrupt(self,reason or "Passage changed during search") end
+    if not self.searching.found then return issueSearch(self) end
+    self.searching=nil
+    status(self,"walking","Passage found. Continuing to "..self.destination)
+    if self.route~=route then return nil,"walk canceled" end
+  end
   local timeout, timerError = armTimer(self, timeoutSeconds(self.timeout_seconds), function()
-    return interrupt(self, "movement timed out")
+    return interrupt(self, "movement timed out", "location")
   end)
   if not timeout then return abort(self, timerError) end
   self.timeout = timeout
 
   local command, validationError = validateStep(self, route, self.index)
+  if self.route ~= route then return nil, "walk canceled" end
   if not command then return abort(self, validationError) end
+  if self.retried_step and command ~= self.sent_command then
+    return interrupt(self, "passage changed during turn delay")
+  end
+  if self.roundtime > 0 then return pause(self) end
   self.expected, self.sent_command = route.rooms[self.index + 1], command
   local sent, sendError = callAdapter(self, "sendCommand", command, true)
   if sent ~= true or sendError then
@@ -226,6 +292,70 @@ local function settle(self)
   self.waiting_roundtime = nil
   local timer, err = armTimer(self, SETTLE_SECONDS, function() return sendNext(self) end)
   if not timer then return abort(self, err) end
+  return true
+end
+
+local function beginSearch(self,target)
+  if (self.search_attempts or 0)>=SEARCH_LIMIT then
+    return interrupt(self,"Passage still missing after three searches","search")
+  end
+  local ok,why=clearTimer(self)
+  if not ok then return abort(self,why) end
+  ok,why=clearGenerated(self)
+  if not ok then return abort(self,why) end
+  self.expected=nil
+  self.searching={target=target,phase="ready"}
+  self.search_attempts=self.search_attempts or 0
+  return settle(self)
+end
+
+local function searchResponse(self,line)
+  local s=self.searching
+  local text=(ChartMapper.gameMessage(line) or ""):lower()
+  local message,kind,requirement=ChartMapper.movementFailure(line,self.sent_command)
+  if kind=="blocked" and not searchTarget(message,self.sent_command) then
+    return interrupt(self,message,requirement)
+  end
+  if text=="you lose consciousness." or text=="you pass out!" or text=="you are dead!" then
+    return interrupt(self,"Check your condition before continuing.")
+  end
+  if s.phase~="response" then return true end
+  if text=="you search the area thoroughly." or text=="you search the room thoroughly." then
+    s.header=true
+    return true
+  end
+  if text=="you find nothing." or text=="you find nothing of interest." then
+    s.header=true
+    return true
+  end
+  if not s.header then return true end
+  local item=text:match("^you find ([a-z][a-z' %-]*)[.!]$")
+  if item then
+    local suffix=" "..s.target
+    -- Match a complete noun at the end. A shaft key, a mineshaft and
+    -- negative prose about the shaft do not confirm the passage.
+    local positive=item:match("^a ") or item:match("^an ") or item:match("^the ")
+    if item==s.target or (positive and item:sub(-#suffix)==suffix) then s.found=true end
+    return true
+  end
+  -- A local lower bound also covers a stale zero from GMCP or an absent
+  -- tracker. Never count this delay twice against the HUD's live clock.
+  local seconds=tonumber(text:match("^%[(%d+%.?%d*) sec%. delay%]$"))
+  if not seconds or seconds>120 then return true end
+  local ok,why=clearTimer(self)
+  if not ok then return abort(self,why) end
+  ok,why=clearGenerated(self)
+  if not ok then return abort(self,why) end
+  if not s.found and self.search_attempts>=SEARCH_LIMIT then
+    return interrupt(self,"No "..s.target.." found after three searches","search")
+  end
+  s.phase="delay"
+  local timer,err=armTimer(self,seconds+SETTLE_SECONDS,function()
+    s.phase="ready"
+    return sendNext(self)
+  end)
+  if not timer then return abort(self,err) end
+  status(self,"paused",s.found and "Found "..s.target..". Waiting for the search delay." or "Passage still hidden. Waiting to search again.")
   return true
 end
 
@@ -254,6 +384,9 @@ end
 function Walker:start(route, destination)
   if self.closed then return reject(self, "walker is shut down") end
   if self.expected then return reject(self, "a movement command is still awaiting its room update") end
+  local blocked = self.last_interruption
+  if blocked and blocked.awaiting_room then return reject(self, "wait for a confirmed room before walking") end
+  if blocked and blocked.requirement == "stand" then return reject(self, "stand up before walking") end
 
   local copy, err = copyRoute(route, destination)
   if not copy then return reject(self, err) end
@@ -277,8 +410,22 @@ function Walker:start(route, destination)
 end
 
 function Walker:onRoom(value)
-  if not self.route then return true end
   local actual = roomID(value)
+  if not self.route then
+    -- A late arrival or manual crossing only updates recovery state. Never
+    -- resume a timer or infer that the rest of the interrupted walk is safe.
+    local blocked = self.last_interruption
+    if blocked and actual then
+      if actual == blocked.destination then
+        self.last_interruption = nil
+        status(self, "arrived", "Arrived at " .. actual)
+      elseif blocked.awaiting_room then
+        blocked.awaiting_room, blocked.manual = nil, nil
+        if blocked.requirement == "location" then blocked.requirement = nil end
+      end
+    end
+    return true
+  end
   if actual == self.origin then return true end
   if not self.expected or actual ~= self.expected then return abort(self, "unexpected room " .. tostring(value)) end
 
@@ -287,6 +434,7 @@ function Walker:onRoom(value)
   end
   self.origin, self.expected, self.index = actual, nil, self.index + 1
   self.retried_step, self.sent_command = nil, nil
+  self.searching, self.search_attempts = nil, nil
   local canceled, timerError = clearTimer(self)
   if not canceled then return abort(self, timerError) end
   local cleared, generatedError = clearGenerated(self)
@@ -299,6 +447,7 @@ function Walker:onRoundtime(value)
   if not remaining or not (remaining >= 0 and remaining < math.huge) then return true end
   self.roundtime = remaining
   if not self.route or self.expected or self.backing_off then return true end
+  if self.searching and self.searching.phase~="ready" then return true end
   if remaining > 0 then return pause(self) end
   if self.waiting_roundtime then return settle(self) end
   return true
@@ -307,13 +456,34 @@ end
 function Walker:onWrongDirection()
   if self.sent_command then return interrupt(self, "wrong direction") end
   if self.route then return abort(self, "wrong direction") end
+  if self.last_interruption then self.last_interruption.awaiting_room = nil end
   return true
 end
 
-function Walker:onLine(line, rejectedMoveCleared)
-  if not self.sent_command then return true end
-  local message, kind = ChartMapper.movementFailure(line)
-  if kind == "blocked" then return interrupt(self, message) end
+function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
+  if self.searching then return searchResponse(self,line) end
+  if not self.sent_command then
+    local blocked = self.last_interruption
+    if blocked and blocked.requirement == "stand" and ChartMapper.standing(line) then
+      blocked.requirement = nil
+    elseif blocked and blocked.awaiting_room and blocked.manual then
+      local _, kind, requirement = ChartMapper.movementFailure(line, blocked.command)
+      if kind == "blocked" or kind == "movement_limit" then
+        blocked.awaiting_room, blocked.manual = nil, nil
+        if requirement then blocked.requirement = requirement end
+      end
+    end
+    return true
+  end
+  local message, kind, requirement = ChartMapper.movementFailure(line, self.sent_command)
+  if kind == "blocked" then
+    if self.expected and self.adapter.confirmedRoom and rejectedCommand and
+        ChartMapper.commandKey(rejectedCommand)==ChartMapper.commandKey(self.sent_command) then
+      local target=searchTarget(message,self.sent_command)
+      if target then return beginSearch(self,target) end
+    end
+    return interrupt(self, message, requirement)
+  end
   -- A distinct block cancels even a deferred retry. Duplicate limit lines
   -- during the delay cannot authorize a send or consume another retry.
   if kind == "movement_limit" and self.expected then
@@ -323,9 +493,21 @@ function Walker:onLine(line, rejectedMoveCleared)
   return true
 end
 
-function Walker:onManualMovement(_, generated)
-  if generated ~= true then return self:stop("manual movement") end
-  return true
+function Walker:onManualMovement(command, generated)
+  if generated == true then return true end
+  local blocked = self.last_interruption
+  if blocked and not self.route and type(command) == "string" then
+    local value = command:lower():match("^ *(.-) *$")
+    local verb = value:match("^(%a+) ")
+    if value == "stand" or value == "stand up" or verb == "open" or verb == "unlock"
+        or ChartMapper.isReadOnlyCommand(command) then return true end
+    local key = ChartMapper.commandKey(command)
+    if key and key == ChartMapper.commandKey(blocked.command) then
+      blocked.awaiting_room, blocked.manual = true, true
+      return true
+    end
+  end
+  return self:stop("manual movement")
 end
 
 function Walker:shutdown()

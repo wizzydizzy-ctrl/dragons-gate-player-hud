@@ -49,6 +49,14 @@ local function captureChatHandoff(hud)
   if type(handoff)~="table" then return nil end
   return {schema=1,partial=handoff.partial==true,character_key=handoff.character_key,filter=handoff.filter,entries=copyChatEntries(handoff.entries,handoff.partial),last_key=handoff.last_key,last_epoch=handoff.last_epoch,last_mental_kind=handoff.last_mental_kind,previous_link_filter=handoff.previous_link_filter}
 end
+local insightHandoff
+do
+  local old=previous and type(previous.controller)=="table" and previous.controller.insights
+  if old and type(old.handoff)=="function" then
+    local ok,value=pcall(old.handoff,old)
+    if ok then insightHandoff=value end
+  end
+end
 local chatHandoff=captureChatHandoff(previous)
 if updateReinstallPending and previous and type(previous.controller)=="table" then
   -- The replacement package owns this handoff. Detaching the retiring
@@ -71,6 +79,7 @@ moduleNames[#moduleNames+1]="skill_sort"; moduleNames[#moduleNames+1]="skill_set
 moduleNames[#moduleNames+1]="roundtime_check"
 moduleNames[#moduleNames+1]="autoroller_audio"; moduleNames[#moduleNames+1]="autoroller_alerts"
 moduleNames[#moduleNames+1]="roll_context"; moduleNames[#moduleNames+1]="roll_history"
+for _,name in ipairs({'tactical','roll_builds','roll_rules','assign_assistant','character_insights','character_storage','character_insights_view','shop_parser','shopping'}) do moduleNames[#moduleNames+1]=name end
 moduleNames[#moduleNames+1]="roll_insights"; moduleNames[#moduleNames+1]="roll_insights_view"
 moduleNames[#moduleNames+1]="quick_actions"; moduleNames[#moduleNames+1]="rune_variables"
 moduleNames[#moduleNames+1]="chat_channels"
@@ -164,6 +173,7 @@ DGHUD.chatStorageApi=Storage.mudletApi(getMudletHomeDir(),"DGHUDData")
 local adapter=Adapter.new()
 if type(keybindingRetiredIds)=="table" then adapter._dghudRetiredKeyIds=keybindingRetiredIds end
 DGHUD.controller=Main.new(adapter,DGHUD.settings,viewHandoff,chatHandoff,roundtimeHandoff)
+DGHUD.controller.insight_handoff=insightHandoff
 if tonumber(mainWrapBaseline) and tonumber(mainWrapBaseline)>=1 then DGHUD.controller.original_main_console_wrap=math.floor(tonumber(mainWrapBaseline)) end
 if defaults.developer_build then
   local function reportDeveloperBuild()

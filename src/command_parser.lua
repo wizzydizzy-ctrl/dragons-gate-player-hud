@@ -133,7 +133,7 @@ function Parser.parseStatCombat(lines)
       row=row~="" and row.." "..line or line; parts=parts+1; combatRow(row,result)
     else row=""; parts=0 end
     local position=line:match("^You are in the (.-) of the area!$"); if position then result.area_position=position end
-    if line:match("^You are .-novice protection%.$") then result.novice_protected=true end
+    if line:match("^You are still protected by the %d+ hour novice protection%.$") then result.novice_protected=true end
   end
   if next(result)==nil then return nil,"unrecognized stat combat response" end
   return result
@@ -141,6 +141,10 @@ end
 function Parser.parseStat(lines)
   if not hasPrompt(lines) then return nil,"incomplete stat response" end
   local result=Parser.parseStatCombat(lines); if not result then return nil,"unrecognized stat response" end
+  -- A fragment of STAT (or incidental prose) cannot revoke protection.
+  if result.novice_protected==nil and result.or_rating and result.dr and result.body_armor then
+    result.novice_protected=false
+  end
   local reading=false
   for _,raw in ipairs(lines or {}) do
     local line=clean(raw)

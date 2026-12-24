@@ -37,9 +37,48 @@ function Embed:layout(size)
   place(self.caption,self.top+self.height,21)
 end
 
+-- Both surfaces can be opened or rebuilt after a manual crossing. Restore
+-- the interrupted goal, never its route, old location or prior approval.
+function Embed:recover(v)
+  local walker=self.hud.walker
+  local block=walker and walker.last_interruption
+  if not block or self.readOnly or v.readOnly or walker:active() or v.preview then return end
+  if not self.action and (not self.selected or self.selected==block.destination)
+      and block.destination~=v.current and v.known[block.destination] then
+    self.action,self.selected,self.warning="detour",block.destination,true
+    self.note=self.note or ("#"..block.from.." · "..block.command.." · "..(block.reason or "Blocked").." · Goal #"..block.destination)
+  end
+  if self.action=="detour" and self.selected==block.destination then
+    self.interruption=block
+    return block
+  end
+end
+
+function Embed:retryRoute(e)
+  local v=active(self)
+  local walker=self.hud.walker
+  local block=self.interruption
+  if not v or v.readOnly or self.readOnly or self.action~="detour" or not Embed.leftButton(e)
+      or not block or walker.last_interruption~=block or walker:active()
+      or block.destination~=self.selected or self.hud.map_collection_unsafe then return end
+  local mapper=self.hud.automapper
+  if block.awaiting_room or (mapper and mapper.expirePending and mapper:expirePending()) then
+    self.note="Wait for room confirmation before retrying."
+  elseif block.requirement=="stand" then
+    self.note="Stand up first, then retry the route."
+  else
+    -- The window checks active collection, owned endpoints and the latest
+    -- GMCP room. The ordinary Walk action then recomputes the preview again.
+    v:receive("preview "..block.destination.."\n")
+    return
+  end
+  self:display()
+end
+
 function Embed:display()
   local v=active(self)
   if not v then return end
+  local block=self:recover(v)
   local row=v.known[self.hover or self.selected or v.current]
   local name=row and row.name or "Explore in Large Map"
   local hint=row and (name.." · #"..row.id) or name
@@ -50,6 +89,10 @@ function Embed:display()
     hint=hint.." · Unexplored: "..table.concat(exits,", ")
   end
   local text=self.message or name
+  if block then
+    text="Retry route  │  Find detour"
+    hint="Click left to preview a fresh route or right to avoid the blocked step. · "..hint
+  end
   if self.hover and not self.action then text=name end
   local color=self.warning and "#ffb152" or "#a1e5cf"
   self.caption:echo('<center><span style="font-size:11px;color:'..color..';">'..safe(text)..'</span></center>')
@@ -60,7 +103,7 @@ end
 function Embed:notice(data)
   local v=active(self)
   if not v then return end
-  self.action=nil
+  self.action,self.interruption=nil,nil
   self.warning=data.warning
   self.note=data.status
   self.message=data.status
@@ -68,6 +111,7 @@ function Embed:notice(data)
     self.selected=data.destination
     self.action=data.warning and "confirm" or "walk"
     local prefix=data.warning and (v.preview.returnable==false and "No return" or "Return ?") or (v.preview.steps..(v.preview.steps==1 and " step" or " steps"))
+    if v.preview.swims and not data.warning then prefix="Swim · "..prefix end
     self.message=prefix..(data.warning and " · Walk anyway?" or " · Walk ▶")
   elseif data.kind=="walking" or data.kind=="paused" or data.kind=="step" then
     self.action="stop"
@@ -82,6 +126,7 @@ function Embed:notice(data)
 end
 
 function Embed:reset()
+  self.interruption=nil
   self.hover,self.selected,self.message,self.note,self.action,self.warning=nil,nil,nil,nil,nil,nil
   if self.hud.walker:active() then
     self.action="stop"
@@ -110,10 +155,21 @@ function Embed:hit(e)
   end
 end
 
+-- Older Geyser callbacks can omit the event or its button field.
+function Embed.leftButton(e)
+  return not e or not e.button or e.button=="LeftButton"
+end
+
 function Embed:bind()
   local image=self.image
   image:setClickCallback(function(e)
-    if e and (e.button=="LeftButton" or not e.button) then self.drag={x=e.x,y=e.y} end
+    self.drag=nil
+    if e and Embed.leftButton(e) then
+      local v=active(self)
+      local walking=v and not self.readOnly and not v.readOnly and self.hud.walker:active()
+      local here=walking and v.current and self:hit(e)==v.current
+      self.drag={x=e.x,y=e.y,walking=walking,stop=here and v.current}
+    end
   end)
   image:setMoveCallback(function(e)
     local v=active(self)
@@ -133,8 +189,15 @@ function Embed:bind()
   image:setReleaseCallback(function(e)
     local drag,v=self.drag,active(self)
     self.drag=nil
-    if not drag or drag.moved or not v or self.hud.walker:active() then return end
+    if not drag or drag.moved or not v or not Embed.leftButton(e) then return end
     local id=self:hit(e)
+    if self.hud.walker:active() or drag.walking then
+      -- Require press and release on the same current room. A delayed
+      -- arrival during the gesture must not turn a click into a new walk.
+      if not self.readOnly and not v.readOnly and drag.stop and drag.stop==v.current
+          and id==v.current and self.hud.walker:active() then v:receive("stop\n") end
+      return
+    end
     self:reset()
     self.selected=id
     if id and id~=v.current and v.current then v:receive("preview "..id.."\n")
@@ -143,20 +206,26 @@ function Embed:bind()
   image:setDoubleClickCallback(function(e)
     local v=active(self)
     self.drag=nil
+    if not Embed.leftButton(e) then return end
     local id=self:hit(e)
-    if v and id and id==self.selected and id~=v.current then v:receive("walk "..id.."\n") end
+    if v and id and id==self.selected and id~=v.current and self.action~="detour" then v:receive("walk "..id.."\n") end
   end)
   image:setWheelCallback(function(e)
     local v=active(self)
     local delta=e and (e.angleDeltaY or 0) or 0
-    if v and delta~=0 then v:send({op=delta>0 and "in" or "out"}) end
+    local horizontal=tonumber(e and e.angleDeltaX) or 0
+    if v and math.abs(horizontal)>math.abs(delta) then
+      v:send({op="pan",dx=horizontal/3,dy=0})
+    elseif v and delta~=0 then v:send({op=delta>0 and "in" or "out",x=e.x,y=e.y}) end
   end)
-  self.caption:setClickCallback(function()
+  self.caption:setClickCallback(function(e)
     local v=active(self)
-    if not v then return end
+    if not v or self.readOnly or not Embed.leftButton(e) then return end
     if self.action=="stop" then v:receive("stop\n")
+    elseif self.interruption and not self.large and e and type(e.x)=="number" and e.x<self.width/2 then
+      if e.x>=0 then self:retryRoute(e) end
     elseif self.action and self.selected then v:receive(self.action.." "..self.selected.."\n")
-    else self.hud:mapToolbarAction("large") end
+    elseif not self.large then self.hud:mapToolbarAction("large") end
   end)
 end
 

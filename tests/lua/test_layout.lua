@@ -387,6 +387,20 @@ test("medium and short windows preserve mapper before optional room detail",func
     eq(r.lower_room_visible_height<=r.lower_room_height,true)
   end
 end)
+test("the chat height does not hide the map at the wide layout breakpoint",function()
+  for _,width in ipairs({1399,1400,1440}) do
+    for _,size in ipairs({"normal","large"}) do
+      local layout=Layout.compute(width,550,{size_mode=size})
+      local rail=Layout.lowerPanelGeometry(layout,false,false,true)
+      eq(layout.mapper_visible,true)
+      assert(rail.mapper_height>=layout.lower_mapper_min_height+layout.lower_mapper_toolbar_height)
+      assert(rail.mapper_y+rail.mapper_height<=rail.compass_y)
+      assert(rail.panel_height<=550-layout.header_height)
+    end
+  end
+  eq(Layout.compute(1400,550,nil,{minimum_height=300}).mapper_visible,false)
+end)
+
 test("compact layouts may hide the embedded mapper",function()
   local r=Layout.compute(760,700)
   eq(r.mapper_visible,false); eq(r.lower_mapper_height,0); eq(r.lower_mapper_toolbar_height,0)

@@ -106,7 +106,27 @@ function Large:filter()
         list[#list+1]={id=id,key=(r.name or ""):lower(),marked=(r.symbol or "")~=""}
       end
     end
+    -- A map label has coordinates but no destination. Centre the map
+    -- on the label itself and leave the route choice to the player.
+    if not number and #terms>0 and not self.icon then
+      for i,l in ipairs(v.snapshot and v.snapshot.labels or {}) do
+        if (not self.area or l.area==self.area) and type(l.text)=="string"
+            and tonumber(l.area) and tonumber(l.z) and tonumber(l.x) and tonumber(l.y) then
+          local text=(l.text.." "..areaName(v,l.area)):lower()
+          local found=false
+          for _,word in ipairs(terms) do
+            if not text:find(word,1,true) then found=false; break end
+            if l.text:lower():find(word,1,true) then found=true end
+          end
+          if found then
+            list[#list+1]={label=l,index=i,key=l.text:lower(),marked=false}
+          end
+        end
+      end
+    end
     table.sort(list,function(a,b)
+      if (a.label~=nil)~=(b.label~=nil) then return a.label==nil end
+      if a.label and a.key==b.key then return a.index<b.index end
       if a.marked~=b.marked then return a.marked end
       if a.key==b.key then return a.id<b.id end
       return a.key<b.key
@@ -124,13 +144,17 @@ function Large:page(n)
   paint(self.legend,self.menu=="icons" and "Back" or self.icon and names[self.icon] or "Icon legend","#91e4c1")
   paint(self.areas,self.menu=="areas" and "Back" or self.area and areaName(v,self.area) or "Areas","#91e4c1")
   paint(self.count,#self.items.."   ·   "..self.pageNumber.." / "..pages)
-  paint(self.prompt,self.query~="" and self.query or "Name, #ID or service · Enter","#a2bcb0")
+  paint(self.prompt,self.query~="" and self.query or "Name, #ID, service or label","#a2bcb0")
   for i,row in ipairs(self.rows) do
     local item=i<=self.capacity and self.items[(self.pageNumber-1)*self.capacity+i]
     row.item=item
     if item and item.id then
       local title,detail=describe(v,v.known[item.id])
       paint(row,title,nil,title.." · "..detail,detail)
+    elseif item and item.label then
+      local l=item.label
+      local sub="Label · "..areaName(v,l.area).." · Floor "..l.z
+      paint(row,l.text,"#e9d6a2",l.text.." · "..sub,sub)
     elseif item then paint(row,item.title)
     else paint(row,i==1 and "No matching rooms" or "","#abbfb6") end
   end
@@ -152,6 +176,15 @@ function Large:choose(item)
     end
     self.menu=nil
     self:filter()
+    return
+  end
+  if item.label then
+    if not v.snapshot or not v.snapshot.labels or v.snapshot.labels[item.index]~=item.label then return end
+    if v:send({op="landmark",index=item.index}) then
+      self:reset()
+      if not self.action then self.note="Viewing a label · Choose a room to plan a walk" end
+      self:display()
+    end
     return
   end
   local id=item.id
@@ -180,17 +213,36 @@ function Large:put(label,x,y,w,h)
   label:raise()
 end
 
+-- The corner extends into the panel. Leave three pixels between its
+-- hitbox and the last control, accounting for the existing five-pixel margin.
+local cornerDepth=14
+local cornerGap=cornerDepth+3-5
+
 local function footer(self)
   self.hasAction=self.action~=nil and not self.readOnly
-  self:put(self.status,5,self.h-32,self.width-(self.hasAction and 110 or 0),27)
-  if self.hasAction then self:put(self.caption,self.width-101,self.h-32,106,27)
-  else self.caption:hide() end
+  self.hasRetry=self.hasAction and self.action=="detour" and self.interruption~=nil
+  local width=self.width-((self.corner and self.compact) and cornerGap or 0)
+  if self.hasRetry then
+    local narrow=width<285
+    local button=narrow and math.floor((width-4)/2) or 92
+    local x=width+5-button
+    if narrow then self.status:hide()
+    else self:put(self.status,5,self.h-32,width-2*button-8,27) end
+    self:put(self.retry,x-button-4,self.h-32,button,27)
+    self:put(self.caption,x,self.h-32,button,27)
+  else
+    self.retry:hide()
+    self:put(self.status,5,self.h-32,width-(self.hasAction and 110 or 0),27)
+    if self.hasAction then self:put(self.caption,width-101,self.h-32,106,27)
+    else self.caption:hide() end
+  end
 end
 
 local actions={walk="Walk",confirm="Walk anyway?",stop="Stop",detour="Find detour"}
 function Large:display()
   local v=active(self)
   if not v then return end
+  local block=self:recover(v)
   local count=v.snapshot and v.snapshot.rooms and #v.snapshot.rooms or v.room_count
   if not self.items or self.roomCount~=count or self.known~=v.known then
     self.known,self.roomCount=v.known,count
@@ -211,12 +263,25 @@ function Large:display()
   if self.action=="confirm" and #status*7>self.width-110 then
     brief=v.preview and v.preview.returnable==false and "No mapped return!" or "Return unknown!"
   end
-  if self.hasAction~=(self.action~=nil) then footer(self) end
+  if self.hasAction~=(self.action~=nil) or self.hasRetry~=(block~=nil) then footer(self) end
+  if block then
+    local help=block.awaiting_room and "Waiting for room"
+      or block.requirement=="stand" and "Stand up first"
+      or block.requirement=="swim" and "Check swimming"
+      or block.requirement=="door" and "Check passage"
+      or "Blocked · #"..block.destination
+    if #status*7>self.width-192 then brief=help end
+    if self.width-((self.corner and self.compact) and cornerGap or 0)<285 then
+      paint(self.info,help,color,status)
+    end
+    paint(self.retry,"Retry route","#91e4c1","Resolve the obstacle, then preview from your current room.")
+  end
   paint(self.status,brief,color,status)
   paint(self.caption,actions[self.action] or "",color,status)
 end
 
 function Large:reset()
+  self.interruption=nil
   self.hover,self.selected,self.action,self.message,self.note,self.warning=nil,nil,nil,nil,nil,nil
   if not self.readOnly and self.hud.walker and self.hud.walker:active() then
     self.action,self.message="stop","Walking"
@@ -225,6 +290,7 @@ end
 
 function Large:notice(data)
   if self.readOnly or self.closed then return end
+  self.interruption=nil
   self.note,self.warning,self.action,self.message=data.status,data.warning,nil,nil
   if data.op=="preview" and data.route then
     self.selected=data.destination
@@ -338,20 +404,21 @@ local function bindFloating(self)
   grip(self,self.rightEdge,1,0,"ResizeHorizontal")
   grip(self,self.bottomEdge,0,1,"ResizeVertical")
   grip(self,self.corner,1,1,"ResizeTopLeft")
-  self.header:setDoubleClickCallback(function()
-    if not active(self) then return end
+  self.header:setDoubleClickCallback(function(e)
+    if not active(self) or not Embed.leftButton(e) then return end
     local saved=self.restoreSize
     if saved then
       self.restoreSize=nil
-      moveWindow(self.popout.name,64,64)
       setSize(self,saved.w,saved.h)
-    else
-      local w,h=self.hud.adapter:getWindowSize()
-      if w<=0 or h<=0 then return end
-      self.restoreSize={w=self.w+2*inset,h=self.h+2*inset}
-      moveWindow(self.popout.name,0,34)
-      setSize(self,w,h)
+      return
     end
+    -- Resize in place, even on a different monitor. A user resize can
+    -- precede the deferred layout, so read the current dimensions here.
+    local w,h=getUserWindowSize(self.popout.name)
+    local sw,sh=self.hud.adapter:getWindowSize()
+    if not w or not h or sw<=0 or sh<=0 or (w>=sw and h>=sh) then return end
+    self.restoreSize={w=w,h=h}
+    setSize(self,math.max(w,sw),math.max(h,sh))
   end)
   local function change(delta)
     if not active(self) then return end
@@ -377,24 +444,23 @@ function Large:fit()
     self.x,self.y=inset,inset
     self.w,self.h=w-2*inset,h-2*inset
     self.compact=self.w<520 or self.h<265
-    self.side=self.compact and 0 or math.min(300,math.max(170,math.floor(self.w*.28)))
-    self.width=self.w-(self.compact and 10 or self.side+16)
-    self.height=self.h-96
-    self.capacity=self.compact and 1 or math.min(32,math.floor((self.h-156)/38))
-    return true
+  else
+    local a=self.hud.adapter
+    local w,h
+    if a and a.getWindowSize then w,h=a:getWindowSize() else w,h=getMainWindowSize() end
+    if w<2 or h<2 then return nil end -- minimized
+    if w<240 or h<150 then return nil,"Enlarge the Mudlet window to show Large Map." end
+    self.screenW,self.screenH=w,h
+    self.w=self.maximized and w or math.min(w,math.max(560,math.floor(w*0.88)))
+    self.h=self.maximized and h or math.min(h,math.max(380,math.floor(h*0.86)))
+    self.x=self.maximized and 0 or clamp(self.left or math.floor((w-self.w)/2),w-self.w)
+    self.y=self.maximized and 0 or clamp(self.top or math.floor((h-self.h)/2),h-self.h)
+    self.compact=self.w<360 or self.h<240
   end
-  local a=self.hud.adapter
-  local w,h
-  if a and a.getWindowSize then w,h=a:getWindowSize() else w,h=getMainWindowSize() end
-  if w<360 or h<240 then return nil,"Enlarge the Mudlet window to show Large Map." end
-  self.screenW,self.screenH=w,h
-  self.w=self.maximized and w or math.min(w,math.max(560,math.floor(w*0.88)))
-  self.h=self.maximized and h or math.min(h,math.max(380,math.floor(h*0.86)))
-  self.x=self.maximized and 0 or clamp(self.left or math.floor((w-self.w)/2),w-self.w)
-  self.y=self.maximized and 0 or clamp(self.top or math.floor((h-self.h)/2),h-self.h)
-  self.side=math.min(300,math.max(170,math.floor(self.w*0.28)))
-  self.width,self.height=self.w-self.side-16,self.h-96
-  self.capacity=math.min(32,math.floor((self.h-156)/38))
+  self.side=self.compact and 0 or math.min(300,math.max(170,math.floor(self.w*.28)))
+  self.width=self.w-(self.compact and 10 or self.side+16)
+  self.height=self.h-96
+  self.capacity=self.compact and 1 or math.min(32,math.floor((self.h-156)/38))
   return true
 end
 
@@ -420,9 +486,9 @@ function Large:layout(size)
     paint(self.larger,narrow and "More" or "Larger","#b6e9d9","Enlarge the map window")
     paint(self.header,narrow and "✥" or (self.readOnly and "✥  Preview" or "✥  Large Map"),
       "#efdb9d","Drag to move the window · Double-click to enlarge or restore")
-    self:put(self.rightEdge,w,-inset,inset,h+inset-14)
-    self:put(self.bottomEdge,-inset,h,w+inset-14,inset)
-    self:put(self.corner,w-14,h-14,inset+14,inset+14)
+    self:put(self.rightEdge,w,-inset,inset,h+inset-cornerDepth)
+    self:put(self.bottomEdge,-inset,h,w+inset-cornerDepth,inset)
+    self:put(self.corner,w-cornerDepth,h-cornerDepth,inset+cornerDepth,inset+cornerDepth)
   else
     self:put(self.header,5,5,w-211,28)
   end
@@ -438,7 +504,6 @@ function Large:layout(size)
     footer(self)
     self.pageSize=nil
     self.visible=true
-    self.corner:raise()
     return
   end
   local x=w-side-5
@@ -460,10 +525,10 @@ function Large:layout(size)
     self:put(self.rows[i],x,117+(i-1)*38,side,36)
   end
   for i=self.capacity+1,#self.rows do self.rows[i]:hide() end
+  local pager=side-(self.corner and cornerGap or 0)
   self:put(self.prev,x,h-34,34,28)
-  self:put(self.count,x+38,h-34,side-76,28)
-  self:put(self.next,x+side-34,h-34,34,28)
-  if self.corner then self.corner:raise() end
+  self:put(self.count,x+38,h-34,pager-76,28)
+  self:put(self.next,x+pager-34,h-34,34,28)
   self:put(self.info,5,h-56,self.width,22)
   footer(self)
   self.visible=true
@@ -478,13 +543,19 @@ function Large:resize()
   if not v then return end
   local w,h=self.width,self.height
   self.grip=nil
-  if not self:fit() then return end -- minimized
+  local fits,why=self:fit()
+  if not fits then
+    -- Close an overlay that cannot fit its toolbar. Ignore minimized windows.
+    if why and not self.popout then self.hud:closeLargeMap() end
+    return
+  end
   self:layout(self)
   if self.width~=w or self.height~=h then v:send({op="size",width=self.width,height=self.height}) end
 end
 
 function Large:bind()
   Embed.bind(self)
+  self.retry:setClickCallback(function(e) self:retryRoute(e) end)
   -- The shared click bindings offer walking. In preview mode inspection must
   -- also work with no active mapper, walker, or current room.
   if self.readOnly then
@@ -493,19 +564,13 @@ function Large:bind()
       local drag=self.drag
       self.drag=nil
       local v=active(self)
-      if drag and not drag.moved and v then
+      if drag and not drag.moved and v and Embed.leftButton(e) then
         self.selected=self:hit(e)
         v:send({op="preview",destination=self.selected})
         self:display()
       end
     end)
   end
-  self.caption:setClickCallback(function()
-    local v=active(self)
-    if not v or self.readOnly then return end
-    if self.action=="stop" then v:receive("stop\n")
-    elseif self.action and self.selected then v:receive(self.action.." "..self.selected.."\n") end
-  end)
   self.close:setClickCallback(function() if active(self) then self.hud:closeLargeMap() end end)
   if self.popout then
     bindFloating(self)
@@ -524,7 +589,8 @@ function Large:bind()
     end)
     self.header:setReleaseCallback(function() self.grip=nil end)
     self.header:setOnLeave(function() self.grip=nil end)
-    self.header:setDoubleClickCallback(function()
+    self.header:setDoubleClickCallback(function(e)
+      if not Embed.leftButton(e) then return end
       self.grip=nil
       self.maximized=not self.maximized
       self:resize()
@@ -587,7 +653,7 @@ local function create(self,current,data)
     if not made then return nil,reason end
   end
   local ok,why=self:fit()
-  if not ok then return nil,why end
+  if not ok then return nil,why or "Map window is unavailable." end
   self.panel=widget(self,"Panel","#0c1713")
   self.image=widget(self,"Image","transparent")
   self.header=widget(self,"Header","#18342c")
@@ -605,7 +671,7 @@ local function create(self,current,data)
 
   self.search=widget(self,"Search","#253d33",true)
   for _,key in ipairs({"prompt","count","info","status"}) do self[key]=widget(self,key,"transparent") end
-  for key,title in pairs({caption="",zoomOut="−",zoomIn="+",center="Center",close="Close",clear="Clear",
+  for key,title in pairs({caption="",retry="Retry route",zoomOut="−",zoomIn="+",center="Center",close="Close",clear="Clear",
       legend="Icon legend",areas="Areas",prev="‹",next="›"}) do
     self[key]=widget(self,key)
     paint(self[key],title)

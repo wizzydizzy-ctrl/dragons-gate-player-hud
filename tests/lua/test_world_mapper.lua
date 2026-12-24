@@ -130,6 +130,52 @@ test("Chart learns observed directional arrivals in order across duplicate GMCP 
   edge(map.links[3], 12, 11, "w")
 end)
 
+test("only a confirmed swim marks a directed crossing and a normal traversal clears it", function()
+  local chart,map=fixture()
+  local notes={}
+  map.api={
+    getRoomUserData=function(id,key) return notes[id..key], "unused second return" end,
+    setRoomUserData=function(id,key,value) notes[id..key]=value; return true end
+  }
+  assert(chart:onRoom(info(10)))
+  assert(chart:onOutgoing("swim north"))
+  assert(chart:onLine("You cannot swim in that direction!"))
+  assert(chart:onRoom(info(11)))
+  eq(next(notes),nil); eq(#map.links,0)
+  assert(chart:onOutgoing("SWIM  E"))
+  assert(chart:onRoom(info(11)))
+  eq(next(notes),nil)
+  assert(chart:onRoom(info(12)))
+  edge(map.links[1],11,12,"e")
+  eq(ChartMapper.routeCommand(map,11,12,"east"),"swim e")
+  eq(ChartMapper.routeCommand(map,12,11,"w"),"w")
+  eq(ChartMapper.routeCommand(map,11,13,"e"),"e")
+  eq(ChartMapper.routeCommand(map,11,12,"go 2nd lake"),"go 2nd lake")
+  assert(chart:onRoom(info(11))); assert(chart:onOutgoing("e")); assert(chart:onRoom(info(12)))
+  eq(ChartMapper.routeCommand(map,11,12,"e"),"e")
+end)
+
+test("stand, swim and numbered passage failures retire pending moves without guessing an exit",function()
+  for _,line in ipairs({"You must stand up first!","> You cannot swim in that direction.",
+      "The water here is too shallow to swim in.", "There is no 2nd portal here.",
+      "You must unlock the 2nd door first!", "The door 2 is locked.", "You are too tired to move."}) do
+    local chart,map=fixture()
+    assert(chart:onRoom(info(1))); assert(chart:onOutgoing("go 2nd lake"))
+    eq(chart:onLine('Someone says, "'..line..'"'),nil); assert(chart.pending)
+    eq(chart:onLine(line),true); eq(chart.pending,nil)
+    assert(chart:onRoom(info(2)))
+    eq(#map.specials,0); eq(#map.links,0)
+  end
+end)
+
+test("a numbered lake remains a distinct confirmed special command",function()
+  local chart,map=fixture()
+  assert(chart:onRoom(info(1047))); assert(chart:onOutgoing("GO  2nd lake"))
+  assert(chart:onRoom(info(1093)))
+  edge(map.specials[1],1047,1093,"go 2nd lake")
+  assert(ChartMapper.commandKey("go 2 door")~=ChartMapper.commandKey("go door"))
+end)
+
 test("Chart learns exact normalized special commands and honors each submap category", function()
   for _, sample in ipairs({
     {"  GO   2 Door  ", "go 2 door", "door"}, {"go gate", "go gate", "gate"},
@@ -301,6 +347,7 @@ test("Chart retires blocked moves and drains younger sends without learning a fa
   for _, line in ipairs({
     "\27[31m[1] 20/20 HP, 15/15 FTG > The iron gate is closed.\27[0m",
     "> That door is locked!", "There is no door here.", "You must open the gate first.",
+    "The portal denies you entrance.",
     "The 2nd fighting puppet blocks you from leaving!", "The way is blocked.",
   }) do
     local chart, map = fixture()

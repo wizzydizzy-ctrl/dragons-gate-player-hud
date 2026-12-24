@@ -195,7 +195,7 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md).
 
 **Change Map** opens your maps and the included World Map. **Large Map** opens a separate window when supported. Use **Smaller** and **Larger** to resize the window and **−** and **+** to zoom. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
 
-> 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 **MAP SETTINGS** contains:
 

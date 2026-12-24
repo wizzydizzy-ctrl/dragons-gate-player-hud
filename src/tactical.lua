@@ -1,0 +1,190 @@
+-- Session-only observations. The controller owns the one explicit tac request.
+local Parser=require("command_parser")
+local Tactical={}; Tactical.__index=Tactical
+local MAX_RANKS,MAX_ENTRIES,MAX_LINES=32,128,96
+local REPLY_SECONDS,HINT_SECONDS,FRESH_SECONDS=10,12,30
+
+local approach="You must move closer to your opponent's rank to engage in combat."
+local retreat="You must retreat to that target."
+local failures={
+  [approach]="Approach the target",
+  [retreat]="Retreat to the target",
+  ["You try, but find you don't have enough energy to do that!"]="No energy · recover fatigue",
+  ["You cannot use your claws when both your hands are full."]="Hands full · free a hand",
+  ["You can't use your claws when both your hands are full."]="Hands full · free a hand",
+  ["You must stand up first!"]="Stand up first",
+}
+local movement={advance=true,approach=true,retreat=true,move=true,n=true,s=true,e=true,w=true,
+  ne=true,nw=true,se=true,sw=true,u=true,d=true,north=true,south=true,east=true,west=true,
+  northeast=true,northwest=true,southeast=true,southwest=true,up=true,down=true}
+local engage={attack=true,kill=true,fight=true}
+local function now(self)
+  return (self.adapter.epoch and self.adapter:epoch()) or os.time()
+end
+local function trim(s) return s:match("^%s*(.-)%s*$") end
+local function rankOffset(s)
+  if s=="Standing in this rank is:" or s=="Standing in this rank are:" then return 0 end
+  local direction,distance,verb=s:match("^Standing (.-) at (%d+) UDs?,%s+(%a+):$")
+  distance=tonumber(distance)
+  if not distance or distance<1 or distance>999 or (verb~="is" and verb~="are") then return end
+  if direction=="in front of you" then return distance end
+  if direction=="behind you" then return -distance end
+end
+
+-- One line may contain a comma-separated roster or several aligned columns.
+-- Keep only bounded labels and their counts, never a transcript or chat text.
+local function addOccupants(p,line)
+  local rank=p.ranks[#p.ranks]
+  if not rank or line:find('[%c<>"=:!?]') then return false end
+  local count=0
+  for name in line:gsub("  +",","):gsub("%s+and%s+",","):gmatch("[^,;]+") do
+    name=trim(name):gsub("%.$",""):gsub("^and%s+","")
+    if #name>96 or not name:find("%a") or name:find("[^%w%s%-%.'/()%*]") then return false end
+    if name:lower()=="you" then name="You" end
+    local key=name:lower()
+    local group=p.byName[key]
+    if not group then
+      group={name=name,count=0}
+      p.byName[key]=group
+      rank.groups[#rank.groups+1]=group
+    end
+    group.count=group.count+1
+    count=count+1; p.entries=p.entries+1
+    if p.entries>MAX_ENTRIES then return false end
+  end
+  return count>0
+end
+
+function Tactical.new(adapter,onChange)
+  return setmetatable({adapter=adapter or {},onChange=onChange},Tactical)
+end
+function Tactical:publish()
+  if self.onChange then self.onChange(self:status()) end
+  return true
+end
+local function clearRoom(self)
+  self.ranks=nil; self.recorded=nil; self.stale=nil; self.pending=nil
+  self.hint=nil; self.hintUntil=nil; self.failure=nil
+end
+function Tactical:reset()
+  self.room=nil; self.focus=nil
+  clearRoom(self)
+  return self:publish()
+end
+function Tactical:onRoom(room)
+  local id=tonumber(type(room)=="table" and room.num or room)
+  if not id or id<=0 or id>=math.huge or id%1~=0 or id==self.room then return false end
+  self.room=id
+  -- A reload may have missed the first room event. Never carry a snapshot
+  -- of an unknown room into the first confirmed room after such a reload.
+  if not (self.ranks or self.pending or self.failure or self.hint) then return false end
+  clearRoom(self)
+  return self:publish()
+end
+function Tactical:invalidate(reason)
+  if not self.pending and (not self.ranks or self.stale) then return false end
+  self.pending=nil
+  if self.ranks then self.stale=reason end
+  return self:publish()
+end
+function Tactical:onOutgoing(command)
+  if type(command)~="string" then return false end
+  command=trim(command):lower()
+  if command=="tac" or command=="tactical" or command=="tactics" then
+    self.pending={expires=now(self)+REPLY_SECONDS,ranks={},seen={},lines=0,entries=0}
+    self.failure=nil
+    return self:publish()
+  end
+  local verb=command:match("^(%a+)%f[%A]")
+  if movement[verb] then return self:invalidate("Movement") end
+  if engage[verb] then return self:invalidate("Combat") end
+  if self.pending and command~="" then return self:invalidate("Interrupted") end
+  return false
+end
+function Tactical:incomplete()
+  self.pending=nil; self.failure="Incomplete tac"
+  if self.ranks then self.stale="Incomplete" end
+  return self:publish()
+end
+function Tactical:tick()
+  local clock=now(self)
+  local changed=false
+  if self.hintUntil and clock>=self.hintUntil then self.hint=nil; self.hintUntil=nil; changed=true end
+  if self.pending and clock>=self.pending.expires then return self:incomplete() end
+  if self.recorded and not self.stale and clock-self.recorded>=FRESH_SECONDS then self.stale="Age"; changed=true end
+  if changed then return self:publish() end
+  return false
+end
+
+function Tactical:onLine(raw)
+  if type(raw)~="string" then return false end
+  if #raw>2048 then
+    if self.pending then return self:incomplete() end
+    return false
+  end
+  local line=trim(raw:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""))
+  local prompt=self.pending and Parser.isPrompt(line)
+  line=line:gsub("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>%s*",""):gsub("^>%s*","")
+  local hint=failures[line]
+  if hint then
+    self.hint=hint; self.hintUntil=now(self)+HINT_SECONDS
+    if self.ranks and (line==approach or line==retreat) then self.stale="Range" end
+    return self:publish()
+  end
+  if line=="You begin concentrating on all your attacks!" or line=="You no longer concentrate on all your attacks!" then
+    self.focus=line:find("^You begin")~=nil
+    return self:publish()
+  end
+  if line:find("^You stand up%f[%A]") or line=="You are already standing!" then
+    if self.hint then self.hint=nil; self.hintUntil=nil; return self:publish() end
+    return false
+  end
+  if line:match("^You are knocked back") or line:match("^You have been knocked back") or line:match("^You are sent reeling back")
+      or line:match("^You advance%f[%A]") or line:match("^You retreat%f[%A]")
+      or line:match("^You move closer%f[%A]") or line:match("^You move forward%f[%A]") then
+    return self:invalidate("Movement")
+  end
+  if line:match("^You attack%f[%A]") or line:match("^You swing at ") or line:match("^You engage ")
+      or line:match("^The [^\"%c]+ attacks you[!.]$") or line:match("^The [^\"%c]+ swings at you[!.]$") then
+    return self:invalidate("Combat")
+  end
+
+  local p=self.pending
+  if not p then return false end
+  if now(self)>=p.expires then return self:incomplete() end
+  p.lines=p.lines+1
+  if p.lines>MAX_LINES then return self:incomplete() end
+  local current=p.ranks[#p.ranks]
+  if prompt then
+    -- Never replace the last known ranks with a partial or foreign reply.
+    if not p.seen[0] or not current or #current.groups==0 then return self:incomplete() end
+    self.ranks=p.ranks; self.recorded=now(self); self.stale=nil; self.pending=nil; self.failure=nil
+    return self:publish()
+  end
+  if line=="" or line:match("^%-+$") then return false end
+  local offset=rankOffset(line)
+  if offset then
+    if p.seen[offset] or #p.ranks>=MAX_RANKS or (current and #current.groups==0) then return self:incomplete() end
+    p.seen[offset]=true; p.byName={}
+    p.ranks[#p.ranks+1]={offset=offset,groups={}}
+  elseif line:match("^Standing .-rank") or line:match("^Standing .-you at ") then
+    return self:incomplete()
+  elseif current and not addOccupants(p,line) then return self:incomplete() end
+  return false
+end
+
+function Tactical:status()
+  local clock=now(self)
+  local age=self.recorded and math.max(0,clock-self.recorded)
+  local reason=self.stale or (age and age>=FRESH_SECONDS and "Age" or nil)
+  local snapshot={ranks={},age=age,stale=reason~=nil,reason=reason,focus=self.focus,
+    hint=self.hintUntil and clock<self.hintUntil and self.hint or nil,
+    pending=self.pending~=nil,failure=self.failure}
+  for i,rank in ipairs(self.ranks or {}) do
+    local groups={}
+    for j,group in ipairs(rank.groups) do groups[j]={name=group.name,count=group.count} end
+    snapshot.ranks[i]={offset=rank.offset,groups=groups}
+  end
+  return snapshot
+end
+return Tactical

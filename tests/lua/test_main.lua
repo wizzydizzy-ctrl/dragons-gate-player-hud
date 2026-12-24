@@ -496,7 +496,7 @@ test("combined panel rejects invalid setter arguments before saving or applying"
   local hud,f=runtime(); local count=f.view_sets
   for _,invalid in ipairs({"false","true",0,1,{},function() end}) do
     local result,err=hud:setCombinedSkillsRunes(invalid); eq(result,nil); assert(err:find("ON or OFF",1,true))
-    result,err=hud:setSkillsRunesTab(invalid); eq(result,nil); assert(err:find("Skills or Runes",1,true))
+    result,err=hud:setSkillsRunesTab(invalid); eq(result,nil); assert(err:find("Skills, Runes or Tactical",1,true))
   end
   for _,invalid in ipairs({"SKILLS","RUnes","inventory","","skills; runes"}) do eq(hud:setSkillsRunesTab(invalid),nil) end
   eq(hud:setCombinedSkillsRunes(nil),nil); eq(hud:setSkillsRunesTab(nil),nil)
@@ -591,5 +591,152 @@ test("compatible live view reuse rebinds controller and restores saved combined 
     eq(view:clickTab("skills"),"skills"); eq(replacement.settings.display.skills_runes_tab,"skills")
     eq(hud.settings.display.skills_runes_tab,"runes"); eq(#f.sent,0)
     assert(replacement:shutdown())
+  end)
+end)
+
+test("character report owns live totals and reads only the latest self skill list",function()
+  withRoot(function()
+    local hud,f=runtime()
+    assert(hud:onCharacterEntry("Dace"))
+    local function incoming(line) for _,trigger in pairs(f.triggers) do trigger(line) end end
+    incoming("You now feel more skilled in Biting.")
+    incoming("Your will has increased!")
+    f.gmcp={Room={Info={num=78,name="Town",area=1}},Char={Status={name="Dace"},Vitals={}}}
+    for _,ev in pairs(f.events) do if ev.name=="gmcp.Room.Info" then ev.fn(); ev.fn() end end
+    hud.collector.snapshot.skills={items={{name="Biting",remain=0,level=4},{name="Clawing",remain=1,level=5}}}
+    local n=#f.sent
+    local r=f.options("character_insights")
+    eq(r.name,"Dace"); eq(r.session.unique_rooms,1); eq(r.session.skill_gains,1); eq(r.session.attribute_gains,1)
+    eq(#r.ready_now,1); eq(r.ready_now[1].id,46); eq(#f.sent,n)
+    hud.collector.snapshot.skills.items[1].remain=1
+    eq(#hud:characterReport().ready_now,0)
+    hud:onCharacterExit()
+    hud:onCharacterEntry("Other")
+    eq(hud:characterReport().name,"Other"); eq(hud:characterReport().session.skill_gains,0)
+    eq(hud:characterReport().skills_known,false)
+    hud:shutdown()
+  end)
+end)
+test("Tactical is a persistent choice with a single explicit in-world refresh",function()
+  local hud,f=runtime()
+  assert(hud:setSkillsRunesTab("tactical"))
+  eq(f.saved.skills_runes_tab,"tactical")
+  eq(f.options("tactical_refresh"),nil)
+  hud:onCharacterEntry("Dace")
+  hud.collector:cancelActive()
+  local count=#f.sent
+  assert(f.options("tactical_refresh"))
+  eq(#f.sent,count+1); eq(f.sent[#f.sent],"tac"); eq(f.options("tactical_refresh"),nil); eq(#f.sent,count+1)
+  hud:shutdown()
+end)
+test("mini map area search is temporary, unambiguous and sends no movement",function()
+  local hud,f=runtime()
+  local action
+  hud.world_mini={ready=true,snapshot={areas={["1"]="Spur",["2"]="Spur - Outskirts",["3"]="Emjedah"}},send=function(_,a) action=a;return true end}
+  eq(hud:browseMapArea("sp"),nil); eq(action,nil)
+  assert(hud:browseMapArea("SPUR")); eq(action.area,1)
+  assert(hud:browseMapArea("emje")); eq(action.area,3)
+  assert(hud:browseMapArea("here")); eq(action.op,"center")
+  eq(#f.sent,0)
+  hud.world_mini=nil
+  hud:shutdown()
+end)
+
+test("active rolling never advances an Assign board or counts it as an offer",function()
+  local hud,f=runtime()
+  assert(hud.roller:start())
+  local n=#f.sent
+  for _,line in ipairs({"┌─ Step 7 of 10 · Characteristics ───────────┐",
+      "1. Assign (default) Build your characteristics from the ground up.",
+      "2. Roll and arrange (under review)","3. Roll in place The classic way -- what the dice give, you keep",
+      "Method (1-3) [1] ?","STR INT WIS DEX AGI CON","Awful Poor Awful Awful Awful Awful",
+      "CHA WIL PRE PER LUK","Awful Awful Awful Awful Awful",
+      "Potential [################] Fit for a RuneMage: Awful primes: INT CON WIL",
+      "raise <stat> lower <stat> reset done ? help"}) do
+    for _,trigger in pairs(f.triggers) do trigger(line) end
+  end
+  eq(hud.assign:isAssign(),true)
+  eq(hud.roller.state.active,false); eq(hud.roller:start(),nil)
+  eq(#f.sent,n)
+  local report=f.options("roller_insights",{})
+  eq(report.count,0); assert(#report.assign_lines>0)
+  hud:shutdown()
+end)
+test("saved rule presets and the existing build attribution share the rr alias",function()
+  local hud,f=runtime()
+  local rr
+  for _,item in pairs(f.aliases) do if item.pattern:sub(1,3)=="^rr" then rr=item.fn end end
+  assert(rr)
+  local builds=require("roll_builds")
+  local existing=builds.command
+  local handled
+  builds.command=function(h,action)
+    if action=="build list" then handled=action; return true end
+    return existing(h,action)
+  end
+  local success=rr("build list")
+  builds.command=existing
+  assert(success);eq(handled,"build list")
+  assert(rr("build Usil Elf / RuneMage"))
+  eq(hud.roller.context.class,"RuneMage")
+  eq(hud.roller.context.race,"Usil Elf")
+  hud:shutdown()
+end)
+
+test("shop shortcut tracks only sent requests once, stops on refusal, and isolates old acknowledgments",function()
+  withRuneRuntime(function(hud,f)
+    hud:onCharacterEntry("Alpha"); hud.collector:cancelActive()
+    f.sent={}
+    local function incoming(line) for _,fn in pairs(f.triggers) do fn(line) end end
+    function f:sendCommand(cmd)
+      self.sent[#self.sent+1]=cmd
+      for _,ev in pairs(self.events) do if ev.name=="sysDataSendRequest" then ev.fn(nil,cmd) end end
+      return true
+    end
+    local function fire()
+      local t=hud.quick_actions.current.timer.id
+      local fn=assert(f.timers[t]); f.timers[t]=nil; fn()
+    end
+    assert(hud:runQuickAction("shoprenewall"))
+    hud.collector:onLine(runeHeader)
+    hud.collector:onLine("  force - 19 weaves remain  light - 28 weaves remain")
+    hud.collector:onLine("  divine - 0 weaves remain")
+    hud.collector:onLine(">")
+    assert(hud.last_state.runes_read_at)
+    eq(f.options("shopping","weaves"),nil)
+    fire(); eq(f.sent[2],"shop renew divine")
+    incoming("The divine rune has been renewed as requested.")
+    fire(); eq(f.sent[3],"shop renew force")
+    local pending=hud.quick_actions.current.timer.id
+    incoming("You don't have enough money to renew that rune!")
+    eq(hud.quick_actions:busy(),false); eq(f.timers[pending],nil); eq(#f.sent,3)
+    local b=hud:characterReport().shopping.batch
+    eq(b.requested,2); eq(b.confirmed,1); eq(b.refused,1)
+    f:sendCommand("shop renew light"); eq(b.requested,3)
+    hud:onCharacterExit()
+    hud:onCharacterEntry("Beta")
+    incoming("The light rune has been renewed as requested.")
+    eq(hud:characterReport().shopping.totals.renew.count,0)
+    eq(hud:characterReport().shopping.batch,nil)
+  end)
+end)
+
+test("shopping refresh buttons never run together or run on read and aliases stay local",function()
+  withRoot(function()
+    local hud,f=runtime()
+    local alias
+    for _,entry in pairs(f.aliases) do if entry.pattern=="^dghud shop(?: (.*))?$" then alias=entry.fn end end
+    assert(alias); eq(alias(""),false); eq(#f.sent,0)
+    hud:onCharacterEntry("Alpha"); hud.collector:cancelActive(); f.sent={}
+    function f.view:showCharacterInsights(page) eq(page,"shopping"); return true end
+    assert(alias("want Boots")); assert(alias("find Boots")); assert(alias(""))
+    eq(#hud:characterReport().shopping.wanted,1)
+    eq(#f.sent,0)
+    assert(f.options("shopping","bags")); eq(f.sent[1],"inventory")
+    eq(f.options("shopping","weaves"),nil); eq(#f.sent,1)
+    hud.collector:cancelActive()
+    assert(f.options("shopping","weaves")); eq(f.sent[2],"info magic")
+    eq(f.options("shopping","bags"),nil); eq(#f.sent,2)
+    hud:shutdown()
   end)
 end)

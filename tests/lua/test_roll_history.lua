@@ -109,7 +109,7 @@ local function fixture(fn, prefix)
   if not ok then error(err,0) end
 end
 
-test("roll history round-trips only the five fields, oldest first, across restarts", function()
+test("roll history round-trips the original five fields, oldest first, across restarts", function()
   fixture(function(f, store)
     eq(#assert(store:load()),0); eq(f.modes[base],nil); eq(f.opens,0)
     local r = record()
@@ -125,6 +125,27 @@ test("roll history round-trips only the five fields, oldest first, across restar
     rows[1].values = "changed"
     eq(assert(store:load())[1].values,r.values)
     eq(f.opens,f.closes)
+  end)
+end)
+
+test("roll history keeps old rows, optional Fit and anonymous sessions through repair", function()
+  fixture(function(f, store)
+    local r=record()
+    assert(store:append(r))
+    r.fit=9; assert(store:append(r))
+    r.fit=4; r.session="123456"; assert(store:append(r))
+    r.kind="pool"; rejected(store:append(r)); r.fit=nil; assert(store:append(r))
+    r.kind="stats"
+    for _,bad in ipairs({0,10,1.5,"6","Great",true}) do r.fit=bad; rejected(store:append(r)) end
+    r.fit=nil
+    for _,bad in ipairs({"","abc","1\t2",string.rep("1",17),123}) do r.session=bad; rejected(store:append(r)) end
+    f.files[path]=f.files[path]..line:gsub("\n","\t0\n")..pool:gsub("\n","\t6\n")..line:gsub("\n","\t5\tbad\n").."torn"
+    assert(store:append(record()))
+    local rows=assert(History.new(base):load())
+    eq(#rows,5); eq(rows[1].fit,nil); eq(rows[1].session,nil)
+    eq(rows[2].fit,9); eq(rows[3].fit,4); eq(rows[3].session,"123456")
+    eq(rows[4].kind,"pool"); eq(rows[4].fit,nil); eq(rows[4].session,"123456")
+    eq(rows[5].fit,nil)
   end)
 end)
 

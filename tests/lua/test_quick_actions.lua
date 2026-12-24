@@ -473,7 +473,8 @@ end)
 test("quick actions queued send errors stop subsequent spending and reset sending",function()
   for _,mode in ipairs({"false","nil error","throw","true error"}) do
     local q,f,c=fixture(); assert(q:start("shoprenew")); c:reply(runes({"Force",0},{"Healing",0}))
-    local calls=0
+    local calls,reported=0,0
+    q.onRenewSent=function() reported=reported+1 end
     function f:sendCommand(command)
       calls=calls+1; eq(command,"shop renew force"); eq(q.sending,true); q:onOutgoing(command)
       if mode=="throw" then error("send error") end
@@ -481,16 +482,72 @@ test("quick actions queued send errors stop subsequent spending and reset sendin
       if mode=="true error" then return true,"send error" end
       return nil,"send error"
     end
-    f:advance(10); eq(calls,1); eq(q:busy(),false); eq(q.sending,false); eq(f:pending(),0)
+    f:advance(10); eq(calls,1); eq(reported,0); eq(q:busy(),false); eq(q.sending,false); eq(f:pending(),0)
   end
 end)
 test("quick actions support void send and cancel returns used by Mudlet adapters",function()
   local q,f,c=fixture(); local send=f.sendCommand
+  local reported={}
+  q.onRenewSent=function(name) reported[#reported+1]=name end
   function f:sendCommand(command) send(self,command) end
   function f:cancelTimer(id) self.timers[id]=nil end
   assert(q:start("shoprenew")); c:reply(runes({"Force",0},{"Healing",0}))
   f:advance(1); eq(f:actions(),"shop renew force"); assert(q:cancel("user cancelled"))
   f:advance(5); eq(f:actions(),"shop renew force")
+  eq(table.concat(reported,","),"force")
+end)
+for _,alias in ipairs({"shoprenew","shoprenewall"}) do
+  test(alias.." reports each dispatched bare rune once despite duplicate delivery",function()
+    local q,f,c=fixture(); local reported={}
+    q.onRenewSent=function(name)
+      reported[#reported+1]=name
+      if #reported==1 then error("observer failed") end
+    end
+    assert(q:start(alias))
+    local rows=runes({"Holy Light",0},{"Force",19},{"force",19})
+    c:reply(rows); c:reply(rows); eq(#reported,0)
+    local first=f.history[1].callback
+    f:advance(1); first(); eq(#reported,1); eq(reported[1],"force")
+    local second=f.history[2].callback
+    f:advance(1); second(); f:advance(10)
+    eq(table.concat(reported,","),"force,holy light")
+    eq(f:actions(),"shop renew force,shop renew holy light")
+    eq(f.notices[#f.notices],alias..": 2 renewal requests sent.")
+  end)
+  test(alias.." refusal cancels unsent renewals and never retries",function()
+    local q,f,c=fixture(); local reported={}
+    q.onRenewSent=function(name) reported[#reported+1]=name end
+    assert(q:start(alias)); c:reply(runes({"Force",0},{"Healing",1},{"Vigor",2}))
+    f:advance(1); local stale=f.history[2].callback
+    assert(q:onShopRefusal()); eq(q:busy(),false); eq(f:pending(),0); eq(f.canceled[1],2)
+    eq(f.notices[3],alias.." stopped because the merchant refused a renewal. No further requests will be sent.")
+    eq(q:onShopRefusal(),false); stale(); f:advance(30)
+    eq(#f.notices,3); eq(#c.requests,1); eq(f:actions(),"shop renew force")
+    eq(table.concat(reported,","),"force")
+  end)
+end
+test("a shop refusal invalidates a pending rune refresh and leaves trainall alone",function()
+  local q,f,c=fixture(); local reported=0
+  q.onRenewSent=function() reported=reported+1 end
+  assert(q:start("shoprenew")); assert(q:onShopRefusal())
+  assert(q:start("trainall")); c:reply(runes({"Force",0}),nil,1)
+  eq(q:onShopRefusal(),false); c:reply(pastedTrainallSkills())
+  f:advance(1); eq(q:onShopRefusal(),false); f:advance(5)
+  eq(f:actions(),"train raise 26,train raise 54"); eq(reported,0)
+  eq(f.notices[#f.notices],"trainall finished.")
+end)
+test("a refusal during dispatch or its callback leaves only the dispatched renewal",function()
+  for _,duringSend in ipairs({true,false}) do
+    local q,f,c=fixture(); local reported={}
+    assert(q:start("shoprenewall")); c:reply(runes({"Force",0},{"Healing",0}))
+    if duringSend then f.onSend=function() q:onShopRefusal() end end
+    q.onRenewSent=function(name)
+      reported[#reported+1]=name
+      if not duringSend then q:onShopRefusal() end
+    end
+    f:advance(10); eq(f:actions(),"shop renew force"); eq(table.concat(reported,","),"force")
+    eq(q:busy(),false); eq(f:pending(),0); eq(#f.notices,3)
+  end
 end)
 test("quick actions timer scheduling errors and immediate callbacks cannot spend",function()
   for _,mode in ipairs({"nil","false","throw","callback","id error"}) do
@@ -548,7 +605,9 @@ test("quick actions show a refresh confirmation and an exact deduped queue lengt
   eq(f.notices[1],"Refreshing your runes for shoprenew... Use shoprenewstop to stop.")
   c:reply(runes({"Healing",0},{"Force",0},{"force",0},{"Vigor",20}))
   eq(f.notices[2],"shoprenew: 2 runes queued for renewal, one per second. Use shoprenewstop to stop.")
-  f:advance(2); eq(f.notices[3],"shoprenew finished.")
+  f:advance(2); eq(f.notices[3],"shoprenew: 2 renewal requests sent.")
+  assert(q:start("shoprenew")); c:reply(runes({"Healing",0}))
+  f:advance(1); eq(f.notices[6],"shoprenew: 1 renewal request sent.")
   q,f,c=fixture(); assert(q:start("trainall")); c:reply(skills({"Biting",0,1}))
   eq(f.notices[1],"Refreshing your skills for trainall... Use trainallstop to stop.")
   eq(f.notices[2],"trainall: 1 skill queued for training, one per second. Use trainallstop to stop.")
@@ -619,7 +678,7 @@ test("quick actions pasted rune tail renews exactly eleven elementals once per s
     end
     eq(f:actions(),table.concat(pastedRuneCommands,",")); eq(q:busy(),false)
     f:advance(30); eq(#f.sent,13); eq(f:pending(),0)
-    eq(f.notices[#f.notices],"shoprenewall finished.")
+    eq(f.notices[#f.notices],"shoprenewall: 11 renewal requests sent.")
   end
 end)
 test("quick actions shoprenew spends nothing on the exact pasted rune fixture above twenty",function()
@@ -735,3 +794,11 @@ if standalone then
   print(string.format("%d quick actions tests, %d failures",total,failed))
   assert(failed==0,"quick actions tests failed")
 end
+test("leaving a shop cancels further spending even if a queued timer runs late",function()
+  local q,f,c=collectedFixture(); assert(q:start("shoprenewall"))
+  f:lines(pastedRuneLines()); c:onLine(">"); f:advance(1)
+  local stale=f.history[f.nextTimer].callback
+  assert(q:endVisit()); stale(); f:advance(20)
+  eq(f:actions(),"shop renew aegis"); eq(q:busy(),false)
+  assert(q:start("trainall")); eq(q:endVisit(),false); eq(q:busy(),true)
+end)

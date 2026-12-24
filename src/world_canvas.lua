@@ -25,7 +25,7 @@ local function chooseArea(v,area)
   return best
 end
 
-local function paint(v)
+local function paint(v,pointer)
   local f,e=v.camera,v.embed
   if f.width<1 or f.height<1 then return nil,"Map is too small." end
   local svg=v.drawing:render(v.snapshot,f,v.highlights)
@@ -46,6 +46,9 @@ local function paint(v)
   if not ok or not set then return nil,"Mudlet could not display the map image." end
   local frame={width=f.width,height=f.height,area=f.area,z=f.z,x=f.x,y=f.y,scale=f.scale}
   if e.setFrame then e:setFrame(v,frame) else v.frame=frame end
+  -- Recheck a stationary wheel pointer against the frame just installed.
+  -- Toolbar zoom has no pointer coordinates and clears the previous hover.
+  if pointer and e.hit then e.hover=e:hit(pointer) end
   if not e.visible then e.visible=true; e:layout(e) end
   e:display()
   return true
@@ -55,9 +58,12 @@ local function update(v,m)
   local f,hl,op=v.camera,v.highlights,m.op
   if op=="in" or op=="out" then
     f.scale=math.min(100,math.max(4,f.scale*(op=="in" and 1.25 or .8)))
+    return paint(v,m)
   elseif op=="size" then
+    v.embed.hover=nil
     f.width,f.height=math.floor(m.width),math.floor(m.height)
   elseif op=="pan" then
+    v.embed.hover=nil
     f.x,f.y=f.x-(m.dx or 0)/f.scale,f.y+(m.dy or 0)/f.scale
     v.follow=false
   elseif op=="area" then
@@ -71,6 +77,12 @@ local function update(v,m)
   elseif op=="center" then
     if v.current and v.known[v.current] then v.follow=true;focus(v,v.known[v.current])
     else focus(v,v.initial) end
+  elseif op=="landmark" then
+    local l=v.snapshot.labels and v.snapshot.labels[m.index]
+    if not l or not tonumber(l.x) or not tonumber(l.y) or not tonumber(l.area) or not tonumber(l.z) then return false end
+    v.follow=false
+    focus(v,{area=l.area,z=l.z,x=l.x+(tonumber(l.width) or 0)/2,y=l.y-(tonumber(l.height) or 0)/2})
+    if not v.hud.walker or not v.hud.walker:active() then v.preview=nil; hl.selected,hl.route=nil,nil end
   elseif op=="focus" then
     if not v.known[m.id] then return false end
     v.follow=false

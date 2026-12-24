@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.6**.
+Documentation covers **DGHUD v0.4.7**.
 
 ## Quick start
 
@@ -33,6 +33,7 @@ dghud update
 | --- | --- |
 | [Installation](docs/INSTALLATION_AND_FIRST_START.md) | First setup and character login. |
 | [Screen and character data](docs/HUD_SCREEN_AND_CHARACTER_DATA.md) | Combat, vitals, needs, inventory, runes, skills, and time. |
+| [Shopping and rune renewals](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-rune-renewals) | Track receipts, check renewals and look up prices with `dghud shop`. |
 | [Options and display](docs/OPTIONS_AND_DISPLAY.md) | Text size, wrap, input alignment, keybindings, and responsive layouts. |
 | [Chatbox](docs/CHATBOX.md) | Tabs, Show in ALL, hiding chat, sounds, and saved history. |
 | [Color highlighting](docs/COLOR_HIGHLIGHTING.md) | Built-in styles and up to 1,000 custom words or phrases. |
@@ -43,7 +44,17 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.6
+## Latest changes — v0.4.7
+
+- **Roll Insights** compares all your targets on the same rolls. Save named builds, lock priority stats, try a minimum Fit and see what you can afford in Assign.
+- **Character Insights** shows session and lifetime progress, stat gains and skills ready to train. Open it with `dghud insights`.
+- **Shopping** tracks purchases, sales and rune renewals. Type `dghud shop` to review receipts, check unanswered requests and find past prices. Saving detailed receipts is optional.
+- **Runes** marks empty and low counts and shows when you last checked. Automatic renewals stop on a recognized renewal refusal.
+- **Tactical** shows ranks and recent combat hints. Fumbles, unconsciousness, standing and novice protection now update more reliably.
+- **World Map** adds 430 rooms, including Emjedah and Festival of Lost Stars. Use **Options → Change Map** to choose the revised map or keep using your own. Some routes are inferred and remain unverified in game.
+- **Autowalk** can search up to three times for a missing mapped passage. After a confirmed discovery it waits for the delay to clear and resumes the original route. You can stop with `walkstop`.
+
+## Previous changes — v0.4.6
 
 Open [Roll Insights](docs/AUTOROLLER.md#roll-insights) in **Options → Autoroller** or type `rr insights`. See how often all your minimums appeared together, which roll came closest and which stats fell short. Use **−** and **+** to compare different targets on those same rolls. **Copy to Draft** lets you review changes before you save.
 
@@ -73,7 +84,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## Previous changes — v0.4.1
 

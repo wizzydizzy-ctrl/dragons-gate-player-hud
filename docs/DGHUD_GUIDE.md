@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.4.6**. Older screenshots and messages may use different labels.
+Applies to DGHUD **v0.4.7**. Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,17 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.6
+## What's new in v0.4.7
+
+- **Roll Insights** compares all your targets on the same rolls. Save named builds, lock priority stats, try a minimum Fit and see what you can afford in Assign.
+- **Character Insights** shows session and lifetime progress, stat gains and skills ready to train. Open it with `dghud insights`.
+- **Shopping** tracks purchases, sales and rune renewals. Type `dghud shop` to review receipts, check unanswered requests and find past prices. Saving detailed receipts is optional.
+- **Runes** marks empty and low counts and shows when you last checked. Automatic renewals stop on a recognized renewal refusal.
+- **Tactical** shows ranks and recent combat hints. Fumbles, unconsciousness, standing and novice protection now update more reliably.
+- **World Map** adds 430 rooms, including Emjedah and Festival of Lost Stars. Use **Options → Change Map** to choose the revised map or keep using your own. Some routes are inferred and remain unverified in game.
+- **Autowalk** can search up to three times for a missing mapped passage. After a confirmed discovery it waits for the delay to clear and resumes the original route. You can stop with `walkstop`.
+
+## Previous changes in v0.4.6
 
 Open [Roll Insights](AUTOROLLER.md#roll-insights) in **Options → Autoroller** or type `rr insights`. See how often all your minimums appeared together, which roll came closest and which stats fell short. Use **−** and **+** to compare different targets on those same rolls. **Copy to Draft** lets you review changes before you save.
 
@@ -54,7 +64,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## What's new in v0.4.0
 
@@ -84,6 +94,7 @@ See [wealth report formatting](COMMAND_REFERENCE.md#wealth-report-formatting-v03
 
 - PRIVATE is for whispers and direct contacts; shared broadcasts and racial links belong in LINK. Older installed versions need updating to apply that separation.
 - Complete link frames captured under an old PRIVATE or WHISPER label are corrected for display and sound selection without rewriting saved history.
+- Use [Shopping](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-rune-renewals) or `dghud shop` to review receipts and see which renewals the merchant confirmed.
 - Login, renewal shortcuts, and all internal rune-refresh requests send `info magic`. The manual `info mag` abbreviation remains supported.
 
 See [PRIVATE and LINK routing](CHATBOX.md#the-link-tab).

@@ -3,6 +3,7 @@
 local QuickActions={}; QuickActions.__index=QuickActions
 local SkillSort=require("skill_sort")
 local REQUESTS={shoprenew="info magic",shoprenewall="info magic",trainall="skill"}
+local RENEW_PREFIX="shop renew "
 local MAX_ITEMS,MAX_RUNE_NAME,MAX_SKILL_NAME=256,80,2048
 local MAX_INTEGER=9007199254740991
 local BUSY="A shortcut is already running. Use shoprenewstop or trainallstop to stop it."
@@ -105,7 +106,7 @@ local function queueFor(name,result)
   local queue={}
   for index,value in ipairs(selected) do
     queue[index]=name=="trainall" and ("train raise "..string.format("%.0f",value))
-      or ("shop renew "..value)
+      or (RENEW_PREFIX..value)
   end
   return queue
 end
@@ -165,6 +166,15 @@ end
 function QuickActions:cancel(reason)
   return self:_stop(self.current and stoppedMessage(self.current.name,reason) or "Shortcut stopped.")
 end
+function QuickActions:endVisit(refused)
+  local operation=self.current
+  if not operation or (operation.name~="shoprenew" and operation.name~="shoprenewall") then return false end
+  local reason=refused and "the merchant refused a renewal" or "the shop visit ended"
+  return self:_stop(operation.name.." stopped because "..reason..". No further requests will be sent.")
+end
+function QuickActions:onShopRefusal()
+  return self:endVisit(true)
+end
 function QuickActions:_fail(operation,reason,stage)
   local message=failureMessage(operation.name,reason,stage)
   if self:_live(operation) then self:_stop(message) end
@@ -207,7 +217,9 @@ function QuickActions:_schedule(operation)
   if not self:_live(operation) then return nil,operation.error or "Shortcut stopped." end
   if operation.index>#operation.queue then
     self.current=nil
-    self:_notify(operation.name.." finished.")
+    local count=#operation.queue
+    self:_notify(operation.name=="trainall" and "trainall finished."
+      or operation.name..": "..count.." renewal request"..(count==1 and "" or "s").." sent.")
     return true
   end
   local timer={}; operation.timer=timer
@@ -222,11 +234,16 @@ function QuickActions:_schedule(operation)
     if not self:_live(operation) then return end
     local command=operation.queue[operation.index]
     local called,sent,sendErr=self:_markedCall(command,self.adapter.sendCommand,self.adapter,command)
-    if not self:_live(operation) then return end
     if not called or sent==false or sendErr~=nil then
       self:_fail(operation,(not called and sent) or sendErr or "command send failed","send")
       return
     end
+    -- A reentrant stop can cancel the rest of the batch, but the adapter
+    -- already dispatched this request. Only Main tracks merchant replies.
+    if operation.name~="trainall" and type(self.onRenewSent)=="function" then
+      pcall(self.onRenewSent,command:sub(#RENEW_PREFIX+1))
+    end
+    if not self:_live(operation) then return end
     operation.index=operation.index+1
     self:_schedule(operation)
   end)

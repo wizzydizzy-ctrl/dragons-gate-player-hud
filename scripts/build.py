@@ -27,7 +27,8 @@ MODULES.append('chat_size')
 MODULES.append('wealth_display')
 MODULES.extend(('world_map', 'world_drawing', 'world_canvas', 'world_large', 'world_picker'))
 MODULES.extend(('world_import','world_mapper','world_walker','world_label_layout','world_places','world_preview','world_window','world_embed'))
-VIEW_CONTRACT_FILES=('view.lua','roll_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
+MODULES.extend(('tactical','roll_builds','roll_rules','assign_assistant','character_insights','character_storage','character_insights_view','shop_parser','shopping'))
+VIEW_CONTRACT_FILES=('view.lua','roll_insights_view.lua','character_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
 def view_contract():
     digest=hashlib.sha256()
     for name in VIEW_CONTRACT_FILES:

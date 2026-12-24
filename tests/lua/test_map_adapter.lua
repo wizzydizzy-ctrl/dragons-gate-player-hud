@@ -94,6 +94,58 @@ local function fakeMapApi(seed)
   return api
 end
 
+test("World Map teleports leave space for a new cluster without connecting or moving existing rooms",function()
+  local api=fakeMapApi()
+  local map=Adapter.new(api)
+  local chart=require("world_mapper").new(Model,map)
+  local function visit(id,command)
+    if command then chart:onOutgoing(command) end
+    assert(chart:onRoom({num=id,area=1,name="Cave"}))
+  end
+  for id,p in pairs({[10]={117,42},[11]={3,3},[12]={3,-3}}) do
+    assert(map:putRoom({id=id,area="1",partition="dghud:plains",x=p[1],y=p[2],z=0,
+      name="Field",environment="Forest",flags={},poi={},exits={},special_exits={}}))
+  end
+  visit(10)
+  chart:onOutgoing("go hole")
+  assert(chart:onLine("The portal denies you entrance."))
+  visit(20,"teleport 20")
+  local start=api.rooms[20]
+  eq(start.area,api.rooms[10].area)
+  eq(start.x,117); eq(start.y,51)
+  eq(api.specialAdds,0); eq(next(api.rooms[10].exits),nil)
+  visit(21,"n"); visit(22,"n"); visit(21,"s"); visit(23,"e")
+  visit(21,"w"); visit(24,"w")
+  for id,p in pairs({[20]={0,0},[21]={0,3},[22]={0,6},[23]={3,3},[24]={-3,3}}) do
+    eq(api.rooms[id].x,start.x+p[1]); eq(api.rooms[id].y,start.y+p[2])
+  end
+  eq(api.rooms[11].x,3); eq(api.rooms[11].y,3)
+  visit(11,"teleport 11")
+  eq(api.rooms[11].x,3); eq(api.rooms[11].y,3)
+  eq(api.specialAdds,0)
+end)
+
+test("World Map arrival spacing honors native labels, floor and read errors",function()
+  local api=fakeMapApi()
+  local map=Adapter.new(api)
+  local area=api.addAreaName("Field")
+  api.labels[area]={[0]="Farm"}
+  local floor=1
+  function api.getMapLabel(a,id)
+    eq(a,area); eq(id,0)
+    return {X=-2,Y=14,Z=floor,Width=4,Height=1}
+  end
+  local origin={x=0,y=0,z=1}
+  local p=assert(map:unlinkedPosition(area,origin,3))
+  eq(p.x,9); eq(p.y,0); eq(p.z,1)
+  floor=2
+  p=assert(map:unlinkedPosition(area,origin,3))
+  eq(p.x,0); eq(p.y,9); eq(p.z,1)
+  api.fail.getAreaRooms1=true
+  local missing,why=map:unlinkedPosition(area,origin,3)
+  eq(missing,nil); eq(why,"getAreaRooms1 rejected")
+end)
+
 test("friendly area and subarea names preserve stable room identity",function()
   local api=fakeMapApi(); local map=Adapter.new(api)
   assert(map:putRoom({id=10,area="1",partition="special:10",x=0,y=0,z=0,name="Gate",environment="City",flags={},poi={},exits={},special_exits={}}))

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.6.
+Applies to DGHUD v0.4.7.
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -36,6 +36,20 @@ For setup and repair steps, see [Installation and First Start](INSTALLATION_AND_
 When you run the game's `breakd wealth` (or `breakdown wealth`) command, DGHUD formats a complete response in the main console as two columns: **Name** and **Silver**. Names are left-aligned; silver amounts are right-aligned with comma thousands separators and sorted from highest to lowest. Zero balances are included, and tied balances keep the game's original order.
 
 This only changes the main-display layout of that requested report. It adds no game queries, separate wealth storage, chat forwarding, or access to the command. The game's permissions still apply. Incomplete responses remain unchanged; malformed or stale source rows fail validation before any replacement.
+
+## Shopping commands
+
+See [Shopping and rune renewals](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-rune-renewals) for receipts and optional history.
+
+| Command | Purpose |
+|---|---|
+| `dghud insights` | Open Character Insights. |
+| `dghud shop` | Review purchases, sales, renewals and unanswered requests. |
+| `dghud shop find <text>` | Find previous purchases and prices. |
+| `dghud shop want <item>` | Add a supply for this session. |
+| `dghud shop remove <item>` | Remove it from the list. |
+| `dghud shop budget 500sp` | Set a reminder per visit. Also accepts gold such as `5gp`, or `off`. |
+| `dghud shop clear` | Show how to clear shopping history for this character. |
 
 ## Rune renewal and training shortcuts
 

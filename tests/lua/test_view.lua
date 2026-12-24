@@ -1493,7 +1493,7 @@ test("color options menu exposes current and future feature toggles",function()
   view:setColorOptions({enabled=true,notice=true,room=true,exits=false,currency=true,races=true,classes=true,portal=true,attack=true,damage=true,danger=true,recovery=true,upkeep=true,spell=true,discovery=true,illumination=true})
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(view.color_menu_visible,true); eq(view.color_menu.visible,true); eq(view.color_menu_scrim.visible,true)
-eq(#view.option_action_order,17); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
+eq(#view.option_action_order,18); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
   for _,key in ipairs(view.color_option_order) do eq(view.color_option_buttons[key].visible,true) end
   eq(view.color_option_buttons.room.message:find("ROOM TITLES",1,true)~=nil,true)
   eq(view.color_option_buttons.exits.message:find("OFF",1,true)~=nil,true)
@@ -1510,7 +1510,7 @@ test("main input alignment defaults off immediately after automatic main wrap",f
   local view=chatView(); local button=view.option_action_buttons.align_main_input
   eq(view.main_input_aligned,false); eq(button.option_text,"ALIGN INPUT: OFF")
   eq(button.tooltip,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."); eq(button.parent,view.options_scroll)
-  eq(table.concat(view.option_action_order,","),"command_help,refresh_data,auto_update,base_ui_toggle,text_size,combine_skills_runes,auto_main_wrap,align_main_input,visibility_status,main_skills,skill_settings,chat_settings,keybindings_settings,color_settings,map_settings,roller_settings,support")
+  eq(table.concat(view.option_action_order,","),"command_help,character_insights,refresh_data,auto_update,base_ui_toggle,text_size,combine_skills_runes,auto_main_wrap,align_main_input,visibility_status,main_skills,skill_settings,chat_settings,keybindings_settings,color_settings,map_settings,roller_settings,support")
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(button.visible,true); assert(button.message:find("ALIGN INPUT: OFF",1,true))
   local wrap=view.option_action_buttons.auto_main_wrap
@@ -3086,11 +3086,10 @@ test("rune headers names and zero through large counts share one right aligned n
   eq(lines[1],"Runes"..string.rep(" ",23).."Weaves Remain")
   local names={"A","Ice  Prison","Minor Restoration","Force","Unknown"}
   local amounts={"0","7","1200",huge,""}
+  local warnings={"Empty","Low","","",""}
   for index,name in ipairs(names) do
     local line=lines[index+1]; eq(#line,41)
-    eq(line:sub(1,#name),name)
-    eq(line:sub(#name+1,41-#amounts[index]),string.rep(" ",41-#name-#amounts[index]))
-    if amounts[index]~="" then eq(line:sub(-#amounts[index]),amounts[index]) end
+    eq(line,string.format("%-19s",name)..warnings[index]..string.rep(" ",22-#warnings[index]-#amounts[index])..amounts[index])
   end
   eq(view.runes_title.message,""); eq(view.runes_content.message:find("weaves remain",1,true),nil)
   eq(items[1].remaining,0); eq(items[2].rune,"Ice  Prison"); eq(items[4].remain,huge)
@@ -3103,11 +3102,95 @@ test("Rune fallback and accented names occupy glyph columns rather than UTF-8 by
   eq(View.runesRequiredColumns(items),21)
   local lines=runeContentLines(view)
   eq(lines[1],"Runes   Weaves Remain")
-  eq(lines[2],"—"..string.rep(" ",19).."0")
-  eq(lines[3],"Éclair"..string.rep(" ",14).."8")
+  eq(lines[2],"—"..string.rep(" ",7).."Empty"..string.rep(" ",7).."0")
+  eq(lines[3],"Éclair  Low"..string.rep(" ",9).."8")
   local measured=view.runes_content:getSizeHint(); eq(measured,21*view.list_character_width)
   eq(view.runes_content.width>=measured,true)
 end)
+test("rune counts and read age stay aligned in full, tabbed and compact lists",function()
+  local items={{name="Fire",remaining=0},{name="Earth",remaining=1},{name="Ice",remaining="19"},
+    {name="Air",remaining=20},{name="Wind",remaining=200},{name="Other",remaining="?"}}
+  local state=runeWidthState(items); state.runes_read_at=os.time()-125
+  for _,size in ipairs({{1920,1080,true},{1920,1080,false},{900,700,false},{240,500,true},{240,500,false}}) do
+    local view=chatView(8,nil,nil,nil,nil,{combine_skills_runes=size[3],skills_runes_tab="runes"})
+    local layout=require("layout").compute(size[1],size[2])
+    view:applyLayout(layout); view:update(state)
+    if view.right_list_tabs.runes.visible then view.right_list_tabs.runes.click() end
+    view:applyLayout(layout)
+    eq(view.runes_content.visible,true)
+    local lines=runeContentLines(view); eq(#lines,8); eq(lines[1],"Read 2m ago")
+    eq(lines[2],"Runes  Weaves Remain")
+    eq(lines[3],"Fire   Empty       0")
+    eq(lines[4],"Earth  Low         1")
+    eq(lines[5],"Ice    Low        19")
+    eq(lines[6],"Air               20")
+    eq(lines[7],"Wind             200")
+    eq(lines[8],"Other              ?")
+    eq(view.runes_content.width,math.max(view.list_viewport_width,20*view.list_character_width))
+    eq(view.runes_content.height>=#lines*layout.list_row_height,true)
+  end
+end)
+
+test("rune warnings follow saved styles and switches even when counts stay the same",function()
+  local view=chatView(8); view:applyLayout(require("layout").compute(1920,1080))
+  local state=runeWidthState({{name="A",remaining=0},{name="B",remaining=19},{name="C",remaining=20}})
+  view:update(state)
+  local plain=table.concat(runeContentLines(view),"\n")
+  local config={styles={damage={foreground="#123456",background="#102030",bold=true,underline=true}},danger_color={76,91,106}}
+  view:setColorStyles(config)
+  local html=view.runes_content.message
+  assert(html:find("color:#123456;background-color:#102030;font-weight:bold;text-decoration:underline;'>Empty",1,true))
+  assert(html:find("color:#4C5B6A;'>Low",1,true))
+  assert(html:find("color:#4C5B6A;'>19",1,true))
+  eq(html:find("'>20</span>",1,true),nil)
+  local echo,repaints=view.runes_content.echo,0
+  function view.runes_content:echo(value) repaints=repaints+1; return echo(self,value) end
+  view:setColorStyles(config); view:update(state); eq(repaints,0)
+  view:setColorOptionsCallback(function(_,enabled) return enabled end)
+  eq(view:selectColorOption("danger"),false)
+  eq(view.runes_content.message:find("#4C5B6A",1,true),nil)
+  assert(view.runes_content.message:find("#123456",1,true))
+  eq(view:selectColorOption("danger"),true); eq(view.runes_content.message,html)
+  view:setColorEnabled(false)
+  eq(view.runes_content.message:find("#123456",1,true),nil)
+  eq(view.runes_content.message:find("#4C5B6A",1,true),nil)
+  eq(table.concat(runeContentLines(view),"\n"),plain)
+  view:setColorEnabled(true); eq(view.runes_content.message,html)
+  config.styles.damage.enabled=false; config.danger_enabled=false
+  view:setColorStyles(config)
+  eq(view.runes_content.message:find("#123456",1,true),nil)
+  eq(view.runes_content.message:find("#4C5B6A",1,true),nil)
+  eq(table.concat(runeContentLines(view),"\n"),plain)
+end)
+
+test("rune age advances on the existing clock, resets on equal confirmed counts and clears with the snapshot",function()
+  local view=chatView(8,nil,nil,nil,nil,{combine_skills_runes=true,skills_runes_tab="runes"})
+  view:applyLayout(require("layout").compute(1920,1080))
+  local state=runeWidthState({{name="Force",remaining=1}})
+  local original,now=os.time,1700000000
+  local ok,err=pcall(function()
+    os.time=function() return now end
+    view:update(state); eq(runeContentLines(view)[1],"Runes  Weaves Remain")
+    state.runes_read_at=now; view:update(state)
+    eq(runeContentLines(view)[1],"Read <1m ago")
+    local echo,repaints=view.runes_content.echo,0
+    function view.runes_content:echo(value) repaints=repaints+1; return echo(self,value) end
+    now=now+59; view:updateClock({}); eq(repaints,0)
+    now=now+1; view:updateClock({}); eq(repaints,1); eq(runeContentLines(view)[1],"Read 1m ago")
+    now=now+3600; view:updateClock({}); eq(runeContentLines(view)[1],"Read 1h 1m ago")
+    view:setSkillsRunesTab("skills")
+    now=now+86400; view:updateClock({}); eq(view.runes_content.visible,false)
+    view:setSkillsRunesTab("runes"); eq(runeContentLines(view)[1],"Read 1d 1h ago")
+    eq(state.runes_read_at,1700000000); eq(state.runes.items[1].remaining,1)
+    state.runes_read_at=now; view:update(state); eq(runeContentLines(view)[1],"Read <1m ago")
+    state.runes_read_at=now+1; view:update(state); eq(runeContentLines(view)[1],"Read time unknown")
+    state.runes_read_at=nil; view:update(state); eq(runeContentLines(view)[1],"Runes  Weaves Remain")
+    state.runes_read_at=now; state.runes.items={}; view:update(state); eq(#runeContentLines(view),1)
+  end)
+  os.time=original
+  assert(ok,err)
+end)
+
 test("empty runes retain one complete aligned header row",function()
   local view=chatView(8); local layout=require("layout").compute(240,500)
   view:applyLayout(layout); view.right_list_tabs.runes.click()
@@ -3506,7 +3589,7 @@ end)
 
 test("responsive mapper survives short layouts and hides cleanly in compact mode",function()
   local Layout=require("layout"); local view=chatView()
-  for _,size in ipairs({{1200,800},{1200,650},{1000,650}}) do
+  for _,size in ipairs({{1200,800},{1200,650},{1000,650},{1399,550},{1400,550}}) do
     local layout=Layout.compute(size[1],size[2]); view:applyLayout(layout)
     eq(view.mapper_frame.visible,true); eq(view.mapper_frame.height>=90,true)
     eq(view.utility_area.y+view.utility_area.height<=view.right.height,true)
@@ -6269,4 +6352,59 @@ test("roll insights can be reopened, resized and previewed without replacing liv
     assert(view.roller_insight_tab.click()); view:hideRollerSettings()
     eq(items.back.visible,false); eq(view.roller_insight_scroll.visible,false); eq(view.roller_insight_tab.visible,false)
   end
+end)
+
+test("Character Insights compares sessions, lists zero-use skills and closes cleanly on a narrow screen",function()
+  local v=chatView()
+  local s=require("character_storage").empty()
+  s.skill_gains=3; s.skills.Biting=3
+  local data={active=true,name="Dace",enabled=true,session=s,lifetime=s,skills_known=true,ready_now={{name="Clawing",level=3,id=47}}}
+  v:setOptionsActionCallback(function(action,enabled)
+    if action=="character_history" then data.enabled=enabled; return true end
+    if action=="character_insights" then return data end
+  end)
+  v:applyLayout(require("layout").compute(1200,800))
+  v.option_action_buttons.character_insights.click()
+  local p=v.character_panel
+  assert(p.title.message:find("Dace",1,true)); assert(p.cells[1][3].message:find("Lifetime"))
+  p.gains.click(); assert(p.cells[2][1].message:find("Biting"))
+  v:applyLayout(require("layout").compute(360,300))
+  eq(p.width<360,true); eq(p.height<300,true)
+  p.ready.click(); assert(p.cells[2][1].message:find("Clawing")); assert(p.cells[2][3].message:find("47"))
+  p.history.click(); eq(data.enabled,false)
+  p.close.click(); eq(v.character_insights_visible,false); eq(p.box.visible,false)
+  v:setAssignNotice("Assign · 3/16 marks"); assert(v.assign_notice.visible)
+  v:setAssignNotice(nil); eq(v.assign_notice.visible,false)
+  v:delete()
+end)
+
+test("shopping report is passive at narrow sizes and requires a second click to forget",function()
+  local v=chatView()
+  local storage=require("character_storage")
+  local s=storage.emptyShopping()
+  local visit={time=100,room=2,shop="Town Market",area="Village",rows={{kind="buy",name="cap",gold=0,silver=2,quantity=1}}}
+  local data={active=true,name="Alpha",enabled=true,session=storage.empty(),lifetime=storage.empty(),
+    shopping={visits={visit},totals=s.totals,history=false,wanted={}}}
+  local calls={}
+  v:setOptionsActionCallback(function(action,command,value)
+    if action=="character_insights" then return data end
+    if action=="shopping" then
+      calls[#calls+1]=command
+      if command=="forget" then eq(value,visit) end
+      return true
+    end
+  end)
+  v:applyLayout(require("layout").compute(360,300))
+  assert(v:showCharacterInsights("shopping"))
+  local p=v.character_panel
+  assert(p.cells[2][1].message:find("Town Market"))
+  v:renderCharacterInsights(); v:renderCharacterInsights()
+  eq(#calls,0); p.forget.click(); eq(#calls,0); p.forget.click(); eq(calls[1],"forget")
+  p.bags.click(); eq(calls[2],"bags")
+  p.weaves.click(); eq(calls[3],"weaves")
+  p.summary.click(); eq(p.bags.visible,false)
+  p.bags.click(); eq(#calls,3)
+  p.shopping.click(); eq(p.bags.visible,true)
+  p.close.click(); eq(p.receipt,nil)
+  v:delete()
 end)

@@ -1,5 +1,7 @@
 local Preview = {}
-local direction = require("mapper_model").direction
+local Model = require("mapper_model")
+local Chart = require("world_mapper")
+local direction = Model.direction
 
 local function roomID(value)
   local id = tonumber(value)
@@ -8,10 +10,7 @@ end
 
 local singleCommand = require("world_walker").validCommand
 
-local function commandKey(command)
-  if not singleCommand(command) then return nil end
-  return direction(command) or command:match("^%s*(.-)%s*$"):lower()
-end
+local commandKey = Chart.commandKey
 
 -- Breadth-first search over persisted exits. Keep one predecessor per room,
 -- never change exit weights or locks, and exclude only the specified move.
@@ -30,9 +29,7 @@ local function detour(map, origin, destination, from, blocked)
     local function visit(command, target)
       local to, key = roomID(target), commandKey(command)
       if not to or parent[to] or not key or (id == from and key == blocked) then return end
-      if api.roomLocked and api.roomLocked(to)~=false then return end
-      if direction(command) and api.hasExitLock and api.hasExitLock(id,command)~=false then return end
-      if map:isOwned(to) and map:validateRouteStep(id, to, command) == true then
+      if map:isOwned(to) and Chart.validateStep(map, id, to, command) == true then
         parent[to], moves[to] = id, command
         queue[#queue + 1] = to
       end
@@ -85,6 +82,11 @@ local function route(hud, origin, destination, alternate, from, blocked)
     local to, command = roomID(shaped.rooms[i + 1]), shaped.commands[i]
     if not to or to == result.rooms[i] or not singleCommand(command) then return nil, "invalid route step" end
     if not hud.map:isOwned(to) then return nil, "route leaves the active chart" end
+    command = Chart.routeCommand(hud.map, result.rooms[i], to, command)
+    if Model.swimDirection(command) then
+      result.swims = (result.swims or 0) + 1
+      result.firstSwim = result.firstSwim or command
+    end
     local dir=direction(command)
     if not dir then
       result.special=result.special+1
@@ -96,6 +98,10 @@ local function route(hud, origin, destination, alternate, from, blocked)
       end
     end
     result.rooms[i + 1], result.commands[i] = to, command
+  end
+  if result.firstSwim then
+    local hint = "Swimming required (" .. result.firstSwim .. ")"
+    result.firstPassage = result.firstPassage and (result.firstPassage .. " · " .. hint) or hint
   end
   return result
 end

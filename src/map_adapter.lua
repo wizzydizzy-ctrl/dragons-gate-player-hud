@@ -1166,6 +1166,54 @@ function MapAdapter:coordinates(roomID)
   return {x=x,y=y,z=z}
 end
 
+-- A teleport has no confirmed travel edge. Leave room to explore two steps
+-- in any direction, including around native labels and hand-placed rooms.
+-- Read the floor once rather than repeatedly querying Mudlet for each tile.
+function MapAdapter:unlinkedPosition(area,origin,spacing)
+  local ids,err=self:roomsInArea(area)
+  if not ids then return nil,err end
+  local occupied={}
+  local margin=2*spacing+0.75
+  local top=origin.y
+  local function reserve(x1,y1,x2,y2)
+    occupied[#occupied+1]={x1-margin,y1-margin,x2+margin,y2+margin}
+    top=math.max(top,y2)
+  end
+  for _,id in ipairs(ids) do
+    local x,y,z=read(self.api,"getRoomCoordinates",id)
+    if not x then return nil,y or "missing room coordinates" end
+    if z==origin.z then reserve(x-0.5,y-0.5,x+0.5,y+0.5) end
+  end
+  if self.api.getMapLabel then
+    local labels,why=read(self.api,"getMapLabels",area)
+    if type(labels)~="table" then return nil,why or "missing map labels" end
+    for id in pairs(labels) do
+      local l,problem=read(self.api,"getMapLabel",area,id)
+      if not l then return nil,problem or "missing map label" end
+      if l.Z==origin.z and l.X and l.Y and l.Width and l.Height then
+        reserve(l.X,l.Y-l.Height,l.X+l.Width,l.Y)
+      end
+    end
+  end
+  local function clear(x,y)
+    for _,box in ipairs(occupied) do
+      if x>=box[1] and y>=box[2] and x<=box[3] and y<=box[4] then return false end
+    end
+    return true
+  end
+  local directions={"n","e","s","w","ne","se","sw","nw"}
+  for radius=3,32 do
+    for _,dir in ipairs(directions) do
+      local offset=MapperModel.destination(nil,dir)
+      local x,y=origin.x+offset.x*radius*spacing,origin.y+offset.y*radius*spacing
+      if clear(x,y) then return {x=x,y=y,z=origin.z} end
+    end
+  end
+  -- Dense city with no clear approach on any of the eight rays.
+  local rows=math.floor((top+margin-origin.y)/spacing)+1
+  return {x=origin.x,y=origin.y+rows*spacing,z=origin.z}
+end
+
 function MapAdapter:roomsAt(areaKey,x,y,z,sourceRoomID)
   local area,areaErr=placementArea(self,areaKey,sourceRoomID)
   if area==nil then return nil,areaErr end

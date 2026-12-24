@@ -1,0 +1,302 @@
+-- Offline creator output and a memory-only history. No Mudlet or profile.
+local Roller=require("autoroller")
+local Insights=require("roll_insights")
+local prompt="reroll  done  ? help"
+local arrange="<stat> <label> auto reset reroll done ? help"
+local function actor(cfg)
+  local io={messages={},sent={},results={},rows={}}
+  function io:reportRoller(msg) self.messages[#self.messages+1]=msg end
+  function io:schedule(_,fn) assert(not self.tick); self.tick=fn; return 1 end
+  function io:cancelTimer() self.tick=nil end
+  function io:fire() local f=assert(self.tick); self.tick=nil; f() end
+  function io:sendCommand(cmd)
+    self.sent[#self.sent+1]=cmd
+    assert(cmd~="done" and cmd~="y")
+    return true
+  end
+  local r=Roller.new(io,cfg or {target_total=99},nil,nil,nil,function(result)
+    io.results[#io.results+1]=result
+  end)
+  r.insights.store={append=function(_,row) io.rows[#io.rows+1]=row; return true end,load=function() return io.rows end}
+  assert(r:command("build Psycian / Psion"))
+  return r,io
+end
+
+local function board(r,digits)
+  local words={}
+  for i=1,11 do words[i]=Roller.labels[tonumber(digits:sub(i,i))] end
+  r:onLine("STR INT WIS DEX AGI CON"); r:onLine(table.concat(words," ",1,6))
+  r:onLine("CHA WIL PRE PER LUK"); r:onLine(table.concat(words," ",7))
+end
+local function fit(r,rank)
+  r:onLine("  \27[33mFit for a Psion: "..rank.."\27[0m    primes: INT WIS WIL ")
+end
+local function offer(r,digits,rank)
+  board(r,digits)
+  if rank then fit(r,rank) end
+  assert(r:onLine(prompt))
+end
+
+test("confirmed game Fit belongs to exactly one offer including auto-start and redraws",function()
+  for _,active in ipairs({false,true}) do
+    local r,a=actor()
+    if active then assert(r:start()) end
+    fit(r,"Superb"); board(r,"66666666666"); fit(r,"Average")
+    eq(#a.rows,0); eq(r:insightReport().bestFit,nil)
+    if active then eq(r.state.last.fit,nil) end
+    assert(r:onLine(prompt)); eq(r.state.last.fit,4); eq(a.rows[1].fit,4)
+    fit(r,"Superb"); r:onLine(prompt); eq(#a.rows,1)
+    a:fire(); offer(r,"55555555555")
+    eq(a.rows[2].fit,nil); eq(r.state.last.fit,nil)
+    a:fire(); offer(r,"55555555555","Good")
+    local b=r:insightReport()
+    eq(b.count,3); eq(b.best,66); eq(b.bestNumber,1); eq(b.bestTotalFit,4)
+    eq(b.bestFit,6); eq(b.bestFitNumber,3); eq(b.bestFitTotal,55); eq(b.fitCount,2)
+    local s=r:sessionSummary()
+    eq(s.best_fit,6); eq(s.best_fit_roll,3); eq(s.best_fit_total,55); eq(s.best_total_fit,4)
+    eq(#a.sent,2); eq(#a.results,0); eq(r.context.fit,nil)
+    local h=r:insightReport({history=true})
+    eq(h.bestFit,6); eq(h.sessions,1); eq(h.unknownSessions,0)
+    assert(table.concat(Insights.lines(h,Roller.labels)," "):find("Best Fit #3",1,true))
+  end
+end)
+
+test("Fit is discarded on interrupted, replaced, expired and non-matching boards",function()
+  for _,active in ipairs({false,true}) do
+    for _,interrupt in ipairs({"weak","reroll","timeout","replace","wrong prompt","switch","Assign","disconnect"}) do
+      local r,a=actor()
+      if active then r:start() end
+      board(r,"77777777777"); fit(r,"Superb")
+      if interrupt=="weak" then r:onLine("That set was too weak to offer -- rolling again.")
+      elseif interrupt=="reroll" then r:onOutgoing("reroll")
+      elseif interrupt=="timeout" then for _=1,9 do r:onLine("unrelated") end
+      elseif interrupt=="wrong prompt" then r:onLine(arrange)
+      elseif interrupt=="switch" then r:onLine("Fighter favors Strength, Manual Dexterity.")
+      elseif interrupt=="Assign" then r:onLine("Potential [########........] Fit for a Psion: Superb primes: INT WIS WIL")
+      elseif interrupt=="disconnect" then r:onDisconnect(); r:command("build Psycian / Psion") end
+      if interrupt~="replace" then r:onLine(prompt) end
+      eq(#a.rows,0)
+      offer(r,"44444444444"); eq(#a.rows,1); eq(a.rows[1].fit,nil); eq(a.rows[1].values,"44444444444")
+      eq(r:insightReport().bestFit,nil); eq(#a.sent,0)
+    end
+  end
+end)
+
+test("minimum Fit rejects known low grades, pauses on uncertainty, and never auto-accepts",function()
+  for _,variant in ipairs({"absent","duplicate","malformed","wrong class","manual build","conflict"}) do
+    local r,a=actor({target_total=65,minimum_fit=6})
+    offer(r,"66666666666","Fair"); a:fire()
+    board(r,"22222222222")
+    if variant=="duplicate" then fit(r,"Good"); fit(r,"Good")
+    elseif variant=="malformed" then fit(r,"Good"); fit(r,"Mystery")
+    elseif variant=="wrong class" then r:onLine("Fit for a Fighter: Good primes: STR DEX")
+    elseif variant=="manual build" then fit(r,"Great"); r:command("build Human / Fighter")
+    elseif variant=="conflict" then fit(r,"Good"); fit(r,"Poor") end
+    assert(r:onLine(prompt)); eq(r.state.active,false); eq(r.state.result_held,true)
+    eq(a.tick,nil); eq(#a.sent,1); eq(a.sent[1],"reroll"); eq(#a.results,0)
+    eq(r.state.last.fit,nil); eq(r:insightReport().firstStop.kind,"review")
+    assert(r:waitReason():find("manual review",1,true)); eq(r:sessionSummary().phase,"Review Fit")
+    assert(table.concat(a.messages," "):find("manual review",1,true))
+    assert(r:onOutgoing("reroll")); r:command("build Psycian / Psion")
+    offer(r,"66666666666","Good"); eq(#a.results,1); eq(a.results[1].roll.fit,6); eq(#a.sent,1)
+  end
+end)
+
+test("an unoffered table replacement spends only one roll of the cap",function()
+  local r,a=actor({target_total=99,max_rolls=2})
+  r:start(); board(r,"77777777777"); fit(r,"Superb")
+  offer(r,"44444444444","Fair")
+  eq(r.state.rolls,1); eq(r.state.best.total,44); eq(r.state.sum,44); eq(r.state.last.fit,5)
+  eq(r:insightReport().firstStop,nil)
+  a:fire(); offer(r,"66666666666","Good")
+  eq(r.state.rolls,2); eq(r.state.active,false); eq(#a.sent,1)
+  eq(r:insightReport().firstStop.kind,"cap")
+end)
+
+test("Fit setting validation, cap before override and manual Assign guard",function()
+  local r,a=actor({target_total=77,hard_stop=55,max_rolls=1})
+  r.inAssign=function() return true end
+  local ok,err=r:start(); eq(ok,nil); eq(err,"Assign is manual."); eq(r.state.active,false)
+  eq(a.messages[#a.messages],"Assign is manual. Choose a rolling method first.")
+  r.inAssign=function() return false end
+  assert(r:command("set fit 6")); eq(r.cfg.minimum_fit,6)
+  for _,v in ipairs({0,10,3.5,"no"}) do eq(r:configure({minimum_fit=v}),nil); eq(r.cfg.minimum_fit,6) end
+  offer(r,"55555555555"); eq(#a.results,0); eq(a.tick,nil); eq(r.state.result_held,false)
+  local b=r:insightReport()
+  eq(b.hard,1); eq(b.normal,0); eq(b.reviews,0); eq(b.first.kind,"hard"); eq(b.firstHold,nil); eq(b.firstStop.kind,"cap")
+  assert(r:configure({max_rolls="off"})); r:start(); offer(r,"55555555555")
+  eq(#a.results,1); eq(a.results[1].reason,"hard stop 55")
+  assert(r:command("set fit off")); eq(r.cfg.minimum_fit,nil); eq(Roller.minimumsOnlyPreset().minimum_fit,"off")
+  eq(#a.sent,0)
+end)
+
+test("Fit and rule replay count independent offers separately from the first safety stop",function()
+  local r,a=actor()
+  offer(r,"44444444444"); a:fire()
+  offer(r,"56666666666","Good"); a:fire()
+  offer(r,"67777777777","Low")
+  local rules={target_total=60,hard_stop=75,minimum_fit=6}
+  local q={targets={5,6,0,0,0,0,0,0,0,0,0},rules=rules}
+  local b=r:insightReport(q)
+  eq(b.matches,2); eq(b.qualified,2); eq(b.hard,1); eq(b.normal,1); eq(b.first.number,2)
+  eq(b.firstStop.kind,"review"); eq(b.firstHold,nil); eq(b.qualifiedGood,1); eq(b.qualifiedFit,2)
+  eq(b.saved.qualified,0); eq(b.saved.first,nil); eq(r.cfg.minimum_fit,nil)
+  rules.minimum_fit=0; rules.max_rolls=2
+  b=r:insightReport(q); eq(b.firstStop.kind,"cap"); eq(b.firstHold,nil); eq(b.qualified,2)
+  rules.max_rolls=0; q.targets[1]=7
+  b=r:insightReport(q); eq(b.matches,0); eq(b.qualified,1); eq(b.firstHold.number,3)
+  eq(b.blocked.total,1); eq(b.blocked.stats,1); eq(b.blocked.fit,0)
+  assert(b.firstHold.reason:find("STR missed Great",1,true))
+  rules.require_min_stats_to_stop=false
+  b=r:insightReport(q); eq(b.qualified,2); eq(b.firstHold.number,2)
+  rules.target_total=0
+  b=r:insightReport(q); eq(b.normal,0); eq(b.hard,1)
+  rules.hard_stop=0
+  b=r:insightReport(q); eq(b.qualified,0); eq(b.firstStop.kind,"unreachable")
+  eq(#a.sent,2); eq(#a.results,0)
+end)
+
+test("pool qualification ignores Fit and respects placement mode, counts and overrides",function()
+  local r,a=actor({target_total=99,minimum_fit=9,use_min_stats=true,min_stats={STR=7,INT=7},arrange_mode="minimums"})
+  for i=1,2 do
+    if i==2 then a:fire() end
+    r:onLine(i==1 and "Pool: Great Good Fair Fair Fair Fair Fair Fair Fair Fair Fair" or
+      "Pool: Great Great Fair Fair Fair Fair Fair Fair Fair Fair Fair")
+    fit(r,"Awful"); assert(r:onLine(arrange)); eq(a.rows[i].fit,nil)
+  end
+  local q={draft={target_total=1,minimum_fit=9,min_stats={STR=7,INT=7},use_min_stats=true,arrange_mode="minimums",require_min_stats_to_stop=false}}
+  local b=r:insightReport(q)
+  eq(b.bestFit,nil); eq(b.fitCount,0); eq(b.reviews,0); eq(b.matches,1); eq(b.qualified,1)
+  eq(b.firstHold.number,2); eq(#b.placement.plan,2); eq(#b.placement.remaining,9)
+  q.draft.arrange_mode="game_auto"; eq(r:insightReport(q).qualified,2)
+  q.draft.minimum_greats=2; eq(r:insightReport(q).qualified,1)
+  q.draft.minimum_good_plus=3; eq(r:insightReport(q).qualified,0)
+  q.draft.hard_stop=58; eq(r:insightReport(q).hard,2)
+  eq(#a.sent,1); eq(a.sent[1],"reroll")
+end)
+
+test("locked priorities constrain joint suggestions, presets and sample comparisons",function()
+  local r,a=actor({target_total=99,use_min_stats=true,min_stats={STR=5,INT=6,CON=5,WIL=6,LUK=5}})
+  offer(r,"55555556555","Fair"); a:fire()
+  offer(r,"46655456554","Good"); a:fire()
+  offer(r,"46755457554","Great")
+  local q={locks={INT=true,WIL=true},rules={target_total=53}}
+  local b=r:insightReport(q)
+  eq(b.qualified,0); eq(#b.changes,0)
+  local s=b.suggestion
+  eq(s.number,3); eq(#s.changes,3); eq(s.extra,2); eq(s.extraQualified,2); eq(s.extraGood,2)
+  eq(s.targets[2],6); eq(s.targets[8],6)
+  q.locks.STR=true; eq(r:insightReport(q).suggestion,nil)
+  q.locks.STR=nil
+  for i=4,100 do a:fire(); offer(r,"46655456554","Good") end
+  q.preset="balanced"; b=r:insightReport(q)
+  eq(b.targets[2],6); eq(b.targets[8],6); assert(b.matches>=5)
+  q.locks.STR=true; q.preset="class"
+  b=r:insightReport(q); assert(b.notice); eq(b.targets[1],5)
+  eq(r.cfg.min_stats.STR,5); eq(r.cfg.target_total,99)
+  r:command("stop"); r:start(); r:command("build Human / Psion"); offer(r,"66666666666","Good")
+  a.rows[#a.rows+1]={race="Human",class="Psion",kind="stats",values="66666666666",primes=""}
+  b=r:insightReport({history=true,rules={target_total=53}})
+  eq(#b.comparisons,2); eq(b.count,2); eq(b.sessions,1); eq(b.unknownSessions,1); eq(b.fitCount,1)
+  eq(b.comparisons[1].qualified,2); eq(b.comparisons[2].count,100); eq(b.comparisons[2].qualified,0)
+  b.comparisons[1].first.number=99; eq(r:insightReport({history=true,rules={target_total=53}}).first.number,1)
+end)
+
+-- Attach the real panel to tiny label/input doubles so the callback and
+-- lifecycle checks run even when no native UI or full HUD is available.
+local function panel(r,width)
+  local View={}
+  local function widget()
+    local w={}
+    function w:setClickCallback(cb) self.click=cb end
+    function w:hide() self.visible=false end
+    function w:raise() end
+    function w:setStyleSheet(style) self.style=style end
+    function w:echo(html) self.html=html end
+    function w:print(text) self.text=text end
+    function w:getText() return self.text end
+    return w
+  end
+  require("roll_insights_view").attach(View,{
+    label=widget,
+    safeText=function(s) return (s:gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;")) end,
+    place=function(item,x,y,w,h) item.visible=true; item.x=x; item.y=y; item.width=w; item.height=h end
+  })
+  function View.withFont(text) return text end
+  function View.raiseCards() end
+  function View:stopRollerAlertPreview() end
+  function View:layoutRollerSettings()
+    if self.roller_insight_request then return self:layoutRollInsights(width,400,12) end
+    return true
+  end
+  local v=setmetatable({roller_settings_visible=true,layout={},roller_panel={},roller_fields={},roller_status=widget(),
+    geyser={ScrollBox={new=widget}},settings={theme={text="white",accent="gold",jade="green",muted="grey",border="black"}},
+    roller_draft={min_stats={},use_min_stats=true,require_min_stats_to_stop=true,arrange_mode="manual"}},{__index=View})
+  for _,k in ipairs(Roller.order) do
+    v.roller_fields[k]={input=widget()}
+    v.roller_fields[k].input:print(tostring(r.cfg.min_stats[k] or "off"))
+  end
+  for k,value in pairs({target_total=53,hard_stop="off",minimum_fit="off",max_rolls="off",log_folder="untouched"}) do
+    v.roller_fields[k]={input=widget()}; v.roller_fields[k].input:print(tostring(value))
+  end
+  v.options_action_callback=function(action,q)
+    eq(action,"roller_insights")
+    local report=r:insightReport(q)
+    report.assign_lines=v.lines
+    return report
+  end
+  v:createRollInsights()
+  return v
+end
+
+test("Roll Insights renders escaped Assign lines, protects locked targets and copies only to draft",function()
+  for _,width in ipairs({320,420,620,820}) do
+    local r,a=actor({target_total=99,use_min_stats=true,min_stats={INT=6,WIL=6,STR=5,CON=5,LUK=5}})
+    offer(r,"46655456554","Good")
+    local v=panel(r,width)
+    v.lines={"Assign <manual> & help","INT Great"}
+    assert(v.roller_insight_tab.click())
+    local items=v.roller_insight_items
+    assert(items.assign1.html:find("&lt;manual&gt; &amp; help",1,true)); assert(items.assign2.y<items.session.y)
+    assert(items.saved.html:find("99",1,true)); assert(items.rules.html:find("53",1,true))
+    assert(items.fit.html:find("Good",1,true))
+    v.lines={}
+    assert(items.lock2.click()); eq(items.assign1.visible,false); eq(items.down2.click(),false)
+    eq(v.roller_insight_result.targets[2],6); assert(items.pin.click())
+    assert(items.suggest.click()); eq(v.roller_insight_result.qualified,1)
+    assert(items.recall.click()); eq(v.roller_insight_result.qualified,0)
+    assert(items.suggest.click()); assert(items.minimum_fitToggle.click())
+    eq(v.roller_insight_result.rules.minimum_fit,6)
+    assert(items.minimum_fitMore.click()); eq(v.roller_insight_result.qualified,0)
+    eq(v.roller_insight_result.blocked.fit,1)
+    assert(items.minimum_fitLess.click()); assert(items.require.click())
+    assert(items.pool.click()); eq(items.fit.visible,false); eq(items.minimum_fitToggle.visible,false)
+    assert(items.stats.click()); eq(v.roller_insight_result.rows[2].locked,true)
+    eq(v.roller_insight_result.targets[1],4)
+    assert(items.history.click()); eq(v.roller_insight_result.qualified,1)
+    assert(items.session.click()); eq(v.roller_insight_result.qualified,1)
+    for _,item in pairs(items) do
+      if item.visible then
+        assert(item.x>=0 and item.y>=0 and item.width>0 and item.x+item.width<=width)
+      end
+    end
+    assert(items.copy.click()); eq(v.roller_insight_request,nil); eq(items.assign1.visible,false)
+    eq(v.roller_fields.target_total.input:getText(),"53"); eq(v.roller_fields.log_folder.input:getText(),"untouched")
+    eq(v.roller_fields.minimum_fit.input:getText(),"6"); eq(v.roller_draft.require_min_stats_to_stop,false)
+    eq(v.roller_draft.min_stats.STR,4); eq(v.roller_draft.min_stats.INT,6)
+    eq(r.cfg.min_stats.STR,5); eq(r.cfg.minimum_fit,nil); eq(r.cfg.target_total,99); eq(#a.sent,0)
+    assert(v.roller_insight_tab.click()); assert(items.target_totalMore.click()); assert(items.back.click())
+    eq(v.roller_fields.target_total.input:getText(),"53")
+    v.roller_fields.target_total.input:print("not a number"); assert(v.roller_insight_tab.click())
+    assert(items.warning.visible); eq(items.copy.visible,false); eq(v.roller_insight_result.rules.target_total,99)
+  end
+end)
+
+test("sample frequency never treats a sparse run or missing Fit as the game's odds",function()
+  local frequency=require("roll_insights").frequencyText
+  eq(frequency({count=0}),nil)
+  assert(frequency({count=101,reviews=0,qualified=7}):find("1 in 14.4",1,true))
+  assert(frequency({count=101,reviews=0,qualified=0}):find("limit",1,true))
+  assert(frequency({count=20,reviews=0,qualified=7}):find("Too few",1,true))
+  assert(frequency({count=120,reviews=2,qualified=7}):find("unavailable",1,true))
+end)

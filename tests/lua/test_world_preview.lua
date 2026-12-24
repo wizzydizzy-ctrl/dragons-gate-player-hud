@@ -66,6 +66,45 @@ test("chart preview uses both native shapes and preserves speedwalk references a
   end)
 end)
 
+test("preview and walker agree on the confirmed swimming verb without changing native commands",function()
+  local hud=fixture(function(a,b)
+    _G.speedWalkPath={b}; _G.speedWalkDir={a==1 and "east" or "west"}
+    return true
+  end,{[1]={east=2},[2]={west=1}})
+  local api=hud.map.api
+  local get=api.getRoomUserData
+  function api.getRoomUserData(id,key)
+    if id==1 and key=="dghud.swim.e" then return "2" end
+    return get(id,key)
+  end
+  local route=assert(Preview.compute(hud,2))
+  eq(route.swims,1); eq(route.commands[1],"swim e"); eq(route.special,0)
+  assert(route.firstPassage:find("Swimming required",1,true))
+  local ok,cmd=ChartMapper.validateStep(hud.map,1,2,"east")
+  assert(ok); eq(cmd,"swim e")
+  local valid,reverse=ChartMapper.validateStep(hud.map,2,1,"west")
+  assert(valid); eq(reverse,"w")
+  api.hasExitLock=function() return true end
+  eq(ChartMapper.validateStep(hud.map,1,2,"swim e"),nil)
+end)
+
+test("a special-only swim and a numbered passage require exact unlocked destinations",function()
+  local special={[1]={[2]={["swim east"]="0"},[3]={["go 2nd lake"]="0",["go door"]="0"}}}
+  local hud=fixture(function() return false end,{},special)
+  local ok,swim=ChartMapper.validateStep(hud.map,1,2,"swim east")
+  assert(ok); eq(swim,"swim east")
+  local ready,cmd=ChartMapper.validateStep(hud.map,1,3,"go 2nd lake")
+  assert(ready); eq(cmd,"go 2nd lake")
+  eq(ChartMapper.validateStep(hud.map,1,3,"go lake"),nil)
+  eq(ChartMapper.validateStep(hud.map,1,3,"go 2 door"),nil)
+  special[1][2]["go 2nd lake"]="0"
+  eq(ChartMapper.validateStep(hud.map,1,3,"go 2nd lake"),nil)
+  special[1][2]["swim east"]="1"
+  special[1][3]["go door"]="1"
+  eq(ChartMapper.validateStep(hud.map,1,2,"swim east"),nil)
+  eq(ChartMapper.validateStep(hud.map,1,3,"go door"),nil)
+end)
+
 test("chart preview distinguishes a missing reverse route from technical and shape failures", function()
   local function check(reverse, expected)
     local hud = fixture(function(a, b)
@@ -166,4 +205,35 @@ test("chart alternate handles an interior blocked special, cycles and invalid ex
   eq(Preview.alternate(hud, 4, 9, "n"), nil)
   eq(Preview.alternate(hud, 4, 1, nil), nil)
   eq(Preview.alternate(hud, 4, 1, "n"), nil)
+end)
+
+test("shop route preview requires a matching owned room and never moves or changes a map",function()
+  withGlobals(function()
+    local hud=fixture(function(a,b)
+      _G.speedWalkPath={b}; _G.speedWalkDir={a==1 and "north" or "south"}
+      return true
+    end)
+    hud.settings={world_map=true}
+    hud.shopping={live=function() return true end}
+    hud.mapperEnabled=function() return true end
+    hud.walker.active=function() return false end
+    hud.walkTo=function() error("unexpected movement") end
+    hud.view={hideCharacterInsights=function() end}
+    hud.map.getRoom=function() return {name="Town Market."} end
+    local opened=0
+    function hud:openLargeMap()
+      opened=opened+1
+      local v={known={[2]=true},embed={}}
+      v.embed.choose=function(_,item) eq(item.id,2); v.preview={destination=2} end
+      return v
+    end
+    eq(Main.shopAction(hud,"preview",{room=2,shop="Other"}),nil)
+    eq(Main.shopAction(hud,"preview",{room=10,shop="Town Market"}),nil)
+    hud.automapper.pending={}
+    eq(Main.shopAction(hud,"preview",{room=2,shop="Town Market"}),nil)
+    hud.automapper.pending=nil
+    eq(opened,0)
+    assert(Main.shopAction(hud,"preview",{room=2,shop="Town Market"}))
+    eq(opened,1)
+  end)
 end)

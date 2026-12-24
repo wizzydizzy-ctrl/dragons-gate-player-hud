@@ -662,7 +662,8 @@ test("cleanup reconciliation requires a valid fresh current room after mutation"
 end)
 
 test("shutdown removes all cleanup and transfer map aliases",function()
-  local f=fake(); local hud=Main.new(f,{layout={}}); assert(hud:start()); local before=f:count(f.aliases); eq(before,#Events.aliases+34)
+  local f=fake(); local hud=Main.new(f,{layout={}}); assert(hud:start()); local before=f:count(f.aliases); eq(before,#Events.aliases+36)
+  assert(aliasCallback(f,"^dghud shop(?: (.*))?$"))
   local owned={}; for id,alias in pairs(f.aliases) do if alias.pattern:match("%^dghud map ") then owned[id]=true end end; eq(f:count(owned),17)
   assert(hud:shutdown()); for id in pairs(owned) do eq(f.killed[id],true) end; eq(f:count(f.aliases),0)
 end)
@@ -3116,7 +3117,7 @@ end
 
 test("skill prefix alias uses scoped case insensitive capture and owns exactly one registration across reload",function()
   withSkillPrefix(true,function(f,hud)
-    eq(f:count(f.aliases),#Events.aliases+34)
+    eq(f:count(f.aliases),#Events.aliases+36)
     local callback=assert(aliasCallback(f,skillPrefixPattern))
     eq(aliasCallback(f,"^skill$"),nil); eq(aliasCallback(f,"^(?i:skill)$"),nil)
     local seen={}; hud.requestSkills=function(_,query) seen[#seen+1]=query; return true end
@@ -3125,8 +3126,8 @@ test("skill prefix alias uses scoped case insensitive capture and owns exactly o
     _G.matches={"sKiLl Sh","Sh"}; local ok,err=pcall(callback); _G.matches=previous; assert(ok,err)
     eq(#seen,3); for _,query in ipairs(seen) do eq(query,"Sh") end
     local owned; for id,alias in pairs(f.aliases) do if alias.pattern==skillPrefixPattern then owned=id end end
-    assert(hud:start()); eq(f:count(f.aliases),#Events.aliases+34)
-    assert(hud:reload()); eq(f.killed[owned],true); eq(f:count(f.aliases),#Events.aliases+34)
+    assert(hud:start()); eq(f:count(f.aliases),#Events.aliases+36)
+    assert(hud:reload()); eq(f.killed[owned],true); eq(f:count(f.aliases),#Events.aliases+36)
     local count=0; for _,alias in pairs(f.aliases) do if alias.pattern==skillPrefixPattern then count=count+1 end end; eq(count,1)
   end)
 end)
@@ -4510,4 +4511,52 @@ test("developer walking retires the rejected mapping intent before a bounded mov
   eq(hud.automapper.pending,nil)
   eq(#hud.map.links,2)
   assert(hud:shutdown())
+end)
+
+test("World Map automatically searches a hidden passage and resumes the original multi-step walk after roundtime",function()
+  for _,example in ipairs({{"shaft","a dark shaft",8326},{"path","a path",2805}}) do
+    local object,description,goal=unpack(example)
+    local move="go "..object
+    local f=fake(); f.gmcp=gmcpRoom(175)
+    f.route={rooms={175,176,goal},commands={move,"n"}}
+    local hud=Main.new(f,{layout={},world_map=true})
+    assert(hud:start())
+    assert(hud.map:ensureRoom({id=176,area_key="1",exits={}}, {x=0,y=1,z=0},"1"))
+    assert(hud.map:ensureRoom({id=goal,area_key="1",exits={}}, {x=0,y=2,z=0},"1"))
+    hud.map.special[1]={from=175,to=176,command=move}
+    assert(hud.map:connect(176,goal,"n",false))
+    local function input(value) for _,fn in pairs(f.triggers) do fn(value) end end
+    local function outgoing(value)
+      eq(f.sentCommands[#f.sentCommands],value)
+      f.callbacks.sysDataSendRequest(nil,value)
+    end
+    local function fired()
+      local timer=assert(hud.walker.timer).id
+      local callback=assert(f.timers[timer])
+      f.timers[timer]=nil
+      callback()
+    end
+    local function enter(id)
+      f.gmcp=gmcpRoom(id)
+      f.callbacks["gmcp.Room.Info"]()
+    end
+    assert(hud:walkTo(goal))
+    outgoing(move)
+    input("I don't see what you are referring to.")
+    eq(hud.automapper.pending,nil);eq(hud.walker.expected,nil);eq(hud.walker.destination,goal)
+    fired(); outgoing("search room for "..object);eq(hud.automapper.pending,nil)
+    input("You search the area thoroughly.");input("")
+    input("  You find "..description..".");input("[5 sec. delay]")
+    eq(hud.roundtime_display,5);eq(hud.walker.roundtime,5)
+    assert(f.timer_delays[hud.walker.timer.id]>=5)
+    input(">")
+    eq(#f.sentCommands,2)
+    hud:onRoundtime(0,"delay")
+    eq(#f.sentCommands,2)
+    fired(); outgoing(move); eq(hud.automapper.pending.command,move)
+    enter(176); fired(); outgoing("n"); enter(goal)
+    eq(hud.walker:active(),false);eq(hud.last_mapper_status,"Arrived at "..goal)
+    eq(#f.sentCommands,4); eq(hud.automapper.pending,nil);eq(#hud.automapper.queue,0)
+    assert(hud:shutdown())
+  end
 end)

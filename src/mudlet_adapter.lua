@@ -1257,10 +1257,10 @@ end
 function Adapter:closeRollerLog(log) if log.session_handle then log.session_handle:close(); log.session_handle=nil end; if log.master_handle then log.master_handle:close(); log.master_handle=nil end; return true end
 local function rollerSettingsPath() return Adapter.dataBase().."/roller-settings.lua" end
 function Adapter.rollerSettingsSnapshot(config)
-  config=type(config)=="table" and config or {}; local optional={target_total=true,hard_stop=true,max_rolls=true,minimum_greats=true,minimum_good_plus=true}
+  config=type(config)=="table" and config or {}; local optional={target_total=true,hard_stop=true,max_rolls=true,minimum_greats=true,minimum_good_plus=true,minimum_fit=true}
   local alerts,alertErr=require("autoroller_audio").validate(config.alerts)
   if not alerts then return nil,alertErr end
-  local fields={"target_total","hard_stop","max_rolls","reroll_delay","reroll_command","arrange_mode","minimum_greats","minimum_good_plus","auto_start_on_name","use_min_stats","require_min_stats_to_stop","show_every_roll","logging_enabled","log_folder","master_file"}
+  local fields={"target_total","hard_stop","max_rolls","reroll_delay","reroll_command","arrange_mode","minimum_greats","minimum_good_plus","minimum_fit","auto_start_on_name","use_min_stats","require_min_stats_to_stop","show_every_roll","logging_enabled","log_folder","master_file"}
   local result={schema=4,min_stats={},alerts=alerts}
   for _,key in ipairs(fields) do local value=config[key]; if optional[key] and value==nil then value=false end; result[key]=value end
   if result.arrange_mode==nil then result.arrange_mode="manual" end
@@ -1269,7 +1269,7 @@ function Adapter.rollerSettingsSnapshot(config)
 end
 function Adapter.rollerSettingsSource(config)
   local snapshot,snapshotErr=Adapter.rollerSettingsSnapshot(config); if not snapshot then return nil,snapshotErr end
-  local fields={"target_total","hard_stop","max_rolls","reroll_delay","reroll_command","arrange_mode","minimum_greats","minimum_good_plus","auto_start_on_name","use_min_stats","require_min_stats_to_stop","show_every_roll","logging_enabled","log_folder","master_file"}
+  local fields={"target_total","hard_stop","max_rolls","reroll_delay","reroll_command","arrange_mode","minimum_greats","minimum_good_plus","minimum_fit","auto_start_on_name","use_min_stats","require_min_stats_to_stop","show_every_roll","logging_enabled","log_folder","master_file"}
   local function literal(value) if type(value)=="string" then return string.format("%q",value) elseif value==nil then return "nil" else return tostring(value) end end
   local lines={"return {","  schema="..snapshot.schema..","}
   for _,key in ipairs(fields) do lines[#lines+1]="  "..key.."="..literal(snapshot[key]).."," end
@@ -1360,7 +1360,7 @@ function Adapter.displaySettingsSnapshot(config)
   local combineSkillsRunes=config.combine_skills_runes
   if combineSkillsRunes==nil then combineSkillsRunes=true elseif type(combineSkillsRunes)~="boolean" then return nil,"Combined Skills / Runes must be ON or OFF" end
   local skillsRunesTab=config.skills_runes_tab
-  if skillsRunesTab==nil then skillsRunesTab="skills" elseif skillsRunesTab~="skills" and skillsRunesTab~="runes" then return nil,"Choose the Skills or Runes tab" end
+  if skillsRunesTab==nil then skillsRunesTab="skills" elseif skillsRunesTab~="skills" and skillsRunesTab~="runes" and skillsRunesTab~="tactical" then return nil,"Choose Skills, Runes or Tactical" end
   local sorts={}
   local quick={}
   for _,key in ipairs({"shoprenew","shoprenewall","trainall"}) do
@@ -1400,7 +1400,7 @@ function Adapter.loadDisplaySettings()
   value.main_skill_sort=SkillSort.normalize(value.main_skill_sort)
   value.sidebar_skill_sort=SkillSort.normalize(value.sidebar_skill_sort)
   if type(value.combine_skills_runes)~="boolean" then value.combine_skills_runes=true end
-  if value.skills_runes_tab~="skills" and value.skills_runes_tab~="runes" then value.skills_runes_tab="skills" end
+  if value.skills_runes_tab~="skills" and value.skills_runes_tab~="runes" and value.skills_runes_tab~="tactical" then value.skills_runes_tab="skills" end
   local snapshot=Adapter.displaySettingsSnapshot(value); return snapshot
 end
 local function chatSettingsPath() return Adapter.dataBase().."/chat-settings.lua" end

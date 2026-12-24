@@ -31,13 +31,13 @@ Input alignment is independent of **AUTO MAIN WRAP**, which controls line wrappi
 
 ## Right sidebar
 
-DGHUD v0.3.98 keeps Skills and Runes in one tabbed card by default.
+Skills, Runes and Tactical share one tabbed card by default.
 
 In the normal layout, the right side runs from top to bottom:
 
 - **Combat**, sized to the number of lines it contains.
 - **Inventory**, kept separate with its existing **Equipped** / **Carried** tabs, money, and carry totals.
-- A combined **Skills / Runes** card with **Skills** and **Runes** tabs. **Skills** is selected initially.
+- A combined **Skills / Runes** card with **Skills**, **Runes** and **Tactical** tabs. **Skills** is selected initially.
 
 Inventory and the combined Skills / Runes card have the same height and width, evenly splitting the available space below content-sized Combat after the normal gaps. This parity follows window resizing and the individual profile pane in Mudlet MultiView.
 
@@ -48,6 +48,57 @@ Both Skills and Runes keep receiving background data updates while their tab is 
 If the window is too short for both equal-sized cards to fit complete rows, tabs, and the Inventory footer safely, the existing three-way compact/tabbed fallback continues without forcing tiny fonts or clipping. Narrow windows retain their existing compact behavior. Click **INVENTORY**, **RUNES**, or **SKILLS**; narrower layouts shorten these to **INV**, **RUN**, and **SKL**. Inventory still retains its own Equipped / Carried sections within that fallback. If there is too little height even for the tabs, enlarge the window. See [Options and Display](OPTIONS_AND_DISPLAY.md#combined-skills--runes) for the combined layout option and responsive controls.
 
 In very short compact/tabbed panes, complete list rows and their horizontal scrollbar take priority over duplicate headings and inner spacing. Inventory totals scroll below the items when they cannot fit underneath. These protections work with either combined-layout choice.
+
+## Character Insights
+
+Choose **Options → Character Insights** or enter `dghud insights`. **Summary** compares the current session and lifetime in this profile. **Gains** breaks improvements down by skill and stat. Room visits count arrivals and distinguish different rooms. Fumbles count messages you saw, since the game may omit the attacker. Kills, deaths and knockouts depend on recognizable game messages.
+
+**Ready to Train** lists your skills with exactly zero uses in your last complete skill report. Type `skill` to refresh. A readiness notification counted in Gains stays part of your history even after the skill changes. The panel does not train or display a training timer.
+
+Tracking begins when the HUD identifies the character. The lifetime count includes the current session and starts when tracking begins. It does not import old logs. History is on by default and saved locally by character first name in the current Mudlet profile. The same name after a reroll shares history. Switch **History** off for session-only tracking across this profile. Existing history remains saved. Profile-wide chat is separate.
+
+## Shopping and rune renewals
+
+Open **Options → Character Insights → Shopping** or type `dghud shop`. Small screens label this tab **Shop**. The page uses game replies received while playing the current character. Opening it never buys anything, refreshes your bags or starts walking.
+
+### Reading a receipt
+
+Each visit begins with a confirmed purchase, sale or renewal. Leaving the room, leaving the game, clicking **End Visit** or going two minutes without shopping closes the visit. A short summary appears once. A pending renewal can appear before you have a receipt.
+
+- **Purchases**, **Sales** and **Renewals** are separate. Known spending combines purchases and renewals. Gold and silver stay separate.
+- Consecutive identical purchases at the same unit price share a row. The quantity and amount include every confirmation. An unknown price stays unpriced. An explicit zero counts as free.
+- **Newer** and **Older** browse receipts. **Preview** shows a route in Large Map if the room name and number match and the route is available. You choose whether to start walking. Your map selection stays unchanged.
+- **Refresh Bags** requests `inventory` once. **Check Weaves** requests `info magic` once. Wait for the current refresh or shortcut to finish before requesting another.
+
+### Rune checks
+
+A completed send queue tells you how many renewal requests went out. Check the Shopping page for **Confirmed**, **Refused** and **Unanswered**. The HUD waits for an actual renewal reply and matches the rune by name when available. It leaves ambiguous replies unanswered. Check your weaves before deciding to try again. Silence never triggers another renewal.
+
+A recognized refusal stops the remaining automatic renewals. Leaving a known room or clicking **End Visit** also stops pending renewal commands. Use `shoprenewstop` to cancel manually. A request already sent may still cost money.
+
+The Runes tab marks **Empty** at 0 and **Low** at 1–19. Counts of 20 or more have no warning. The age shows when the game last reported the counts. A cast failure alone cannot identify an empty rune.
+
+### Finding supplies
+
+| Example | What happens |
+|---|---|
+| `dghud shop find wool` | Search receipts for purchases containing “wool”. See the latest known price per item at each location. Use **Older** or **Newer** to select one and **Back** to return. |
+| `dghud shop want wool cap` | Add a supply to this session’s shopping list. A confirmed purchase with the matching full item name checks it off. |
+| `dghud shop remove wool cap` | Check off the supply yourself. |
+| `dghud shop budget 500sp` | Warn once per visit when confirmed silver spending reaches 500. Use `5gp` to track gold instead. |
+| `dghud shop budget off` | Disable the reminder. The reminder never blocks purchases. |
+
+A price is from a previous purchase. Stock and prices can change. If a bulk price cannot be divided evenly in the currencies paid, **Lot** shows the total for the quantity listed. Search shows up to 50 matches. The shopping list holds 32 items and the list and reminder reset on logout.
+
+### Keeping or clearing receipts
+
+**History** controls lifetime totals across this profile. **Save** is a separate choice for this character. It starts off. Turn it on before a new visit to save item names, prices and locations on this device. The HUD keeps up to 30 saved receipts per character and the last 30 visits of the current session. Oversized visits show the first 64 rows and count all confirmed spending, but the partial receipt stays out of saved history.
+
+Click **Forget** twice to remove the selected closed receipt while keeping totals. Turning **Save** off asks you to confirm before erasing saved receipt details. This session’s receipts stay visible. To clear this character’s shopping totals and receipts together, type `dghud shop clear` and follow the confirmation prompt. Character history must be enabled to clear saved data. Other characters, maps and chat stay unchanged.
+
+## Tactical
+
+Choose **Tactical** and click **Refresh** or enter `tac`. Each refresh asks the game once. The last complete report groups matching occupants by rank and marks old readings after movement, combat or 30 seconds. Entering another room clears the old ranks. The panel can show a recent reason an action failed, including distance, a full pair of hands or insufficient energy. You choose what to do next. The HUD never moves you into combat.
 
 ## Identity
 

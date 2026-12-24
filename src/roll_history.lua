@@ -3,7 +3,7 @@
 local History = {}
 local LIMIT, TRIM = 10000, 500
 local MIN_ROW = 1 + 1 + 4 + 11 + 5
-local MAX_ROW = 40 + 40 + 5 + 11 + 43 + 5 -- fields, four tabs and LF
+local MAX_ROW = 144 -- retain the original byte budget, including optional fields
 
 -- Use the HUD's known labels, including the creator's joined class spellings.
 -- A character whitelist alone would also accept player names and chat.
@@ -41,15 +41,31 @@ local function valid(r)
     and (r.kind == "stats" or r.kind == "pool")
     and type(r.values) == "string" and #r.values == 11 and r.values:match("^[1-9]+$")
     and validPrimes(r.primes)
+    and (r.fit == nil or (r.kind == "stats" and type(r.fit) == "number"
+      and r.fit >= 1 and r.fit <= 9 and r.fit == math.floor(r.fit)))
+    and (r.session == nil or (type(r.session) == "string" and #r.session <= 16
+      and r.session:match("^%d+$")))
 end
 
 local function encode(r)
-  return table.concat({r.race, r.class, r.kind, r.values, r.primes}, "\t").."\n"
+  local fields = {r.race, r.class, r.kind, r.values, r.primes}
+  if r.fit or r.session then fields[6] = r.fit or "" end
+  if r.session then fields[7] = r.session end
+  return table.concat(fields, "\t").."\n"
 end
 
 local function decode(line)
-  local race, class, kind, values, primes = line:match("^([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]*)$")
-  local r = {race=race, class=class, kind=kind, values=values, primes=primes}
+  local race, class, kind, values, primes, extra = line:match("^([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]*)(.*)$")
+  if not race then return end
+  -- Original five-column rows remain valid. Unknown Fit is never scored as Awful.
+  local fit, session
+  if extra ~= "" then
+    fit, session = extra:match("^\t([1-9]?)\t(%d+)$")
+    fit = fit or extra:match("^\t([1-9])$")
+    if not fit then return end
+  end
+  local r = {race=race, class=class, kind=kind, values=values, primes=primes,
+    fit=tonumber(fit), session=session}
   if valid(r) then return r end
 end
 
@@ -223,6 +239,7 @@ function History.new(base)
   function store:append(record)
     if not valid(record) then return nil, "Invalid roll history record." end
     local line = encode(record)
+    if #line > MAX_ROW then return nil, "Invalid roll history record." end
     local ready, err = prepare(fs, dir, parents, true)
     if not ready then return nil, err end
     local size, sizeErr = fileSize(fs, path)

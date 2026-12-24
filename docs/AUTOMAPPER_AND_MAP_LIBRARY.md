@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.6. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.7. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -14,9 +14,9 @@ If a newer release exists, run `dghud update`. For an existing map problem, use 
 
 The **Dragons Gate World Map** comes with DGHUD.
 
-> 4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
-All 4,377 rooms are available offline after installation. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+All 4,807 rooms are available offline after installation. The map is a starting point for exploring. Some exits may have changed since they were recorded.
 
 Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
 
@@ -53,6 +53,20 @@ If a backup fails verification, keep the current map open. You can still browse 
 5. Click **Stop** or enter `walkstop` to cancel. If the HUD offers **Find detour**, check the alternate path before starting again.
 
 A single click previews a route on an active map. Double-clicking a selected room can start a walk. Use **Preview World Map** for browsing with movement disabled. The game must report your location before the HUD can plan a walk from it.
+
+### Hidden passages
+
+If the game cannot see a named passage during an automatic walk, DGHUD searches for it up to **three times at this step**. For example, if `go shaft` fails, the HUD sends `search room for shaft`. When the game reports **You find a dark shaft.**, the walker waits out the search delay, verifies your location and route, and retries `go shaft`. It keeps your original destination. Numbered passages keep their number when crossed.
+
+A different object does not count as a discovery. If three attempts miss, the response never arrives, the exit changes, or your location is uncertain, the walker stops. **Stop**, `walkstop`, manual movement or a disconnect cancels pending attempts. Ordinary compass failures and locked doors stay manual. No keys, combat actions or unlock commands are sent.
+
+### Recovering a walk and browsing the map
+
+After standing, resolving a door problem or checking a swimming requirement, use **Retry route** to review the walk again from your confirmed room. **Find detour** avoids the blocked step. Clicking your current room also stops a walk.
+
+Search the large map by room number, name, service or a word on a map label. A label takes you to its position on the map. Select an actual room to plan a route. Use `dghud map area Emjedah` to browse the embedded map and `dghud map area here` to return. Drag to pan, scroll vertically to zoom or use a horizontal trackpad gesture to pan.
+
+Your existing collection stays selected after an update. Open **Change Map** to preview the revised World Map before choosing it. Each new map revision gets a separate editable copy. A connection in the map is not a guarantee that the passage is open in game.
 
 ## Using the automapper
 

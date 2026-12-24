@@ -435,9 +435,23 @@ Open **Options → Autoroller → Roll Insights** or type `rr insights`. The pan
 
 1. Use **−** or **+** beside a target. The preview checks the same rolls again. A one-step suggestion shows how many matches changing just that one target would produce. **Reset preview** returns to saved minimums.
 2. After 100 assigned rolls in a build, try **Realistic**, **Balanced**, **Class primes** or **Exceptional**. They raise targets one step at a time, keeping at least 10%, 5%, 5% or 1% of the selected sample respectively. These are starting points. Class primes uses only the priorities reported by the game. The sample can change as you roll.
-3. **Back to Settings** discards the preview. **Copy to Draft** copies assigned stat targets and enables minimums in the form. Check your other options, then use **Save** to apply. The preview never changes your live targets by itself.
+3. **Back to Settings** discards the preview. **Copy to Draft** transfers the preview changes into the form. Check your other options, then use **Save** to apply. The preview never changes your live targets by itself.
 
-The comparison checks minimums only. Normal total, hard stop, pool count filters, game auto and maximum rolls still work separately. Use **Minimums Only** in the settings draft if you want strict minimums without the high-total override.
+Roll Insights shows both minimum matches and full qualification. The first hold uses the actual stop order, including the roll limit. A hard stop bypasses normal rules. Use **Minimums Only** in the settings draft if you want strict minimums without the high-total override.
+
+### Fit and preview
+
+Compare the best total with the best profession Fit. The game supplies Fit. Missing Fit is unknown and an unassigned pool has no usable Fit. To require Good or better for ordinary in-place rolls, use `rr set fit 6`. Disable this rule with `rr set fit off`. When enabled, a missing or ambiguous Fit pauses rolling for review. A hard stop still overrides the normal checks. Set hard stop to off if Fit is mandatory.
+
+Click a stat to lock it while testing other targets. The panel shows what a single observed offer would need to meet your targets. Pin a preview to compare changes until you close the panel. **Copy to Draft** and **Save** are separate actions. Sample frequencies appear only with at least 100 offers and five qualifying results, with no unresolved Fit reviews. They describe the past and cannot predict the next result.
+
+### Named builds
+
+Use `rr build save Psion Focus` to store the current saved targets, thresholds and placement rules. `rr build list` shows your saved names. Stop rolling and use `rr build load Psion Focus` to open an editable draft. Review it and press **Save** to apply. `rr build remove Psion Focus` removes this preset. Reusing a name replaces the preset. You can save up to 64 in the current profile. Alert choices, logging and reroll delay stay independent.
+
+### Assign
+
+The character creator notice reports the available methods. During Assign, click the notice for details about the potential bar, class primes and recent changes. An unaffordable raise differs from a confirmed limit. Watch for the unspent potential warning before continuing. Assign stays manual and does not enter roll history.
 
 ### Saved history
 

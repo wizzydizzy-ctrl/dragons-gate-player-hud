@@ -448,7 +448,7 @@ test("World Map credit fits both pickers and opens the site only on a deliberate
         assert(picker.open(hud,notice))
         local panel,keep,credit,site=labels.panel,labels.keep,labels.credit,labels.website
         local text=(credit.html.." "..site.html):gsub("<br>"," "):gsub("<[^>]+>","")
-        eq(text,"4k+ rooms across 25 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
+        eq(text,"4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
         assert(keep.y+keep.height<=credit.y and credit.y+credit.height<=site.y)
         assert(site.y+site.height<=panel.y+panel.height and panel.y+panel.height<=size[2])
         eq(opened,nil)

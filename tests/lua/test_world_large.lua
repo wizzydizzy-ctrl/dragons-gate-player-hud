@@ -136,6 +136,33 @@ test("Large Map shares map gestures and exposes distinct preview, warning, stop 
   end)
 end)
 
+test("Large Map separates Retry route and Find detour and allows current-room cancellation",function()
+  fixture(function(h)
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    local b={destination=2,command="go 2nd lake",reason="It's closed!",from=1}
+    h.walker.last_interruption=b
+    e:notice({op="status",kind="stopped",blocked=2,status="It's closed!"})
+    contains(e.retry,"Retry route"); contains(e.caption,"Find detour")
+    for _,width in ipairs({1000,360,240}) do
+      h.w=width; h.event()
+      assert(not e.retry.hidden and not e.caption.hidden)
+      assert(e.retry.x>=0 and e.retry.x+e.retry.width<e.caption.x)
+      assert(e.caption.x+e.caption.width<=width)
+    end
+    e.retry.ClickCallback({button="RightButton"}); eq(#v.requests,0)
+    e.retry.ClickCallback(); eq(v.requests[1],"preview 2\n")
+    e.caption.ClickCallback(); eq(v.requests[2],"detour 2\n")
+    h.walker.last_interruption=nil; h.moving=true
+    e:notice({kind="walking",status="Walking"})
+    eq(e.retry.hidden,true)
+    e.retry.ClickCallback(); eq(#v.requests,2)
+    local pos={x=e.width/2,y=e.height/2,button="LeftButton"}
+    e.image.ClickCallback(pos); e.image.ReleaseCallback(pos)
+    eq(v.requests[3],"stop\n")
+  end)
+end)
+
 test("Large Map preview is inspection only, even on double clicks and live notices",function()
   fixture(function(h,data)
     h.walker=nil
@@ -479,5 +506,114 @@ test("Floating Large Map keeps the other axis fixed when dragging each edge",fun
     eq(e.query,"gate"); eq(e.rows[1].item.id,20)
     eq(#v.requests,0)
     e.close.ClickCallback()
+  end)
+end)
+
+test("Large Map rejects non-primary walks and confirmations without consuming the preview",function()
+  fixture(function(h)
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    for _,warning in ipairs({false,true}) do
+      e:notice({op="preview",route={1,2},destination=2,warning=warning})
+      local before=#v.requests
+      for _,button in ipairs({"RightButton","MiddleButton"}) do
+        local hit={x=e.width/2+20,y=e.height/2,button=button}
+        e.image.DoubleClickCallback(hit)
+        e.caption.ClickCallback(hit)
+        eq(#v.requests,before)
+      end
+      e.caption.ClickCallback({button="LeftButton"})
+      eq(v.requests[before+1],warning and "confirm 2\n" or "walk 2\n")
+    end
+  end)
+end)
+
+test("floating resize grip stays separate from the pager and route buttons across compact transitions",function()
+  floating(function(h,ui)
+    local v=ui:open()
+    local e=v.embed
+    local function check()
+      local control=e.compact and e.caption or e.next
+      eq(control.hidden,false)
+      assert(control.x+control.width<=e.corner.x,control.name)
+      if e.compact then
+        assert(e.status.x+e.status.width<=control.x)
+      else
+        assert(e.count.x+e.count.width<=control.x)
+      end
+    end
+    for _,size in ipairs({{840,546},{538,283},{537,283},{538,282},{360,216},{1100,800}}) do
+      ui:resize(e.popout.name,size[1],size[2]); ui:flush()
+      e:notice({op="preview",route={1,2},destination=2,warning=true})
+      check()
+      e:notice({op="status",kind="walking"})
+      ui:resize(e.popout.name,size[1],size[2]); ui:flush()
+      check()
+    end
+    e.close.ClickCallback()
+  end)
+end)
+
+test("floating enlarge uses current size, never shrinks either axis and restores in place",function()
+  floating(function(h,ui)
+    local e=ui:open().embed
+    local name=e.popout.name
+    for _,size in ipairs({{1200,850},{1200,500},{850,780},{840,546}}) do
+      local w,height=size[1],size[2]
+      ui:resize(name,w,height) -- double-click before the deferred layout runs
+      e.header.DoubleClickCallback({button="LeftButton"})
+      ui:flush()
+      local newW,newH=getUserWindowSize(name)
+      eq(newW,math.max(w,h.w)); eq(newH,math.max(height,h.h))
+      if w<h.w or height<h.h then
+        e.header.DoubleClickCallback({button="LeftButton"})
+        ui:flush()
+        local oldW,oldH=getUserWindowSize(name)
+        eq(oldW,w); eq(oldH,height)
+      else eq(e.restoreSize,nil) end
+      eq(ui.moves,0)
+    end
+    e.close.ClickCallback()
+  end)
+end)
+
+test("overlay keeps Close reachable after shrinking and preserves the search on restore",function()
+  fixture(function(h)
+    h.w,h.h=800,600
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    e.search.Action("gate")
+    for _,size in ipairs({{350,580},{600,220},{240,150}}) do
+      h.w,h.h=size[1],size[2]; h.event()
+      assert(e.compact and e.search.hidden and not e.close.hidden)
+      assert(e.close.x>=0 and e.close.x+e.close.width<=h.w)
+      assert(e.close.y>=0 and e.close.y+e.close.height<=h.h)
+      eq(e.width,v.frame.width); eq(e.height,v.frame.height)
+    end
+    h.w,h.h=0,0; h.event(); eq(v.ready,true)
+    h.w,h.h=800,600; h.event()
+    assert(not e.compact and not e.search.hidden); eq(e.rows[1].item.id,20)
+    h.w,h.h=350,580; h.event(); e.close.ClickCallback()
+    eq(h.large_map_view_id,nil); eq(h.event,nil)
+    local small=assert(Large.open(h,1))
+    h.w,h.h=200,130; h.event()
+    eq(small.ready,false); eq(h.event,nil); eq(h.large_map_view_id,nil)
+  end)
+end)
+
+test("Label searches browse the requested floor without choosing a walk destination",function()
+  fixture(function(h,data)
+    data.labels={{text="Temple <East>",area=2,z=1,x=7,y=9,width=2,height=1},
+      {text="Temple <East>",area=1,z=0,x=3,y=8,width=1,height=1}}
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    e.search.Action("temple")
+    eq(#e.items,2); contains(e.rows[1],"&lt;East&gt;")
+    e.area=2; e:filter(); eq(#e.items,1)
+    e.rows[1].ClickCallback()
+    eq(v.sent[#v.sent].op,"landmark"); eq(v.sent[#v.sent].index,1)
+    eq(#v.requests,0); eq(e.selected,nil)
+    e.icon="$"; e:filter(); eq(#e.items,0)
+    e.area=nil; e.icon=nil; e.search.Action("#20"); eq(#e.items,1); eq(e.items[1].id,20)
   end)
 end)

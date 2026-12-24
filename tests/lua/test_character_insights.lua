@@ -1,0 +1,622 @@
+-- All I/O is synthetic, including the failure and Windows cases. Can be run
+-- standalone from the repo root or included from tests/run.lua.
+local standalone=type(test)~="function"
+if standalone then package.path="./src/?.lua;"..package.path end
+local count=0
+local test=test or function(name,fn)
+  fn()
+  count=count+1
+  print("ok "..count.." - "..name)
+end
+local eq=eq or function(a,b)
+  if a~=b then error("expected "..tostring(b)..", got "..tostring(a),2) end
+end
+local Insights=require("character_insights")
+local Storage=require("character_storage")
+local gain="You now feel more skilled in Blunt Weapons."
+local ready="You now feel prepared to train further in First Aid."
+local fatigue="Due to your diligent training, you have gained additional fatigue!"
+local fumble="The swing fumbles!"
+local function fixture(windows)
+  local home=windows and "C:/profiles/Test Player" or "/profiles/Test Player"
+  local root=windows and "C:/profiles" or "/profiles"
+  local f={home=home,root=root,base=home.."/DGHUDData",modes={[root]="directory",[home]="directory"},
+    files={},links={},opens=0,reads=0,writes=0,changes=0,inspects=0,t=100,separator=windows and "\\" or "/"}
+  f.pref=f.base.."/character-history.pref"
+  f.path=f.base.."/character-616c706861.tsv"
+  function f.getHome()
+    if windows then return (f.home:gsub("/","\\")).."\\" end
+    return f.home.."/"
+  end
+  function f.symlinkattributes(path,key)
+    f.inspects=f.inspects+1
+    if f.fault=="inspect" then error(home) end
+    if f.denied==path then return nil,"No such file or directory",13 end
+    local mode=f.modes[path] or (f.files[path] and "file")
+    if not mode then return nil,"absent",2 end
+    if key=="mode" then return mode end
+    if key=="nlink" then return f.links[path] or 1 end
+    if key=="size" then return #f.files[path] end
+    error("full attributes not supported")
+  end
+  function f.mkdir(path)
+    f.changes=f.changes+1
+    if path~=f.base or f.fault=="mkdir" then return nil end
+    f.modes[path]="directory"
+    return true
+  end
+  function f.open(path,mode)
+    f.opens=f.opens+1
+    if f.fault=="open" then error(home) end
+    if mode=="wb" then
+      f.changes=f.changes+1
+      assert(path:sub(-4)==".tmp" and not f.files[path])
+      f.files[path]=""
+    else
+      assert(mode=="rb" and f.files[path])
+      f.reads=f.reads+1
+    end
+    return {
+      read=function(_,limit)
+        assert(limit>0 and limit<=1048577)
+        if f.fault=="short" then return f.files[path]:sub(1,-2) end
+        if f.fault=="read" then error(home) end
+        return f.files[path]:sub(1,limit)
+      end,
+      write=function(_,s)
+        f.writes=f.writes+1
+        if f.fault=="write" then error(home) end
+        f.files[path]=f.fault=="partial" and s:sub(1,3) or s
+        if f.fault=="swap" then f.modes[f.base]="link" end
+        return true
+      end,
+      flush=function() return f.fault~="flush" end,
+      close=function() return mode=="rb" or f.fault~="close" end,
+    }
+  end
+  function f.rename(a,b)
+    f.changes=f.changes+1
+    if f.files[b] or not f.files[a] or (f.fault=="install" and a:sub(-4)==".tmp")
+        or (f.fault=="backup" and b:sub(-4)==".bak") then return nil end
+    f.files[b],f.files[a]=f.files[a],nil
+    return true
+  end
+  function f.remove(path)
+    f.changes=f.changes+1
+    if not f.files[path] then return nil end
+    f.files[path]=nil
+    return true
+  end
+  function f:new(token,override)
+    return Insights.new({clock=function() return f.t end,fs=self,home=override,handoff=token})
+  end
+  return f
+end
+
+test("Character Insights waits for confirmed identity and isolates profiles, sessions and characters",function()
+  local f=fixture()
+  local h=f:new()
+  eq(h:snapshot().active,false)
+  eq(h:onLine(gain),false); eq(h:onRoom(1),false); assert(h:checkpoint())
+  for _,name in ipairs({"","unknown","None","../Alpha","/absolute","X/Y","A\\B","C:","A\nB","A\0B","'","Alpha.","A  B",string.rep("a",49),{}}) do
+    eq(h:start(name),nil); eq(h:onLine(fumble),false)
+  end
+  eq(f.changes,0); eq(f.opens,0)
+  assert(h:start("Alpha")); assert(h:onLine(gain)); f.t=111
+  assert(h:start("ALPHA")); eq(h:snapshot().session.seconds,11)
+  assert(h:start("Beta")); eq(h:snapshot().session.skill_gains,0); eq(h:snapshot().lifetime.seconds,0)
+  assert(h:onLine(ready)); f.t=119; assert(h:stop()); assert(h:stop())
+  eq(h:snapshot().active,false); eq(h:onRoom(2),false); eq(h:onLine(fumble),false)
+  f.t=5000; eq(h:snapshot().session.seconds,8)
+  assert(h:start("alpha"))
+  eq(h:snapshot().session.seconds,0); eq(h:snapshot().lifetime.seconds,11)
+  eq(h:snapshot().lifetime.skill_gains,1); eq(h:snapshot().lifetime.train_ready,0)
+  local other=fixture(); other.home=other.root.."/Other"; other.modes[other.home]="directory"
+  local isolated=other:new(); assert(isolated:start("Alpha")); eq(isolated:snapshot().lifetime.seconds,0)
+end)
+
+test("Character Insights matches progression, pairs adjacent recap and live notices and counts later gains",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  assert(h:onLine("\7\27[1;32m[11] 12/34 hp, 22/55 ftg > "..gain.."\27[0m\r\n"))
+  eq(h:onLine("You have improved your skill with your primary weapon!"),false)
+  assert(h:onLine("You are ready to train your skill in First Aid"))
+  eq(h:onLine(ready),false)
+  assert(h:onLine("Your strength has increased!"))
+  eq(h:onLine("Your STRENGTH has increased!"),false)
+  assert(h:onLine(fatigue)); eq(h:onLine(fatigue),false)
+  assert(h:onLine("You have improved your skill at Biting!"))
+  eq(h:onLine("You now feel more skilled in Biting."),false)
+  assert(h:onLine("You now feel more skilled in Dragon's Breath."))
+  assert(h:onLine("You now feel more skilled in Identify Gems/Minerals."))
+  h:onLine("The attack misses.")
+  assert(h:onLine(gain)); f.t=f.t+3; assert(h:onLine(gain))
+  assert(h:onLine("Your voice has increased!")); assert(h:onLine("Your luck has increased!"))
+  local snap=h:snapshot().session
+  eq(snap.skill_gains,6); eq(snap.skills["Blunt Weapons"],3)
+  eq(snap.skills["Dragon's Breath"],1); eq(snap.skills["Identify Gems/Minerals"],1)
+  eq(snap.train_ready,1); eq(snap.ready["First Aid"],1)
+  eq(snap.fatigue_gains,1); eq(snap.attribute_gains,3); eq(snap.attributes.Strength,1)
+  snap.skills.Biting=50
+  eq(h:snapshot().session.skills.Biting,1)
+  assert(h:stop()); local nextHUD=f:new(); assert(nextHUD:start("Alpha"))
+  eq(nextHUD:snapshot().lifetime.skills.Biting,1)
+  eq(nextHUD:snapshot().lifetime.attribute_gains,3)
+end)
+
+test("Character Insights excludes chat, narration, status rejections, hostile labels and unrelated activity",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  for _,s in ipairs({
+    'Observer says, "'..gain..'"',"You say "..gain,"[GM] Observer: "..gain,
+    "Observer sends: "..gain,"[GUIDE] "..gain,"The sign reads: "..gain,
+    'You pick up a mental link, "'..fumble..'"',"> Observer sends: You have died!",
+    "prefix\n"..gain,gain.."\n"..gain,"Your health has increased!","Your willpower has increased!",
+    "You now feel more skilled in ","You now feel more skilled in Biting",
+    "You now feel more skilled in x../etc.","You now feel more skilled in <tag>.",
+    "You now feel prepared to train further in "..string.rep("x",80)..".",
+    "You are ready to train your skill in A;look","You have improved your skill at %s!",
+    "You have improved your skill at hidden\ttext\nstuff!",
+    "You are unconscious, you can't do that!","You fall asleep.","You are knocked back!",
+    "You stumble and fall down!","You faintly remember dying.","The target dies!",
+    "You have been wounded!","You must stand up first!","You have killed a rat! Again!",
+    "The merchant accepts your 2gp and hands you the item.","You expend 1 fatigue keeping up the ward.",
+    "It will take about 10 minutes (real-time) to complete your training.",string.rep("x",513),
+  }) do eq(h:onLine(s),false) end
+  eq(h:onLine(nil),false); assert(h:stop()); eq(f.changes,0)
+end)
+
+test("Character Insights counts confirmed outcomes, separate knockouts and neutral fumble occurrences",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  assert(h:onLine("You pass out from blood loss.")); eq(h:onLine("You lose consciousness."),false)
+  assert(h:onLine("You have died!")); eq(h:onLine("You are dead."),false)
+  h:onLine("You stand up."); assert(h:onLine("You lose consciousness."))
+  h:onLine("You regain consciousness."); assert(h:onLine("You have been killed by the beast!"))
+  assert(h:onLine(fumble)); assert(h:onLine("The attack fumbles!"))
+  assert(h:onLine("You have slain the beast!")); assert(h:onLine("You have killed the sentinel."))
+  assert(h:checkpoint())
+  local x=h:snapshot().lifetime
+  eq(x.deaths,2); eq(x.knockouts,2); eq(x.fumbles,2); eq(x.kills,2)
+  for _,s in ipairs({"beast","sentinel","You ","The ","Alpha"}) do eq(f.files[f.path]:find(s,1,true),nil) end
+end)
+
+test("Character Insights handles room revisits, GMCP resends, session unions and bounded clock changes",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  for _,bad in ipairs({false,0,-1,1.1,0/0,math.huge,2147483648,"1.2","1e6","-2","",{}, {num=false}}) do
+    eq(h:onRoom(bad),false)
+  end
+  assert(h:onRoom({num="100"})); eq(h:onRoom(100),false)
+  assert(h:onRoom(200)); assert(h:onRoom(100))
+  f.t=110; eq(h:snapshot().session.seconds,10)
+  f.t=105; eq(h:snapshot().session.seconds,10)
+  f.t=112; assert(h:checkpoint()); local writes=f.writes
+  assert(h:checkpoint()); assert(h:stop()); eq(f.writes,writes)
+  f.t=500; assert(h:start("Alpha")); assert(h:onRoom(200)); assert(h:onRoom(300))
+  local x=h:snapshot()
+  eq(x.lifetime.seconds,12); eq(x.session.visits,2); eq(x.session.unique_rooms,2)
+  eq(x.lifetime.visits,5); eq(x.lifetime.unique_rooms,3); eq(x.lifetime.visited,nil)
+  eq(x.session.rooms,nil)
+end)
+
+test("Character Insights one-use handoff survives shutdown, preserves duplicate guards and retires prior callbacks",function()
+  for _,stopFirst in ipairs({false,true}) do
+    local f=fixture(); local a=f:new(); assert(a:start("Alpha"))
+    assert(a:onRoom(20)); f.t=122; assert(a:onLine(gain))
+    local token=a:handoff()
+    if stopFirst then assert(a:stop()) end
+    local b=f:new(token); assert(b:start("alpha"))
+    eq(b:onLine(gain),false); eq(b:onRoom(20),false)
+    eq(a:onLine(ready),false); assert(a:stop()); eq(a:snapshot().active,false)
+    eq(b:snapshot().session.skill_gains,1); eq(b:snapshot().session.seconds,22)
+    local c=f:new(token); assert(c:start("alpha")); eq(c:snapshot().session.skill_gains,0)
+    assert(b:onRoom(21)); f.t=130; assert(b:stop())
+    local d=f:new(); assert(d:start("Alpha")); local x=d:snapshot().lifetime
+    eq(x.skill_gains,1); eq(x.visits,2); eq(x.unique_rooms,2); eq(x.seconds,30)
+  end
+end)
+
+test("Character Insights never transfers a session to another profile or character",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha")); assert(h:onLine(fumble))
+  local token=h:handoff()
+  local g=fixture(); g.home="/profiles/Two"; g.modes[g.home]="directory"
+  local other=g:new(token); assert(other:start("Alpha")); eq(other:snapshot().session.fumbles,0)
+  local alt=f:new(token); assert(alt:start("Beta")); eq(alt:snapshot().session.fumbles,0)
+end)
+
+test("Character Insights opt-out writes only the preference and never backfills a disabled interval",function()
+  local f=fixture(); local a=f:new(); assert(a:start("Alpha"))
+  assert(a:onLine(gain)); f.t=105; assert(a:checkpoint())
+  local old=f.files[f.path]; local writes=f.writes
+  assert(a:setEnabled(false)); eq(f.writes,writes+1); eq(f.files[f.pref],"off\n")
+  local changes=f.changes
+  f.t=230; assert(a:onRoom(111)); assert(a:onLine(ready)); assert(a:checkpoint())
+  eq(a:snapshot().session.seconds,130); eq(a:snapshot().lifetime.seconds,0)
+  local token=a:handoff(); assert(a:stop()); local b=f:new(token); assert(b:start("Alpha"))
+  eq(b:snapshot().enabled,false); eq(b:snapshot().session.train_ready,1)
+  f.t=300; assert(b:onLine(fumble)); assert(b:stop()); assert(b:start("Beta")); assert(b:onLine(fumble))
+  assert(b:stop()); assert(b:start("Alpha")); eq(f.changes,changes); eq(f.files[f.path],old)
+  assert(b:setEnabled(true)); eq(f.files[f.pref],"on\n")
+  f.t=310; assert(b:onRoom(3)); assert(b:stop())
+  local x=b:snapshot().lifetime
+  eq(x.skill_gains,1); eq(x.train_ready,0); eq(x.seconds,15); eq(x.unique_rooms,1); eq(x.fumbles,0)
+end)
+
+test("Character Insights disabled from the menu creates no per-character files",function()
+  local f=fixture(); local h=f:new()
+  assert(h:setEnabled(false)); local before=f.changes; local opens=f.opens
+  for _,name in ipairs({"Alpha","Beta","Alpha"}) do
+    assert(h:start(name)); assert(h:onLine(gain)); assert(h:onRoom(3)); f.t=f.t+90
+    assert(h:checkpoint()); assert(h:stop())
+  end
+  eq(f.changes,before); eq(f.opens,opens); eq(f.writes,1); eq(f.files[f.path],nil)
+  for path in pairs(f.files) do eq(path,f.pref) end
+end)
+
+local function seed(f)
+  local a=f:new(); assert(a:start("Alpha")); assert(a:onLine(gain)); assert(a:onRoom(111))
+  f.t=105; assert(a:stop()); return assert(f.files[f.path])
+end
+
+test("Character Insights retains valid primary through checkpoint failures and retries exactly once",function()
+  for _,fault in ipairs({"inspect","open","short","read","write","partial","flush","close","backup","install"}) do
+    local f=fixture(); local original=seed(f); local h=f:new(); assert(h:start("Alpha"))
+    assert(h:onLine(ready)); f.t=f.t+1; f.fault=fault
+    local ok,err=h:checkpoint()
+    eq(ok,nil); assert(err and not err:find(f.home,1,true)); eq(f.files[f.path],original)
+    f.fault=nil
+    assert(h:checkpoint()); assert(h:stop()); eq(h:snapshot().error,nil)
+    local b=f:new(); assert(b:start("Alpha"))
+    local x=b:snapshot().lifetime
+    eq(x.seconds,6); eq(x.train_ready,1); eq(x.skill_gains,1); eq(x.visits,1)
+  end
+end)
+
+test("Character Insights fails closed on corruption, oversize, short reads and unexpected staging files",function()
+  local f=fixture(); local valid=seed(f)
+  for _,bytes in ipairs({"","not data","return { injected=true }",valid:sub(1,-2),valid..valid,
+      (valid:gsub("seconds\t5","seconds\t9")),string.rep("1",1048577)}) do
+    f.files[f.path]=bytes
+    local before=f.changes
+    local h=f:new(); local ok,err=h:start("Alpha")
+    eq(ok,nil); assert(type(err)=="string" and not err:find(f.home,1,true))
+    assert(h:onLine(gain)); eq(h:snapshot().session.skill_gains,1)
+    eq(h:snapshot().lifetime.skill_gains,0); eq(h:stop(),nil)
+    eq(f.changes,before); eq(f.files[f.path],bytes)
+  end
+  for _,ext in ipairs({".tmp",".bak"}) do
+    f.files[f.path],f.files[f.path..ext]=nil,valid
+    local h=f:new(); eq(h:start("Alpha"),nil); assert(h:onLine(gain)); eq(h:checkpoint(),nil)
+    eq(f.files[f.path],nil); eq(f.files[f.path..ext],valid); f.files[f.path..ext]=nil
+  end
+end)
+
+test("Character Insights protects existing data when the history preference cannot be trusted",function()
+  for _,case in ipairs({"junk","missing-backup","symlink","denied"}) do
+    local f=fixture(); local original=seed(f)
+    if case=="junk" then f.files[f.pref]="return true"
+    elseif case=="missing-backup" then f.files[f.pref..".bak"]="off\n"
+    elseif case=="symlink" then f.modes[f.pref]="link"
+    else f.denied=f.pref end
+    local n=f.changes
+    local h=f:new(); eq(h:snapshot().enabled,false); eq(h:start("Alpha"),nil)
+    assert(h:onLine(gain)); eq(h:snapshot().session.skill_gains,1)
+    eq(h:setEnabled(true),nil); eq(h:stop(),nil)
+    eq(f.changes,n); eq(f.files[f.path],original)
+  end
+end)
+
+test("Character Insights opt-out takes effect in memory even on a preference write failure",function()
+  local f=fixture(); local original=seed(f); local h=f:new(); assert(h:start("Alpha"))
+  f.fault="install"; eq(h:setEnabled(false),nil); eq(h:snapshot().enabled,false)
+  f.fault=nil; local n=f.changes
+  assert(h:onLine(gain)); f.t=300; eq(h:checkpoint(),nil)
+  eq(f.changes,n); eq(f.files[f.path],original); eq(h:snapshot().lifetime.skill_gains,0)
+  assert(h:setEnabled(false)); assert(h:stop()); eq(f.files[f.pref],"off\n")
+end)
+
+test("Character Insights uses mode-only inspections, guarded ancestors and no linked or foreign paths",function()
+  for _,bad in ipairs({"","./profiles","/","/profiles/../profiles/Test Player","/profiles/./Test Player",
+      "//profiles/Test Player","/profiles//Test Player","/profiles/Test Player\n","/profiles/X:stream",
+      "/different/Profile","C:\\profiles\\Other","/profiles/Te\0st"}) do
+    local f=fixture(); local h=f:new(nil,bad)
+    eq(h:start("Alpha"),nil); eq(h:setEnabled(true),nil)
+    assert(h:onLine(gain)); eq(h:stop(),nil); eq(f.changes,0); eq(f.opens,0)
+  end
+  for _,kind in ipairs({"root","home","base","history","staging","backup","hard","permission","unavailable"}) do
+    local f=fixture(); f.modes[f.base]="directory"
+    if kind=="hard" then f.files[f.path]="abc"; f.links[f.path]=2
+    elseif kind=="permission" then f.denied=f.path
+    elseif kind=="unavailable" then f.symlinkattributes=nil
+    else
+      local paths={root=f.root,home=f.home,base=f.base,history=f.path,staging=f.path..".tmp",backup=f.path..".bak"}
+      f.modes[paths[kind]]="link"
+    end
+    local h=f:new(); eq(h:start("Alpha"),nil); assert(h:onLine(fumble))
+    eq(h:checkpoint(),nil); eq(f.changes,0); eq(f.opens,0)
+  end
+  local f=fixture(true); seed(f); local h=f:new(); assert(h:start("Alpha"))
+  assert(h:onLine(ready)); assert(h:checkpoint()); eq(h:snapshot().lifetime.train_ready,1)
+  assert(h:start("O'Neil-Smith")); assert(h:onLine(fumble)); assert(h:stop())
+  for path in pairs(f.files) do assert(path:match("character%-%x+%.tsv$")) end
+end)
+
+test("Character Insights refuses live profile changes, parent replacement and stale writer collisions",function()
+  local f=fixture(); local valid=seed(f)
+  local a,b=f:new(),f:new()
+  assert(a:start("Alpha")); assert(b:start("Alpha"))
+  assert(a:onLine(ready)); assert(b:onLine(fumble)); assert(a:checkpoint())
+  local updated=f.files[f.path]; assert(updated~=valid); eq(b:checkpoint(),nil); eq(f.files[f.path],updated)
+  assert(a:onLine(fumble)); f.home="/profiles/Other"; eq(a:checkpoint(),nil); eq(f.files[f.path],updated)
+  f.home=f.root.."/Test Player"; f.fault="swap"; eq(a:checkpoint(),nil); eq(f.files[f.path],updated)
+end)
+
+test("Character Insights no storage, unavailable clock and invalid character changes remain safe",function()
+  local h=Insights.new({home="/synthetic",fs={},clock=function() error("unavailable") end})
+  eq(h:start("Alpha"),nil); assert(h:onLine(fumble)); assert(h:onRoom(45))
+  eq(h:snapshot().session.fumbles,1); eq(h:snapshot().session.seconds,0)
+  eq(h:start("../Bad"),nil); eq(h:onLine(gain),false); eq(h:snapshot().active,false)
+  local f=fixture(); f.fault="mkdir"
+  h=f:new(); assert(h:start("Alpha")); assert(h:onLine(gain)); eq(h:checkpoint(),nil)
+  eq(h:snapshot().session.skill_gains,1); eq(f.opens,0)
+end)
+
+test("Character Insights no per-line, per-room or per-render disk I/O, even with thousands of rooms",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  local inspections=f.inspects
+  for i=1,5000 do
+    assert(h:onRoom(i)); eq(h:onRoom(i),false)
+    eq(h:onLine("Unrelated game output."),false)
+    if i%20==0 then eq(h:snapshot().session.unique_rooms,i) end
+  end
+  eq(f.inspects,inspections); eq(f.opens,0); eq(f.changes,0)
+  assert(h:checkpoint()); eq(f.writes,1)
+  assert(h:checkpoint()); assert(h:stop()); eq(f.writes,1)
+  local b=f:new(); assert(b:start("Alpha")); assert(b:onRoom(3500))
+  eq(b:snapshot().lifetime.unique_rooms,5000); eq(b:snapshot().lifetime.visits,5001)
+end)
+
+test("Character Insights reconciles named and generic recaps, legacy articles and all combat fumble forms",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  assert(h:onLine("You have improved your skill at the Martial Arts!"))
+  eq(h:onLine("You now feel more skilled in Martial Arts."),false)
+  assert(h:onLine("You have improved your skill with your primary weapon!"))
+  eq(h:onLine(gain),false)
+  assert(h:onLine("You now feel more skilled in Sharp Weapons."))
+  eq(h:snapshot().session.skills["Martial Arts"],1)
+  eq(h:snapshot().session.skill_gains,3)
+  for _,s in ipairs({"The attack fumbles.","The attack badly fumbles!","The swing badly fumbles.","The swing fumbles!"}) do
+    assert(h:onLine(s))
+  end
+  eq(h:onLine("The warrior fumbles!"),false); eq(h:snapshot().session.fumbles,4)
+  eq(h:onLine("You have killed yourself!"),false); eq(h:onLine("You have slain no one."),false)
+  assert(h:onLine("*** You have died! ***")); eq(h:onLine("You have been killed!"),false)
+  eq(h:snapshot().session.deaths,1);eq(h:snapshot().session.kills,0)
+end)
+
+test("Character Insights preserves failed opt-out across handoff without touching history",function()
+  local f=fixture(); local valid=seed(f); local h=f:new(); assert(h:start("Alpha"))
+  f.fault="write"; eq(h:setEnabled(false),nil); f.fault=nil
+  local token=h:handoff(); h:stop()
+  local before=f.changes
+  local b=f:new(token); eq(b:start("Alpha"),nil); eq(b:snapshot().enabled,false)
+  assert(b:onLine(ready)); f.t=180; b:checkpoint(); b:stop()
+  eq(f.changes,before); eq(f.files[f.path],valid)
+end)
+
+local function shoppingSample()
+  local data=Storage.emptyShopping()
+  data.history=true
+  data.totals.buy={gold=2,silver=14,count=5,unknown=1}
+  data.totals.sell={gold=0,silver=8,count=1,unknown=0}
+  data.totals.renew.count=1
+  data.visits={
+    {time=1700000000,room=42,shop="Weaver's 100% Silk",area="Café",rows={
+      {kind="buy",name="fine silk",quantity=2,gold=1,silver=7},
+      {kind="buy",name="fine silk",quantity=2,gold=1,silver=7},
+      {kind="sell",name="linen",quantity=1,gold=0,silver=8},
+    }},
+    {time=1700000010,room=0,shop="",area="",rows={
+      {kind="buy",name="unpriced",quantity=1},
+      {kind="renew",name="free renewal",quantity=1,gold=0,silver=0},
+    }},
+  }
+  return data
+end
+
+test("Shopping defaults are independent and absent files require no writes",function()
+  local f=fixture(); local store=Storage.new({fs=f})
+  local data,expected=store:loadShopping("alpha")
+  eq(expected,false); eq(data.history,false); eq(#data.visits,0)
+  for _,kind in ipairs({"buy","sell","renew"}) do
+    local t=data.totals[kind]
+    eq(t.gold,0); eq(t.silver,0); eq(t.count,0); eq(t.unknown,0)
+  end
+  data.totals.buy.count=2; data.visits[1]={}
+  eq(data.totals.sell.count,0)
+  local other=assert(store:loadShopping("alpha"))
+  eq(other.totals.buy.count,0); eq(#other.visits,0)
+  eq(f.changes,0); eq(f.opens,0)
+end)
+
+test("Shopping round trips ordered receipts, duplicates, unknown and zero prices per character and profile",function()
+  local canonical
+  for _,windows in ipairs({false,true}) do
+    local f=fixture(windows); local progress=seed(f); local store=Storage.new({fs=f})
+    local bytes=assert(store:saveShopping("alpha",shoppingSample(),false))
+    eq(f.files[f.base.."/shopping-616c706861.tsv"],bytes); eq(f.files[f.path],progress)
+    if canonical then eq(bytes,canonical) end
+    canonical=bytes
+    local data,expected=Storage.new({fs=f}):loadShopping("alpha")
+    eq(expected,bytes); eq(data.history,true); eq(#data.visits,2)
+    eq(data.totals.buy.gold,2); eq(data.totals.buy.silver,14); eq(data.totals.buy.count,5)
+    eq(data.totals.buy.unknown,1); eq(data.totals.sell.silver,8); eq(data.totals.renew.count,1)
+    local a,b=data.visits[1],data.visits[2]
+    eq(a.time,1700000000); eq(a.room,42); eq(a.shop,"Weaver's 100% Silk"); eq(a.area,"Café")
+    eq(#a.rows,3); eq(a.rows[1].quantity,2); eq(a.rows[2].name,"fine silk"); eq(a.rows[3].kind,"sell")
+    eq(b.room,0); eq(b.shop,""); eq(b.area,""); eq(b.rows[1].gold,nil); eq(b.rows[1].silver,nil)
+    eq(b.rows[2].kind,"renew"); eq(b.rows[2].gold,0); eq(b.rows[2].silver,0)
+    eq(store:saveShopping("alpha",data,expected),bytes)
+    local beta,missing=store:loadShopping("beta")
+    eq(missing,false); eq(#beta.visits,0)
+    assert(store:saveShopping("beta",beta,missing))
+    local _,unchanged=store:loadShopping("alpha"); eq(unchanged,bytes)
+    f.home=f.root.."/Other"; f.modes[f.home]="directory"
+    local _,absent=Storage.new({fs=f}):loadShopping("alpha"); eq(absent,false)
+    eq(store:loadShopping("alpha"),nil); eq(store:saveShopping("alpha",data,expected),nil)
+  end
+end)
+
+test("Shopping explicit opt-out retains totals and clear resets them even with lifetime tracking off",function()
+  local f=fixture(); local progress=seed(f); local store=Storage.new({fs=f})
+  local data=shoppingSample()
+  local bytes=assert(store:saveShopping("alpha",data,false))
+  assert(store:setPreference(false))
+  data.history=false; data.visits={}
+  local totals=assert(store:saveShopping("alpha",data,bytes))
+  assert(not totals:find("silk",1,true) and not totals:find("Café",1,true))
+  local saved,expected=store:loadShopping("alpha")
+  eq(expected,totals); eq(saved.history,false); eq(#saved.visits,0); eq(saved.totals.buy.unknown,1)
+  eq(saved.totals.sell.silver,8); eq(saved.totals.renew.count,1)
+  local cleared=assert(store:saveShopping("alpha",Storage.emptyShopping(),expected))
+  local empty,token=store:loadShopping("alpha")
+  eq(token,cleared); eq(empty.totals.buy.count,0); eq(empty.history,false); eq(#empty.visits,0)
+  eq(store:preference(),false); eq(f.files[f.path],progress)
+  for path in pairs(f.files) do assert(not path:match("%.bak$") and not path:match("%.tmp$")) end
+end)
+
+test("Shopping rejects invalid schema, labels, chronology, amounts and unsafe keys before writing",function()
+  local f=fixture(); local store=Storage.new({fs=f})
+  local bytes=assert(store:saveShopping("alpha",shoppingSample(),false))
+  local before=f.changes
+  local function reject(change)
+    local d=shoppingSample()
+    change(d,d.visits[1],d.visits[1].rows[1])
+    local ok,err=store:saveShopping("alpha",d,bytes)
+    eq(ok,nil); assert(type(err)=="string")
+  end
+  for _,change in ipairs({
+    function(d) d.history=false end, function(d) d.history=1 end,
+    function(d) d.budget=1 end, function(d) d.lists={} end,
+    function(d) d.totals.sell=nil end, function(d) d.totals.extra={} end,
+    function(d) d.totals.buy.count="5" end, function(d) d.totals.sell.unknown=-1 end,
+    function(d) d.totals.renew.gold=9007199254740992 end, function(d) d.visits[1]=nil end,
+    function(_,v) v.rows[2]=nil end, function(_,v) v.rows.note="unexpected" end,
+    function(d,v) v.time=d.visits[2].time+1 end, function(_,v) v.time=1.5 end,
+    function(_,v) v.room=-1 end, function(_,v) v.shop=string.rep("a",97) end,
+    function(_,v) v.area=string.rep("é",49) end, function(_,v) v.shop="a\0b" end,
+    function(_,v) v.area="a\127" end, function(_,v) v.area="<b>" end,
+    function(_,_,r) r.kind="trade" end, function(_,_,r) r.name=string.rep("x",129) end,
+    function(_,_,r) r.name="" end, function(_,_,r) r.name="bad>" end,
+    function(_,_,r) r.name="bad\nname" end, function(_,_,r) r.name="bad\tname" end,
+    function(_,_,r) r.raw="unexpected" end, function(_,_,r) r.quantity=0 end,
+    function(_,_,r) r.quantity=0/0 end, function(_,_,r) r.gold=nil end,
+    function(_,_,r) r.silver=nil end, function(_,_,r) r.gold=math.huge end,
+    function(_,_,r) r.silver=-1 end, function(_,_,r) r.gold=0.5 end,
+  }) do reject(change) end
+  for _,key in ipairs({"../alpha","a\\b","Alpha","unknown",""}) do
+    eq(store:loadShopping(key),nil); eq(store:saveShopping(key,Storage.emptyShopping(),false),nil)
+  end
+  eq(store:saveShopping("alpha",Storage.emptyShopping(),nil),nil)
+  eq(f.changes,before); eq(f.files[f.base.."/shopping-616c706861.tsv"],bytes)
+end)
+
+test("Shopping accepts the full size limits and rejects excess visits or rows",function()
+  local f=fixture(); local store=Storage.new({fs=f}); local data=Storage.emptyShopping()
+  local max=9007199254740991
+  data.history=true; data.totals.renew.gold=max
+  local row={kind="renew",name=string.rep("x",128),quantity=max,gold=max,silver=max}
+  for i=1,30 do
+    local v={time=max,room=max,shop=string.rep("s",96),area=string.rep("a",96),rows={}}
+    for j=1,64 do v.rows[j]=row end
+    data.visits[i]=v
+  end
+  local bytes=assert(store:saveShopping("alpha",data,false))
+  local saved,expected=store:loadShopping("alpha")
+  eq(expected,bytes); eq(saved.totals.renew.gold,max); eq(#saved.visits,30)
+  eq(#saved.visits[30].rows,64); eq(saved.visits[30].rows[64].quantity,max)
+  eq(saved.visits[30].rows[64].name,row.name)
+  data.visits[31]=data.visits[1]; eq(store:saveShopping("alpha",data,bytes),nil)
+  data.visits[31]=nil; data.visits[30].rows[65]=row
+  eq(store:saveShopping("alpha",data,bytes),nil); eq(f.writes,1)
+end)
+
+test("Shopping preserves newer or damaged records and rolls back interrupted replacements",function()
+  local f=fixture(); local store=Storage.new({fs=f}); local path=f.base.."/shopping-616c706861.tsv"
+  local empty=Storage.emptyShopping()
+  local original=assert(store:saveShopping("alpha",empty,false))
+  local bytes=assert(store:saveShopping("alpha",shoppingSample(),original))
+  eq(store:saveShopping("alpha",empty,false),nil); eq(store:saveShopping("alpha",empty,original),nil)
+  eq(f.writes,2); eq(f.files[path],bytes)
+  f.fault="install"; eq(store:saveShopping("alpha",empty,bytes),nil); f.fault=nil
+  local _,token=store:loadShopping("alpha"); eq(token,bytes)
+  local before=f.changes
+  for _,bad in ipairs({"",bytes:sub(1,-2),(bytes:gsub("fine silk","fine wool")),
+      bytes.."extra\n",string.rep("x",384*1024+1)}) do
+    f.files[path]=bad
+    local data,err=store:loadShopping("alpha")
+    eq(data,nil); assert(type(err)=="string")
+    eq(store:saveShopping("alpha",empty,false),nil); eq(f.files[path],bad)
+  end
+  f.files[path]=bytes
+  for _,unsafe in ipairs({path,path..".tmp",path..".bak",f.base}) do
+    f.modes[unsafe]="link"
+    eq(store:loadShopping("alpha"),nil); eq(store:saveShopping("alpha",empty,bytes),nil)
+    f.modes[unsafe]=nil
+  end
+  f.modes[f.base]="directory"; f.links[path]=2
+  eq(store:loadShopping("alpha"),nil); eq(store:saveShopping("alpha",empty,bytes),nil)
+  eq(f.changes,before); eq(f.files[path],bytes)
+end)
+
+test("shopping handoff keeps the open receipt once, then isolates the next character and opt-out interval",function()
+  local Shopping=require("shopping")
+  local f=fixture()
+  local h=f:new()
+  assert(h:start("Alpha"))
+  local shop=Shopping.new(h,function() end)
+  local line="The merchant accepts your 3sp and hands you the wool cap."
+  shop:location({num=1,name="Market"})
+  assert(shop:history(true)); shop:feed(line)
+  local token=h:handoff(); assert(shop:checkpoint()); assert(h:stop())
+  local nextHud=f:new(token); assert(nextHud:start("Alpha"))
+  local other=Shopping.new(nextHud,function() end)
+  shop:feed(line); other:feed(line); assert(other:close())
+  eq(other:report().totals.buy.silver,6); eq(#other:report().visits,1)
+  assert(nextHud:start("Beta"))
+  eq(Shopping.new(nextHud,function() end):report().lifetime.buy.count,0)
+  assert(nextHud:start("Alpha")); local again=Shopping.new(nextHud,function() end)
+  eq(again:report().totals.buy.count,0); eq(again:report().lifetime.buy.silver,6)
+  eq(#again:report().visits,1)
+  assert(nextHud:setEnabled(false)); again:syncSaving()
+  local before=f.changes; again:feed(line); again:close(); eq(f.changes,before)
+  assert(nextHud:setEnabled(true)); again:syncSaving()
+  eq(again:report().lifetime.buy.silver,6); eq(again:report().totals.buy.silver,3)
+end)
+
+test("switching lifetime history off and on does not duplicate saved shopping visits",function()
+  local Shopping=require("shopping")
+  local f=fixture()
+  local h=f:new(); assert(h:start("Alpha"))
+  local shop=Shopping.new(h,function() end)
+  assert(shop:history(true))
+  for i=1,2 do shop:feed("The merchant accepts your 1sp and hands you the rope."); shop:close() end
+  assert(h:setEnabled(false)); shop:syncSaving(); eq(#shop:report().visits,2)
+  assert(h:setEnabled(true)); shop:syncSaving(); eq(#shop:report().visits,2)
+  assert(shop:forget(shop:report().visits[1])); eq(#shop:report().visits,1)
+  assert(h:stop()); local nextHud=f:new(); assert(nextHud:start("Alpha"))
+  eq(#Shopping.new(nextHud,function() end):report().visits,1)
+end)
+
+test("Forget cannot hide a saved receipt while lifetime writes are off",function()
+  local Shopping=require("shopping")
+  local f=fixture()
+  local h=f:new(); assert(h:start("Alpha"))
+  local shop=Shopping.new(h,function() end)
+  assert(shop:history(true))
+  shop:feed("The merchant accepts your 3sp and hands you the rope.")
+  assert(shop:close())
+  assert(h:setEnabled(false)); shop:syncSaving()
+  local before=f.changes
+  eq(shop:forget(shop:report().visits[1]),nil); eq(f.changes,before)
+  eq(#shop:report().visits,1)
+  assert(h:setEnabled(true)); shop:syncSaving()
+  assert(shop:forget(shop:report().visits[1])); eq(#shop:report().visits,0)
+end)

@@ -36,6 +36,7 @@ test("mini pan, inspect, preview, walk and confirmation have distinct callbacks"
   e:notice({op="preview",route={1,2},destination=2,warning=true})
   l.setDoubleClickCallbackValue(hit);eq(v.request,"walk 2\n")
   e.caption.setClickCallbackValue();eq(v.request,"confirm 2\n")
+  l.setWheelCallbackValue({angleDeltaX=-120,angleDeltaY=3});eq(v.sent.op,"pan");eq(v.sent.dx,-40)
   l.setWheelCallbackValue({angleDeltaY=-120});eq(v.sent.op,"out")
   e.hud.world_mini=nil;eq(e:hit(hit),nil)
 end)
@@ -62,6 +63,76 @@ test("mini ignores missing, out-of-bounds and stale frame coordinates",function(
   eq(e:hit({x=145,y=70}),nil)
 end)
 
+test("clicking the current room stops only the active walk, never on drag or stale arrival",function()
+  local e,v,image=fixture()
+  local walking=true
+  function e.hud.walker:active() return walking end
+  local here={x=105,y=90,button="LeftButton"}
+  local other={x=145,y=70,button="LeftButton"}
+  image.setClickCallbackValue(other); image.setReleaseCallbackValue(here)
+  image.setClickCallbackValue(here); image.setReleaseCallbackValue(other)
+  image.setClickCallbackValue(here); image.setMoveCallbackValue({x=111,y=90})
+  image.setReleaseCallbackValue(here)
+  image.setClickCallbackValue(here); v.current=2; image.setReleaseCallbackValue(here)
+  v.current=1; image.setClickCallbackValue(here); walking=false; image.setReleaseCallbackValue(other)
+  eq(v.request,nil)
+  walking=true
+  image.setClickCallbackValue(here); image.setReleaseCallbackValue(here)
+  eq(v.request,"stop\n")
+end)
+
+test("mini Retry route uses a fresh confirmed room, checks map identity and requires a new Walk",function()
+  local e,v=fixture()
+  local h=e.hud
+  local room,collection,command=1,"a","go 2nd lake"
+  local goal={from=1,destination=2,command="go 2 door",reason="It's locked!"}
+  h.walker.last_interruption=goal
+  h.mapperEnabled=function() return true end
+  h.map_collections={active=function() return {id=collection} end}
+  h.automapper={currentRoom=function() return room end,expirePending=function(self) return self.pending end}
+  h.map={isOwned=function() return true end}
+  function h.map:route(from,to)
+    if from==2 then return {rooms={from,to},commands={"w"}} end
+    h.origin=from
+    return {rooms={from,to},commands={command}}
+  end
+  function h:routeShape(_,_,plan) return plan end
+  function h:walkTo(id,plan) self.walked=id; self.plan=plan; return true end
+  v.collection,v.hud="a",h
+  v.receive=nil
+  setmetatable(v,require("world_window"))
+  function v:notice(data) e:notice(data) end
+  e:notice({kind="stopped",blocked=2,status=goal.reason})
+  assert(e.caption.echoValue:find("Retry route",1,true))
+  assert(e.caption.echoValue:find("Find detour",1,true))
+  local left={x=34,button="LeftButton"}
+  local click=e.caption.setClickCallbackValue
+  click({x=34,button="RightButton"})
+  h.automapper.pending={}; click(left); h.automapper.pending=nil
+  goal.awaiting_room=true; click(left); goal.awaiting_room=nil
+  goal.requirement="stand"; click(left); goal.requirement=nil
+  collection="b"; click(left); collection="a"
+  eq(h.origin,nil); eq(h.walked,nil)
+  room=3; v.current=3
+  e:reset(); e:display(); click(left)
+  eq(h.origin,3); eq(h.walked,nil); eq(e.action,"walk")
+  eq(v.preview.commands[1],"go 2nd lake")
+  command="go 3 door"
+  click(left); eq(h.walked,nil); eq(v.preview.commands[1],command)
+  click(left); eq(h.walked,2); eq(h.plan.rooms[1],3); eq(h.plan.commands[1],command)
+end)
+
+test("mini offers detour on the right and a stale retry click never walks",function()
+  local e,v=fixture()
+  local block={destination=2,command="go 2 door",from=1,reason="It's closed!"}
+  e.hud.walker.last_interruption=block
+  e:notice({kind="stopped",blocked=2})
+  e.caption.setClickCallbackValue({x=185})
+  eq(v.request,"detour 2\n"); v.request=nil
+  e.hud.walker.last_interruption=nil
+  e.caption.setClickCallbackValue({x=23}); eq(v.request,nil)
+end)
+
 test("shared gestures only affect the view currently owning their labels",function()
   local e,v,l=fixture()
   local hit={x=145,y=70,button="LeftButton"}
@@ -74,4 +145,67 @@ test("shared gestures only affect the view currently owning their labels",functi
   l.setReleaseCallbackValue(hit);l.setDoubleClickCallbackValue(hit)
   l.setWheelCallbackValue({angleDeltaY=120});e.caption.setClickCallbackValue()
   eq(v.request,nil);eq(v.sent,nil)
+end)
+
+test("mini only accepts primary-button room and route actions",function()
+  local e,v,image=fixture()
+  local left={x=145,y=70,button="LeftButton"}
+  e.selected=2
+  v.preview={returnable=false,steps=2}
+  e:notice({op="preview",route={1,2},destination=2,warning=true})
+  for _,button in ipairs({"RightButton","MiddleButton"}) do
+    local other={x=145,y=70,button=button}
+    image.setClickCallbackValue(left)
+    image.setReleaseCallbackValue(other)
+    image.setDoubleClickCallbackValue(other)
+    e.caption.setClickCallbackValue(other)
+    eq(v.request,nil); eq(e.action,"confirm")
+  end
+  e.caption.setClickCallbackValue(left); eq(v.request,"confirm 2\n")
+  image.setDoubleClickCallbackValue(left); eq(v.request,"walk 2\n")
+end)
+
+test("wheel hover follows the new hitbox in both maps and other camera changes clear it",function()
+  local Canvas,Window=require("world_canvas"),require("world_window")
+  -- Keep canvas output in memory while exercising its real frame updates.
+  local home,image,open,remove,fs=getMudletHomeDir,setBackgroundImage,io.open,os.remove,lfs
+  _G.getMudletHomeDir=function() return "/test" end
+  _G.setBackgroundImage=function() return true end
+  _G.lfs=nil
+  io.open=function(_,mode)
+    eq(mode,"wb")
+    return {write=function() return true end,close=function() return true end}
+  end
+  os.remove=function() return true end
+  local ok,err=pcall(function()
+    for _,large in ipairs({false,true}) do
+      local e,_,l=fixture()
+      e.large,e.visible=large,true
+      local a={id=1,area=1,z=0,x=0,y=0,name="Origin"}
+      local b={id=2,area=1,z=0,x=1,y=0,name="East"}
+      local data={current=1,rooms={a,b},areas={["1"]="Town"}}
+      local v=assert(Canvas.open(Window,e.hud,1,e,data,{a,b},false))
+      local scale=large and 20 or 14
+      eq(v.frame.scale,scale)
+      local pointer={x=e.width/2+scale,y=e.height/2,angleDeltaY=120}
+      l.setMoveCallbackValue(pointer); eq(e.hover,2)
+      for i=1,4 do
+        l.setWheelCallbackValue(pointer)
+        eq(e.hover,e:hit(pointer))
+      end
+      eq(v.frame.scale,scale*1.25^4)
+      eq(e.hover,1); assert(l.setToolTipValue:find("Origin",1,true))
+      assert(v:send({op="out"})); eq(e.hover,nil)
+      pointer.x=e.width/2
+      l.setMoveCallbackValue(pointer); eq(e.hover,1)
+      assert(v:send({op="pan",dx=40,dy=0})); eq(e.hover,nil)
+      pointer.x=pointer.x+40
+      l.setMoveCallbackValue(pointer); eq(e.hover,1)
+      e.width=e.width+20
+      assert(v:send({op="size",width=e.width,height=e.height})); eq(e.hover,nil)
+      v:close()
+    end
+  end)
+  _G.getMudletHomeDir,_G.setBackgroundImage,io.open,os.remove,_G.lfs=home,image,open,remove,fs
+  assert(ok,err)
 end)

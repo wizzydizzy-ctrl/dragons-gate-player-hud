@@ -46,10 +46,9 @@ local raceDescriptions = {
   Secian = "A small but friendly, helpful and kind race",
   Thugian = "Large, brutish & strong, but not very bright",
 }
-local ranks = {
-  Awful=true, Poor=true, Low=true, Aver=true, Average=true, Fair=true,
-  Good=true, Great=true, Excel=true, Excellent=true, Super=true, Superb=true,
-}
+local ranks = {}
+for score,label in ipairs(require("roll_rules").labels) do ranks[label] = score end
+ranks.Average, ranks.Excellent, ranks.Super = ranks.Aver, ranks.Excel, ranks.Superb
 local stats = {
   Strength="STR", Intelligence="INT", Wisdom="WIS", ["Manual Dexterity"]="DEX",
   Dexterity="DEX", Agility="AGI", Constitution="CON", Charisma="CHA", Will="WIL",
@@ -122,11 +121,11 @@ function Context:observe(line)
       or line:match("^How would you like to begin %(1%-2%) %[1%] %? ?[12]?$")
       or line:match("^Race %(1%-%d+%) %? ?%d*$") then
     self:reset()
-    return
+    return nil, "selection"
   end
   if clearProfession[step] or line:match("^Profession %(1%-%d+%) %? ?%d*$") then
     self.class, self.primes = nil, ""
-    return
+    return nil, "selection"
   end
 
   -- The retired body roller's two-column header is distinct from in-game
@@ -135,31 +134,39 @@ function Context:observe(line)
   if legacy then
     self:reset()
     self.race = known(legacy, races)
-    return
+    return nil, "selection"
   end
   local race, description = line:match("^([%a%- ]+): (.+)$")
   if race and raceDescriptions[race] == description then
     self:reset()
     self.race = known(race, races)
-    return
+    return nil, "selection"
   end
 
   local class, names = line:match("^([%a%- ]+) favors ([%a ]+, .+)%.$")
-  local list
+  local list, rank, potential
   if class then
     list = primes(names, ", ", stats)
   else
     -- The point-buy screen prefixes the same fit output with a potential bar.
-    line = line:gsub("^Potential %[[#.]+%] ", "")
-    local rank, values
+    line, potential = line:gsub("^Potential %[[#.]+%] ", "")
+    local values
     class, rank, values = line:match("^Fit for an? ([%a%- ]+): (%a+) primes: (.+)$")
-    if not ranks[rank] then return end
+    if not ranks[rank] then
+      if line:match("^Fit for ") then return false, "fit" end
+      return
+    end
     list = primes(values, " ", codes)
   end
   class = known(class, classes)
   if class and list then
     self.class, self.primes = class, list
+    -- A rank is an event for this line only. It never becomes build context.
+    if not rank then return nil, "selection" end
+    if potential > 0 then return nil, "assign" end
+    return ranks[rank], "fit"
   end
+  if rank then return false, "fit" end
 end
 
 return Context

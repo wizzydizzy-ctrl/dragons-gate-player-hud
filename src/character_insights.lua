@@ -1,0 +1,300 @@
+-- Controller owns identity, live input, disconnects and checkpoint scheduling.
+-- The only durable state is aggregate data for the confirmed character.
+local Storage=require("character_storage")
+local Insights={}
+Insights.__index=Insights
+
+local function now(self)
+  local ok,t=pcall(self.clock)
+  if ok and type(t)=="number" and t>=0 and t<1e12 then return math.floor(t) end
+end
+
+local function active(self)
+  return self.running and self.run and self.run.lease==self.lease
+end
+
+-- Keep a high-water mark across clock corrections. Never serialize a login
+-- time or extrapolate elapsed time across a disconnect or process restart.
+local function advance(self)
+  if not active(self) then return end
+  local t=now(self)
+  if not t then self.last=nil; return end
+  if not self.last then self.last=t; return end
+  if t<=self.last then return end
+  local elapsed=t-self.last
+  self.last=t
+  local run=self.run
+  run.session.seconds=run.session.seconds+elapsed
+  if run.lifetime then
+    run.lifetime.seconds=run.lifetime.seconds+elapsed
+    run.dirty=true
+  end
+end
+
+function Insights.new(options)
+  options=options or {}
+  local store=Storage.new(options)
+  local enabled,err=store:preference()
+  return setmetatable({store=store,enabled=enabled==true,preferenceError=err,
+    clock=options.clock or os.time,pending=options.handoff,lease={}},Insights)
+end
+
+local function loadLifetime(self)
+  local run=self.run
+  run.lifetime,run.expected,run.dirty,run.error=nil,nil,false,nil
+  if not self.enabled then return end
+  local data,bytes=self.store:load(run.key)
+  if data then run.lifetime,run.expected=data,bytes else run.error=bytes end
+end
+
+local function result(self)
+  local err=self.preferenceError or (self.run and self.run.error)
+  if err then return nil,err end
+  return true
+end
+
+function Insights:start(name)
+  local key=Storage.key(name)
+  if active(self) and key==self.run.key then return result(self) end
+  local token=self.pending
+  self.pending=nil
+  local ok,err=self:stop()
+  self.run=nil
+  if not key then return nil,"A confirmed character is required." end
+
+  -- A token is transferable once, only in the same profile. A retired HUD can
+  -- no longer deliver callbacks or checkpoint the new owner's session.
+  local old=type(token)=="table" and token.run
+  if type(old)=="table" and self.store.home and token.home==self.store.home
+      and old.key==key and old.lease==token.lease and type(token.lease)=="table"
+      and type(old.session)=="table" then
+    self.run=old
+    old.lease=self.lease
+    -- A failed opt-out must not quietly resume writes on a package reload.
+    if token.unsavedOptOut then
+      self.enabled=false
+      self.preferenceError="History is off for this session. Could not save that preference."
+    end
+    if not self.enabled or not old.lifetime then loadLifetime(self) end
+  else
+    self.run={name=name,key=key,session=Storage.empty(),lease=self.lease}
+    loadLifetime(self)
+  end
+  self.last=now(self)
+  self.running=true
+  if not ok then return nil,err end
+  return result(self)
+end
+
+function Insights:checkpoint()
+  if not active(self) then return true end
+  advance(self)
+  local run=self.run
+  if self.enabled and run.lifetime and run.dirty then
+    local bytes,err=self.store:save(run.key,run.lifetime,run.expected)
+    if not bytes then run.error=err; return nil,err end
+    run.expected,run.dirty,run.error=bytes,false,nil
+  end
+  return result(self)
+end
+
+function Insights:stop()
+  self.pending=nil
+  if not active(self) then return true end
+  local ok,err=self:checkpoint()
+  self.running,self.last=false,nil
+  return ok,err
+end
+
+function Insights:handoff()
+  if not active(self) then return end
+  self.transferring=true
+  advance(self)
+  return {home=self.store.home,run=self.run,lease=self.lease,
+    unsavedOptOut=not self.enabled and self.preferenceError~=nil}
+end
+
+function Insights:setEnabled(value)
+  if type(value)~="boolean" then return nil,"Choose a history preference." end
+  if value==self.enabled and not self.preferenceError then return result(self) end
+  advance(self)
+  local ok,err=self.store:setPreference(value)
+  self.preferenceError=err
+  -- Disabling takes effect in memory even if the preference cannot be saved.
+  -- Never backfill a disabled interval or write a history file on opt-out.
+  self.enabled=ok==true and value
+  if self.run and self.run.lease==self.lease then loadLifetime(self) end
+  return result(self)
+end
+
+function Insights:snapshot()
+  advance(self)
+  local run=self.run
+  if run and run.lease~=self.lease then run=nil end
+  return {active=active(self)==true,name=run and run.name,enabled=self.enabled,
+    error=self.preferenceError or (run and (run.error or run.limitError)),
+    session=Storage.summary(run and run.session),lifetime=Storage.summary(run and run.lifetime)}
+end
+
+function Insights:onRoom(info)
+  if not active(self) then return false end
+  local id=info
+  if type(id)=="table" then id=rawget(id,"num") end
+  if type(id)=="string" and #id<=10 and id:match("^%d+$") then id=tonumber(id) end
+  local run=self.run
+  if type(id)~="number" or id<1 or id>2147483647 or id%1~=0 or id==run.lastRoom then return false end
+  run.lastRoom=id
+  local tracked=Storage.visit(run.session,id)
+  if run.lifetime then
+    tracked=Storage.visit(run.lifetime,id) and tracked
+    run.dirty=true
+  end
+  if not tracked then run.limitError="Unique room history is full." end
+  return true
+end
+
+local knockouts={
+  ["you lose consciousness."]=true, ["you pass out!"]=true,
+  ["you pass out from blood loss."]=true, ["you pass out from the drain!"]=true,
+  ["you faint dead away."]=true, ["you have been knocked unconscious!"]=true,
+  ["you have been knocked out!"]=true, ["you are knocked unconscious!"]=true,
+  ["you are knocked out!"]=true,
+}
+local recovery={
+  ["you regain consciousness."]=true, ["you stand up."]=true,
+  ["you are already standing!"]=true, ["you return to life!"]=true,
+}
+local weapon={["Sharp Weapons"]=true,["Blunt Weapons"]=true,["Thrown Weapons"]=true,
+  ["Missile Weapons"]=true,["Piercing Weapons"]=true}
+local function title(label)
+  return (label:gsub("[a-z][a-z']*",function(word)
+    if word=="of" or word=="the" then return word end
+    return word:sub(1,1):upper()..word:sub(2)
+  end))
+end
+
+local function progression(line)
+  if line=="due to your diligent training, you have gained additional fatigue!" then
+    return "fatigue_gains"
+  end
+  local attr=line:match("^your ([a-z]+) has increased!$")
+  if attr and Storage.attribute(title(attr)) then return "attribute_gains","attributes",title(attr) end
+  local gain=line:match("^you now feel more skilled in (.+)%.$")
+    or line:match("^you have improved your skill at (.+)!$")
+    or line:match("^you have improved your skill with your (.+)!$")
+    or line:match("^you have improved your skill in (.+)!$")
+  local skill=gain or line:match("^you now feel prepared to train further in (.-)[.!]?$")
+    or line:match("^you are ready to train your skill in (.-)[.!]?$")
+  if not Storage.skill(skill) then return end
+  skill=skill:gsub("^the ","")
+  if gain then return "skill_gains","skills",title(skill) end
+  return "train_ready","ready",title(skill)
+end
+
+-- A live notice and the following recap may use different wording, case,
+-- punctuation or a generic weapon description. Only compare a short adjacent
+-- group of progression notices. A later training action can count again.
+local function repeated(run,kind,label,t)
+  local batch=run.batch
+  if not batch or not t or t<batch.at or t-batch.at>2 or batch.count>=32 then
+    batch={at=t or 0,count=0,seen={}}
+    run.batch=batch
+  end
+  batch.count=batch.count+1
+  local key=kind..":"..(label or "")
+  if batch.seen[key] then return true end
+  batch.seen[key]=true
+  if kind=="skill_gains" then
+    if label=="Primary Weapon" and batch.weapon then batch.paired=true; return true end
+    if weapon[label] then
+      batch.weapon=true
+      if batch.seen["skill_gains:Primary Weapon"] and not batch.paired then
+        batch.paired=true
+        return true
+      end
+    end
+  end
+  return false
+end
+
+local function canAdd(t,field,label)
+  if not field or t[field][label] then return true end
+  local count=0
+  for _ in pairs(t[field]) do count=count+1 end
+  return count<Storage.maxSkills
+end
+local function increment(t,kind,field,label)
+  t[kind]=t[kind]+1
+  if field then t[field][label]=(t[field][label] or 0)+1 end
+end
+
+-- Never strip speech, channel, staff or narration prefixes to look for a
+-- matching substring. Only the game's prompt and terminal controls are framing.
+local function content(raw)
+  if type(raw)~="string" or #raw>512 then return end
+  if not raw:find("^[YyTtDd%[%*>p%s\27\7]") then return end
+  local line=raw:gsub("\27%[[0-9;]*m",""):gsub("\7",""):gsub("[\r\n]+$","")
+  if line:find('[%z\r\n"]') then return end
+  line=line:match("^%s*(.-)%s*$")
+  line=line:gsub("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>%s*","")
+    :gsub("^prompt>%s*",""):gsub("^>%s*","")
+  if line=="" then return "" end
+  if not line:find("^[YyTtDd*]") then return end
+  return (line:lower():gsub("[ \t]+"," "))
+end
+
+local function death(line)
+  -- Some confirmations are banners. Never unwrap chat or arbitrary prose.
+  line=line:match("^%*%*%** *(you [a-z ]+[.!]+) *%*%*%**$") or line
+  return line:match("^you have died[.!]+$") or line:match("^you die[.!]+$")
+    or line:match("^you are dead[.!]+$") or line:match("^you have been killed[.!]+$")
+    or line:match("^you have been slain[.!]+$")
+    or line:match("^you have been slain by [a-z][a-z '%-]+[.!]$")
+    or line:match("^you have been killed by [a-z][a-z '%-]+[.!]$")
+end
+
+local function kill(line)
+  local target=line:match("^you have slain ([a-z][a-z '%-]+)[.!]$")
+    or line:match("^you have killed ([a-z][a-z '%-]+)[.!]$")
+  return target and target~="yourself" and target~="nothing" and target~="no one"
+    and target~="nobody" and not target:match("^yourself ")
+end
+
+function Insights:onLine(raw)
+  if not active(self) then return false end
+  local run=self.run
+  local line=content(raw)
+  if line=="" then return false end
+  if not line then run.batch=nil; return false end
+  local kind,field,label=progression(line)
+  if kind then
+    if repeated(run,kind,label,now(self)) then return false end
+  else
+    run.batch=nil
+    local actor,result=line:match("^the (%a+) (.+)[.!]$")
+    if (actor=="attack" or actor=="swing") and (result=="fumbles" or result=="badly fumbles") then
+      kind="fumbles" -- occurrence only; the actor is unknown
+    elseif recovery[line] then
+      run.down,run.dead=nil,nil
+      return false
+    elseif knockouts[line] then
+      if run.down then return false end
+      run.down=true
+      kind="knockouts"
+    elseif death(line) then
+      if run.dead then return false end
+      run.dead=true
+      kind="deaths"
+    elseif kill(line) then
+      kind="kills" -- target text is never retained
+    else return false end
+  end
+  if not canAdd(run.session,field,label) or (run.lifetime and not canAdd(run.lifetime,field,label)) then
+    run.limitError="Skill history is full."
+    return false
+  end
+  increment(run.session,kind,field,label)
+  if run.lifetime then increment(run.lifetime,kind,field,label); run.dirty=true end
+  return true
+end
+return Insights

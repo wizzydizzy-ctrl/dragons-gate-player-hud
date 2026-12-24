@@ -83,6 +83,12 @@ DGHUD does not include chat logs in diagnostics and does not upload chat history
 
 See [Chatbox](CHATBOX.md).
 
+## Character and shopping history
+
+Character Insights uses the character’s first name within the current profile. **History** starts on. Turn it off to keep new activity and totals in the current session only. Existing saved history stays on this device. Shopping details have their own **Save** switch for each character. With **Save** off, the shopping file can contain totals and the setting, without saved item names or shop locations. A matching first name after a reroll uses the same history.
+
+When you enable detailed receipts, the HUD can store up to 30 completed visits including timestamps, room numbers, locations, item names, quantities and confirmed prices. The shopping list and budget reminder last only for the session. Use [Shopping](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-rune-renewals) to forget individual receipts or clear this character’s shopping data. Treat copies of the profile folder as private. The encoded filenames are reversible.
+
 ## Main DGHUD data directory
 
 Enter:
@@ -101,6 +107,9 @@ This directory may contain:
 
 | Location | Purpose |
 | --- | --- |
+| `character-history.pref` | Profile-wide Character Insights history preference. |
+| `character-<id>.tsv` | Character activity totals, visited room numbers, skill and stat gains. |
+| `shopping-<id>.tsv` | Shopping totals and optional detailed receipts for one character. |
 | `chat/profile/` | Dated local chat history. |
 | `map-collections/` | Named local map collection snapshots and index data. |
 | `maps/` | Private map exports, downloads, and transfer files. |

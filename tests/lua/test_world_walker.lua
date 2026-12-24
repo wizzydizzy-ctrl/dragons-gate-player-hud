@@ -279,6 +279,7 @@ test("chart walker stops at a blocked special exit with its actual step and fina
   for _, reason in ipairs({
     "The door is closed.", "That gate is locked!", "The black iron gate is shut.",
     "The wooden door appears to be locked.", "There is no door here.",
+    "The portal denies you entrance.",
     "You must open the gate first.", "You cannot go through a closed door.",
     "You need a key to open the gate.", "Your way is blocked.",
     "You can't go through the closed gate.", "A locked gate blocks your way.",
@@ -583,6 +584,298 @@ test("chart walker never sends without a live asynchronous deadline or a safe st
   end
 end)
 
+test("standing is manual and requires confirmation, not queued commands or quoted text", function()
+  local w,a=fixture()
+  assert(w:start(route()))
+  eq(w:onLine("You must stand up first!",true),nil)
+  local b=assert(w.last_interruption)
+  eq(b.requirement,"stand"); eq(b.destination,3)
+  assert(w:onManualMovement("stand",false))
+  assert(w:onLine('Someone says, "You stand up."'))
+  eq(w:start(route()),nil); eq(#a.sent,1); eq(next(a.timers),nil)
+  assert(w:onLine("[0] 20/20 HP, 2/10 FTG > You stand up."))
+  eq(b.requirement,nil); eq(#a.sent,1); eq(w:active(),false)
+  assert(w:start(route())); eq(a.sent[2],"n")
+end)
+
+test("swimming preserves the verb and a refusal never falls back to an ordinary move", function()
+  local w,a=fixture()
+  function a:validateStep() return true,"se" end
+  assert(w:start({rooms={11,12},commands={"swim southeast"}}))
+  eq(a.sent[1],"swim southeast")
+  eq(w:onLine("You cannot swim in that direction!",true),nil)
+  eq(w.last_interruption.requirement,"swim")
+  eq(next(a.timers),nil); eq(#a.sent,1)
+  assert(w:onManualMovement("swim se",false))
+  assert(w.last_interruption.awaiting_room)
+  assert(w:onRoom(12)); eq(w.last_interruption,nil); eq(#a.sent,1)
+end)
+
+test("manual barrier resolution keeps the goal, never opens doors or resumes from stale rooms", function()
+  local w,a=fixture()
+  function a:confirmedRoom() return self.room end
+  a.room=1
+  assert(w:start({rooms={1,2,3},commands={"go 2 door","south"}}))
+  eq(w:onLine("It's closed!"),nil)
+  local b=assert(w.last_interruption)
+  for _,cmd in ipairs({"open 2 door","unlock 2 door","open 2 door","go 2 door"}) do
+    assert(w:onManualMovement(cmd,false)); eq(w.last_interruption,b)
+  end
+  eq(b.command,"go 2 door"); eq(b.destination,3)
+  eq(w:start(route()),nil); eq(#a.sent,1)
+  a.room=2; assert(w:onRoom(2))
+  eq(w.last_interruption,b); eq(b.awaiting_room,nil); eq(#a.sent,1)
+  assert(w:start({rooms={2,3},commands={"south"}}))
+  eq(a.sent[2],"south"); eq(w.last_interruption,nil)
+  assert(w:onRoom(3)); lastStatus(a,"arrived"); eq(next(a.timers),nil)
+end)
+
+test("late room confirmation after timeout clears the hold but never fires the abandoned step", function()
+  for _,room in ipairs({1,2,3,99}) do
+    local w,a=fixture()
+    assert(w:start(route()))
+    local old=a.timers[1].callback
+    eq(a:fire(),nil); assert(w.last_interruption.awaiting_room)
+    eq(w:start(route()),nil); eq(#a.sent,1)
+    assert(w:onRoom(room)); old(); assert(w:onRoundtime(0))
+    eq(w:active(),false); eq(next(a.timers),nil); eq(#a.sent,1)
+    if room==3 then eq(w.last_interruption,nil)
+    else eq(w.last_interruption.destination,3); eq(w.last_interruption.awaiting_room,nil) end
+  end
+end)
+
+test("turn backoff rechecks current location, passage spelling and all cancellation paths", function()
+  for _,event in ipairs({"manual","shutdown","switched","wrong","moved","unknown","changed","cancel"}) do
+    local w,a=fixture()
+    a.room=1
+    function a:confirmedRoom() return self.room end
+    function a:validateStep() return true,self.changed and "go door" or "go 2 door" end
+    assert(w:start({rooms={1,2},commands={"go 2 door"}}))
+    assert(w:onLine(movementLimit,true))
+    local late=a.timers[1].callback
+    if event=="manual" then w:onManualMovement("north",false)
+    elseif event=="shutdown" then w:shutdown()
+    elseif event=="switched" then w:stop("map changed")
+    elseif event=="wrong" then w:onWrongDirection()
+    elseif event=="cancel" then w:stop("requested")
+    else
+      if event=="moved" then a.room=2 elseif event=="unknown" then a.room=nil else a.changed=true end
+      eq(a:fire(),nil)
+    end
+    late(); assert(w:onRoom(2)); assert(w:onRoundtime(0))
+    eq(#a.sent,1); eq(next(a.timers),nil); eq(w:active(),false)
+  end
+end)
+
+test("an absent numbered passage only interrupts the matching travel step",function()
+  local w,a=fixture()
+  assert(w:start({rooms={1047,1093},commands={"go 2nd lake"}}))
+  assert(w:onLine("There is no one here."))
+  assert(w:onLine("There is no 3rd lake here."))
+  assert(w:active())
+  eq(w:onLine("There is no 2nd lake here."),nil)
+  eq(w.last_interruption.command,"go 2nd lake"); eq(#a.sent,1)
+end)
+
+test("a late blocked reply while waiting out a turn cancels the single retry",function()
+  local w,a=fixture()
+  assert(w:start(route())); assert(w:onLine(movementLimit,true)); assert(w:onRoundtime(4))
+  assert(a:fire()); assert(w.waiting_roundtime)
+  eq(w:onLine("You must stand up first!"),nil)
+  assert(w:onRoundtime(0)); assert(w:onRoom(2))
+  eq(next(a.timers),nil); eq(#a.sent,1); eq(w.last_interruption.requirement,"stand")
+end)
+
+local missingPassage = "I don't see what you are referring to."
+
+local function passageWalk(command, second)
+  local w,a = fixture()
+  a.room = 1
+  function a:confirmedRoom() return self.room end
+  local rooms = second and {1,2,3} or {1,2}
+  assert(w:start({rooms=rooms,commands={command,second}}))
+  eq(a.sent[1],command)
+  return w,a
+end
+
+local function beginSearch(w,a,command,noun)
+  local count = #a.sent
+  local old = assert(a.timers[1]).callback
+  w:onLine(missingPassage,false,command)
+  eq(#a.sent,count)
+  assert(a.timers[1],"missing passage should schedule a search")
+  eq(a.timers[1].delay,0.20)
+  old() -- expired movement deadline, same timer ID
+  a:fire()
+  eq(#a.sent,count+1)
+  eq(a.sent[count+1],"search room for "..noun)
+end
+
+local function searchResult(w,a,result)
+  local count = #a.sent
+  w:onLine("You search the area thoroughly.")
+  w:onLine(result)
+  w:onLine("[5 sec. delay]")
+  eq(#a.sent,count)
+end
+
+local function readyAfterSearch(w,a)
+  local count = #a.sent
+  w:onRoundtime(0)
+  eq(#a.sent,count) -- readiness alone must not issue a movement or search
+  if a.timers[1] then a:fire() end
+end
+
+test("hidden passage search waits for delay clearance and retries the exact verified step",function()
+  for _,sample in ipairs({
+    {"go shaft","shaft","  You find a dark shaft."},
+    {"go 2nd door","door","  You find a wooden door."},
+  }) do
+    local command,noun,found = unpack(sample)
+    local w,a = passageWalk(command)
+    beginSearch(w,a,command,noun)
+    local checked = #a.checked
+    searchResult(w,a,found)
+    w:onRoundtime(3)
+    eq(#a.sent,2)
+    readyAfterSearch(w,a)
+    eq(#a.sent,3); eq(a.sent[3],command); eq(w.expected,2)
+    assert(#a.checked>checked,"recheck the edge after finding the passage")
+    eq(a.checked[#a.checked][3],command)
+    a.room=2; w:onRoom(2)
+    stopped(w,a); lastStatus(a,"arrived"); eq(next(a.timers),nil)
+  end
+end)
+
+test("a search result timer alone cannot release movement before external roundtime clearance",function()
+  local w,a = passageWalk("go shaft")
+  beginSearch(w,a,"go shaft","shaft")
+  searchResult(w,a,"  You find a dark shaft.")
+  -- A walker can also defer arming its settle timer until readiness.
+  -- Do not fire the seven-second unanswered-command watchdog here.
+  if a.timers[1] and a.timers[1].delay<=5 then a:fire() end
+  eq(#a.sent,2)
+  w:onRoundtime(0)
+  if #a.sent==2 and a.timers[1] then a:fire() end
+  eq(#a.sent,3); eq(a.sent[3],"go shaft")
+  a.room=2; w:onRoom(2); stopped(w,a)
+end)
+
+test("hidden passage search stops after three misses or unrelated finds without trying go again",function()
+  for _,result in ipairs({"You find nothing.","  You find a dark tunnel."}) do
+    local w,a = passageWalk("go shaft")
+    beginSearch(w,a,"go shaft","shaft")
+    for attempt=1,3 do
+      eq(#a.sent,attempt+1); eq(a.sent[attempt+1],"search room for shaft")
+      searchResult(w,a,result)
+      readyAfterSearch(w,a)
+    end
+    eq(#a.sent,4); eq(next(a.timers),nil); stopped(w,a)
+  end
+end)
+
+test("hidden passage search budget survives successful finds when the same go fails again",function()
+  local w,a = passageWalk("go shaft")
+  for attempt=1,3 do
+    beginSearch(w,a,"go shaft","shaft")
+    searchResult(w,a,"  You find a dark shaft.")
+    readyAfterSearch(w,a)
+    eq(#a.sent,attempt*2+1); eq(a.sent[#a.sent],"go shaft")
+  end
+  w:onLine(missingPassage,false,"go shaft")
+  w:onRoundtime(0)
+  eq(#a.sent,7); eq(next(a.timers),nil); stopped(w,a)
+end)
+
+test("a confirmed arrival gives the next hidden passage a separate search budget",function()
+  local w,a = passageWalk("go shaft","go 2nd door")
+  beginSearch(w,a,"go shaft","shaft")
+  for attempt=1,2 do
+    searchResult(w,a,"You find nothing."); readyAfterSearch(w,a)
+    eq(a.sent[attempt+2],"search room for shaft")
+  end
+  searchResult(w,a,"  You find a dark shaft."); readyAfterSearch(w,a)
+  eq(a.sent[5],"go shaft")
+  a.room=2; w:onRoom(2); a:fire(); eq(a.sent[6],"go 2nd door")
+  beginSearch(w,a,"go 2nd door","door")
+  searchResult(w,a,"  You find a wooden door."); readyAfterSearch(w,a)
+  eq(a.sent[8],"go 2nd door")
+  a.room=3; w:onRoom(3); stopped(w,a); lastStatus(a,"arrived")
+end)
+
+test("only a matching mapper rejection for an outstanding go in a confirmed room can search",function()
+  for _,mode in ipairs({"absent","different","no API","unknown","moved","quoted","wrong line","direction","arrived"}) do
+    local command = mode=="direction" and "n" or "go shaft"
+    local w,a = passageWalk(command)
+    local line,missing = missingPassage,command
+    if mode=="absent" then missing=nil
+    elseif mode=="different" then missing="go 2nd door"
+    elseif mode=="no API" then a.confirmedRoom=nil
+    elseif mode=="unknown" then a.room=nil
+    elseif mode=="moved" then a.room=9
+    elseif mode=="quoted" then line='Someone says, "'..line..'"'
+    elseif mode=="wrong line" then line="It's locked!"
+    elseif mode=="arrived" then a.room=2; w:onRoom(2) end
+    w:onLine(line,false,missing)
+    if a.timers[1] then a:fire() end
+    eq(#a.sent,1)
+  end
+end)
+
+test("silent or incomplete search replies time out without another send",function()
+  for _,mode in ipairs({"silent","header","delay only"}) do
+    local w,a = passageWalk("go shaft")
+    beginSearch(w,a,"go shaft","shaft")
+    if mode=="header" then w:onLine("You search the area thoroughly.") end
+    if mode=="delay only" then w:onLine("[5 sec. delay]") end
+    w:onRoundtime(0)
+    if a.timers[1] then a:fire() end
+    eq(#a.sent,2); eq(next(a.timers),nil); stopped(w,a)
+  end
+end)
+
+test("search and retry timers cannot send after cancellation, manual movement or a late room change",function()
+  for _,phase in ipairs({"before search","searching","before retry"}) do
+    for _,event in ipairs({"stop","manual","arrival","unexpected","shutdown"}) do
+      local w,a = passageWalk("go shaft")
+      if phase=="before search" then w:onLine(missingPassage,false,"go shaft")
+      else
+        beginSearch(w,a,"go shaft","shaft")
+        if phase=="before retry" then
+          searchResult(w,a,"  You find a dark shaft."); w:onRoundtime(0)
+        end
+      end
+      local count,late = #a.sent,assert(a.timers[1],"no pending timer "..phase).callback
+      if event=="stop" then w:stop("requested")
+      elseif event=="manual" then w:onManualMovement("west",false)
+      elseif event=="shutdown" then w:shutdown()
+      else a.room=event=="arrival" and 2 or 9; w:onRoom(a.room) end
+      late(); searchResult(w,a,"  You find a dark shaft."); w:onRoundtime(0)
+      eq(#a.sent,count); eq(next(a.timers),nil); stopped(w,a)
+    end
+  end
+end)
+
+test("search timer and post-find retry both recheck location and the retry revalidates the edge",function()
+  for _,when in ipairs({"before search","before retry"}) do
+    for _,change in ipairs({"unknown","moved","removed"}) do
+      local w,a = passageWalk("go shaft")
+      if when=="before search" then w:onLine(missingPassage,false,"go shaft")
+      else
+        beginSearch(w,a,"go shaft","shaft")
+        searchResult(w,a,"  You find a dark shaft."); w:onRoundtime(0)
+      end
+      local count = #a.sent
+      if change=="unknown" then a.room=nil
+      elseif change=="moved" then a.room=9
+      else a.removedTo=2 end
+      assert(a.timers[1],"no pending timer "..when)
+      a:fire()
+      eq(#a.sent,count); stopped(w,a)
+    end
+  end
+end)
+
 test("chart walker benchmark completes 500 steps with one live timer and two checks per edge", function()
   local walker, adapter = fixture()
   local steps = 500
@@ -604,4 +897,29 @@ test("chart walker benchmark completes 500 steps with one live timer and two che
   eq(next(adapter.timers), nil)
   stopped(walker, adapter)
   lastStatus(adapter, "arrived", "Arrived at 501")
+end)
+
+test("hidden search requires the right noun and keeps waiting if roundtime outlasts the reported delay",function()
+  for _,wrong in ipairs({"You find no shaft.","You find a shaft key.","You find a mineshaft.",'Wizzy says, "You find a shaft."'}) do
+    local w,a=passageWalk("go shaft")
+    beginSearch(w,a,"go shaft","shaft")
+    searchResult(w,a,wrong)
+    w:onRoundtime(6)
+    a:fire()
+    eq(#a.sent,2);eq(w.waiting_roundtime,true)
+    readyAfterSearch(w,a)
+    eq(a.sent[3],"search room for shaft")
+    w:stop()
+  end
+end)
+test("loss of consciousness or a lock cancels a pending hidden passage retry",function()
+  for _,line in ipairs({"You lose consciousness.","It's locked!"}) do
+    local w,a=passageWalk("go shaft")
+    beginSearch(w,a,"go shaft","shaft")
+    searchResult(w,a,"You find a dark shaft.")
+    local stale=a.timers[1].callback
+    w:onLine(line)
+    stale(); w:onRoundtime(0)
+    eq(#a.sent,2); eq(w:active(),false)
+  end
 end)

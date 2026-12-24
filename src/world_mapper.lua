@@ -1,5 +1,6 @@
 local ChartMapper = {}
 ChartMapper.__index = ChartMapper
+local Model = require("mapper_model")
 
 local travelVerbs = {go=true, enter=true, leave=true, climb=true, crawl=true, cross=true, board=true, disembark=true}
 local standaloneVerbs = {leave=true, disembark=true}
@@ -15,8 +16,22 @@ local failureLines = {
   ["you cannot move in that direction"]=true, ["you cannot go that way"]=true,
   ["you cannot go in that direction"]=true, ["you cannot move that way"]=true,
   ["i don't see what you are referring to"]=true,
+  ["the portal denies you entrance"]=true,
+  ["you are flying too high to move there"]=true,
+  ["you are too exhausted to move"]=true, ["you're too exhausted to move"]=true,
+  ["you are too tired to move"]=true, ["you're too tired to move"]=true,
   ["the way is blocked"]=true, ["your way is blocked"]=true, ["that way is blocked"]=true,
   ["you are blocked from leaving"]=true, ["something blocks your way"]=true,
+}
+local requirements = {
+  ["you must stand up first"]="stand", ["you need to stand up first"]="stand",
+  ["you must be standing first"]="stand",
+  ["you cannot swim in that direction"]="swim", ["you cannot swim that way"]="swim",
+  ["you must swim in that direction"]="swim", ["you must swim to go that way"]="swim",
+  ["you must swim to go in that direction"]="swim", ["you need to swim"]="swim",
+  ["you must swim"]="swim", ["the water here is too shallow to swim in"]="swim",
+  ["trying to swim without water is pretty silly don't you think"]="swim",
+  ["how do you think you can swim while you are flying above the water"]="swim",
 }
 local barrierStates = {
   closed=true, locked=true, shut=true, barred=true, blocked=true,
@@ -25,6 +40,7 @@ local barrierStates = {
 
 local function barrier(name)
   if not name then return false end
+  name = name:gsub(" %d+$", "")
   if name == "it" or name == "door" or name == "gate" then return true end
   if name:find("[^%w '%-]") then return false end
   local article, noun = name:match("^(%a+) "), name:match(" (%a+)$")
@@ -45,26 +61,43 @@ local function blockedBarrier(value)
     or barrier(value:match("^(.+) blocks your way$"))
 end
 
--- The mapper and walker see the same raw line. Only the exact turn-limit
--- rejection can authorize a retry, and only after the mapper retires it.
-function ChartMapper.movementFailure(line)
+local function gameMessage(line)
   if type(line) ~= "string" then return nil end
-  local message = line:gsub("\27%[[0-?]*[ -/]*[@-~]", ""):match("^%s*(.-)%s*$")
+  local message = line:gsub("\27%[[0-?]*[ -/]*[@-~]", ""):gsub("\7",""):match("^%s*(.-)%s*$")
   message = message:gsub("^%[%d+%]%s+%d+/%d+%s+[Hh][Pp],%s+%d+/%d+%s+[Ff][Tt][Gg]%s*>%s*", ""):gsub("^>%s*", "")
   if message:find("%c") then return nil end
+  return message
+end
+
+function ChartMapper.standing(line)
+  local value = (gameMessage(line) or ""):lower():gsub("[.!]$", "")
+  return value == "you stand up" or value == "you are already standing"
+end
+
+-- Shared cleanup for anchored movement and search responses.
+ChartMapper.gameMessage=gameMessage
+function ChartMapper.movementFailure(line, command)
+  local message = gameMessage(line)
+  if not message then return nil end
   local value = message:lower()
   if value:match("^you cannot move more than %d+ uds per turn!$") then return message, "movement_limit" end
-  value = value:gsub("[.!]$", ""):gsub("^you can't ", "you cannot "):gsub("^it's ", "it is ")
+  value = value:gsub("[.!?]$", ""):gsub("^you can't ", "you cannot "):gsub("^it's ", "it is ")
   if value:find(" says ", 1, true) or value:find(" reads ", 1, true) then return nil end
+  if requirements[value] then return message, "blocked", requirements[value] end
   local missing = value:match("^there is no (.+) here$")
   if missing then
     -- Keep discarding ambiguous mapper intents for unknown objects, without
     -- treating unrelated absences (e.g. "no one here") as a walk failure.
-    if categories[missing] or barrier("the " .. missing) then return message, "blocked" end
+    local object = missing:gsub("^%d+ ", ""):gsub("^%d+%a%a ", ""):gsub(" %d+$", "")
+    local target = command and command:lower():match("^ *%a+ +(.+)$")
+    if categories[object] or barrier("the " .. missing) or missing == target then
+      return message, "blocked"
+    end
     return message, "missing_object"
   end
+  if blockedBarrier(value) then return message, "blocked", "door" end
   if failureLines[value] or value:match("^the .+ blocks you from leaving$")
-    or value:match("^you cannot move more than %d+ uds per turn$") or blockedBarrier(value) then
+    or value:match("^you cannot move more than %d+ uds per turn$") then
     return message, "blocked"
   end
 end
@@ -99,9 +132,71 @@ local function travelCategory(command)
   return "other"
 end
 
+-- Direction aliases are interchangeable. Object ordinals, verbs and the
+-- rest of a special passage are part of the command, never a fallback.
+function ChartMapper.commandKey(command)
+  local value = normalizeCommand(command)
+  if not value then return nil end
+  return Model.direction(value) or (travelCategory(value) and value)
+end
+
 function ChartMapper.isMovementCommand(command)
-  local value=normalizeCommand(command)
-  return value~=nil and (require("mapper_model").direction(value)~=nil or travelCategory(value)~=nil)
+  return ChartMapper.commandKey(command) ~= nil
+end
+
+-- Store only the confirmed endpoint, never executable text. A changed
+-- destination cannot inherit the old crossing, nor can the return edge.
+local function swimKey(direction) return "dghud.swim." .. direction end
+
+function ChartMapper.routeCommand(map, from, to, command)
+  local direction = Model.direction(command)
+  local api = map.api
+  if direction and not Model.swimDirection(command) and api and api.getRoomUserData
+      and tonumber((api.getRoomUserData(from, swimKey(direction)))) == to then
+    return "swim " .. direction
+  end
+  return command
+end
+
+-- The native directional validator also accepts "swim east" as "e".
+-- Check special exits separately so an explicit crossing can be special-only
+-- and conflicting or locked passages never win by table iteration order.
+local function passage(api, from, to, command)
+  local exits = api.getSpecialExits(from, true)
+  if type(exits) ~= "table" then return nil, "cannot verify passage" end
+  local found = false
+  for destination, commands in pairs(exits) do
+    if type(commands) ~= "table" then return nil, "cannot verify passage" end
+    for stored, lock in pairs(commands) do
+      if normalizeCommand(stored) == command then
+        if tonumber(destination) ~= to then return nil, "passage has another destination" end
+        if lock ~= false and lock ~= 0 and lock ~= "0" then return nil, "passage is locked" end
+        found = true
+      end
+    end
+  end
+  return found
+end
+
+function ChartMapper.validateStep(map, from, to, command)
+  if not ChartMapper.isMovementCommand(command) then return nil, "invalid movement command" end
+  local api = map.api or {}
+  if api.roomLocked and api.roomLocked(to) ~= false then return nil, "destination is locked" end
+  local dir = Model.direction(command)
+  local swim = Model.swimDirection(command)
+  if (not dir or swim) and api.getSpecialExits then
+    local found, err = passage(api, from, to, normalizeCommand(command))
+    if err then return nil, err end
+    if found and swim then
+      if not map:isOwned(from) or not map:isOwned(to) then return nil, "unowned crossing" end
+      return true, normalizeCommand(command)
+    end
+  end
+  if dir and api.hasExitLock and api.hasExitLock(from, dir) ~= false then return nil, "exit is locked" end
+  local ok, stored = map:validateRouteStep(from, to, command)
+  if not ok then return nil, stored end
+  if swim then return true, normalizeCommand(command) end
+  return true, ChartMapper.routeCommand(map, from, to, stored or command)
 end
 
 function ChartMapper.new(model, map, onStatus, transitionSubmaps, options)
@@ -272,6 +367,11 @@ local function placeRoom(self, room, record, origin, intent)
       if not origin.coordinates then return nil, "source room coordinates are unavailable" end
       besideOrigin = intent.kind == "special"
       desired = besideOrigin and origin.coordinates or destination(self,origin.coordinates,intent.direction,gridSpacing(partition))
+    elseif gridSpacing(partition)>1 and origin.coordinates then
+      -- Only on an imported grid. Keep the current native area, but never
+      -- treat this visual anchor as evidence of a traversable connection.
+      desired,err = self.map:unlinkedPosition(origin.area,origin.coordinates,gridSpacing(partition))
+      if not desired then return nil,err end
     end
   else
     partition = origin and ("isolated:" .. room.id) or room.area_key
@@ -297,7 +397,18 @@ local function observeExits(self, room, intent)
   if intent.kind == "special" then return self.map:connectSpecial(intent.from, room.id, intent.command) end
   -- The opposite stub says nothing about its destination. Learn that edge
   -- only when its own traversal is observed.
-  return self.map:connect(intent.from, room.id, intent.direction, false)
+  local connected, err = self.map:connect(intent.from, room.id, intent.direction, false)
+  if not connected then return nil, err end
+  local api = self.map.api
+  if api and api.setRoomUserData and api.getRoomUserData then
+    local key = swimKey(intent.direction)
+    local prior = api.getRoomUserData(intent.from, key)
+    local value = Model.swimDirection(intent.command) and tostring(room.id) or ""
+    if (prior or "") ~= value and not api.setRoomUserData(intent.from, key, value) then
+      return nil, "could not save swimming requirement"
+    end
+  end
+  return true
 end
 
 local function fail(self, message, keepLocation)
@@ -372,14 +483,21 @@ end
 
 function ChartMapper:onLine(line)
   if not self:expirePending() then return nil end
-  local _, kind = ChartMapper.movementFailure(line)
+  local _, kind = ChartMapper.movementFailure(line, self.pending.command)
   if kind == "movement_limit" then
     local rejected = self.pending.from == self.current_id and #self.queue == 0
     self:onWrongDirection()
     if rejected then return "movement_limit" end
     return nil
   end
-  if kind then return self:onWrongDirection() end
+  if kind then
+    -- Supply evidence of exactly one rejected request. An old response or
+    -- an ambiguous queue must not cause an automatic search.
+    local rejected=kind=="blocked" and self.pending.from==self.current_id and #self.queue==0
+    local command=rejected and self.pending.command or nil
+    self:onWrongDirection()
+    return true,nil,command
+  end
   return nil
 end
 

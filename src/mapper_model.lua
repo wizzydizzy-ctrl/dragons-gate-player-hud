@@ -21,6 +21,14 @@ function Model.direction(value)
   return aliases[command]
 end
 
+-- A swim uses the same coordinates as its compass exit. Keep the verb
+-- separate from direction() so route validation never drops it.
+function Model.swimDirection(value)
+  if type(value)~="string" then return nil end
+  local dir=value:lower():match("^ *swim +([a-z]+) *$")
+  return aliases[dir]
+end
+
 function Model.opposite(value)
   return opposites[Model.direction(value)]
 end

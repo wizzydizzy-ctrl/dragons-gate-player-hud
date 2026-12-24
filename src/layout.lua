@@ -175,8 +175,17 @@ local function metrics(width,height,layout,chatSettings,mapperSettings,vitals,di
     local percent=math.max(.20,math.min(.70,tonumber(mapperSettings.height_percent) or .40))
     local maximum=clamp(tonumber(mapperSettings.maximum_height) or 380,minimum,700)
     local desired=clamp(available*percent,minimum,maximum)
-    layout.mapper_visible=available>=minimum+toolbar+180
-    layout.lower_mapper_height=layout.mapper_visible and desired+toolbar or 0
+    -- Chat uses the middle column. Let the actual side rail decide whether
+    -- the map fits, including the space for roundtime and movement controls.
+    layout.mapper_visible=true
+    layout.lower_mapper_height=desired+toolbar
+    if Layout.lowerPanelGeometry(layout,false,false,true).mapper_height==0 then
+      layout.lower_mapper_min_height=math.max(90,math.floor(tonumber(mapperSettings.minimum_height) or 90))
+      if Layout.lowerPanelGeometry(layout,false,false,true).mapper_height==0 then
+        layout.mapper_visible=false
+        layout.lower_mapper_height=0
+      end
+    end
     layout.lower_room_visible_height=layout.lower_room_height
   end
   return layout

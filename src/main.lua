@@ -175,6 +175,7 @@ local function restorePreviousMap(hud,saved,message)
 end
 
 local function showSelectedMap(hud)
+  if hud.walker and hud.walker.last_interruption then hud.walker:stop("map changed") end
   -- The previous map may have required the native editor. Re-evaluate the
   -- selected map before drawing so its view also works without a resize.
   hud.native_map=nil
@@ -516,6 +517,17 @@ function Main:clockDisplay()
   return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—"}
 end
 function Main:refreshClock()
+  if self.tactical then self.tactical:tick() end
+  if self.shopping then self.shopping:tick() end
+  if self.insights and self.character_entry_started then
+    local now=os.time()
+    if now>=(self.insight_checkpoint or 0) then
+      self.insight_checkpoint=now+60
+      self.insights:checkpoint()
+      if self.shopping then self.shopping:checkpoint() end
+    end
+    if self.view and self.view.character_insights_visible then self.view:renderCharacterInsights() end
+  end
   local clock=self:clockDisplay()
   if self.last_state then self.last_state.clock=clock end
   if self.view and type(self.view.updateClock)=="function" then self.view:updateClock(clock) end
@@ -536,10 +548,12 @@ function Main:refresh()
   if self.needs then normalized.needs=self.needs:status() end
   if self.visibility then normalized.visibility=self.visibility:status() end
   if self.roundtime_display~=nil then normalized.vitals.roundtime=self.roundtime_display end; normalized.clock=self:clockDisplay()
+  normalized.runes_read_at=self.runes_read_at
   if not Main.syncRunesApi(normalized) then normalized.runes={items={}} end
   local signature=(normalized.vitals.psi.visible and "1" or "0")..(normalized.vitals.web.visible and "1" or "0")
   self.last_state=normalized
   if signature~=self.layout_vitals_signature then self:applyResponsiveLayout(normalized) end
+  normalized.tactical=self.tactical and self.tactical:status() or nil
   self.view:update(normalized); if self.chat then self.chat:syncCharacter() end
   self:syncMapSpecialLines()
   return true
@@ -591,7 +605,8 @@ function Main:combinedSkillsRunesEnabled()
   return not (type(self.settings.display)=="table" and self.settings.display.combine_skills_runes==false)
 end
 function Main:skillsRunesTab()
-  return type(self.settings.display)=="table" and self.settings.display.skills_runes_tab=="runes" and "runes" or "skills"
+  local tab=type(self.settings.display)=="table" and self.settings.display.skills_runes_tab
+  return (tab=="tactical" or tab=="runes") and tab or "skills"
 end
 local function saveSkillsRunesPreference(self,key,value,viewMethod)
   local function failed()
@@ -621,7 +636,7 @@ function Main:setCombinedSkillsRunes(enabled)
   return saveSkillsRunesPreference(self,"combine_skills_runes",enabled,"setCombinedSkillsRunes")
 end
 function Main:setSkillsRunesTab(tab)
-  if tab~="skills" and tab~="runes" then return nil,"Choose the Skills or Runes tab." end
+  if tab~="skills" and tab~="runes" and tab~="tactical" then return nil,"Choose Skills, Runes or Tactical." end
   return saveSkillsRunesPreference(self,"skills_runes_tab",tab,"setSkillsRunesTab")
 end
 function Main:setSkillSettings(config)
@@ -914,6 +929,115 @@ function Main:roundtimeHandoff()
   snapshot.character=self.character_entry_name or self.roundtime_character or (status and status.name)
   return snapshot
 end
+local function startInsights(hud,name)
+  if not hud.insights or not hud.character_entry_started then return end
+  if not name or name=="" then
+    local data=hud.adapter:getGMCP()
+    name=data and data.Char and data.Char.Status and data.Char.Status.name
+  end
+  local first=type(name)=="string" and name:match("^%s*(%S+)")
+  if not first then return end
+  hud.insights:start(first)
+  if not hud.insights:snapshot().active then return end
+  if not hud.shopping or not hud.shopping:live() then
+    hud.shopping=require("shopping").new(hud.insights,function(message)
+      if hud.adapter.reportQuickAction then hud.adapter:reportQuickAction(message) end
+    end)
+    local data=hud.adapter:getGMCP()
+    local identity=data and data.Char and data.Char.Status and data.Char.Status.name
+    if type(identity)=="string" and identity:lower()==first:lower() then
+      hud.shopping:location(data.Room and data.Room.Info)
+    end
+  end
+  hud.insight_identity=first
+  hud.insight_checkpoint=os.time()+60
+end
+
+function Main:onShopLine(line)
+  local result
+  if self.shopping then
+    result=self.shopping:feed(line)
+    if (result=="buy" or result=="sell" or result=="renew") and self.map and self.map.currentTransferScope then
+      local v=self.shopping.s.visit
+      if v and v.room>0 and not v.lookedUp then
+        v.lookedUp=true
+        local scope=self.map:currentTransferScope(v.room)
+        if scope then
+          local area=scope.subarea_name
+          if not area or area=="" then area=scope.area_name end
+          self.shopping:location({num=v.room,area=v.area},area)
+        end
+      end
+    end
+  elseif self.quick_actions and self.quick_actions:busy() then
+    local event=self.shop_fallback:feed(line)
+    result=event and event.renewal and event.kind
+  end
+  if result=="refusal" and self.quick_actions then self.quick_actions:onShopRefusal() end
+end
+
+function Main:shopAction(action,value)
+  local shop=self.shopping
+  if not shop or not shop:live() then return nil,"Enter the world first." end
+  if action=="close" then
+    self.quick_actions:endVisit()
+    return shop:close()
+  end
+  if action=="history" then return shop:history(value) end
+  if action=="forget" and value then return shop:forget(value) end
+  if action=="reset" then return shop:command("","") end
+  if action=="preview" then
+    local id=value and value.room
+    local unavailable="Saved location only. No matching route on this map."
+    if not id or id<=0 or not self.settings.world_map or not self:mapperEnabled() or not self.map then return nil,unavailable end
+    if self.walker:active() or self.automapper.pending then return nil,"Finish moving first." end
+    if id==self.automapper:currentRoom() then return nil,"You are already here." end
+    local ok,room=pcall(self.map.getRoom,self.map,id)
+    local function title(s) return tostring(s or ""):lower():gsub("%s+"," "):gsub("%.$","") end
+    if not ok or not room or title(value.shop)=="" or title(room.name)~=title(value.shop)
+        or not require("world_preview").compute(self,id) then return nil,unavailable end
+    local v,err=self:openLargeMap()
+    if type(v)~="table" or v.readOnly or not v.known or not v.known[id] then return nil,err or unavailable end
+    v.embed:choose({id=id})
+    if not v.preview or v.preview.destination~=id then return nil,unavailable end
+    self.view:hideCharacterInsights()
+    return true
+  end
+  if action=="bags" or action=="weaves" then
+    if self.quick_actions:busy() then return nil,"Finish the current shortcut first." end
+    return self.collector:request(action=="bags" and "inventory" or "info magic",function(parsed,err)
+      if not parsed and self.shopping==shop and shop:live() and self.adapter.reportCommandError then
+        self.adapter:reportCommandError(err or "Could not refresh. Try again.")
+      end
+    end)
+  end
+  return nil,"Unknown shopping action."
+end
+
+function Main:characterReport()
+  local result=self.insights:snapshot()
+  if self.shopping then result.shopping=self.shopping:report() end
+  local skills=self.collector and self.collector.snapshot.skills
+  result.ready_now={}
+  result.skills_known=result.active and skills and type(skills.items)=="table" and #skills.items>0 or false
+  if result.skills_known then
+    for _,item in ipairs(skills.items) do
+      if tonumber(item.remain)==0 then
+        table.insert(result.ready_now,{name=item.name,level=item.level,id=SkillDisplay.skillId(item.name)})
+      end
+    end
+    table.sort(result.ready_now,function(a,b) return a.name<b.name end)
+  end
+  return result
+end
+
+local function resetTemporaryStatus(hud)
+  if hud.tactical then hud.tactical:reset() end
+  if hud.posture then hud.posture:reset() end
+  if hud.assign then hud.assign:reset() end
+  if hud.view and hud.view.setAssignNotice then hud.view:setAssignNotice(nil) end
+end
+
 function Main:onCharacterEntry(name)
   name=tostring(name or ""):match("^%s*(.-)%s*$")
   if self.character_entry_started and (name=="" or name==self.character_entry_name) then
@@ -925,6 +1049,10 @@ function Main:onCharacterEntry(name)
   if name~="" and previousName and name~=previousName then self:onCharacterExit() end
   self.character_entry_started=true; self.character_entry_name=name~="" and name or self.character_entry_name
   if name~="" then self.outgoing_session_confirmed=true end
+  -- A reload while already in the world has no new welcome line. Preserve
+  -- the posture variables that the existing tracker just handed back to us.
+  if name~="" then resetTemporaryStatus(self) end
+  startInsights(self,name)
   self.roundtime_character=self.character_entry_name or self.roundtime_character
   if self.chat then self.chat:syncCharacter() end
   local function refreshCommands()
@@ -939,6 +1067,13 @@ function Main:onCharacterEntry(name)
   return ok,err
 end
 function Main:onCharacterExit(reason)
+  if self.shopping then self.shopping:close(); self.shopping=nil end
+  self.runes_read_at=nil
+  if self.insights then self.insights:stop() end
+  self.insight_identity=nil
+  if self.collector then self.collector.snapshot.skills={items={}}; self.collector.snapshot.stat={} end
+  if self.view and self.view.hideCharacterInsights then self.view:hideCharacterInsights() end
+  resetTemporaryStatus(self)
   if self.wealth_display then self.wealth_display:cancel() end
   self.outgoing_session_confirmed=false
   if self.visibility then self.visibility:reset() end
@@ -1251,7 +1386,7 @@ function Main:setMapperEnabled(enabled)
     self:closeLargeMap()
     self:callSpecialTransition("cancel","disabled")
     if self.automapper then self.automapper:onWrongDirection() end
-    if self.walker and self.walker:active() then self.walker:stop("mapper disabled") end
+    if self.walker and (self.walker:active() or self.walker.last_interruption) then self.walker:stop("mapper disabled") end
     self:removeMapClickHook()
   else
     self:installMapClickHook()
@@ -1279,7 +1414,7 @@ function Main:configureMapper(values)
   end
   if self.special_transition then self.special_transition.timeout_seconds=candidate.special_timeout end
   if self.walker then self.walker.timeout_seconds=candidate.walk_timeout end
-  if wasEnabled and not candidate.enabled then self:callSpecialTransition("cancel","disabled"); if self.automapper then self.automapper:onWrongDirection() end; if self.walker and self.walker:active() then self.walker:stop("mapper disabled") end; self:removeMapClickHook()
+  if wasEnabled and not candidate.enabled then self:callSpecialTransition("cancel","disabled"); if self.automapper then self.automapper:onWrongDirection() end; if self.walker and (self.walker:active() or self.walker.last_interruption) then self.walker:stop("mapper disabled") end; self:removeMapClickHook()
   elseif not wasEnabled and candidate.enabled then self:installMapClickHook(); local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; if self.automapper and info then self:callAutomapper("onRoom",info) end end
   self:applyResponsiveLayout(); self:refresh(); return true,nil,candidate
 end
@@ -1292,6 +1427,9 @@ function Main:mapperStatus(kind,message,isError)
     local blocked=self.walker and self.walker.last_interruption
     local notice={op="status",kind=kind,status=self.last_mapper_status,blocked=blocked and blocked.destination}
     if kind=="walking" and self.walker and self.walker.route then notice.route=self.walker.route.rooms end
+    if kind=="paused" and self.walker and self.walker.searching then
+      notice.short="Search "..self.walker.search_attempts.."/3"
+    end
     if kind=="stopped" and blocked then notice.status="#"..blocked.from.." · "..blocked.command.." · "..blocked.reason.." · Goal #"..blocked.destination end
     local function update(view)
       if type(view)~="table" then return end
@@ -1341,6 +1479,22 @@ function Main:zoomLargeMap(direction)
   if not ok and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
   return ok,err
 end
+-- Browse only the embedded surface. No area, current room or path is changed.
+function Main:browseMapArea(query)
+  local mini=self.world_mini
+  if not (mini and mini.ready and mini.snapshot) then return nil,"Open the embedded World Map first." end
+  local term=tostring(query or ""):match("^%s*(.-)%s*$"):lower()
+  if term=="here" then return mini:send({op="center"}) end
+  local exact,partial,count=nil,nil,0
+  for id,title in pairs(mini.snapshot.areas or {}) do
+    local name=title:lower()
+    if name==term or tostring(id)==term then exact=tonumber(id); break end
+    if name:find(term,1,true) then partial=tonumber(id); count=count+1 end
+  end
+  local area=exact or (count==1 and partial)
+  if not area or term=="" then return nil,"Use a unique area name or number. Try dghud map area here to return." end
+  return mini:send({op="area",area=area})
+end
 function Main:mapToolbarAction(action)
   if action=="world_picker" then return self:worldPicker() end
   if action=="large_in" or action=="large_out" then return self:zoomLargeMap(action=="large_in" and "in" or "out") end
@@ -1383,13 +1537,13 @@ function Main:callSpecialTransition(method,...)
   return result,err
 end
 function Main:callAutomapper(method,...)
-  local callOk,result,err=pcall(self.automapper[method],self.automapper,...)
+  local callOk,result,err,rejectedCommand=pcall(self.automapper[method],self.automapper,...)
   if not callOk then
     err=result; result=nil
     pcall(self.automapper.onWrongDirection,self.automapper)
     self:mapperStatus("error",err,true)
   end
-  return result,err
+  return result,err,rejectedCommand
 end
 function Main:mapStatus()
   local managed=0; for _ in pairs(self.managed_rooms or {}) do managed=managed+1 end
@@ -1789,14 +1943,25 @@ function Main:start()
   local walkerAdapter={owner=self}
   function walkerAdapter:sendCommand(command)
     local large,mini=self.owner.large_map_view_id,self.owner.world_mini
-    if type(large)=="table" and large.progress then pcall(large.progress,large,self.owner.walker,command) end
-    if mini then pcall(mini.progress,mini,self.owner.walker,command) end
+    if not self.owner.walker.searching then
+      if type(large)=="table" and large.progress then pcall(large.progress,large,self.owner.walker,command) end
+      if mini then pcall(mini.progress,mini,self.owner.walker,command) end
+    end
     self.owner.generated_command=command
     local ok,err=self.owner.adapter:sendCommand(command)
     if ok==false or err~=nil then self.owner.generated_command=nil; return nil,err or "movement command failed" end
     return true
   end
-  function walkerAdapter:validateStep(fromID,toID,command) return self.owner.map:validateRouteStep(fromID,toID,command) end
+  function walkerAdapter:validateStep(fromID,toID,command)
+    if self.owner.world_runtime then return require("world_mapper").validateStep(self.owner.map,fromID,toID,command) end
+    return self.owner.map:validateRouteStep(fromID,toID,command)
+  end
+  function walkerAdapter:confirmedRoom()
+    local hud=self.owner
+    if hud:mapperEnabled() and not hud.map_collection_unsafe and hud.automapper and not hud.automapper:expirePending() then
+      return hud.automapper:currentRoom()
+    end
+  end
   function walkerAdapter:schedule(delay,callback) return self.owner.adapter:schedule(delay,callback) end
   function walkerAdapter:cancelTimer(id) return self.owner.adapter:cancelTimer(id) end
   function walkerAdapter:clearGenerated() self.owner.generated_command=nil end
@@ -1866,6 +2031,10 @@ function Main:start()
     self:presentMapCollections(); return result
   end) end
   self:presentMapCollections()
+  self.assign=require("assign_assistant").new()
+  self.tactical=require("tactical").new(self.adapter,function() if self.started then self:refresh() end end)
+  self.insights=require("character_insights").new({handoff=self.insight_handoff})
+  self.insight_handoff=nil
   self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end)
   local selfIdentity=function()
     local data=self.adapter:getGMCP(); local status=data and data.Char and data.Char.Status
@@ -1907,6 +2076,7 @@ function Main:start()
   if self.view.setRollerAlertActionCallback then self.view:setRollerAlertActionCallback(function(action,config)
     return self.roller_alerts:action(action,config)
   end) end
+  self.roller.inAssign=function() return self.assign:isAssign() end
   self.keybindings=Keybindings.new(self.adapter,self.settings.keybindings); self.keybindings:start()
   if self.view.setColorToggleCallback then self.view:setColorToggleCallback(function(wanted) local enabled,err=self:setColorizerEnabled(type(wanted)=="boolean" and wanted or not self.colorizer_enabled); if enabled==nil then return nil,err end; if self.adapter.reportColorizerStatus then self.adapter:reportColorizerStatus(self.colorizer:status()) end; return enabled end) end
   if self.view.setColorOptionsCallback then self.view:setColorOptionsCallback(function(name,wanted)
@@ -1947,7 +2117,28 @@ function Main:start()
     if action=="chat_sound_choice" then return self:setChatSound(key,"sound",wanted) end
     if action=="chat_sound_volume" then return self:setChatSoundVolume(wanted) end
     if action=="chat_sound_preview" then return self:previewChatSound(key,wanted) end
-    if action=="roller_insights" then return self.roller:insightReport(key) end
+    if action=="roller_insights" then
+      local report=self.roller:insightReport(key)
+      report.assign_lines=self.assign:lines()
+      return report
+    end
+    if action=="character_insights" then return self:characterReport() end
+    if action=="character_history" then
+      local was=self.insights.enabled
+      if self.shopping and was and not key then self.shopping:checkpoint() end
+      local ok,err=self.insights:setEnabled(key)
+      if self.shopping and was~=self.insights.enabled then self.shopping:syncSaving() end
+      return ok,err
+    end
+    if action=="shopping" then return self:shopAction(key,wanted) end
+    if action=="tactical_refresh" then
+      if not self.character_entry_started then return nil,"Enter the world first." end
+      if self.collector.active or self.quick_actions:busy() then return nil,"Finish the current refresh first." end
+      if self.tactical:status().pending then return nil,"Waiting for the current tactical report." end
+      self.tactical:onOutgoing("tac")
+      self.adapter:sendCommand("tac")
+      return true
+    end
     if action=="roller_settings" then if self.roller then self.roller:notifySession(); return self.roller.cfg end; return nil end
     if action=="keybindings_settings" then return self.keybindings and self.keybindings:snapshot() end
     if action=="base_ui_toggle" then return self:setBaseUIVisible(not self:baseUIStatus().visible) end
@@ -2078,6 +2269,7 @@ function Main:start()
   self.collector=Collector.new(self.adapter,Parser,function(snapshot,key,parsed)
     if key=="runes" and self.rune_variables then
       local saved=self.rune_variables:save(parsed.items)
+      self.runes_read_at=saved and os.time() or nil
       if not saved then
         self.rune_variables:clear(); snapshot.runes={items={}}
         if self.adapter.reportCommandError then self.adapter:reportCommandError("Rune counts could not be confirmed. Run info magic again.") end
@@ -2097,13 +2289,17 @@ function Main:start()
   self.rune_variables=RuneVariables.new(rawget(_G,"DGHUD"))
   self.collector.onCaptureBegin=function(command)
     if command=="info magic" and self.rune_variables then
-      self.rune_variables:clear(); self.collector.snapshot.runes={items={}}; self:refresh()
+      self.runes_read_at=nil; self.rune_variables:clear(); self.collector.snapshot.runes={items={}}; self:refresh()
     end
   end
   self.quick_actions=QuickActions.new(self.adapter,self.collector,{
     enabled=function(name) return self:quickActionEnabled(name) end,
     notify=function(message) if self.adapter.reportQuickAction then self.adapter:reportQuickAction(message) end end,
   })
+  self.quick_actions.onRenewSent=function(rune)
+    if self.shopping then self.shopping:requested(rune) end
+  end
+  self.shop_fallback=require("shop_parser").new()
   local collectorOk,collectorErr=self.collector:start(); if not collectorOk then error(collectorErr,0) end
   self.skill_display=SkillDisplay.new(self.adapter,self:mainSkillsEnabled(),self.settings.package_name,self:skillSettings().main_skill_sort)
   local skillsCalled,skillsOk=pcall(self.skill_display.start,self.skill_display)
@@ -2122,9 +2318,14 @@ function Main:start()
   self.colorizer=OutputColorizer.new(self.adapter,self.colorizer_enabled==true,self.settings.colorization); local colorizerOk,colorizerErr=self.colorizer:start(); if not colorizerOk then error(colorizerErr,0) end
   if self.adapter.isCharacterActive and self.adapter:isCharacterActive() then self:onCharacterEntry() end
   for _,name in ipairs(Events.gmcp) do local eventName=name; self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(eventName,function()
+    if eventName=="gmcp.Char.Status" and not self.insight_identity then startInsights(self) end
     if eventName=="gmcp.Char.Vitals" then local data=self.adapter:getGMCP(); local vitals=data and data.Char and data.Char.Vitals; self:onRoundtime(vitals and vitals.roundtime,"gmcp"); return end
     self:refresh()
   end) end
+  self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysExitEvent",function()
+    if self.shopping then self.shopping:close(); self.shopping=nil end
+    if self.insights then self.insights:stop() end
+  end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysLoadEvent",function() self:syncBaseUI() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysInstallPackage",function(_,packageName)
     if packageName=="mudlet-base-ui" then self:syncBaseUI() end
@@ -2151,6 +2352,15 @@ function Main:start()
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.room,function()
     local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; local ok,err
     local arrived=info and tonumber(info.num)
+    if arrived then
+      self.tactical:onRoom(arrived)
+      self.insights:onRoom(info)
+      if self.shopping then
+        local previous=self.shopping.s.room
+        self.shopping:location(info)
+        if previous~=0 and previous~=self.shopping.s.room then self.quick_actions:endVisit() end
+      end
+    end
     if self.world_runtime and self.walker:active() and arrived and arrived~=self.walker.origin and arrived~=self.walker.expected then
       self.walker:onRoom(arrived)
       self.automapper:onWrongDirection()
@@ -2163,6 +2373,9 @@ function Main:start()
     if self.walker and self.walker:active() then
       if not ok then self.walker:stop(err or "room mapping failed",true) else self.walker:onRoom(info and info.num) end
     end
+    if ok and arrived and self.world_runtime and not self.walker:active() and self.walker.last_interruption then
+      self.walker:onRoom(arrived)
+    end
     local view=self.large_map_view_id
     if ok and arrived and type(view)=="table" then pcall(view.move,view,arrived) end
     if ok and arrived and self.world_runtime then
@@ -2173,11 +2386,15 @@ function Main:start()
   end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(); self:refresh() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
+    self.tactical:onOutgoing(command)
     if self.skill_display and not self.skills_filter_sending and type(command)=="string"
         and command:match("^%s*(.-)%s*$"):lower()=="skill" then self.skill_display:cancel() end
     -- A HUD-owned probe is not player movement or autoroller input. Keep its
     -- bookkeeping separate so it cannot steal an in-flight special exit.
     if self.roundtime_check and self.roundtime_check:onOutgoing(command)==true then return end
+    if self.shopping and not (self.quick_actions and self.quick_actions.sending and command==self.quick_actions.own_command) then
+      self.shopping:outgoing(command)
+    end
     if self.quick_actions then self.quick_actions:onOutgoing(command) end
     if self.roller and self.roller.onOutgoing then self.roller:onOutgoing(command) end
     local canonical=MapperModel.direction(command); local generated=command==self.generated_command
@@ -2233,6 +2450,11 @@ function Main:start()
       end)
     end
     if self.settings.world_map then
+      self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map area (.+)$",function(value)
+        local ok,err=self:browseMapArea(aliasArgument(value))
+        if not ok and err and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
+        return ok,err
+      end)
       self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysMapAreaChanged",function(_,area)
         local mini=self.world_mini
         if mini and mini.ready and tonumber(area) then mini:send({op="area",area=tonumber(area)}) end
@@ -2251,6 +2473,18 @@ function Main:start()
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear$",function() return self:clearVisibleChat() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved$",function() if self.adapter.reportCommandError then self.adapter:reportCommandError("This permanently deletes saved DGHUD chat logs. Run: dghud chat clear saved confirm") end; return nil,"confirmation required" end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved confirm$",function() return self:clearSavedChat(true) end)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud insights$",function() return self.view:showCharacterInsights() end)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud shop(?: (.*))?$",function(value)
+    local args=tostring(aliasArgument(value) or ""):match("^%s*(.-)%s*$")
+    local action,arg=args:match("^(%S*)%s*(.*)$")
+    local ok,err
+    if self.shopping then ok,err=self.shopping:command(action:lower(),arg) end
+    if not ok then
+      if self.adapter.reportCommandError then self.adapter:reportCommandError(err or "Enter the world first.") end
+      return false
+    end
+    return self.view:showCharacterInsights("shopping")
+  end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud layout$",function() return self:reportLayoutStatus() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map debug$",function() return self:submitMapDiagnostic() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map debug folder$",function() return self:exportMapDiagnostic(true) end)
@@ -2310,15 +2544,22 @@ function Main:start()
   end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud refresh$",function() return self:refreshCharacterData() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud text(?:\\s+(.*))?$",function(value) return self:setDisplayTextSize(aliasArgument(value) or "status") end)
-  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^rr(?:\\s+(.*))?$",function(value) return self.roller:command(aliasArgument(value) or "help") end)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^rr(?:\\s+(.*))?$",function(value)
+    local command=aliasArgument(value) or "help"
+    if command:lower():match("^build%f[%A]") then
+      local handled,why=require("roll_builds").command(self,command)
+      if handled~=nil then return handled,why end
+    end
+    return self.roller:command(command)
+  end)
   self.runtime_registration_complete=true; self.started=true
   if self.world_runtime then require("world_embed").schedule(self) end
   local data=self.adapter:getGMCP(); if self:mapperEnabled() and data and data.Room and data.Room.Info then local mapped=self.automapper:onRoom(data.Room.Info); if mapped and tonumber(data.Room.Info.num) then self.managed_rooms[tonumber(data.Room.Info.num)]=true end end; self:refresh(); self:scheduleRoundtimeTick(); self:scheduleClockTick(); self:scheduleKeybindingRetry()
   local chatStarted,chatErr=self:startChat(); if not chatStarted then error(chatErr,0) end
   self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
     if self.world_runtime then
-      local outcome=self:callAutomapper("onLine",line)
-      if self.walker and self.walker.onLine then self.walker:onLine(line,outcome=="movement_limit") end
+      local outcome,_,rejectedCommand=self:callAutomapper("onLine",line)
+      if self.walker and self.walker.onLine then self.walker:onLine(line,outcome=="movement_limit",rejectedCommand) end
     else
       self:callSpecialTransition("onLine",line)
     end
@@ -2330,9 +2571,20 @@ function Main:start()
       self.outgoing_session_confirmed=true
     end
     pcall(self.posture.onLine,self.posture,line)
+    pcall(self.tactical.onLine,self.tactical,line)
+    if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
+    pcall(self.onShopLine,self,line)
+    local observed,changed=pcall(self.assign.observe,self.assign,line)
+    if observed and changed and self.view.setAssignNotice then pcall(self.view.setAssignNotice,self.view,self.assign:notice()) end
     local collectingInfo=self.collector and self.collector.active and self.collector.active.command=="info"
     pcall(self.needs.onLine,self.needs,line,"output",not collectingInfo)
     if self.visibility then pcall(self.visibility.onLine,self.visibility,line,"output",not collectingInfo) end
+    if self.assign:isAssign() then
+      local state=self.roller.state
+      if state.active then self.roller:stop("Assign selected. Spend your points manually.")
+      elseif state.pending_stats or state.pending_pool or state.partial then self.roller:clearCapture() end
+      return
+    end
     local ok,err=pcall(self.roller.onLine,self.roller,line)
     if not ok then self:captureFailure("autoroller",err,{operation="line_capture"}) end
     if self.roundtime_check then pcall(self.roundtime_check.onLine,self.roundtime_check,line) end
@@ -2354,6 +2606,14 @@ function Main:restoreMainInputAlignment()
   return restored,err
 end
 function Main:shutdown()
+  if self.shopping then
+    if self.insight_handoff or self.update_handoff or self.insights.transferring then self.shopping:checkpoint()
+    else self.shopping:close() end
+    self.shopping=nil
+  end
+  self.runes_read_at=nil
+  if self.insights then self.insights:stop() end
+  self.insight_identity=nil
   if self.world_intro_timer then pcall(self.adapter.cancelTimer,self.adapter,self.world_intro_timer); self.world_intro_timer=nil end
   if self.world_use_timer then require("world_picker").cancel(self) end
   if self.world_widgets then require("world_picker").close(self) end
@@ -2410,7 +2670,11 @@ function Main:shutdown()
   if not updateHandoff and self:mainConsoleAutoWrapEnabled() and self.original_main_console_wrap and self.adapter.setMainConsoleWrap then pcall(self.adapter.setMainConsoleWrap,self.adapter,self.original_main_console_wrap) end
   self.character_entry_started=false; self.character_entry_name=nil; self.original_main_console_wrap=nil; self.main_console_wrap_columns=nil; self.runtime_registration_complete=false; self.view_adopted=nil; self.started=false; return true
 end
-function Main:reload() self:shutdown(); return self:start() end
+function Main:reload()
+  if self.insights then self.insight_handoff=self.insights:handoff() end
+  self:shutdown()
+  return self:start()
+end
 function Main:healthCheck()
   local mapCaptureReady=self.world_runtime or self.special_transition
   local chatEnabled=not (self.settings.chat and self.settings.chat.enabled==false)

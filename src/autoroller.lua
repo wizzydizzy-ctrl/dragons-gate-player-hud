@@ -2,18 +2,18 @@ local Audio=require("autoroller_audio")
 local Insights=require("roll_insights")
 local Context=require("roll_context")
 local Roller={}; Roller.__index=Roller
-local order={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}
+local Rules=require("roll_rules")
+local order=Rules.order
 local legacyOrder={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","VOI","PER","APP"}
 local oldOrder={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","VOI","PER","APP","MP"}
 local supportedStats={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK","VOI","APP","MP"}
-local pairedStat={PRE="VOI",LUK="APP",VOI="PRE",APP="LUK"}
 local renamedStats={{"PRE","VOI"},{"LUK","APP"}}
 local creatorFirst={"STR","INT","WIS","DEX","AGI","CON"}
 local creatorSecond={"CHA","WIL","VOI","PER","APP","MP"}
 local legacyCreatorSecond={"CHA","WIL","VOI","PER","APP"}
 local currentCreatorSecond={"CHA","WIL","PRE","PER","LUK"}
 -- The index is the score. Use the creator's short labels for pool commands.
-local rankLabels={"Awful","Poor","Low","Aver","Fair","Good","Great","Excel","Superb"}
+local rankLabels=Rules.labels
 local ranks,legend={},{}
 for score,label in ipairs(rankLabels) do
   ranks[label:lower()]=score
@@ -39,7 +39,7 @@ local function copy(value)
   if type(value)~="table" then return value end; local out={}; for k,v in pairs(value) do out[k]=copy(v) end; return out
 end
 local function trim(value) return tostring(value or ""):match("^%s*(.-)%s*$") end
-local function limit(value) value=tonumber(value); return value and value>=1 and value==math.floor(value) and value or nil end
+local limit=Rules.limit
 local function cleanLine(line) return tostring(line or ""):gsub("\27%[[%d;]*m","") end
 local function words(line)
   local text=cleanLine(line)
@@ -126,12 +126,7 @@ local function rankSetting(value)
   if not number or not rankLabels[number] then return "off" end
   return tostring(number).." ("..rankLabels[number]..")"
 end
-local function minimumFor(config,name)
-  local minimums=config.min_stats or {}
-  local value=minimums[name]
-  if value==nil and pairedStat[name] then value=minimums[pairedStat[name]] end
-  return tonumber(value)
-end
+local minimumFor=Rules.minimumFor
 local function synchronizeMinimums(minimums,changes)
   for _,pair in ipairs(renamedStats) do
     local current,legacy=pair[1],pair[2]; local value
@@ -164,7 +159,7 @@ function Roller.new(adapter,settings,onConfig,onAlert,onSession,onResult,onResul
   -- creator uses a named command; normalize the old value without losing any
   -- of the player's score or logging preferences.
   if trim(config.reroll_command):lower()~="reroll" then config.reroll_command="reroll" end
-  for _,key in ipairs({"target_total","hard_stop","max_rolls","minimum_greats","minimum_good_plus"}) do if config[key]==false then config[key]=nil end end
+  for _,key in ipairs({"target_total","hard_stop","max_rolls","minimum_greats","minimum_good_plus","minimum_fit"}) do if config[key]==false then config[key]=nil end end
   config.arrange_mode=trim(config.arrange_mode):lower(); if not arrangeModes[config.arrange_mode] then config.arrange_mode="manual" end
   config.min_stats=copy(config.min_stats or {})
   synchronizeMinimums(config.min_stats)
@@ -180,7 +175,19 @@ function Roller:cancelReroll()
 end
 function Roller:clearCapture()
   local s=self.state; if not s then return true end
+  s.pending_fit=nil; s.before_offer=nil
   s.expected=nil; s.partial=nil; s.pending_stats=nil; s.pending_pool=nil; s.arrangement=nil; s.passive_lines=0; s.capture_lines=0; s.protocol=nil; s.characteristic_order=nil; s.fresh_roll=false; s.awaiting_new_roll=false; s.expected_echo=nil; s.owned_outgoing=nil; return true
+end
+local function discardOffer(self)
+  local s=self.state
+  -- A second split table can replace an unoffered one. Do not spend a
+  -- second slot of the live roll limit or keep its provisional highs.
+  if s.before_offer and s.fresh_roll and s.protocol=="creator" then
+    s.rolls=s.rolls-1; s.sum=s.sum-s.last.total
+    s.last=s.before_offer.last; s.best=s.before_offer.best; s.worst=s.before_offer.worst
+  end
+  self:clearCapture()
+  if s.active then s.phase="observing" end
 end
 function Roller:clearResult()
   if self.state then self.state.result_notified=false end
@@ -201,6 +208,9 @@ end
 -- observations never claim a racial/profession cap or change minimum settings.
 function Roller:sessionSummary()
   local s=self.state or {}; local best=s.observed_best; local summary={active=s.active==true,rolls=s.observed_rolls or 0,stat_rolls=s.stat_rolls or 0,pool_rolls=s.pool_rolls or 0,best_total=best and best.total or nil,average=(s.observed_rolls or 0)>0 and s.observed_sum/s.observed_rolls or 0,maximum=best and best.maximum or maximumTotal,phase=self:phaseText(),stats={},pool={},unmet={}}
+  local fit=s.observed_best_fit
+  summary.best_total_fit=best and best.fit
+  if fit then summary.best_fit=fit.fit; summary.best_fit_roll=fit.roll; summary.best_fit_total=fit.total end
   for _,name in ipairs(s.stat_order or order) do
     local high=(s.stat_highs or {})[name]; local target=self.cfg.use_min_stats==true and minimumFor(self.cfg,name) or nil
     if not rankLabels[target] then target=nil end
@@ -221,8 +231,16 @@ function Roller:confirmSessionRoll(protocol)
   -- A captured table is provisional until the exact matching decision prompt.
   -- This excludes assignment screens and repeated redraws before a decision.
   if not s.active or not s.fresh_roll or not roll or roll.protocol~=protocol or s.observed_capture==roll.roll or s.observed_transaction==s.observation_transaction then return false end
+  if protocol=="creator" and not roll.pool and roll.order[9]=="PRE" and type(s.pending_fit)=="number" then
+    roll.fit=s.pending_fit
+  end
+  s.pending_fit=nil; s.before_offer=nil
   s.observed_capture=roll.roll; s.observed_transaction=s.observation_transaction; s.observed_rolls=s.observed_rolls+1; s.observed_sum=s.observed_sum+roll.total
   local observed=copy(roll); observed.roll=s.observed_rolls; s.observed_last=observed
+  local bestFit=s.observed_best_fit
+  if roll.fit and (not bestFit or roll.fit>bestFit.fit or (roll.fit==bestFit.fit and roll.total>bestFit.total)) then
+    s.observed_best_fit=observed
+  end
   if not s.observed_best or roll.total>s.observed_best.total then s.observed_best=observed end
   if not s.observed_worst or roll.total<s.observed_worst.total then s.observed_worst=observed end
   if roll.pool then
@@ -279,45 +297,20 @@ function Roller:log(message)
   if not called or not ok then self:echo("Logging stopped: "..tostring((not called and ok) or err or "write failed")); if self.adapter.closeRollerLog then pcall(self.adapter.closeRollerLog,self.adapter,self.state.log) end; self.state.log=nil end
 end
 function Roller:minimumFailures(stats,names)
-  local out={}; if self.cfg.use_min_stats~=true then return out end
-  for _,name in ipairs(names or order) do local needed=minimumFor(self.cfg,name); if needed and stats[name]~=nil and stats[name]<needed then out[#out+1]=name.." "..stats[name].."<"..needed end end
-  return out
+  return Rules.minimumFailures(self.cfg,stats,names)
 end
 function Roller:assignmentPlan(pool,activeOrder)
-  activeOrder=activeOrder or arrangeOrders[#pool]
-  if type(pool)~="table" or not activeOrder then return nil,"the pool is incomplete" end
-  local wanted={}
-  if self.cfg.use_min_stats==true then
-    for index,name in ipairs(activeOrder) do local needed=minimumFor(self.cfg,name); if needed then wanted[#wanted+1]={name=name,needed=needed,index=index} end end
-  end
-  table.sort(wanted,function(a,b) if a.needed~=b.needed then return a.needed>b.needed end; return a.index<b.index end)
-  local available=copy(pool); table.sort(available,function(a,b) return a>b end); local plan={}
-  for _,entry in ipairs(wanted) do
-    local chosen
-    for index,value in ipairs(available) do if value>=entry.needed then chosen=index; break end end
-    if not chosen then return nil,entry.name.." cannot reach "..tostring(entry.needed) end
-    local value=table.remove(available,chosen); plan[#plan+1]={stat=entry.name,value=value,label=rankLabels[value]}
-  end
-  return plan,available
+  return Rules.assignmentPlan(self.cfg,pool,activeOrder or (type(pool)=="table" and arrangeOrders[#pool]))
 end
 function Roller:poolFailures(pool,activeOrder)
-  local out={}; local greats,goodPlus=0,0
-  for _,value in ipairs(pool or {}) do if value>=ranks.great then greats=greats+1 end; if value>=ranks.good then goodPlus=goodPlus+1 end end
-  local neededGreats=limit(self.cfg.minimum_greats); if neededGreats and greats<neededGreats then out[#out+1]="Greats "..greats.."<"..neededGreats end
-  local neededGoodPlus=limit(self.cfg.minimum_good_plus); if neededGoodPlus and goodPlus<neededGoodPlus then out[#out+1]="Good+ "..goodPlus.."<"..neededGoodPlus end
-  local mode=self.cfg.arrange_mode or "manual"
-  local needsPlan=self.cfg.use_min_stats==true and (mode=="minimums" or (mode=="manual" and self.cfg.require_min_stats_to_stop~=false))
-  if needsPlan then local plan,err=self:assignmentPlan(pool,activeOrder); if not plan then out[#out+1]=err end end
-  return out
+  return Rules.poolFailures(self.cfg,pool,activeOrder or (pool and arrangeOrders[#pool]))
 end
 function Roller:qualified(roll)
-  local hard=limit(self.cfg.hard_stop); if hard and roll.total>=hard then return true,"hard stop "..hard end
-  local target=limit(self.cfg.target_total); if not target or roll.total<target then return false,"below target "..tostring(target or "disabled") end
-  local failures=roll.pool and self:poolFailures(roll.pool,roll.order) or self:minimumFailures(roll.stats,roll.order)
-  if #failures>0 and (roll.pool or self.cfg.require_min_stats_to_stop~=false) then return false,table.concat(failures,", ") end
-  return true,"target "..target
+  local kind,reason=Rules.decide(self.cfg,roll)
+  return kind=="hard" or kind=="normal",reason
 end
 function Roller:start()
+  if self.inAssign and self.inAssign() then self:echo("Assign is manual. Choose a rolling method first."); return nil,"Assign is manual." end
   if self.state.active then self:echo("Already running."); return true end
   if self.adapter.standaloneRollerPresent and self.adapter:standaloneRollerPresent() then if not self.state.conflict_warned then self:echo("Built-in roller paused: the standalone og-dg-roller package is active. Disable or uninstall that package before using DGHUD's roller."); self.state.conflict_warned=true end; return nil,"standalone roller conflict" end
   self:reset(); self.state.active=true; self.state.phase="observing"
@@ -325,8 +318,9 @@ function Roller:start()
   self:log("Started")
   self:echo("Started — target "..tostring(limit(self.cfg.target_total) or "disabled").." / "..maximumTotal.." (11 characteristics). See live SESSION BEST in Options > Autoroller or rr stats."); self:notifySession(); return true
 end
-function Roller:stop(reason,holdResult)
+function Roller:stop(reason,holdResult,review)
   local heldProtocol=self.state.protocol or self.state.held_protocol
+  self.state.review_reason=review and reason or nil
   self.state.active=false; self:cancelReroll(); self:clearCapture(); self.state.result_held=holdResult==true; self.state.held_protocol=holdResult==true and heldProtocol or nil; self.state.phase=holdResult==true and "held" or "idle"
   self:report(reason or "Stopped"); self:log(reason or "Stopped")
   if not holdResult and self.state.log and self.adapter.closeRollerLog then pcall(self.adapter.closeRollerLog,self.adapter,self.state.log); self.state.log=nil end
@@ -346,10 +340,11 @@ function Roller:holdTargetResult(reason,placement)
 end
 function Roller:rollText(roll)
   if roll.pool then local labels={}; for _,value in ipairs(roll.pool) do labels[#labels+1]=rankLabels[value] end; return "Roll #"..roll.roll.."  Total="..roll.total.."/"..roll.maximum.."  Pool: "..table.concat(labels," ") end
-  return "Roll #"..roll.roll.."  Total="..roll.total.."/"..roll.maximum.."  "..statText(roll.stats,roll.order)
+  return "Roll #"..roll.roll.."  Total="..roll.total.."/"..roll.maximum.."  "..statText(roll.stats,roll.order)..(roll.fit and ("  Fit="..rankLabels[roll.fit]) or "")
 end
 function Roller:report(reason)
   local s=self.state; local summary=self:sessionSummary(); local lines={reason or "Roller statistics","Confirmed rolls: "..summary.rolls.."  Average: "..string.format("%.2f",summary.average)}
+  if s.observed_best_fit then lines[#lines+1]="Best Fit: "..self:rollText(s.observed_best_fit) end
   if s.observed_best then lines[#lines+1]="Best: "..self:rollText(s.observed_best) end; if s.observed_worst then lines[#lines+1]="Worst: "..self:rollText(s.observed_worst) end
   for _,line in ipairs(self:sessionLines()) do lines[#lines+1]=line end
   if self.insights.latest then
@@ -363,6 +358,7 @@ end
 function Roller:waitReason()
   local s=self.state or {}
   if s.latent_psion then return "Latent psion detected. Automatic input is disabled; choose the profession yourself." end
+  if s.result_held and s.review_reason then return s.review_reason end
   if s.result_held then return "A result is held at the creator prompt for your manual done or reroll." end
   if not s.active then
     if s.pending_stats or s.pending_pool then return "A complete roll was seen; waiting for the exact decision prompt before auto-starting." end
@@ -387,7 +383,7 @@ end
 function Roller:phaseText()
   local s=self.state or {}
   if s.latent_psion then return "LATENT PSION FOUND" end
-  if s.result_held then return "Result held" end
+  if s.result_held then return s.review_reason and "Review Fit" or "Result held" end
   if not s.active and (s.pending_stats or s.pending_pool) then return "Checking decision prompt" end
   if not s.active then return "Idle" end
   return ({observing="Observing",capturing="Capturing roll",awaiting_prompt="Waiting for prompt",reroll_delay="Reroll delay",waiting_new_roll="Waiting for next roll",assigning="Arranging pool"})[s.phase] or "Observing"
@@ -426,6 +422,7 @@ function Roller:settingsText()
   lines[#lines+1]="[Roll rules]"
   lines[#lines+1]="Target total: "..optionalValue(cfg.target_total).." / "..maximumTotal
   lines[#lines+1]="Hard stop: "..optionalValue(cfg.hard_stop).." (bypasses normal filters when reached)"
+  lines[#lines+1]="Minimum Fit (in place only): "..rankSetting(cfg.minimum_fit)..(limit(cfg.minimum_fit) and " (missing Fit pauses for review)" or "")
   lines[#lines+1]="Maximum rolls: "..optionalValue(cfg.max_rolls)
   lines[#lines+1]="Reroll delay: "..tostring(math.max(0,tonumber(cfg.reroll_delay) or 0)).." seconds"
   lines[#lines+1]="Reroll command: reroll (fixed)"
@@ -461,6 +458,8 @@ function Roller:record(stats,protocol,names)
   if type(stats)~="table" or type(names)~="table" or (#names~=11 and #names~=12) then return false end
   local total=0; for _,name in ipairs(names) do local value=stats[name]; if not rankLabels[value] then return false end; total=total+value end
   local s=self.state; s.rolls=s.rolls+1; s.sum=s.sum+total
+  s.pending_fit=nil
+  s.before_offer=protocol=="creator" and {last=s.last,best=s.best,worst=s.worst} or nil
   local roll={roll=s.rolls,total=total,maximum=#names*Roller.maximumRank,stats=copy(stats),order=copy(names),protocol=protocol}; s.last=roll
   if not s.best or total>s.best.total then s.best=roll end; if not s.worst or total<s.worst.total then s.worst=roll end
   s.protocol=protocol; s.fresh_roll=true; s.expected=nil; s.partial=nil; s.capture_lines=0; s.awaiting_new_roll=false; s.phase="awaiting_prompt"; local text=self:rollText(roll); if self.cfg.show_every_roll~=false then self:echo(text) end; self:log(text); self:notifySession(); return true
@@ -472,13 +471,14 @@ function Roller:recordPool(pool)
   if not activeOrder then return false end
   local total=0; for _,value in ipairs(pool or {}) do if not rankLabels[value] then return false end; total=total+value end
   local s=self.state; s.rolls=s.rolls+1; s.sum=s.sum+total
+  s.pending_fit=nil
   local roll={roll=s.rolls,total=total,maximum=#activeOrder*Roller.maximumRank,pool=copy(pool),order=copy(activeOrder),protocol="arrange"}; s.last=roll
   if not s.best or total>s.best.total then s.best=roll end; if not s.worst or total<s.worst.total then s.worst=roll end
   s.protocol="arrange"; s.fresh_roll=true; s.expected=nil; s.partial=nil; s.pending_pool=nil; s.capture_lines=0; s.awaiting_new_roll=false; s.phase="awaiting_prompt"; local text=self:rollText(roll); if self.cfg.show_every_roll~=false then self:echo(text) end; self:log(text); self:notifySession(); return true
 end
 function Roller:beginBlock(protocol,names,resetPartial)
   if not self.state.active then return false end
-  local s=self.state; s.protocol=protocol; s.fresh_roll=false; s.expected=names; s.capture_lines=0; s.awaiting_new_roll=false; s.phase="capturing"
+  local s=self.state; s.pending_fit=nil; s.protocol=protocol; s.fresh_roll=false; s.expected=names; s.capture_lines=0; s.awaiting_new_roll=false; s.phase="capturing"
   if resetPartial then self:cancelReroll(); s.partial={}
   elseif type(s.partial)~="table" then s.partial={} end
   self:notifySession(); return true
@@ -501,6 +501,7 @@ function Roller:captureExpected(line)
   return true
 end
 function Roller:prepareForReroll(protocol)
+  self.state.pending_fit=nil; self.state.before_offer=nil; self.state.review_reason=nil
   self.state.observation_transaction=self.state.observation_transaction+1
   local s=self.state; self:cancelReroll(); s.expected=nil; s.partial=nil; s.pending_stats=nil; s.pending_pool=nil; s.arrangement=nil; s.characteristic_order=nil; s.capture_lines=0; s.passive_lines=0; s.fresh_roll=false; s.result_held=false; s.held_protocol=nil; s.protocol=protocol or s.protocol; s.awaiting_new_roll=true; s.phase="waiting_new_roll"; self:clearResult(); self:notifySession(); return true
 end
@@ -532,6 +533,7 @@ function Roller:onOutgoing(command)
   local s=self.state
   if s.owned_outgoing==normalized then s.owned_outgoing=nil; return true end
   if normalized:match("^rr%s") or normalized=="rr" or normalized:match("^dghud%s") or normalized=="dghud" then return false end
+  if not s.active and (s.pending_stats or s.pending_pool or s.partial) then self:clearCapture() end
   if normalized=="reroll" or (normalized=="n" and (s.protocol=="legacy" or s.held_protocol=="legacy")) then return self:rearmForManualReroll(normalized=="n" and "legacy" or nil) end
   if s.active and s.rolls==0 and s.protocol==nil and s.phase=="observing" then
     -- A manual start can precede the creator's method choice. Choosing a
@@ -612,7 +614,8 @@ function Roller:beginArrangement(roll,reason)
 end
 function Roller:onLine(line)
   line=tostring(line or "")
-  self.context:observe(line)
+  local priorClass,priorPrimes=self.context.class,self.context.primes
+  local fit,event=self.context:observe(line)
   local lower=trim(cleanLine(line)):lower(); local bare=lower:gsub("^>%s*",""); local s=self.state
   local cleaned=trim(cleanLine(line)):gsub("%s+"," ")
   local latentCandidate=cleaned
@@ -625,6 +628,25 @@ function Roller:onLine(line)
     if joined==latentPsionMessage then return self:onLatentPsion() end
   end
   if latentPsionMessage:sub(1,#latentCandidate)==latentCandidate and latentCandidate~="" then s.latent_phrase_buffer=latentCandidate; return true end
+  -- Never keep a Fit between screens. Assign can be selected with a blank
+  -- Enter and also prints a complete board before its Potential bar.
+  if event=="assign" or cleaned=="raise <stat> lower <stat> reset done ? help" then
+    if s.active then self:stop("Assign method selected")
+    elseif not s.result_held then self:clearCapture() end
+    return false
+  end
+  if event=="selection" or lower:match("^that set was too weak to offer") or cleaned:match("^Method %(1%-3%) %[1%] %? ?[123]?$") then
+    if s.fresh_roll or s.pending_stats or s.pending_pool or s.partial then
+      discardOffer(self)
+    end
+  end
+  if event=="fit" and s.protocol=="creator" and (s.pending_stats or s.fresh_roll) then
+    -- A second label, including a malformed one, makes this offer ambiguous.
+    if s.pending_fit~=nil or (priorClass and priorClass~=self.context.class) then
+      self.context.class,self.context.primes=priorClass,priorPrimes
+      s.pending_fit=false
+    else s.pending_fit=fit end
+  end
   if lower:match("step%s+7%s+of%s+10") then
     local suppressed=s.auto_suppressed
     if s.active then
@@ -642,6 +664,10 @@ function Roller:onLine(line)
     return false
   end
   if s.expected_echo and bare==s.expected_echo then s.expected_echo=nil; return true end
+  if not s.active and (s.pending_stats or s.pending_pool) and (bare=="reroll" or bare=="done" or bare=="back" or bare=="<") then
+    self:clearCapture()
+    return false
+  end
   if bare=="reroll" and s.awaiting_new_roll then return true end
   if bare=="reroll" and (s.active or s.result_held or s.held_protocol~=nil) then return self:rearmForManualReroll() end
   if bare=="n" and (s.protocol=="legacy" or s.held_protocol=="legacy") then
@@ -689,6 +715,9 @@ function Roller:onLine(line)
   if line:match("Name%s*:%s*.-%s+Race%s*:%s*%S+") then if autoStartEnabled(self.cfg) and not self.state.auto_suppressed and not self.state.active then return self:start() end; return self.state.active end
 
   if poolKind then
+    if s.protocol=="creator" and (s.pending_stats or s.fresh_roll) then
+      discardOffer(self)
+    end
     if poolKind~="full" then if not s.active then s.pending_pool=nil end; return false end
     if not s.active then if not autoStartEnabled(self.cfg) or s.auto_suppressed then return false end; s.protocol="arrange"; s.pending_pool=copy(pool); s.pending_stats=nil; s.passive_lines=0; return true end
     if s.fresh_roll or (s.phase=="reroll_delay" and not s.awaiting_new_roll) then return false end
@@ -699,7 +728,9 @@ function Roller:onLine(line)
   -- Passively collect the new split layout, then auto-start only after its
   -- exact decision prompt identifies Roll in place or Roll and arrange.
   if headerMatches(line,creatorFirst) then
-    if s.active and (s.fresh_roll or (s.phase=="reroll_delay" and not s.awaiting_new_roll)) then return false end
+    if s.active and ((s.fresh_roll and s.protocol=="arrange") or (s.phase=="reroll_delay" and not s.awaiting_new_roll)) then return false end
+    if s.fresh_roll and s.protocol=="creator" then discardOffer(self) end
+    s.pending_fit=nil; s.pending_pool=nil
     if not s.active and (not autoStartEnabled(self.cfg) or s.auto_suppressed) then return false end
     s.characteristic_order=nil
     -- The creator may move from Roll and arrange to Roll in place without
@@ -715,6 +746,10 @@ function Roller:onLine(line)
   end
   local second,activeOrder=secondHeader(line)
   if second then
+    if s.protocol=="creator" and (s.fresh_roll or s.pending_stats) then
+      discardOffer(self)
+      return false
+    end
     s.characteristic_order=activeOrder
     if s.active and s.protocol=="arrange" then return false end
     if s.active and s.protocol=="creator" and type(s.partial)~="table" then return false end
@@ -725,19 +760,29 @@ function Roller:onLine(line)
   if (self.state.active or (autoStartEnabled(self.cfg) and self.state.protocol=="creator")) and self:captureExpected(line) then return true end
 
   local protocol=promptProtocol(line)
+  if protocol and s.protocol=="creator" and protocol~="creator" and (s.pending_stats or s.fresh_roll) then
+    discardOffer(self)
+    return false
+  end
   if protocol=="arrange" and not self.state.active and autoStartEnabled(self.cfg) and self.state.pending_pool then
     local pending=copy(self.state.pending_pool); local names=self.state.characteristic_order; local started,err=self:start(); if not started then return started,err end
     self.state.characteristic_order=names
     self:recordPool(pending)
   end
   if protocol=="creator" and not self.state.active and autoStartEnabled(self.cfg) and self.state.pending_stats then
+    local pendingFit=self.state.pending_fit
     local pending=copy(self.state.pending_stats); local names=self.state.characteristic_order or (pending.MP~=nil and oldOrder or pending.PRE~=nil and order or legacyOrder)
     local started,err=self:start(); if not started then return started,err end
     self:record(pending,"creator",names)
+    self.state.pending_fit=pendingFit
   end
   if not self.state.active and (self.state.pending_stats or self.state.pending_pool) then
     self.state.passive_lines=(self.state.passive_lines or 0)+1
-    if self.state.passive_lines>8 or lower:match("step%s+8%s+of%s+10") or lower:find("dragon's gate menu",1,true) then self.state.pending_stats=nil; self.state.pending_pool=nil; self.state.protocol=nil; self.state.passive_lines=0 end
+    if self.state.passive_lines>8 or lower:match("step%s+8%s+of%s+10") or lower:find("dragon's gate menu",1,true) then self:clearCapture() end
+  end
+  if s.active and s.protocol=="creator" and s.fresh_roll and not protocol then
+    s.capture_lines=s.capture_lines+1
+    if s.capture_lines>captureLineLimit then discardOffer(self) end
   end
   if self.state.protocol=="creator" and self.state.partial and not self.state.expected and not self.state.fresh_roll and trim(cleanLine(line))~="" then
     self.state.capture_lines=(self.state.capture_lines or 0)+1
@@ -749,11 +794,16 @@ function Roller:onLine(line)
     if self.state.partial and not self.state.fresh_roll then self.state.expected=nil; self.state.partial=nil; self.state.capture_lines=0; return false end
     local roll=self.state.last; if not roll or not self.state.fresh_roll or roll.protocol~=protocol then return false end
     self:confirmSessionRoll(protocol)
-    self.state.fresh_roll=false; local cap=limit(self.cfg.max_rolls); if cap and self.state.rolls>=cap then return self:stop("Reached max rolls "..cap) end
-    local target,hard=limit(self.cfg.target_total),limit(self.cfg.hard_stop)
-    if not cap and not ((target and target<=roll.maximum) or (hard and hard<=roll.maximum)) then return self:stop("Configured total cannot be reached by this "..roll.maximum.."-point roll format") end
-    local ok,reason=self:qualified(roll); if ok and protocol=="arrange" then return self:beginArrangement(roll,reason) end
-    if ok then self:echo("TARGET HIT — prompt left waiting for manual "..acceptanceCommand(protocol)..".\n"..self:rollText(roll)); return self:holdTargetResult(reason,"manual") end
+    self.state.fresh_roll=false
+    local kind,reason=Rules.decide(self.cfg,roll,self.state.rolls)
+    if kind=="cap" or kind=="unreachable" then return self:stop(reason) end
+    if kind=="review" then return self:stop(reason,true,true) end
+    if kind=="hard" or kind=="normal" then
+      if protocol=="arrange" then return self:beginArrangement(roll,reason) end
+      self:echo("TARGET HIT — prompt left waiting for manual "..acceptanceCommand(protocol)..".\n"..
+        self:rollText(roll).."\n"..Rules.explain(self.cfg,roll,kind,reason))
+      return self:holdTargetResult(reason,"manual")
+    end
     return self:reroll(protocol)
   end
   return false
@@ -770,6 +820,7 @@ function Roller:set(key,value)
   elseif key=="HARD" then values={hard_stop=value}
   elseif key=="MAX" then values={max_rolls=value}
   elseif key=="DELAY" then values={reroll_delay=value}
+  elseif key=="FIT" then values={minimum_fit=value}
   elseif key=="GREATS" then values={minimum_greats=value}
   elseif key=="GOODPLUS" or key=="GOODS" then values={minimum_good_plus=value}
   elseif key=="ARRANGE" or key=="MODE" then values={arrange_mode=value}
@@ -781,19 +832,19 @@ function Roller:set(key,value)
     if legacyAlias then values.min_stats[legacyAlias]=value end
   end
   local ok,err=self:configure(values,true); if not ok then return nil,err end
-  local shown=key=="TOTAL" and self.cfg.target_total or key=="HARD" and self.cfg.hard_stop or key=="MAX" and self.cfg.max_rolls or key=="DELAY" and self.cfg.reroll_delay or key=="GREATS" and self.cfg.minimum_greats or (key=="GOODPLUS" or key=="GOODS") and self.cfg.minimum_good_plus or (key=="ARRANGE" or key=="MODE") and self.cfg.arrange_mode or (self.cfg.min_stats or {})[key]
+  local shown=key=="TOTAL" and self.cfg.target_total or key=="HARD" and self.cfg.hard_stop or key=="MAX" and self.cfg.max_rolls or key=="DELAY" and self.cfg.reroll_delay or key=="FIT" and self.cfg.minimum_fit or key=="GREATS" and self.cfg.minimum_greats or (key=="GOODPLUS" or key=="GOODS") and self.cfg.minimum_good_plus or (key=="ARRANGE" or key=="MODE") and self.cfg.arrange_mode or (self.cfg.min_stats or {})[key]
   local note=requested~=key and " (formerly "..requested..")" or key=="MP" and " (legacy 12-stat screens only)" or ""
   self:echo("Set "..key.." to "..tostring(shown or "off")..note); return true
 end
 function Roller.minimumsOnlyPreset()
   -- Explicit OFF values clear existing optional thresholds on SAVE.
   return {target_total=1,hard_stop="off",use_min_stats=true,require_min_stats_to_stop=true,
-    minimum_greats="off",minimum_good_plus="off",arrange_mode="minimums"}
+    minimum_greats="off",minimum_good_plus="off",minimum_fit="off",arrange_mode="minimums"}
 end
 function Roller:configure(values,silent)
   values=type(values)=="table" and values or {}; local candidate=copy(self.cfg); candidate.reroll_command="reroll"
   if values.alerts~=nil then local alerts,err=Audio.validate(values.alerts); if not alerts then return nil,err end; candidate.alerts=alerts end
-  local numeric={{"target_total",1,maximumTotal,true},{"hard_stop",1,maximumTotal,true},{"max_rolls",1,nil,true},{"reroll_delay",0,nil,false},{"minimum_greats",1,#legacyOrder,true},{"minimum_good_plus",1,#legacyOrder,true}}
+  local numeric={{"target_total",1,maximumTotal,true},{"hard_stop",1,maximumTotal,true},{"max_rolls",1,nil,true},{"reroll_delay",0,nil,false},{"minimum_fit",1,Roller.maximumRank,true},{"minimum_greats",1,#legacyOrder,true},{"minimum_good_plus",1,#legacyOrder,true}}
   for _,spec in ipairs(numeric) do
     local key,min,max,optional=spec[1],spec[2],spec[3],spec[4]; local raw=values[key]
     if raw~=nil then
@@ -830,6 +881,7 @@ function Roller:command(action)
       self:echo("Use a known race and class, for example rr build Usil Elf / RuneMage.")
       return false
     end
+    if self.state.pending_stats or self.state.fresh_roll then self.state.pending_fit=false end
     self:echo("Next confirmed rolls use "..self.context.race.." / "..self.context.class..". Earlier rolls stay unchanged.")
     self:notifySession(); return true
   end
@@ -839,7 +891,7 @@ function Roller:command(action)
   end
   if lower=="start" then return self:start() elseif lower=="stop" then self.state.auto_suppressed=true; return self:stop("Manual stop") elseif lower=="status" then self:echo(self:statusText()); return true elseif lower=="show" or lower=="config" or lower=="settings" then self:echo(self:settingsText()); return true elseif lower=="stats" then return self:report("Roller statistics") elseif lower=="last" then if self.state.last then self:echo(self:rollText(self.state.last)) else self:echo("No roll captured yet.") end; return true elseif lower=="reset" then self:reset(); self:echo("Reset complete."); return true end
   local key,value=action:match("^[Ss][Ee][Tt]%s+(%S+)%s+(%S+)%s*$"); if key then local ok,err=self:set(key,value); if not ok then self:echo(err) end; return ok,err end
-  self:echo("Commands: rr start|stop|status|show|stats|last|reset|help. Try rr insights, rr history, or rr build Usil Elf / RuneMage. rr set total|hard|max|delay|greats|goodplus|arrange|STAT <value>. Use rr status to see what the roller is waiting for and rr show to display every saved setting. Roll-and-arrange modes: manual, game_auto, minimums. The HUD never sends done."); return true
+  self:echo("Commands: rr start|stop|status|show|stats|last|reset|help. Try rr insights, rr history, or rr build Usil Elf / RuneMage. rr set total|hard|fit|max|delay|greats|goodplus|arrange|STAT <value>. Use rr status to see what the roller is waiting for and rr show to display every saved setting. Roll-and-arrange modes: manual, game_auto, minimums. The HUD never sends done."); return true
 end
 function Roller:shutdown() self:cancelReroll(); self.state.active=false; self:clearCapture(); if self.state.log and self.adapter.closeRollerLog then pcall(self.adapter.closeRollerLog,self.adapter,self.state.log); self.state.log=nil end; self:clearResult(); return true end
 Roller.labels=rankLabels; Roller.order=order; Roller.ranks=ranks; Roller.maximumTotal=maximumTotal; Roller.observationWarningInterval=observationWarningInterval

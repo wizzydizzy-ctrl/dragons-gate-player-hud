@@ -110,7 +110,7 @@ function Picker.open(hud,notice)
   -- Reserve the credit before sizing the controls, including the first-run choice.
   local narrow=width<420
   local wrap=narrow and "<br>" or " "
-  local credit="<font color='#eab558'>4k+ rooms across 25 areas.</font><br>"..
+  local credit="<font color='#eab558'>4k+ rooms across 27 areas.</font><br>"..
     "World Map layout and labels"..wrap.."are in large part from the<br>"..
     "Merlin Client starter map,"..wrap.."mapped by <b>Daemon</b>.<br>Used with permission."
   local creditH=(narrow and 6 or 4)*17+4

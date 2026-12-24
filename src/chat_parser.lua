@@ -50,6 +50,9 @@ local function entry(category,message,metadata,character,now,source,line)
 end
 
 local rules={
+  {category="ALL",pattern="^(You have improved your skill at%s+%a[%a%s'/%-]*!)$",message=1},
+  {category="ALL",pattern="^(You have improved your skill with your%s+%a[%a%s'/%-]*!)$",message=1},
+  {category="ALL",pattern="^(You are ready to train your skill in%s+%a[%a%s'/%-]*[.!]?)$",message=1},
   {category="ALL",pattern="^(You now feel more skilled in%s+[^%s%.][^%c]-%.)$",message=1},
   {category="ALL",pattern="^(Due to your diligent training, you have gained additional fatigue!)$",message=1},
   {category="ALL",pattern="^(You now feel prepared to train further in%s+%S.*)$",message=1},
@@ -160,6 +163,9 @@ local function parseCombat(line,character,now)
   end
   local action,result=lower:match("^the (%a+) (.+)$")
   if action=="attack" or action=="swing" then
+    if result=="fumbles!" or result=="fumbles." or result=="badly fumbles." or result=="badly fumbles!" then
+      return builtIn("COMBAT",line,nil,character,now,line)
+    end
     if result=="misses." or result=="barely misses." then return builtIn("COMBAT",line,nil,character,now,line) end
     for _,kind in ipairs(combatResultKinds) do
       if result:match("^is an? [%w %-]+ "..kind.." to the .+[%.!]$") then return builtIn("COMBAT",line,nil,character,now,line) end

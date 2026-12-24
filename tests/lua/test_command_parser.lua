@@ -824,4 +824,11 @@ for _,case in ipairs(extendedRuneChat) do
   end)
 end
 
+
+test("novice protection clears only on a complete combat report",function()
+  local lines={"Body Armor: 4%.","OR: 18 DR: 70 Move Rate: 6/6 UDs Dam Bonus: Good/None Stance: Normal"}
+  eq(assert(Parser.parseStatCombat(lines)).novice_protected,nil)
+  lines[3]=">"
+  eq(assert(Parser.parseStat(lines)).novice_protected,false)
+end)
 return {inventory=inventory,stat=stat,info=info,religion=religion,skills=skills,time=time}

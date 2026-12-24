@@ -1,0 +1,364 @@
+-- A profile-local report. Opening it, switching pages and repainting never
+-- request fresh game data. The Ready page uses the last complete self list.
+local panel={}
+local tabs={"summary","gains","ready","shopping"}
+local actions={"newer","older","preview","finish","bags","weaves","remember","forget"}
+local metrics={
+  {"Online time","seconds"},{"Rooms entered","visits"},{"Different rooms","unique_rooms"},
+  {"Skill improvements","skill_gains"},{"Training notices","train_ready"},
+  {"Stat increases","attribute_gains"},{"Fatigue increases","fatigue_gains"},
+  {"Kills","kills"},{"Knockouts","knockouts"},{"Deaths","deaths"},{"Fumbles seen","fumbles"}
+}
+local function duration(n)
+  return string.format("%dh %02dm %02ds",math.floor(n/3600),math.floor(n/60)%60,n%60)
+end
+local Shopping=require("shopping")
+local function amount(row)
+  if row.silver==nil or (row.count and row.count>0 and row.unknown==row.count) then return "Unknown" end
+  return Shopping.money(row.gold,row.silver)
+end
+local function when(v)
+  local ok,stamp=pcall(os.date,"%b %d %H:%M",v.time)
+  return ok and stamp or "Unknown date"
+end
+local function shoppingRows(p,shop,add)
+  p.receipt=nil
+  if not shop then add("Enter the world first."); return end
+  local list=shop.prices or shop.visits
+  local idx=math.max(1,math.min(p.index or 1,#list))
+  local selected=list[idx]
+  local v=selected and (selected.visit or selected)
+  p.index,p.receipt=idx,v
+  local label=shop.prices and "Price" or (v and v==shop.current and "Current visit" or "Receipt")
+  if v then
+    add(label.." "..idx.." / "..#list,when(v),"#"..(v.room>0 and v.room or "?"),true)
+    add(v.shop~="" and v.shop or "Unknown room",v.area~="" and v.area or "—")
+  end
+  if shop.prices then
+    add("Last paid · "..shop.query,"Quantity","Per item",true)
+    if not selected then add("No price recorded") end
+    for i,match in ipairs(shop.prices) do
+      local r=match.item
+      local unit=r.gold%r.quantity==0 and r.silver%r.quantity==0
+      local price=unit and Shopping.money(r.gold/r.quantity,r.silver/r.quantity) or ("Lot "..amount(r))
+      add((i==idx and "› " or "")..r.name,r.quantity,price)
+      add(match.visit.shop,when(match.visit),"#"..match.visit.room)
+    end
+    return
+  end
+  local b=idx==1 and shop.batch or (v and v.batch)
+  if b then
+    add("Renewal requests","Sent","Confirmed",true)
+    add("Runes",b.requested,b.confirmed)
+    add("Refused",b.refused)
+    add("Unanswered",b.requested-b.confirmed-b.refused)
+    for _,r in ipairs(b.results) do add(r.name~="" and r.name or "Unnamed rune",r.result) end
+  end
+  if v then
+    add("Item","Count","Amount",true)
+    local verbs={buy="Bought",sell="Sold",renew="Renewed"}
+    local gold,silver,unknown=0,0,0
+    for _,row in ipairs(v.rows) do
+      add(verbs[row.kind].." · "..row.name,row.quantity,amount(row))
+      if row.kind~="sell" then
+        gold=gold+(row.gold or 0); silver=silver+(row.silver or 0)
+        if row.silver==nil then unknown=unknown+row.quantity end
+      end
+    end
+    if v.overflow then
+      add("First 64 lines only")
+      local a,b=v.totals.buy,v.totals.renew
+      gold,silver,unknown=a.gold+b.gold,a.silver+b.silver,a.unknown+b.unknown
+    end
+    add("Known spending",unknown>0 and gold+silver==0 and "—" or Shopping.money(gold,silver),unknown>0 and (unknown.." unpriced") or "",true)
+  elseif not shop.batch then add("No receipts yet") end
+  add("Known amounts","Session","Lifetime",true)
+  for _,field in ipairs({{"Purchases","buy"},{"Sales","sell"},{"Renewals","renew"}}) do
+    local a,b=shop.totals[field[2]],shop.lifetime and shop.lifetime[field[2]]
+    add(field[1],amount(a),b and amount(b) or "—")
+    if a.unknown>0 or (b and b.unknown>0) then add("Unpriced items",a.unknown,b and b.unknown or "—") end
+  end
+  local budget=shop.budget
+  if budget then add("Visit reminder",budget.amount..(budget.unit=="gold" and "gp" or "sp")) end
+  add("Shopping list","Session","",true)
+  for _,item in ipairs(shop.wanted) do add(item) end
+  if #shop.wanted==0 then add("No items wanted") end
+  add("dghud shop find <item>")
+  add("dghud shop want <item>")
+  add("dghud shop remove <item>")
+  add("dghud shop budget 500sp")
+end
+
+local function rows(data,page,p)
+  local result={}
+  local function add(a,b,c,heading)
+    result[#result+1]={a,b,c,heading}
+  end
+  if page=="shopping" then shoppingRows(p,data.shopping,add); return result end
+  if page=="ready" then
+    if data.skills_known then
+      add("Skill","Level","Number",true)
+      for _,skill in ipairs(data.ready_now) do add(skill.name,skill.level,skill.id or "—") end
+      if #data.ready_now==0 then add("No skills at zero uses") end
+    end
+    return result
+  end
+  local s,l=data.session,data.lifetime
+  local saved=data.enabled and not data.error
+  local function line(name,key,source,total)
+    local a,b=source[key] or 0,total[key] or 0
+    if key=="seconds" then a,b=duration(a),duration(b) end
+    add(name,a,saved and b or "—")
+  end
+  if page=="summary" then
+    add("Activity","Session","Lifetime",true)
+    for _,field in ipairs(metrics) do line(field[1],field[2],s,l) end
+  else
+    for _,def in ipairs({{"Skill gains","skills"},{"Stat gains","attributes"},{"Ready notices","ready"}}) do
+      local a,b=s[def[2]],l[def[2]]
+      local names={}
+      for key in pairs(a) do names[#names+1]=key end
+      if saved then for key in pairs(b) do if a[key]==nil then names[#names+1]=key end end end
+      table.sort(names)
+      add(def[1],"Session","Lifetime",true)
+      for _,key in ipairs(names) do line(key,key,a,b) end
+      if #names==0 then add("None recorded") end
+    end
+  end
+  return result
+end
+
+function panel.attach(View,helpers)
+  local label,place,safe=helpers.label,helpers.place,helpers.safeText
+  local function put(widget,value,font)
+    local text=View.withFont(value,font)
+    if widget.insights_text~=text then widget:echo(text); widget.insights_text=text end
+  end
+  local function create(view)
+    local t,g=view.settings.theme,view.geyser
+    local p={cells={}}
+    view.character_panel=p
+    p.shade=label("DGHUD.Character.Shade",view.root,"background:rgba(0,0,0,0.65);",g)
+    p.box=g.Container:new({name="DGHUD.Character.Panel",x=0,y=0,width=560,height=480},view.root)
+    p.bg=label("DGHUD.Character.Back",p.box,"background:"..t.panel..";border:2px solid "..t.accent..";border-radius:8px;",g)
+    p.list=g.ScrollBox:new({name="DGHUD.Character.List",x=0,y=0,width=540,height=320},p.box)
+    local function button(key,fn)
+      p[key]=label("DGHUD.Character."..key,p.box,nil,g)
+      p[key]:setClickCallback(function()
+        if view.disposed or not view.character_insights_visible or view.character_panel~=p then return false end
+        return fn()
+      end)
+    end
+    for _,key in ipairs({"title","note"}) do
+      p[key]=label("DGHUD.Character."..key,p.box,"background:transparent;color:"..t.text..";",g)
+    end
+    for _,key in ipairs(tabs) do
+      button(key,function()
+        view.character_page=key
+        p.index,p.warning,p.confirm=1,nil,nil
+        if key=="shopping" then view.options_action_callback("shopping","reset") end
+        view:renderCharacterInsights(true)
+      end)
+    end
+    for _,key in ipairs(actions) do
+      button(key,function()
+        if view.character_page~="shopping" then return end
+        local cmd,value=key,nil
+        local confirm=p.confirm
+        p.confirm,p.warning=nil,nil
+        if key=="newer" or key=="older" then
+          p.index=(p.index or 1)+(key=="newer" and -1 or 1)
+          cmd=nil
+        elseif key=="remember" then
+          cmd,value="history",not p.remembered
+          if not value and confirm~="history" then
+            p.confirm,p.warning,cmd="history","Click again to stop saving and erase saved receipts. Totals stay.",nil
+          end
+        elseif key=="finish" then
+          cmd=p.search and "reset" or "close"
+          p.index=1
+        elseif key=="forget" or key=="preview" then
+          value=p.receipt
+          if not value then p.warning,cmd="Select a receipt first.",nil
+          elseif key=="forget" and confirm~=value then
+            p.confirm,p.warning,cmd=value,"Click again to forget this receipt. Totals stay.",nil
+          end
+        end
+        if cmd then
+          local ok,err=view.options_action_callback("shopping",cmd,value)
+          if not ok then p.warning=err end
+        end
+        view:renderCharacterInsights(true)
+      end)
+    end
+    button("history",function()
+      local ok,err=view.options_action_callback("character_history",not p.enabled)
+      p.warning=not ok and err or nil
+      view:renderCharacterInsights(true)
+    end)
+    button("close",function() return view:hideCharacterInsights() end)
+    p.shade:setClickCallback(function() if not view.disposed then view:hideCharacterInsights() end end)
+    if p.history.setToolTip then p.history:setToolTip("Local to this profile. Turning history off stops future saving for all characters. Existing history is kept.") end
+  end
+
+  function View:renderCharacterInsights(force)
+    if not self.character_insights_visible or not self.layout or self.disposed then return end
+    local data=self.options_action_callback("character_insights")
+    if not data then return end
+    if not self.character_panel then create(self) end
+    local p,t=self.character_panel,self.settings.theme
+    local page=self.character_page
+    local shopping=page=="shopping"
+    local shop=shopping and data.shopping
+    local lines=rows(data,page,p)
+    if p.confirm and p.confirm~="history" and p.confirm~=p.receipt then p.confirm,p.warning=nil,nil end
+    local w=p.width
+    local font=w<470 and 11 or 13
+    local width=w-46
+    local first=math.floor(width*.50)
+    local last=math.floor((width-first)/2)
+    p.enabled=data.enabled
+    local note=p.warning or (shop and shop.error) or data.error
+    if not note then
+      if not data.active then note="Enter the world to start tracking a character."
+      elseif shopping then
+        if shop and shop.prices then note="Past prices only. Use Newer or Older to select a location."
+        elseif shop and shop.history then note="Saving the last 30 visits on this device. Preview never starts a walk."
+        else note="Receipts stay in this session. Turn Save on for future visits." end
+      elseif page=="ready" then note=data.skills_known and "Zero uses in your last skill list. Type skill to refresh." or "Type skill to check which skills have zero uses."
+      elseif not data.enabled then note="Session only. Saved history stays on this device."
+      else note="Lifetime includes this session. Counts start when tracking begins." end
+    end
+    put(p.title,"<b>"..safe(data.name or "Character").." · Insights</b>",font+2)
+    put(p.note,safe(note),font)
+    local function button(key,title,selected)
+      local item=p[key]
+      local style="background:"..(selected and "#264638" or "#141f19")..";color:"..(selected and t.jade or t.text)..";border:1px solid "..(selected and t.jade or t.border)..";border-radius:4px;"
+      if item.insights_style~=style then item:setStyleSheet(style); item.insights_style=style end
+      put(item,"<center><b>"..title.."</b></center>",font)
+    end
+    button("close","CLOSE")
+    button("summary","SUMMARY",page=="summary")
+    button("gains","GAINS",page=="gains")
+    button("ready",w<540 and "READY" or "READY TO TRAIN",page=="ready")
+    button("shopping",w<440 and "SHOP" or "SHOPPING",shopping)
+    if force or p.shopLayout~=shopping then
+      p.shopLayout=shopping
+      local top=shopping and 145 or 83
+      place(p.list,12,top,w-24,math.max(36,p.height-top-67))
+      local col=math.floor((w-36)/4)
+      for i,key in ipairs(actions) do
+        if shopping then place(p[key],12+((i-1)%4)*(col+4),79+math.floor((i-1)/4)*31,col,28)
+        else p[key]:hide() end
+      end
+    end
+    if shopping then
+      p.remembered=shop and shop.history==true
+      p.search=shop and shop.prices~=nil
+      button("newer","NEWER"); button("older","OLDER")
+      button("preview","PREVIEW")
+      button("finish",p.search and "BACK" or (w<480 and "END" or "END VISIT"))
+      button("bags",w<480 and "BAGS" or "REFRESH BAGS")
+      button("weaves",w<480 and "WEAVES" or "CHECK WEAVES")
+      button("remember",p.remembered and "SAVE ON" or "SAVE OFF",p.remembered)
+      button("forget","FORGET")
+    end
+    button("history","HISTORY "..(data.enabled and "ON" or "OFF"),data.enabled)
+    for i,row in ipairs(lines) do
+      if not p.cells[i] then p.cells[i]={} end
+      for j=1,3 do
+        local item=p.cells[i][j]
+        if not item then
+          item=label("DGHUD.Character.Cell."..i.."."..j,p.list,nil,self.geyser)
+          p.cells[i][j]=item
+        end
+        if force or not item.insights_active then
+          place(item,j==1 and 0 or first+(j-2)*last,(i-1)*28,j==1 and first or last,27)
+          item.insights_active=true
+        end
+        local color=row[4] and t.accent or (j==2 and t.jade or t.text)
+        local style="background:"..(row[4] and "#202d25" or (i%2==1 and "#121e19" or t.panel))..";color:"..color..";"
+        if item.insights_style~=style then item:setStyleSheet(style); item.insights_style=style end
+        local value=safe(row[j])
+        put(item,j==1 and ("&nbsp;"..value) or ("<center>"..value.."</center>"),font)
+        if item.setToolTip and item.insights_tip~=value then item:setToolTip(value); item.insights_tip=value end
+      end
+    end
+    for i=#lines+1,#p.cells do
+      for _,item in ipairs(p.cells[i]) do
+        if item.insights_active then item:hide(); item.insights_active=false end
+      end
+    end
+  end
+
+  function View:layoutCharacterInsights(layout)
+    if not layout then return end
+    local w,h=layout.window_width or 1024,layout.window_height or 768
+    local notice=self.assign_notice
+    if notice and self.assign_notice_text and not self.roller_settings_visible and not self.character_insights_visible then
+      local left,right=layout.left or 0,layout.right or 0
+      place(notice,left+4,math.max(2,(layout.top or 65)-37),math.max(40,w-left-right-8),34)
+    elseif notice then notice:hide() end
+    if not self.character_insights_visible then return end
+    if not self.character_panel then create(self) end
+    local p=self.character_panel
+    local pw,ph=math.min(580,w-12),math.min(512,h-12)
+    p.width,p.height=pw,ph
+    place(p.shade,0,0,w,h)
+    place(p.box,math.floor((w-pw)/2),math.floor((h-ph)/2),pw,ph)
+    place(p.bg,0,0,pw,ph)
+    place(p.title,14,8,pw-94,30)
+    place(p.close,pw-76,8,64,28)
+    local col=math.floor((pw-36)/4)
+    for i,key in ipairs(tabs) do place(p[key],12+(i-1)*(col+4),44,col,30) end
+    place(p.note,12,ph-64,pw-153,58)
+    place(p.history,pw-132,ph-48,120,32)
+    self:renderCharacterInsights(true)
+    if p.shade.raise then p.shade:raise() end
+    if p.box.raise then p.box:raise() end
+  end
+  function View:showCharacterInsights(page)
+    if self.disposed or not self.options_action_callback or not self.root then return false end
+    if self.feedback_visible and not self:hideFeedback() then return false end
+    self:hideHelp(); self:hideMapSettings(); self:hideMapLibrary(); self:hideRollerSettings()
+    self:hideSkillSettings(); self:hideChatSettings(); self:hideKeybindingSettings(); self:hideColorSettings(); self:hideSupport()
+    self:setColorMenuVisible(false)
+    self.character_insights_visible=true
+    self.character_page=page=="shopping" and "shopping" or "summary"
+    local p=self.character_panel
+    if p then p.index,p.warning,p.confirm=1,nil,nil end
+    self:layoutCharacterInsights(self.layout)
+    return true
+  end
+  function View:hideCharacterInsights()
+    self.character_insights_visible=false
+    local p=self.character_panel
+    if p then
+      p.shade:hide(); p.box:hide()
+      p.receipt,p.warning,p.confirm=nil,nil,nil
+    end
+    if self.assign_notice_text and not self.disposed then self:layoutCharacterInsights(self.layout) end
+    return true
+  end
+  function View:setAssignNotice(value)
+    if self.disposed or not self.root then return end
+    if not value and not self.assign_notice_text then return end
+    self.assign_notice_text=value
+    if value then
+      if not self.assign_notice then
+        self.assign_notice=label("DGHUD.Assign.Notice",self.root,"background:#192d23;color:"..self.settings.theme.accent..";border-radius:4px;",self.geyser)
+        self.assign_notice:setClickCallback(function()
+          if not self.disposed and self.assign_notice_text then
+            self:selectOptionsAction("roller_settings")
+            self:openRollInsights(false)
+          end
+        end)
+      end
+      put(self.assign_notice,"<center>"..safe(value).."</center>",12)
+      if self.assign_notice.setToolTip then self.assign_notice:setToolTip(value.." · Click for Roll Insights") end
+    end
+    self:layoutCharacterInsights(self.layout)
+    if self.roller_insight_request then self:refreshRollInsights() end
+  end
+end
+return panel
