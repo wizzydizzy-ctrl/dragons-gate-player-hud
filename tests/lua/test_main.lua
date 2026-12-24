@@ -1339,6 +1339,39 @@ test("automatic group hides staff vitals separators, starred TAC, invisible INFO
   end)
 end)
 
+test("timer captures troll and cemetery rosters while manual TAC and combat stay visible",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    for _,line in ipairs(quietLines) do f:input(line) end
+    local cave="Tester, grumpy troll, grumpy troll"
+    for _,roster in ipairs({cave,"Tester, lesser spirit, skeleton, zombie"}) do
+      f:advance(30)
+      for _,line in ipairs(quietLines) do
+        if line=="Tester" then
+          eq(f:input("The grumpy troll scratches at you!"),false)
+          eq(f:input('Friend says, "Hello!"'),false)
+          line=roster
+        elseif line:find("^practice target") then line="grumpy troll" end
+        assert(f:input(line),"unexpected visible refresh row "..line)
+      end
+      local ranks=f.view.state.tactical.ranks
+      eq(#ranks,2);eq(ranks[1].groups[1].name,"grumpy troll")
+      local groups=ranks[2].groups
+      if roster==cave then
+        eq(groups[2].name,"grumpy troll");eq(groups[2].count,2)
+      else
+        eq(#groups,4);eq(groups[2].name,"lesser spirit")
+        eq(groups[3].name,"skeleton");eq(groups[4].name,"zombie")
+      end
+    end
+    eq(#f.quiet,27);eq(#f.sent,0)
+    f:advance(30)
+    f:sendCommand("tac")
+    for _,line in ipairs({"Standing in this rank is:",cave,">"}) do eq(f:input(line),false) end
+    assert(h:shutdown())
+  end)
+end)
+
 test("full health prompts require an owned section, and manual INFO MAG stays visible during a refresh",function()
   withRoot(function()
     local h,f=quietRuntime(true)

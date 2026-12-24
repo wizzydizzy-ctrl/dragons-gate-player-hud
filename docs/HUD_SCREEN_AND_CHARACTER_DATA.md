@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.14 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.15 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 

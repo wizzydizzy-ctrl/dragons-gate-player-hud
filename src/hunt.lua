@@ -170,6 +170,11 @@ local endings={
   ["pesky gopher"]={},zombie={},ghoul={},haunt={},["flesh-eating zombie"]={},["lesser spirit"]={},["lesser wight"]={},
 }
 
+-- The quiet TAC reader can recognize an exact NPC label without an active hunt.
+function Hunt.isKnownCreature(name)
+  return endings[name] ~= nil
+end
+
 local function creature(name)
   return (name:gsub("^the ",""):gsub("^an? ",""))
 end

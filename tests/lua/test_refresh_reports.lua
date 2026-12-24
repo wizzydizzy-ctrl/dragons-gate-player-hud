@@ -88,6 +88,26 @@ test("TAC accepts wrapped rosters and rear ranks without treating loose names as
   check(r, "OR: 19 DR: 77 Move Rate: 5/5 UDs Dam Bonus: Good/None Stance: Defensive", "stat")
 end)
 
+test("quiet TAC accepts known creature rosters only in an open rank", function()
+  local r = Reports.new()
+  local cave = "Tester, grumpy troll, grumpy troll"
+  local cemetery = "Tester, lesser spirit, skeleton, zombie"
+  feed(r, nil, {cave, cemetery, "grumpy troll", "skeleton"})
+  check(r, "Standing in front of you at 3 UDs, is:", "tac")
+  feed(r, nil, {"attack guard", "tell guard", "The grumpy troll snaps at you!", "go north"})
+  check(r, "grumpy troll", "tac")
+  check(r, "grumpy troll")
+  check(r, current, "tac")
+  feed(r, nil, {'Friend says, "grumpy troll"', "The attack misses.", "Tester, send help"})
+  check(r, cave, "tac")
+  check(r, cemetery)
+  feed(r, "tac", {"Standing behind you at 2 UDs, is:", "skeleton"})
+  local nextReport = Reports.new()
+  feed(nextReport, "tac", {current, cemetery})
+  check(nextReport, "Body Armor: 4%.", "stat")
+  check(nextReport, cave)
+end)
+
 test("alternate status and inventory sections handle empty, numbered and legacy rows", function()
   local r = Reports.new()
   feed(r, "stat", {"OR: 20 DR: 99", "You are in the center of the area!", "You are seated.",

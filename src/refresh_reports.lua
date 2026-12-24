@@ -2,6 +2,7 @@
 -- owns the request, prompts, interruptions, parsing and display decisions.
 local Skills = require("skill_sort")
 local Parser = require("command_parser")
+local Hunt = require("hunt")
 local Reports = {}
 Reports.__index = Reports
 
@@ -35,9 +36,11 @@ local creatures = words("target guard hound statue torturer wolf rat orc ork gob
 local function occupant(name, allowName)
   -- Invisible characters have one trailing asterisk in a TAC roster.
   if allowName then name = name:gsub("^(%u[%l'%-]+)%*$", "%1") end
-  if #name > 64 or commands[name:lower()] or name:match("^You ") then return false end
+  if #name > 64 or commands[name:lower():match("^%S+")] or name:match("^You ") then return false end
   if allowName and name:match("^%u[%l'%-]+$") then return true end
-  if name == "demonic possessed gopher" or name == "pesky gopher" then return true end
+  -- A single unknown occupant leaves the whole row visible. Match exact
+  -- hunting labels and TAC-only sightings, never arbitrary lowercase phrases.
+  if Hunt.isKnownCreature(name) or name == "grumpy troll" or name == "demonic possessed gopher" then return true end
   if creatures[name] or name:match("^An? [%l'%-]+$") then return true end
   return name:match("^[%a'%-]+ [%l '%-]+$") and creatures[name:match("(%l+)$")]
 end

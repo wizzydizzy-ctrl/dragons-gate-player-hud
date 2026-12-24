@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.14** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.15** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,11 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.14
+## Latest changes — v0.4.15
+
+The 30-second refresh now keeps grumpy trolls, lesser spirits, skeletons and zombies in the **TAC** panel without printing the roster in the main window. Type `tac` to see the full report at any time.
+
+## Previous changes — v0.4.14
 
 - Open **Character Insights → Summary → Dashboard** to compare days, weeks and personal records.
 - Use **Hunting → Finish & save** to compare your last ten hunts by location and net profit per hour.
