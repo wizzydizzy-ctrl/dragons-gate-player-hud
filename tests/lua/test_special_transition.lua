@@ -109,7 +109,7 @@ end)
 test("read-only refresh commands do not steal or extend a pending GO transition",function()
   local adapter=fakeTimerAdapter(); local tracker=Special.new(MapperModel,adapter,12)
   assert(tracker:onOutgoing("go store",10542)); local timer=tracker.timer
-  for _,command in ipairs({"look","info","info religion","inventory","skill","time","who",""}) do
+  for _,command in ipairs({"look","info","info religion","inventory","skill","time","who","who all",""}) do
     eq(tracker:onOutgoing(command,10542),nil); eq(tracker.timer,timer); eq(adapter.nextTimer,1)
   end
   local transition=assert(tracker:onRoom(10538)); eq(transition.command,"go store")

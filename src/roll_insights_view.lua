@@ -110,6 +110,7 @@ function Panel.attach(View,helpers)
         q.targets=q[action.."Targets"]; q.style=nil; q.key=nil
       end
       q.kind=action
+    elseif action=="allBuilds" or action=="sameClass" then q.sameClass=action=="sameClass"
     elseif action=="prev" or action=="next" then q.step=action=="next" and 1 or -1; q.style=nil
     elseif action=="reset" then
       q.targets=nil; q.rules=nil; q.style=nil; q.locks={}; q.statsTargets=nil; q.poolTargets=nil
@@ -224,6 +225,9 @@ function Panel.attach(View,helpers)
     buttons({"session","history"},{"Session","History"},r.history and "history" or "session")
     buttons({"stats","pool"},{"In place","Sorted pools"},r.kind)
     if r.history and r.groups>1 then buttons({"prev","next"},{"‹ Previous build","Next build ›"}) end
+    if r.history and not pool and r.groups>0 then
+      buttons({"allBuilds","sameClass"},{"All builds","Compare races"},q.sameClass and "sameClass" or "allBuilds")
+    end
     local build=(r.history and r.groups>0 and (r.index.."/"..r.groups.."   ") or "")..(r.race or "Race unknown").." / "..(r.class or "Class unknown")
     if not pool and r.primes~="" then build=build.."   ·   Primes "..r.primes end
     paragraph("build",color("<b>"..safe(build).."</b>",t.accent),build)
@@ -240,6 +244,34 @@ function Panel.attach(View,helpers)
         text=text.." · Fit "..(labels[rules.minimum_fit] or "off").." · Stats "..mode
       end
       return text
+    end
+    local comparison=r.raceComparison
+    if comparison then
+      local message="Compare races · "..(r.class or "Unknown").." · "..ruleText(r.rules)
+      info("raceRules",message,t.accent)
+      if comparison.primes=="" then
+        info("raceNotice","This build needs saved rolls with reported class primes.",t.muted)
+      else
+        local gate="Two races need "..comparison.minimum.." comparable rolls each. "
+        info("raceNotice",(comparison.ready and "" or gate).."Same class and primes. Game version unknown. These are past results.",t.muted)
+        for i,row in ipairs(comparison.rows) do
+          local label=row.race.." · "..row.count.." rolls · "..row.sessions.." sessions"
+          if row.excluded>0 then label=label.." · "..row.excluded.." excluded" end
+          if row.qualified then
+            info("raceRow"..i,label,row.current and t.jade or t.text)
+            local hits=r.enabled>0 and (row.matches.." meet minimums · ") or ""
+            local fit=row.fitCount>0 and (row.goodFit.."/"..row.fitCount.." Good+ Fit") or "Fit unavailable"
+            info("raceHits"..i,hits..row.qualified.."/"..row.count.." qualify · "..fit)
+            local means={}
+            for j,stat in ipairs(row.averages) do means[j]=string.format("%s %.1f",stat.name,stat.value) end
+            info("raceMeans"..i,"Prime averages · "..table.concat(means," · "),t.muted)
+          else
+            if row.count<comparison.minimum then label=label.." · "..(comparison.minimum-row.count).." more needed" end
+            info("raceRow"..i,label,t.muted)
+          end
+        end
+        info("raceDetail","Selected build · All retained rolls",t.accent)
+      end
     end
     local average=r.average and string.format("%.2f",r.average) or "—"
     info("totals",r.count.." offers · Average "..average..(r.count>0 and (" · "..Insights.bestText(r,labels)) or ""))

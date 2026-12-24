@@ -300,3 +300,82 @@ test("sample frequency never treats a sparse run or missing Fit as the game's od
   assert(frequency({count=20,reviews=0,qualified=7}):find("Too few",1,true))
   assert(frequency({count=120,reviews=2,qualified=7}):find("unavailable",1,true))
 end)
+
+local function sampleRace(io,n,race,class,fit,primes,session,kind)
+  for _=1,n do
+    io.rows[#io.rows+1]={kind=kind or "stats",race=race,class=class,
+      values="66666666666",session=session,primes=primes,fit=fit}
+  end
+end
+
+test("Race comparison needs 100 comparable in-place offers per race, ignoring other classes and unknowns",function()
+  local r,io=actor({target_total=60})
+  sampleRace(io,99,"Human","Psion",7,"INT WIS WIL","1")
+  sampleRace(io,1,"Human","Psion",7,"INT WIS WIL",nil)
+  sampleRace(io,1,"Human","Psion",7,"STR DEX","1")
+  sampleRace(io,1,"Human","Psion",7,"","1")
+  sampleRace(io,100,"Human","Fighter",6,"STR DEX","2")
+  sampleRace(io,100,"Human","Psion",nil,"INT WIS WIL","2","pool")
+  sampleRace(io,100,"Psycian","Psion",5,"WIS INT WIL","3")
+  local q={history=true,sameClass=true,key="psycian/psion"}
+  local comparison=r:insightReport(q).raceComparison
+  eq(#comparison.rows,2); eq(comparison.ready,false); eq(comparison.eligible,1)
+  eq(comparison.rows[1].count,99); eq(comparison.rows[1].excluded,3)
+  eq(comparison.rows[2].qualified,nil)
+  local stats={}
+  for _,name in ipairs(Roller.order) do stats[name]=6 end
+  stats.INT=8
+  r.insights:record({order=Roller.order,stats=stats,fit=6},1,{race="Human",class="Psion",primes="WIS WIL INT"},true)
+  comparison=r:insightReport(q).raceComparison
+  eq(comparison.ready,true); eq(comparison.rows[1].sessions,2)
+  eq(comparison.rows[1].qualified,100); eq(comparison.rows[1].goodFit,100)
+  eq(comparison.rows[1].averages[1].name,"INT"); eq(comparison.rows[1].averages[1].value,6.02)
+  eq(comparison.rows[2].goodFit,0)
+  q.targets={0,8}; q.rules={minimum_fit=6,require_min_stats_to_stop=true}
+  comparison=r:insightReport(q).raceComparison
+  eq(comparison.rows[1].matches,1); eq(comparison.rows[1].qualified,1)
+  eq(comparison.rows[2].qualified,0); eq(r.cfg.min_stats.INT,nil)
+  eq(r:insightReport(q).raceComparison.rows[1].count,100)
+  eq(#io.sent,0); eq(#io.rows,403)
+  eq(r:insightReport({sameClass=true}).raceComparison,nil)
+  eq(r:insightReport({history=true,sameClass=true,kind="pool"}).raceComparison,nil)
+end)
+
+test("Class spelling aliases count once, Fit gates and history replacement reset comparable samples",function()
+  local r,io=actor({target_total=60})
+  sampleRace(io,50,"Human","Rune Mage",7,"WIL INT","1")
+  sampleRace(io,50,"Human","RuneMage",nil,"INT WIL","1")
+  sampleRace(io,100,"Psycian","RuneMage",7,"INT WIL","2")
+  local q={history=true,sameClass=true,key="human/runemage"}
+  local comparison=r:insightReport(q).raceComparison
+  eq(#comparison.rows,2); eq(comparison.ready,true)
+  eq(comparison.rows[1].fitCount,50); eq(comparison.rows[1].sessions,1)
+  q.rules={minimum_fit=6}
+  comparison=r:insightReport(q).raceComparison
+  eq(comparison.rows[1].count,50); eq(comparison.ready,false)
+  io.rows={}; r.insights.history=nil
+  sampleRace(io,3,"Human","RuneMage",7,"INT WIL","1")
+  comparison=r:insightReport(q).raceComparison
+  eq(comparison.rows[1].count,3)
+  io.rows={}; r.insights.history=nil
+  sampleRace(io,3,"Human","RuneMage",7,"","1")
+  eq(#r:insightReport(q).raceComparison.rows,0)
+end)
+
+test("Compare races is confined to History in-place mode and hides stale rows at compact widths",function()
+  for _,width in ipairs({320,620}) do
+    local r,io=actor({target_total=60})
+    sampleRace(io,100,"Human","Psion",7,"INT WIS WIL","1")
+    sampleRace(io,100,"Psycian","Psion",5,"INT WIS WIL","2")
+    local v=panel(r,width)
+    assert(v:openRollInsights(true))
+    local items=v.roller_insight_items
+    assert(items.sameClass.click()); eq(items.raceRow1.visible,true)
+    eq(items.sample1.visible,false); assert(items.raceHits1.html:find("100/100",1,true))
+    assert(items.raceMeans2.html:find("INT 6.0",1,true))
+    assert(items.pool.click()); eq(items.raceRow1.visible,false); eq(items.sameClass.visible,false)
+    assert(items.stats.click()); assert(items.allBuilds.click())
+    eq(items.sample1.visible,true); eq(items.raceRow1.visible,false)
+    assert(items.session.click()); eq(items.sameClass.visible,false); eq(#io.sent,0)
+  end
+end)

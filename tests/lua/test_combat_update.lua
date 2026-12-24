@@ -235,3 +235,31 @@ test("Tactical shows stale and declined requests, escapes labels and hides in im
   v:applyLayout(Layout.compute(1920,1080))
   eq(v.tactical.hidden,false); eq(v.tactical_refresh.hidden,false)
 end)
+
+test("tac keeps the current rank when a target lookup error arrives before the prompt",function()
+  for _,err in ipairs({"I don't see what you are referring to.",
+      "\27[31mI don't see what you are referring to.\27[0m","I don't see what you are refering too"}) do
+    local t=tracker()
+    t:onOutgoing("tac")
+    for _,line in ipairs({"Standing in this rank is:","Dace",err,">"}) do t:onLine(line) end
+    local s=t:status()
+    eq(#s.ranks,1); eq(#s.ranks[1].groups,1); eq(s.ranks[1].groups[1].name,"Dace")
+    eq(s.pending,false); eq(s.stale,false); eq(s.failure,nil)
+    t:onOutgoing("tac"); t:onLine("Standing in this rank is:"); t:onLine(err); t:onLine(">")
+    s=t:status(); eq(s.stale,true); eq(s.ranks[1].groups[1].name,"Dace")
+  end
+end)
+
+test("tac wraps long lists but never adds trailing notices, commands or combat prose to the roster",function()
+  local t=tracker()
+  t:onOutgoing("tac")
+  for _,line in ipairs({"Standing in front of you at 3 UDs, is:",
+      "practice target, practice target, practice","target, practice target,","practice target",
+      "Standing in this rank is:","Dace","", "The practice target stands up.",
+      "The 2nd practice target returns to center rank."," ** You are fully rested.","tac",">"}) do
+    t:onLine(line)
+  end
+  local s=t:status()
+  eq(#s.ranks,2); eq(#s.ranks[1].groups,1); eq(s.ranks[1].groups[1].count,5)
+  eq(#s.ranks[2].groups,1); eq(s.ranks[2].groups[1].name,"Dace")
+end)

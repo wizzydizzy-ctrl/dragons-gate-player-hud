@@ -2,7 +2,7 @@ local Special={}; Special.__index=Special
 
 local specialNouns={gate=true,door=true,portal=true,arch=true,path=true}
 local traversalVerbs={enter=true,leave=true,climb=true,crawl=true,cross=true,board=true,disembark=true}
-local readOnlyCommands={[""]=true,look=true,l=true,inventory=true,inv=true,i=true,stat=true,info=true,skill=true,time=true,who=true}
+local readOnlyCommands={[""]=true,look=true,l=true,inventory=true,inv=true,i=true,stat=true,info=true,skill=true,time=true,who=true,["who all"]=true}
 
 local function trim(value)
   return tostring(value or ""):match("^%s*(.-)%s*$")

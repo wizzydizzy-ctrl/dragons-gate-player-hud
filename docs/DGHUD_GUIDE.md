@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.4.7**. Older screenshots and messages may use different labels.
+Applies to DGHUD **v0.4.8**. Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.7
+## What's new in v0.4.8
+
+- **Tactical** keeps “I don't see what you are referring to” out of the list of occupants. Long lists that wrap across lines keep their names and counts together.
+- **Login** runs `who all` once after `time`. Manually checking the time or running `dghud refresh` leaves the roster alone.
+- **Roll Insights** adds **History → In place → Compare races**. Choose a build to compare how often different races met your targets for the same class and prime stats. Results appear once two races each have 100 comparable rolls. These are your saved results, and future rolls can differ.
+
+## Previous changes in v0.4.7
 
 - **Roll Insights** compares all your targets on the same rolls. Save named builds, lock priority stats, try a minimum Fit and see what you can afford in Assign.
 - **Character Insights** shows session and lifetime progress, stat gains and skills ready to train. Open it with `dghud insights`.
@@ -267,9 +273,10 @@ info religion
 info magic
 skill
 time
+who all
 ```
 
-The game may not provide all of this through GMCP, so DGHUD combines structured GMCP data with these command responses. It also captures the same commands when you enter them manually. Use `dghud refresh` to run the complete sequence again.
+The game may not provide all of this through GMCP, so DGHUD combines structured GMCP data with these command responses. It also captures the same commands when you enter them manually. The final `who all` shows who is online. Manual `time`, `dghud refresh` and an in-game HUD reload leave the WHO list alone.
 
 ## Safe-use rules
 

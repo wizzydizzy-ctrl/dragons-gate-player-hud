@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.7**.
+Documentation covers **DGHUD v0.4.8**.
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.7
+## Latest changes — v0.4.8
+
+- **Tactical** keeps “I don't see what you are referring to” out of the list of occupants. Long lists that wrap across lines keep their names and counts together.
+- **Login** runs `who all` once after `time`. Manually checking the time or running `dghud refresh` leaves the roster alone.
+- **Roll Insights** adds **History → In place → Compare races**. Choose a build to compare how often different races met your targets for the same class and prime stats. Results appear once two races each have 100 comparable rolls. These are your saved results, and future rolls can differ.
+
+## Previous changes — v0.4.7
 
 - **Roll Insights** compares all your targets on the same rolls. Save named builds, lock priority stats, try a minimum Fit and see what you can afford in Assign.
 - **Character Insights** shows session and lifetime progress, stat gains and skills ready to train. Open it with `dghud insights`.

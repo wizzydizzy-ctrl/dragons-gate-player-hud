@@ -55,6 +55,31 @@ local function addOccupants(p,line)
   return count>0
 end
 
+-- A rank is one roster. The game may wrap it after a comma or inside a
+-- name. A second independent sentence before the prompt is not another row.
+local function rosterLine(p,line)
+  if line:lower():match("^i don't see what you are referr?ing too?%.?$")
+      or line:match("^%*%*") then return end
+  local last=p.lastFragment
+  if last then
+    if line:find('[%c<>"=:!?]') or line:match("%.$") then return end
+    if not last:match("[,;]$") and not (last:find("[,;]") and line:find("[,;]")) then
+      -- A final wrapped word can complete a repeated multi-word name.
+      local tail=last:match("[,;]%s*([^,;]+)$")
+      if not tail or not last:find(tail.." "..line..",",1,true) then return end
+    end
+  end
+  p.fragments[#p.fragments+1]=line
+  p.lastFragment=line
+end
+
+local function finishRank(p)
+  if not p.lastFragment or p.lastFragment:match("[,;]$") then return false end
+  local line=table.concat(p.fragments," ")
+  p.fragments=nil; p.lastFragment=nil
+  return addOccupants(p,line)
+end
+
 function Tactical.new(adapter,onChange)
   return setmetatable({adapter=adapter or {},onChange=onChange},Tactical)
 end
@@ -157,19 +182,19 @@ function Tactical:onLine(raw)
   local current=p.ranks[#p.ranks]
   if prompt then
     -- Never replace the last known ranks with a partial or foreign reply.
-    if not p.seen[0] or not current or #current.groups==0 then return self:incomplete() end
+    if not p.seen[0] or not current or not finishRank(p) then return self:incomplete() end
     self.ranks=p.ranks; self.recorded=now(self); self.stale=nil; self.pending=nil; self.failure=nil
     return self:publish()
   end
   if line=="" or line:match("^%-+$") then return false end
   local offset=rankOffset(line)
   if offset then
-    if p.seen[offset] or #p.ranks>=MAX_RANKS or (current and #current.groups==0) then return self:incomplete() end
-    p.seen[offset]=true; p.byName={}
+    if p.seen[offset] or #p.ranks>=MAX_RANKS or (current and not finishRank(p)) then return self:incomplete() end
+    p.seen[offset]=true; p.byName={}; p.fragments={}
     p.ranks[#p.ranks+1]={offset=offset,groups={}}
   elseif line:match("^Standing .-rank") or line:match("^Standing .-you at ") then
     return self:incomplete()
-  elseif current and not addOccupants(p,line) then return self:incomplete() end
+  elseif current then rosterLine(p,line) end
   return false
 end
 

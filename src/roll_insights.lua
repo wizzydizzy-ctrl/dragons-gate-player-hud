@@ -19,7 +19,7 @@ local function remember(groups,r,number)
   local b=groups[id] or bucket(r); groups[id]=b
   if r.primes and r.primes~="" then b.primes=r.primes end
   local list=b[r.kind]
-  list[#list+1]={values=r.values,number=number or (#list+1),fit=r.fit,session=r.session}
+  list[#list+1]={values=r.values,number=number or (#list+1),fit=r.fit,session=r.session,primes=r.primes}
   return b
 end
 function Insights.new(adapter,order,labels)
@@ -44,7 +44,7 @@ function Insights:historyGroups()
       if not ok then list=nil; err=true end
     end
     if err then self.storageError=true end
-    self.history={}; self.length=0
+    self.history={}; self.length=0; self.raceCache=nil
     for _,r in ipairs(list or {}) do remember(self.history,r); self.length=self.length+1 end
   end
   return self.history
@@ -274,16 +274,80 @@ local function setTargets(cfg,targets)
     if targets[i]>0 then cfg.use_min_stats=true end
   end
 end
+local function replayRow(a,row,cfg,pool,targets)
+  local short=0
+  for i,v in ipairs(targets) do if row.values:byte(i)<v+48 then short=1; break end end
+  score(a,row,cfg,pool,short)
+end
 local function replay(cache,list,cfg,pool,targets)
   local id=signature(cfg,targets)
   local a=cache[list]
   if not a or a.id~=id then a=tally(); a.id=id; cache[list]=a end
-  for n=a.n+1,#list do
-    local row,short=list[n],0
-    for i,v in ipairs(targets) do if row.values:byte(i)<v+48 then short=1; break end end
-    score(a,row,cfg,pool,short)
-  end
+  for n=a.n+1,#list do replayRow(a,list[n],cfg,pool,targets) end
   return summary(a)
+end
+
+-- Only compare recorded, in-place offers with the same reported prime set.
+-- A class can appear with or without spaces. Count each race just once.
+local function primeKey(text)
+  local stats,names=primaryStats(text),{}
+  for _,name in ipairs(Rules.order) do if stats[name] then names[#names+1]=name end end
+  return table.concat(names," ")
+end
+local function compareRaces(self,groups,keys,group,rules,targets)
+  local primes=primeKey(group.primes)
+  local result={rows={},minimum=100,eligible=0,ready=false,primes=primes}
+  if primes=="" or not group.class then return result end
+  local class=normalize(group.class):gsub(" ","")
+  local id=class.."/"..primes.."/"..signature(rules,targets)
+  local cache=self.raceCache
+  if not cache or cache.id~=id then
+    cache={id=id,seen={},samples={},primary=primaryStats(primes)}
+    self.raceCache=cache
+  end
+  -- History lists are append-only until a trim reloads all groups.
+  local included={}
+  for _,key in ipairs(keys) do
+    local b=groups[key]
+    if normalize(b.class):gsub(" ","")==class then
+      local race=normalize(b.race)
+      local a=cache.samples[race]
+      if not a then
+        a=tally(); a.sums={}; a.excluded=0; a.race=b.race; cache.samples[race]=a
+      end
+      if not included[race] then
+        result.rows[#result.rows+1]={race=a.race,current=race==normalize(group.race)}
+        included[race]=true
+      end
+      for n=(cache.seen[key] or 0)+1,#b.stats do
+        local row=b.stats[n]
+        if row.session and primeKey(row.primes)==primes and (not rules.minimum_fit or row.fit) then
+          replayRow(a,row,rules,false,targets)
+          for i,name in ipairs(Rules.order) do
+            if cache.primary[name] then a.sums[i]=(a.sums[i] or 0)+row.values:byte(i)-48 end
+          end
+        else a.excluded=a.excluded+1 end
+      end
+      cache.seen[key]=#b.stats
+    end
+  end
+  for _,row in ipairs(result.rows) do
+    local a=cache.samples[normalize(row.race)]
+    row.count=a.n; row.sessions=a.sessions; row.excluded=a.excluded
+    if a.n>=result.minimum then result.eligible=result.eligible+1 end
+  end
+  result.ready=result.eligible>=2
+  for _,row in ipairs(result.rows) do
+    if result.ready and row.count>=result.minimum then
+      local a=cache.samples[normalize(row.race)]
+      row.matches=a.hits; row.qualified=a.qualified; row.fitCount=a.fitCount; row.goodFit=a.goodFit
+      row.averages={}
+      for i,name in ipairs(Rules.order) do
+        if a.sums[i] then row.averages[#row.averages+1]={name=name,value=a.sums[i]/a.n} end
+      end
+    end
+  end
+  return result
 end
 
 -- Lower only the missed ranks of one real offer. Replaying that vector gives
@@ -374,7 +438,9 @@ function Insights:report(request,cfg,context)
     result.saved=replay(self.savedCache,list,saved,pool,savedTargets)
     result.saved.rules=saved
   end
-  if history then
+  if history and request.sameClass and not pool then
+    result.raceComparison=compareRaces(self,groups,keys,group,rules,targets)
+  elseif history then
     self.comparisonCache=self.comparisonCache or setmetatable({},{__mode="k"})
     result.comparisons={}
     for _,id in ipairs(keys) do

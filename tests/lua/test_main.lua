@@ -740,3 +740,19 @@ test("shopping refresh buttons never run together or run on read and aliases sta
     hud:shutdown()
   end)
 end)
+
+test("named character entry ends with who all while HUD reattachment only refreshes data",function()
+  for _,login in ipairs({true,false}) do
+    local hud,f=runtime()
+    if login then hud.collector:onLine("Welcome to Dragon's Gate, Tester!")
+    else hud:onCharacterEntry() end
+    for _,cmd in ipairs({"inventory","stat","info","info religion","info magic","skill","time"}) do
+      eq(hud.collector.active.command,cmd)
+      hud.collector:finish(nil)
+    end
+    eq(#f.sent,login and 8 or 7)
+    eq(f.sent[#f.sent],login and "who all" or "time")
+    eq(hud.collector.active,nil)
+    hud:shutdown()
+  end
+end)

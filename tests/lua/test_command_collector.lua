@@ -152,7 +152,7 @@ test("collector runs one sequential refresh after character entry",function()
   f:lines(runes); eq(f.sent[6],"skill")
   f:lines(skills); eq(f.sent[7],"time")
   f:lines(time); eq(changes,10); eq(c.snapshot.religion.deity,"Unknown"); eq(c.snapshot.religion.favors,57000); eq(c.snapshot.runes.items[1].name,"Healing"); eq(#c.snapshot.skills.items,2); eq(c.snapshot.time.minute,22)
-  f:line("Welcome to Dragon's Gate, Test!"); eq(#f.sent,7)
+  f:line("Welcome to Dragon's Gate, Test!"); eq(#f.sent,8); eq(f.sent[8],"who all")
 end)
 test("collector completes every startup command with staff vitals prompts",function()
   local function staff(lines)
@@ -161,7 +161,7 @@ test("collector completes every startup command with staff vitals prompts",funct
   end
   local f=fake(); local c=Collector.new(f,Parser,function() end); c:start(); f:line("Welcome to Dragon's Gate, Wizzy!")
   f:lines(staff(inventory)); f:lines(staff(stat)); f:lines(staff(info)); f:lines(staff(religion)); f:lines(staff(runes)); f:lines(staff(skills)); f:lines(staff(time))
-  eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time"); eq(c.active,nil); eq(c.snapshot.skills.items[1].name,"Biting"); eq(c.snapshot.time.minute,22)
+  eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time,who all"); eq(c.active,nil); eq(c.snapshot.skills.items[1].name,"Biting"); eq(c.snapshot.time.minute,22)
 end)
 test("collector can refresh after an in-session package install",function()
   local f=fake(); local c=Collector.new(f,Parser,function() end); c:start()
@@ -335,7 +335,7 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
     f:lines(withPrompt(stat,prompt)); f:lines(withPrompt(info,prompt)); f:lines(withPrompt(religion,prompt))
     f:lines(withPrompt(playerRunes,prompt)); f:lines(withPrompt(skills,prompt)); f:lines(withPrompt(time,prompt))
     eq(c.snapshot.inventory,applied); assertPlayerInventory(c.snapshot.inventory)
-    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time")
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time,who all")
     eq(c.active,nil); eq(c.sequence_index,nil); c:shutdown(); eq(f:owned(),0)
   end)
   test("manual collector retains six logged runes through look and "..case.name.." prompt interleaving",function()
@@ -371,7 +371,7 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
     f:line(prompt); f:lines(withPrompt(skills,prompt)); f:lines(withPrompt(time,prompt))
     eq(changes,1); eq(c.snapshot.runes,applied); assertPlayerRunes(c.snapshot.runes)
     assertPlayerInventory(c.snapshot.inventory)
-    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time")
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magic,skill,time,who all")
     eq(c.active,nil); eq(c.sequence_index,nil); c:shutdown(); eq(f:owned(),0)
   end)
 end
@@ -447,7 +447,7 @@ for _,case in ipairs({{name="plain",prompt=">"},{name="vitals",prompt="[199] 301
     eq(c.snapshot.time.hour,2); eq(c.snapshot.time.minute,42); eq(c.snapshot.time.day,46)
     eq(c.snapshot.time.month_name,"Mateth"); eq(runeChanges,1); eq(c.snapshot.runes,applied)
     assertOctoberStartupRunes(c.snapshot.runes)
-    eq(table.concat(f.sent,","),"inventory,,stat,,info,,info religion,,info magic,,skill,time")
+    eq(table.concat(f.sent,","),"inventory,,stat,,info,,info religion,,info magic,,skill,time,who all")
     eq(c.active,nil); eq(c.sequence_index,nil); c:shutdown(); eq(f:owned(),0)
   end)
 end
@@ -1149,4 +1149,63 @@ test("owned repeated elemental headers abort renewal before or after vetted prev
       assert(c:shutdown()); eq(f:owned(),0)
     end
   end
+end)
+
+local function throughLoginTime(f)
+  f:line("Welcome to Dragon's Gate, Tester!")
+  f:lines(inventory); f:lines(stat); f:lines(info); f:lines(religion)
+  f:lines(runes); f:lines(skills)
+  eq(f.sent[#f.sent],"time")
+end
+
+test("login WHO follows the last TIME prompt once and never starts another capture",function()
+  local f=fake(); local c=Collector.new(f,Parser,function() end); assert(c:start())
+  local send=f.sendCommand
+  function f:sendCommand(command)
+    send(self,command); self:outgoing(command)
+    if command=="who all" then
+      eq(c.active,nil); eq(c.sequence_index,nil); eq(c.login_who,nil)
+      self:lines({"Full who list activated!","You notice 2 adventurers.",">"})
+    end
+  end
+  throughLoginTime(f)
+  for i=1,#namedTime-1 do f:line(namedTime[i]) end
+  eq(#f.sent,7); f:line(namedTime[#namedTime])
+  eq(f.sent[8],"who all"); eq(c.snapshot.time.minute,29)
+  eq(c.active,nil); eq(next(f.timers),nil)
+  f:line(">"); f:line("Welcome to Dragon's Gate, Tester!")
+  f:outgoing("time"); f:lines(time); eq(#f.sent,8)
+  assert(c:restartRefresh())
+  for _,data in ipairs({inventory,stat,info,religion,runes,skills,namedTime}) do f:lines(data) end
+  eq(#f.sent,15); eq(f.sent[15],"time")
+  f:disconnect(); throughLoginTime(f); f:lines(time)
+  eq(#f.sent,23); eq(f.sent[23],"who all")
+  c:shutdown(); eq(f:owned(),0)
+end)
+
+test("login WHO is canceled with the session and ignores retired TIME callbacks",function()
+  for _,event in ipairs({"disconnect","menu","shutdown"}) do
+    local f=fake();local c=Collector.new(f,Parser,function() end); assert(c:start())
+    throughLoginTime(f)
+    local late=assert(f.timers[c.timeout])
+    if event=="disconnect" then f:disconnect()
+    elseif event=="menu" then f:line("Dragon's Gate Menu")
+    else c:shutdown() end
+    late(); f:lines(namedTime)
+    eq(#f.sent,7); eq(c.active,nil); eq(c.login_who,nil); eq(next(f.timers),nil)
+    c:shutdown()
+  end
+end)
+
+test("a manual interruption cannot borrow login WHO and neither TIME nor WHO adds a blank Enter",function()
+  local f=fake(); local c=Collector.new(f,Parser,function() end); assert(c:start())
+  throughLoginTime(f)
+  f:outgoing("stat"); f:lines(stat)
+  eq(f.sent[8],"time")
+  f:lines({"Server local time format changed.",">"})
+  eq(f.sent[9],"who all"); eq(next(f.timers),nil)
+  f:disconnect(); throughLoginTime(f)
+  f:fireTimer(); f:fireTimer(); f:fireTimer()
+  eq(f.sent[17],"who all"); eq(#f.sent,17); eq(next(f.timers),nil)
+  f:lines(namedTime); eq(#f.sent,17); c:shutdown()
 end)

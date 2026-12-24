@@ -4,7 +4,7 @@ local function trim(value)
   return tostring(value or ""):match("^%s*(.-)%s*$")
 end
 
-local readOnlyCommands={[""]=true,look=true,l=true,inventory=true,inv=true,i=true,stat=true,info=true,skill=true,time=true,who=true}
+local readOnlyCommands={[""]=true,look=true,l=true,inventory=true,inv=true,i=true,stat=true,info=true,skill=true,time=true,who=true,["who all"]=true}
 local function isReadOnlyCommand(value)
   if value:find("[;%c]") then return false end
   return readOnlyCommands[value]==true or value:match("^info%s+%S")~=nil

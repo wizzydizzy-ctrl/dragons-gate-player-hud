@@ -18,7 +18,7 @@ function Collector:cancelActive(reason)
   self:cancelSkillBoundary()
   if self.timeout then self.adapter:cancelTimer(self.timeout); self.timeout=nil end
   if self.prompt_nudge then self.adapter:cancelTimer(self.prompt_nudge); self.prompt_nudge=nil end
-  self.active=nil; self.sequence_index=nil; self.retry_startup=false
+  self.active=nil; self.sequence_index=nil; self.retry_startup=false; self.login_who=nil
   completeRequest(active,nil,reason or "Request cancelled; no actions were sent.")
 end
 function Collector:cancelSkillBoundary()
@@ -97,8 +97,9 @@ function Collector:request(command,done)
   end
   return true
 end
-function Collector:refresh()
+function Collector:refresh(login)
   if self.active or self.refreshed then return false end
+  self.login_who=login==true
   self.refreshed=true; self.sequence_index=1
   return self:begin(self.sequence[1],true)
 end
@@ -191,7 +192,15 @@ function Collector:finish(lines,tableBoundary)
     self.retry_startup=false; self:begin(self.sequence[self.sequence_index],true)
   elseif active.startup or self.sequence_index then
     self.sequence_index=(self.sequence_index or 1)+1; local command=self.sequence[self.sequence_index]
-    if command then self:begin(command,true) else self.sequence_index=nil end
+    if command then
+      self:begin(command,true)
+    else
+      -- WHO is display-only. Release TIME before sending it, even when the
+      -- adapter delivers outgoing events and new output synchronously.
+      local showWho=self.login_who and active.startup and active.command=="time"
+      self.sequence_index,self.login_who=nil,nil
+      if showWho then self.adapter:sendCommand("who all") end
+    end
   end
 end
 function Collector:onLine(value)
@@ -211,7 +220,7 @@ function Collector:onLine(value)
   if character then
     if self.active_character==character then return end
     self:cancelActive(); self.refreshed=false; self.active_character=character; self.snapshot={}; self.onChange(self.snapshot,"reset")
-    if self.onCharacterEntry then self.onCharacterEntry(character) else self:refresh() end
+    if self.onCharacterEntry then self.onCharacterEntry(character) else self:refresh(true) end
     return
   end
   local stance=self.parser.parseStance and self.parser.parseStance(value)

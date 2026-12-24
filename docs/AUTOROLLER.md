@@ -457,6 +457,10 @@ The character creator notice reports the available methods. During Assign, click
 
 **Session** shows the current run for this build and method. **History** includes the current saved rolls and previous runs in this profile. Use **Previous build** and **Next build** to compare race and class pairs. History numbers refer to retained rows within that build and method.
 
+In **History → In place**, select a build for the class you want and click **Compare races**. Each race needs 100 comparable rolls. Once two reach that mark, you can see how often your preview minimums and full stop rules were met, how often Fit was Good or higher, and the average scores for the class primes. Change the preview targets to compare the same goals across races. **All builds** returns to the usual history view.
+
+The comparison uses your local rolls with a recorded session, the same class and the same set of prime stats. It skips pools and excludes rolls with missing Fit when you set a Fit minimum. The selected build's detailed totals below the comparison include its full history and can be higher. The game version isn't recorded, so the results describe your past rolls and can't predict future odds or prove racial limits.
+
 DGHUD reads the creator's race and profession confirmations. If you joined late and the build is unknown, type `rr build Usil Elf / RuneMage` with your own race and class before the next roll. This labels future results only. The game supplies the class primes.
 
 With **Enable roll logging** on, DGHUD saves confirmed modern 11-stat results with a known race and class in `DGHUDData/roll-history.tsv`. The file holds up to 10,000 rows per profile. The oldest 500 make room for new results at capacity. The session comparison also limits each method to 10,000 recent rows. The original session counters continue for the whole run. Turning logging off stops new history writes and preserves existing history. Old text logs are left alone. The new file contains race, class, method, scores and primes. No character names, chat or community uploads are included.

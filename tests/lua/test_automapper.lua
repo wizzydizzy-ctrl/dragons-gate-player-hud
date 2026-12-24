@@ -301,7 +301,7 @@ test("additional directional movement queues behind the pending movement",functi
 end)
 
 test("read-only commands preserve directional intent and queued arrivals",function()
-  local commands={"","  ","look","l","inventory","inv","i","stat","info","info mag","info magic","info stats","skill","time","who","  LOOK  ","INFO MAGIC"}
+  local commands={"","  ","look","l","inventory","inv","i","stat","info","info mag","info magic","info stats","skill","time","who","who all","  LOOK  ","INFO MAGIC"}
   for _,command in ipairs(commands) do
     local map=fakeMap(); local mapper=Automapper.new(Model,map,function() end)
     assert(mapper:onRoom(room(100)))

@@ -1057,7 +1057,10 @@ function Main:onCharacterEntry(name)
   if self.chat then self.chat:syncCharacter() end
   local function refreshCommands()
     local collector=self.collector
-    if collector then collector:refresh() end
+    if collector and self.character_entry_started then
+      -- An in-world reload also refreshes data, without a new character login.
+      if name=="" or self.character_entry_name==name then collector:refresh(name~="") end
+    end
   end
   if self.adapter.consumeUpdateReinstall and self.adapter:consumeUpdateReinstall() then refreshCommands(); return true end
   if not (self.settings.update and self.settings.update.auto_apply==true) then refreshCommands(); return true end

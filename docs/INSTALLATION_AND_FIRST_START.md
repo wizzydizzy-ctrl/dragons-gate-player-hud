@@ -55,9 +55,10 @@ info religion
 info magic
 skill
 time
+who all
 ```
 
-They run one at a time so the responses do not become mixed together. DGHUD uses the results to fill inventory, combat, identity, religion, runes, skills, needs, characteristics, and game time.
+They run one at a time so the responses do not become mixed together. DGHUD uses the results to fill inventory, combat, identity, religion, runes, skills, needs, characteristics, and game time. The last command shows the online roster once per character login.
 
 ## If a section remains blank
 
