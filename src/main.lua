@@ -61,11 +61,11 @@ function Main:saveActiveMapCollection(beforeChange)
     return nil,"Cannot verify a full map backup. Your current map is still open."
   end
   local before=self.map_collections:exportState()
-  local metadata,err,finish=adapter:saveMapCollection(active.id,true)
+  local metadata,err,finish,proof=adapter:saveMapCollection(active.id,true,beforeChange)
   if not metadata then self:captureFailure("map_collection",err,{operation="save",collection=active.id}); return nil,err end
   local function commit()
     if beforeChange then
-      local verified,why=adapter:verifyCollection(active.id,metadata)
+      local verified,why=adapter:verifyCollection(active.id,metadata,proof)
       if not verified then return nil,why or "The map backup could not be verified." end
       if metadata.room_count==0 and active.snapshot and active.snapshot.room_count>0 then
         return nil,"The active map appears empty. Your saved map was kept."
@@ -299,11 +299,11 @@ function Main:installMapCollection(name,source,model,chart)
       local marked,markErr=self.adapter:markMapCollection(item.id)
       if not marked then return nil,markErr end
     end
-    local metadata,err=self.adapter:saveMapCollection(item.id)
+    local metadata,err,_,proof=self.adapter:saveMapCollection(item.id,false,true)
     if not metadata then return nil,err end
     if chart and chart.stats and metadata.room_count~=chart.stats.rooms then return nil,"The World Map did not load completely." end
     if self.adapter.verifyCollection then
-      local verified,why=self.adapter:verifyCollection(item.id,metadata)
+      local verified,why=self.adapter:verifyCollection(item.id,metadata,proof)
       if not verified then return nil,why end
     end
     local snapshot,snapshotErr=self.map_collections:updateSnapshot(item.id,metadata)
@@ -2344,6 +2344,7 @@ function Main:restoreMainInputAlignment()
 end
 function Main:shutdown()
   if self.world_intro_timer then pcall(self.adapter.cancelTimer,self.adapter,self.world_intro_timer); self.world_intro_timer=nil end
+  if self.world_use_timer then require("world_picker").cancel(self) end
   if self.world_widgets then require("world_picker").close(self) end
   if self.world_runtime then require("world_embed").close(self) end
   self:closeLargeMap()

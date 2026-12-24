@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.3. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.5. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -31,11 +31,11 @@ Open **Options → Change Map** or type `dghud map change`. You can also use **M
 
 **Existing maps stay selected.** Choose **Keep My Map** to dismiss the introduction. New profiles with an empty map and mapping enabled start on the World Map. If you turned mapping off, it stays off. Run `dghud mapper on` when you want to resume.
 
-The HUD remembers the active map for this profile. Using the same World Map revision again opens your working copy, including your edits. If a later release offers a new revision, selecting it creates a separate copy. You can still choose your older one in **My Maps**.
+If you already have a saved World Map from v0.4.0 or later, updates skip the introduction even if you renamed it or selected a personal map. Use **Options → Change Map** whenever you want to switch. Using the same World Map revision again opens your working copy, including your edits. If a later release offers a new revision, selecting it creates a separate copy. You can still choose your older one in **My Maps**.
 
 ### Switching from a hand-drawn or imported map
 
-1. Finish moving. Choose **Use World Map** or enter `dghud map world use`.
+1. Finish moving. Choose **Use World Map** or enter `dghud map world use`. Wait for the confirmation message. If verification times out, use **Map Library → Report a Problem**.
 2. DGHUD saves the full Mudlet map in this profile, including rooms created outside the HUD. It checks the saved file and room count before switching. Your map stays separate from the World Map.
 3. To go back, choose **Options → Change Map → My Maps**, select your original map and click **Use**. Mudlet's native view shows all your rooms. The HUD drawing and walker still use only DGHUD rooms.
 

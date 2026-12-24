@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.4.4**. Older screenshots and messages may use different labels.
+Applies to DGHUD **v0.4.5**. Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.4
+## What's new in v0.4.5
+
+If you've already saved the World Map, upgrades skip the map prompt and keep your current selection, even if you renamed the map or switched back to a personal map.
+
+**Use World Map** shows a loading message, ignores repeat clicks while opening, and reuses your existing copy of the same revision. The HUD does less work when importing rooms and verifying map backups. If verification takes too long, the switch stops and your saved maps stay protected.
+
+## Previous changes in v0.4.4
 
 The [autoroller](AUTOROLLER.md#current-characteristics-and-score) now scores **Great as 7**, **Excel or Excellent as 8**, and **Super or Superb as 9**. Both rolling methods use the corrected values for totals, session highs and stopping rules.
 

@@ -183,3 +183,103 @@ test("combined settings serialize privately per profile and retain saved choices
   io=previous.io; os=previous.os; lfs=previous.lfs; getMudletHomeDir=previous.getMudletHomeDir; loadfile=previous.loadfile
   if not ok then error(err,0) end
 end)
+
+test("map files use native Windows SHA-256 with a local, quoted path and strict result parsing",function()
+  local oldConfig,oldPopen,oldEnv=package.config,io.popen,os.getenv
+  local ok,err=pcall(function()
+    package.config="\\"
+    os.getenv=function(key) if key=="SystemRoot" then return [[C:\Windows]] end end
+    local hash=string.rep("ab",32)
+    local path="C:/Users/Player 1/Mudlet (Home)/WorldMap.json"
+    local output="Header\r\n"..string.rep("AB ",32).."\r\nFinished\r\n"
+    local count,command=0
+    io.popen=function(line)
+      count=count+1; command=line
+      return {read=function() return output end,close=function() return true end}
+    end
+    eq(Adapter:verifyWorldData(path,"map",hash),true)
+    eq(command,[[C:\Windows\System32\certutil.exe -hashfile "C:\Users\Player 1\Mudlet (Home)\WorldMap.json" SHA256 2>NUL]])
+    output="Error opening file C:\\"..hash..".tmp"
+    eq(Adapter:verifyWorldData(path,"map",hash),false)
+    local expected=require("sha256").hex("map")
+    eq(Adapter:verifyWorldData(path,"map",expected),true)
+    for _,bad in ipairs({"C:/oops%TEMP%.json","C:/a!b","C:/a&b",'C:/a"b',"C:/a\nb","C:/a|b","relative","//share/test"}) do
+      eq(Adapter:verifyWorldData(bad,"map",expected),true)
+    end
+    os.getenv=function() return "C:\\bad&root" end
+    eq(Adapter:verifyWorldData(path,"map",expected),true)
+    eq(count,3)
+  end)
+  package.config,io.popen,os.getenv=oldConfig,oldPopen,oldEnv
+  if not ok then error(err,0) end
+end)
+
+test("fresh map verification rereads every byte without hashing twice and detects same-size damage",function()
+  local config=package.config
+  local oldIo,oldLfs,oldOs,oldSave,oldRooms=io,lfs,os,saveMap,getRooms
+  local ok,err=pcall(function()
+    package.config="/"
+    local files,reads,hashes={},0,0
+    local path="/test/map.dat"
+    local payload=string.rep("m",80000)
+    local digest=string.rep("ab",32)
+    local adapter=setmetatable({mapCollectionPath=function(_,id) return "/test/"..id..".dat" end},Adapter)
+    lfs={attributes=function(p,k)
+      if p=="/usr/bin/sha256sum" then return "file" end
+      if files[p] then return k=="size" and #files[p] or "file" end
+    end}
+    os={remove=function(p) files[p]=nil; return true end,rename=function(from,to) files[to]=files[from]; files[from]=nil; return true end}
+    io={open=function(p)
+      if not files[p] then return end
+      return {read=function() reads=reads+1; return files[p] end,close=function() return true end}
+    end,popen=function()
+      hashes=hashes+1
+      return {read=function() return digest.."  file\n" end,close=function() return true end}
+    end}
+    saveMap=function(p) files[p]=payload; return true end
+    getRooms=function() return {[1]="Room"} end
+    files[path]="earlier copy"
+    local meta,why,finish,proof=adapter:saveMapCollection("map",true,true)
+    assert(meta,why); eq(reads,1); eq(hashes,1)
+    assert(adapter:verifyCollection("map",meta,proof)); eq(reads,2); eq(hashes,1)
+    files[path]="z"..payload:sub(2)
+    eq(adapter:verifyCollection("map",meta,proof),nil)
+    files[path]=payload
+    files["/test/other.dat"]=payload
+    eq(adapter:verifyCollection("other",meta,proof),nil)
+    meta.sha256=string.rep("cd",32)
+    eq(adapter:verifyCollection("map",meta,proof),nil)
+    eq(hashes,1)
+    eq(adapter:verifyCollection("map",meta),nil); eq(hashes,2)
+    assert(finish(false)); eq(files[path],"earlier copy")
+  end)
+  package.config=config
+  io,lfs,os,saveMap,getRooms=oldIo,oldLfs,oldOs,oldSave,oldRooms
+  if not ok then error(err,0) end
+end)
+
+test("an unavailable system verifier cannot trap a map switch in minutes of Lua or commit partial hashes",function()
+  local oldIo,oldOs,oldLfs,oldSave,oldRooms=io,os,lfs,saveMap,getRooms
+  local ok,err=pcall(function()
+    local path="/test/map.dat"
+    local staged=path..".tmp"
+    local payload=string.rep("x",7500000)
+    local files={[path]="original snapshot"}
+    local adapter=setmetatable({mapCollectionPath=function() return path end},Adapter)
+    local calls=0
+    os={clock=function() calls=calls+1; return calls*2 end,remove=function(p) files[p]=nil; return true end}
+    io={open=function(p)
+      return {read=function() return files[p] end,close=function() return true end}
+    end}
+    lfs={attributes=function(p,k) if files[p] then return k=="size" and #files[p] or "file" end end}
+    getRooms=function() return {[1]="Room"} end
+    saveMap=function(p) files[p]=payload; return true end
+    local valid,why=adapter:verifyWorldData("/test/WorldMap.json",payload,string.rep("a",64))
+    eq(valid,nil); eq(why,Adapter.mapCheckTimeout)
+    local meta,message=adapter:saveMapCollection("map",true,true)
+    eq(meta,nil); eq(message,Adapter.mapCheckTimeout); eq(files[path],"original snapshot"); eq(files[staged],nil)
+    eq(calls,4)
+  end)
+  io,os,lfs,saveMap,getRooms=oldIo,oldOs,oldLfs,oldSave,oldRooms
+  if not ok then error(err,0) end
+end)

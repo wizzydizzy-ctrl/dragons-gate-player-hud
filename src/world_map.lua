@@ -24,7 +24,7 @@ end
 
 local function verified(hud, path, bytes, digest)
   if hud.adapter and hud.adapter.verifyWorldData then
-    return hud.adapter:verifyWorldData(path, bytes, digest) == true
+    return hud.adapter:verifyWorldData(path, bytes, digest)
   end
   return require("sha256").hex(bytes) == digest
 end
@@ -172,6 +172,12 @@ local function same(a, b)
   return true
 end
 
+-- The collection index survives upgrades even when an empty marker directory
+-- was dropped during migration. A name alone is not evidence of a selection.
+local function worldSource(source)
+  return source and source.kind == "library" and source.publisher == PUBLISHER and source.slug == SLUG
+end
+
 local function safety(hud, explicit)
   if hud.started ~= true or hud.update_handoff or hud.map_collection_unsafe or not hud.map_collections then
     return nil, UNSAFE
@@ -197,8 +203,7 @@ local function safety(hud, explicit)
     return nil, STORAGE
   end
   local source = current.source
-  if source.kind == "library" and source.publisher == PUBLISHER and source.slug == SLUG
-      and hud.adapter.mapCollectionMarker and hud.adapter:mapCollectionMarker() ~= current.id then
+  if worldSource(source) and hud.adapter.mapCollectionMarker and hud.adapter:mapCollectionMarker() ~= current.id then
     return nil, UNSAFE
   end
   -- listRooms filters out foreign rooms, so it cannot prove emptiness.
@@ -236,7 +241,13 @@ local function pristine(hud, current)
   return true
 end
 
-local function selectCopy(hud, current, model, details, digest)
+local function guarded(failure, fn, ...)
+  local ok, result, err = pcall(fn, ...)
+  if not ok then return nil, failure end
+  return result, err
+end
+
+local function selectCopy(hud, current, digest, load)
   local source = {kind="library", publisher=PUBLISHER, slug=SLUG, artifact_id=digest}
   local items = hud.map_collections:list()
   local names, found = {}, nil
@@ -254,6 +265,10 @@ local function selectCopy(hud, current, model, details, digest)
     return hud:switchMapCollection(found.id)
   end
   if #items >= 100 then return nil, "There is no room for another map collection." end
+  -- Only a new installation needs to decode the bundled file. An existing
+  -- editable snapshot is verified by switchMapCollection before loading.
+  local model, details = guarded(INVALID, load, hud)
+  if not model then return nil, details end
   local name, number = TITLE, 1
   while names[name:lower()] do
     number = number + 1
@@ -277,12 +292,6 @@ local function refresh(hud, installed)
   if hud.presentMapCollections then hud:presentMapCollections() end
 end
 
-local function guarded(failure, fn, ...)
-  local ok, result, err = pcall(fn, ...)
-  if not ok then return nil, failure end
-  return result, err
-end
-
 -- Each instance owns its verified byte cache. Tests can supply an in-memory
 -- profile, decoder, file reader and expected digest without touching Mudlet.
 local function new(options)
@@ -300,7 +309,8 @@ local function new(options)
     local bytes = read(path)
     if type(bytes) ~= "string" or #bytes == 0 or #bytes > MAX_BYTES then return nil, INVALID end
     if path ~= verifiedPath or bytes ~= verifiedBytes then
-      if not verified(hud, path, bytes, digest) then return nil, "The World Map checksum does not match." end
+      local ok, why = verified(hud, path, bytes, digest)
+      if ok ~= true then return nil, why or "The World Map checksum does not match." end
       -- A native verifier may hash the path. Refuse a package changed during verification.
       if hud.adapter and hud.adapter.verifyWorldData and read(path) ~= bytes then return nil, INVALID end
     elseif probe then return true end
@@ -311,7 +321,9 @@ local function new(options)
   end
 
   function World.available(hud)
-    return guarded(INVALID, load, hud, true) ~= nil
+    local available, why = guarded(INVALID, load, hud, true)
+    if not available then return false, why end
+    return true
   end
 
   function World.preview(hud)
@@ -325,9 +337,7 @@ local function new(options)
   end
 
   local function activate(hud, current)
-    local model, details = guarded(INVALID, load, hud)
-    if not model then return nil, details end
-    local item, err, installed = selectCopy(hud, current, model, details, digest)
+    local item, err, installed = selectCopy(hud, current, digest, load)
     if not item then
       if type(err) ~= "string" then return nil, "Could not open the World Map." end
       return nil, err
@@ -350,12 +360,20 @@ local function new(options)
   local function introduce(hud)
     local seen, clean = introduction(hud, options.fs or lfs, false)
     if seen ~= false then return seen, clean end
+    -- Any saved edition (including renamed copies and forks) means the
+    -- player already chose. Never switch away from a personal map on login.
+    for _, item in ipairs(hud.map_collections:list()) do
+      if worldSource(item.source) and item.snapshot and item.snapshot.room_count > 0 then
+        return true
+      end
+    end
     local current, empty = safety(hud)
     if not current then return nil, empty end
     if clean and empty and pristine(hud, current) then
       return activate(hud, current)
     end
-    if not World.available(hud) then return nil, INVALID end
+    local available, why = World.available(hud)
+    if not available then return nil, why end
     local shown, err
     if type(hud.worldPicker) == "function" then
       shown, err = hud:worldPicker(true)
@@ -373,7 +391,10 @@ local function new(options)
     if not manager or hud.map_collection_unsafe then return end
     return hud.adapter:schedule(0, function()
       if hud.started ~= true or hud.map_collections ~= manager or hud.update_handoff then return end
-      guarded(UNSAFE, introduce, hud)
+      local ok, why = guarded(UNSAFE, introduce, hud)
+      if not ok and why and why == hud.adapter.mapCheckTimeout and hud.reportMapTransfer then
+        hud:reportMapTransfer(why, true)
+      end
     end)
   end
 

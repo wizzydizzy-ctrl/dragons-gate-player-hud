@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.4**.
+Documentation covers **DGHUD v0.4.5**.
 
 ## Quick start
 
@@ -43,7 +43,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.4
+## Latest changes — v0.4.5
+
+If you've already saved the World Map, upgrades skip the map prompt and keep your current selection, even if you renamed the map or switched back to a personal map.
+
+**Use World Map** shows a loading message, ignores repeat clicks while opening, and reuses your existing copy of the same revision. The HUD does less work when importing rooms and verifying map backups. If verification takes too long, the switch stops and your saved maps stay protected.
+
+## Previous changes — v0.4.4
 
 The [autoroller](docs/AUTOROLLER.md#current-characteristics-and-score) now scores **Great as 7**, **Excel or Excellent as 8**, and **Super or Superb as 9**. Both rolling methods use the corrected values for totals, session highs and stopping rules.
 

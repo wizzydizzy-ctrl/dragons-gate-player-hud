@@ -19,11 +19,51 @@ local function report(hud,why)
   if hud.adapter.reportCommandError then hud.adapter:reportCommandError(tostring(why or "Could not change maps.")) end
   return nil,why
 end
+function Picker.cancel(hud)
+  local timer=hud.world_use_timer
+  hud.world_use_timer=nil
+  if timer then pcall(hud.adapter.cancelTimer,hud.adapter,timer) end
+end
+
+local function selected(hud,item,why)
+  if not item then return report(hud,why) end
+  if hud.reportMapTransfer then hud:reportMapTransfer("Now using "..item.name..". Change maps in Map Settings.",false) end
+  return item
+end
+
+-- Let Mudlet paint the message and dismiss the picker before touching the
+-- native map. Keep the actual backup and switch together so other events
+-- cannot see or edit a partially installed map.
+local function requestWorld(hud,world)
+  local manager=hud.map_collections
+  local current=manager and manager:active()
+  if not current then return report(hud,"No active map. Check My Maps first.") end
+  if hud.reportMapTransfer then hud:reportMapTransfer("Opening World Map. Please wait...",false) end
+  local timer
+  timer=hud.adapter:schedule(0.05,function()
+    if not timer or hud.world_use_timer~=timer then return end
+    hud.world_use_timer=nil
+    if not hud.started or hud.update_handoff or hud.map_collections~=manager then return end
+    local active=manager:active()
+    if not active or active.id~=current.id then return report(hud,"Your map changed. Please choose again.") end
+    return selected(hud,world.use(hud))
+  end)
+  if not timer then return report(hud,"Could not start the map switch. Please try again.") end
+  hud.world_use_timer=timer
+  return true
+end
+
 function Picker.action(hud,action)
   if not hud.started then return end
   local world=require("world_map")
   Picker.close(hud)
-  if action=="keep" then return world.keep(hud) end
+  if action=="use" and hud.world_use_timer then return true end
+  Picker.cancel(hud)
+  if action=="keep" then
+    local saved,why=world.keep(hud)
+    if not saved then return report(hud,why) end
+    return true
+  end
   if action=="preview" then
     local data,why=world.preview(hud)
     if not data then return report(hud,why) end
@@ -31,14 +71,11 @@ function Picker.action(hud,action)
     if not viewer then return report(hud,err) end
     return viewer
   end
-  if action=="use" or action=="blank" then
-    local item,why
-    if action=="use" then item,why=world.use(hud)
-    else item,why=hud:newPersonalMap() end
-    if not item then return report(hud,why) end
-    hud:presentMapCollections()
-    if hud.reportMapTransfer then hud:reportMapTransfer("Now using "..item.name..". Change maps in Map Settings.",false) end
-    return item
+  if action=="use" then return requestWorld(hud,world) end
+  if action=="blank" then
+    local item,why=hud:newPersonalMap()
+    if item then hud:presentMapCollections() end
+    return selected(hud,item,why)
   end
   if action=="collections" or action=="library" then
     hud:presentMapCollections()
@@ -58,7 +95,8 @@ end
 
 function Picker.open(hud,notice)
   if not hud.started or not hud.view or not Geyser or not Geyser.Label then return nil,"Map controls unavailable." end
-  if notice and (hud.large_map_view_id or hud.world_widgets or hud.view.map_settings_visible or hud.view.map_library_visible) then return end
+  if notice and (hud.world_use_timer or hud.large_map_view_id or hud.world_widgets or hud.view.map_settings_visible or hud.view.map_library_visible) then return end
+  Picker.cancel(hud)
   Picker.close(hud)
   hud:closeLargeMap()
   if hud.view.hideMapSettings then hud.view:hideMapSettings() end

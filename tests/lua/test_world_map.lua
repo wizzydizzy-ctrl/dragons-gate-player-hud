@@ -192,6 +192,45 @@ test("World Map defers first install, preserves the blank collection and reuses 
   eq(assert(w.use(f)).id,item.id); eq(f.switches,1)
 end)
 
+test("World Map upgrades recover a missing prompt marker without opening or replacing a map",function()
+  for _,variation in ipairs({"active","inactive","renamed","fork","read-only"}) do
+    local f,w,m=fixture()
+    local first=assert(w.use(f))
+    if variation=="inactive" then assert(m:setActive(f.original.id)) end
+    if variation=="renamed" then assert(m:rename(first.id,"My places")) end
+    if variation=="fork" then
+      local fork=assert(m:fork(first.id,"My edit"))
+      assert(m:setActive(fork.id)); assert(m:remove(first.id))
+    end
+    f:save()
+    local selected=m:active().id
+    f.files[marker]=nil; f.full=variation=="read-only"; f.world_new_profile=false
+    local upgrade=packageFor(f,'{"test":2}')
+    local reads=0
+    function f.map.api.getRooms() reads=reads+1; return f.rooms end
+    upgrade.start(f); f:flush()
+    eq(reads,0); eq(f.decodes,1); eq(f.shown,0); eq(f.installs,1); eq(f.switches,0)
+    eq(m:active().id,selected)
+    eq(f.files[marker],nil)
+  end
+end)
+
+test("World Map choice still appears for unrelated maps with the same name",function()
+  local f,w,m=fixture()
+  assert(m:rename(f.original.id,title)); assert(m:updateSnapshot(f.original.id,snapshot(f.original.id,1)))
+  f.rooms[5]="Home"; f.owners[5]=true; f:save()
+  w.start(f); f:flush(); eq(f.shown,1); eq(f.installs,0)
+end)
+
+test("World Map reselect and switch reuse local data without decoding the package again",function()
+  local f,w,m=fixture()
+  local selected=assert(w.use(f))
+  f.path=nil; f.bytes=nil
+  eq(assert(w.use(f)).id,selected.id); eq(f.path,nil); eq(f.switches,0)
+  assert(m:setActive(f.original.id)); f:save()
+  eq(assert(w.use(f)).id,selected.id); eq(f.path,nil); eq(f.switches,1); eq(f.installs,1)
+end)
+
 test("World Map shows the choice once per profile without resetting a saved selection on new revisions",function()
   local f,w,m=fixture()
   f.world_new_profile=false
@@ -353,6 +392,39 @@ test("World Map checks notice storage and falls back to a command notice if the 
   eq(f.files[marker],"directory")
 end)
 
+test("World Map picker paints before install, coalesces duplicate clicks and cancels stale choices",function()
+  local picker=require("world_picker")
+  local original=package.loaded.world_map
+  local ok,err=pcall(function()
+    for _,scenario in ipairs({"normal","keep","cancel","shutdown","update","changed","walking","failure"}) do
+      local f,w,m=fixture()
+      package.loaded.world_map=w
+      local messages={}
+      function f:reportMapTransfer(message) messages[#messages+1]=message end
+      function f.adapter:reportCommandError(message) f.problem=message end
+      assert(picker.action(f,"use")); assert(picker.action(f,"use"))
+      eq(#f.scheduled,1); eq(f.installs,0); eq(f.decodes,0); eq(#messages,1)
+      if scenario=="keep" then assert(picker.action(f,"keep"))
+      elseif scenario=="cancel" then picker.cancel(f)
+      elseif scenario=="shutdown" then f.started=false
+      elseif scenario=="update" then f.update_handoff=true
+      elseif scenario=="changed" then assert(m:setActive(assert(m:create("Other")).id)); f:save()
+      elseif scenario=="walking" then f.walking=true
+      elseif scenario=="failure" then f.failInstall=true end
+      f:flush(); eq(f.world_use_timer,nil)
+      if scenario=="normal" then
+        eq(f.installs,1); eq(#messages,2); assert(messages[2]:find("Now using",1,true))
+      elseif scenario=="failure" then
+        eq(m:active().id,f.original.id); eq(f.problem,"backup failed"); eq(#messages,1)
+      else
+        eq(f.installs,0); eq(f.decodes,0); eq(#messages,1)
+      end
+    end
+  end)
+  package.loaded.world_map=original
+  if not ok then error(err,0) end
+end)
+
 test("World Map credit fits both pickers and opens the site only on a deliberate click",function()
   local picker=require("world_picker")
   local oldGeyser,oldSize,oldUrl=Geyser,getMainWindowSize,openUrl
@@ -388,4 +460,19 @@ test("World Map credit fits both pickers and opens the site only on a deliberate
   end)
   Geyser,getMainWindowSize,openUrl=oldGeyser,oldSize,oldUrl
   assert(ok,why)
+end)
+
+test("slow package verification keeps the original map and reports the timeout",function()
+  local f,w,m=fixture()
+  f.adapter.mapCheckTimeout="verification timeout"
+  function f.adapter:verifyWorldData() return nil,self.mapCheckTimeout end
+  function f:reportMapTransfer(message,err) self.warning=message; self.isError=err end
+  for _,fresh in ipairs({true,false}) do
+    f.warning=nil; f.world_new_profile=fresh
+    w.start(f); f:flush()
+    eq(f.warning,"verification timeout"); eq(f.isError,true); eq(f.shown,0); eq(f.files[marker],nil)
+  end
+  local selected,err=w.use(f)
+  eq(selected,nil); eq(err,"verification timeout"); eq(m:active().id,f.original.id)
+  eq(f.installs,0); eq(f.switches,0); eq(f.decodes,0)
 end)

@@ -313,6 +313,22 @@ function MapAdapter:putRoom(room)
   return true
 end
 
+-- The first import pass already placed and populated each room, removing
+-- stale links. Only the validated destinations need writing on pass two.
+function MapAdapter:linkPreparedRoom(room)
+  local id=positiveInteger(room.id)
+  if not id or not self:isOwned(id) then return nil,"Prepared map room is unavailable." end
+  for _,edge in ipairs(room.exits) do
+    local ok,err=invoke(self.api,"setExit",id,edge.to,edge.direction)
+    if not ok then return nil,err end
+  end
+  for _,edge in ipairs(room.special_exits) do
+    local ok,err=invoke(self.api,"addSpecialExit",id,edge.to,edge.command)
+    if not ok then return nil,err end
+  end
+  return true
+end
+
 function MapAdapter:applyChartDetails(chart,model)
   local areas,err=read(self.api,"getAreaTable")
   if not areas then return nil,err end

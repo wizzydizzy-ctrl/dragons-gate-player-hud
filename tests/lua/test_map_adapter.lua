@@ -317,6 +317,33 @@ test("transfer export ignores missing ownership on personal rooms and absent opt
   local ids=assert(map:listRooms()); eq(table.concat(ids,","),"10"); local room=assert(map:getRoom(10)); eq(room.stash_owner,nil); eq(room.derived_from,nil); eq(assert(map:getRoom(99)).owner,"personal")
 end)
 
+test("two-pass native import writes location once and links after all rooms exist",function()
+  local data={format="DragonsGateHUD-map",schema=1,provenance={artifact_id="test",author="Tester"},rooms={
+    {id=1,area="A",partition="A",x=1,y=0,z=0,name="Bank",exits={{to=2,direction="east"}}},
+    {id=2,area="A",partition="A",x=2,y=0,z=0,name="Shop",special_exits={{to=1,command="go door"}}}}}
+  for _,fail in ipairs({false,true}) do
+    local api=fakeMapApi()
+    local map=Adapter.new(api)
+    local transfer=require("map_transfer").new(map)
+    local set,coordinates=api.setRoomCoordinates,0
+    api.setRoomCoordinates=function(...) coordinates=coordinates+1; return set(...) end
+    local link=api.setExit
+    api.setExit=function(id,to,dir) assert(api.rooms[to]); return link(id,to,dir) end
+    api.fail.addSpecialExit=fail
+    local plan=assert(transfer:preview(data,{default="use_imported",rooms={}}))
+    local result,err=transfer:apply(plan,"Tester")
+    eq(coordinates,2)
+    if fail then
+      eq(result,nil); assert(err:find("addSpecialExit",1,true)); eq(next(api.rooms),nil)
+    else
+      eq(result.applied,2); eq(api.rooms[1].exits.e,2); eq(api.special[2]["go door"],1)
+      eq(api.rooms[1].user["dghud.stash_owner"],"Tester")
+      api.rooms[1].user["dghud.owner"]="personal"
+      eq(map:linkPreparedRoom(data.rooms[1]),nil)
+    end
+  end
+end)
+
 test("transfer put replaces a whole owned room and removes stale exits",function()
   local api=fakeMapApi(); local map=Adapter.new(api); assert(map:ensureRoom(descriptor(20,"Old","Old"),{x=8,y=8,z=2},"Old")); assert(map:ensureRoom(descriptor(21,"Old","Peer"),{},"Old")); assert(map:connect(20,21,"n",false)); assert(map:connectSpecial(20,21,"old door"))
   local replacement={id=20,area="New",partition="special:20",x=1,y=2,z=3,name="Imported",environment="City",flags={"safe"},poi={"bank"},exits={{direction="e",to=21}},special_exits={{command="go arch",to=21}},stash_owner="Deklan",derived_from={artifact_id="sha256:new",author="Gia",verified=false},read_only=false}

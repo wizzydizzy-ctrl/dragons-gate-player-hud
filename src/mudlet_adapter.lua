@@ -1,9 +1,9 @@
 local View=require("view"); local Storage=require("chat_storage"); local MapAdapter=require("map_adapter")
 local SkillSort=require("skill_sort")
 local SHA256
-local function sha256Hex(payload)
+local function sha256Hex(payload,continueWork)
   if not SHA256 then SHA256=require("sha256") end
-  return SHA256.hex(payload)
+  return SHA256.hex(payload,continueWork)
 end
 local Adapter={recovery_version="1.7.0"}; Adapter.__index=Adapter
 function Adapter.dataBase(home) return tostring(home or getMudletHomeDir()):gsub("[/\\]+$","").."/DGHUDData" end
@@ -856,29 +856,63 @@ function Adapter:mapCollectionPath(id)
   local directory,dirErr=self:mapCollectionDirectory(); if not directory then return nil,dirErr end
   return directory.."/"..slug..".dat",slug
 end
-local function mapSnapshotDigest(path,payload,preferNative)
-  -- Use a system SHA-256 implementation for big native maps where available.
-  -- The portable implementation remains the fallback and uses the same digest.
-  if (preferNative or #payload>=262144) and package.config:sub(1,1)=="/" and not path:find("%c") and type(io.popen)=="function" then
+-- Use the same SHA-256 as the updater. This path runs inside an atomic map
+-- transaction, so avoid multiple minutes of synchronous Lua on Windows.
+local function nativeMapDigest(path)
+  if type(io.popen)~="function" or path:find("%c") then return end
+  local command
+  local windows=package.config:sub(1,1)=="\\"
+  if windows then
+    -- Only local absolute filenames. Never allow command expansion or quoting
+    -- characters from a profile or environment variable into cmd.exe.
+    local file=path:gsub("/","\\")
+    local program=Adapter.nativeHashSpec("windows",file)
+    if not program:match("^%a:\\[%w_%.\\%-]+$") or not file:match("^%a:\\")
+        or file:find("[^ -~]") or file:find('[%%!"&|<>%^]') or file:sub(4):find(":") then return end
+    command=program..' -hashfile "'..file..'" SHA256 2>NUL'
+  else
     local utility
     if lfs.attributes("/usr/bin/sha256sum","mode")=="file" then utility="/usr/bin/sha256sum -- "
     elseif lfs.attributes("/usr/bin/shasum","mode")=="file" then utility="/usr/bin/shasum -a 256 -- " end
-    if utility then
-      local quoted="'"..path:gsub("'","'\\''").."'"
-      local opened,pipe=pcall(io.popen,utility..quoted.." 2>/dev/null","r")
-      if opened and pipe then
-        local line=pipe:read("*l")
-        local closed=pipe:close()
-        local digest=line and line:match("^([0-9a-fA-F]+)%s")
-        if closed and digest and #digest==64 then return digest:lower() end
-      end
+    if not utility then return end
+    command=utility.."'"..path:gsub("'","'\\''").."' 2>/dev/null"
+  end
+  local pipe=io.popen(command,"r")
+  if not pipe then return end
+  local output=pipe:read("*a")
+  if not pipe:close() or not output then return end
+  if windows then
+    -- certutil localizes the heading and footer. Accept only a standalone
+    -- digest line, never a hex-looking substring of an echoed path.
+    for line in output:gmatch("[^\r\n]+") do
+      local digest=line:gsub("%s","")
+      if #digest==64 and digest:match("^%x+$") then return digest:lower() end
+    end
+  else
+    local digest=output:match("^(%x+)%s")
+    if digest and #digest==64 then return digest:lower() end
+  end
+end
+
+Adapter.mapCheckTimeout="Map verification took too long. Your saved maps are protected. Report this under Map Library > Report a Problem."
+local function mapSnapshotDigest(path,payload,preferNative,interactive)
+  if preferNative or #payload>=65536 then
+    local ok,digest=pcall(nativeMapDigest,path)
+    if ok and digest then return digest end
+    -- A disabled native tool must not push a multi-megabyte interactive
+    -- switch into minutes of uninterrupted Lua on Mudlet's UI thread.
+    if interactive then
+      local deadline=os.clock()+1
+      return sha256Hex(payload,function() return os.clock()<deadline end)
     end
   end
   return sha256Hex(payload)
 end
 
 function Adapter:verifyWorldData(path,bytes,digest)
-  return mapSnapshotDigest(path,bytes,true)==digest
+  local actual=mapSnapshotDigest(path,bytes,true,true)
+  if not actual then return nil,Adapter.mapCheckTimeout end
+  return actual==digest
 end
 
 -- Count every native room, including hand-drawn and other mappers' rooms.
@@ -894,7 +928,7 @@ local function nativeRoomCount()
   return n
 end
 
-function Adapter:saveMapCollection(id,stage)
+function Adapter:saveMapCollection(id,stage,verifyImmediately)
   if type(saveMap)~="function" then return nil,"Mudlet saveMap support is unavailable" end
   local path,err=self:mapCollectionPath(id); if not path then return nil,err end
   local count=nativeRoomCount()
@@ -910,7 +944,9 @@ function Adapter:saveMapCollection(id,stage)
   if not file then return reject("Could not open the map backup.") end
   local payload=file:read(size+1)
   if not file:close() or not payload or #payload~=size then return reject("The map backup is incomplete.") end
-  local meta={path=path,sha256=mapSnapshotDigest(temporary,payload),room_count=count,bytes=size}
+  local checksum=mapSnapshotDigest(temporary,payload,false,verifyImmediately)
+  if not checksum then return reject(Adapter.mapCheckTimeout) end
+  local meta={path=path,sha256=checksum,room_count=count,bytes=size}
 
   -- Keep the previous file until Main verifies the installed bytes and saves
   -- the matching collection index. On failure, put the old pair back together.
@@ -933,26 +969,39 @@ function Adapter:saveMapCollection(id,stage)
     if previous then os.rename(backup,path) end
     return reject("Could not install the map backup.")
   end
-  if stage then return meta,nil,finish end
+  -- Keep one short-lived proof for the immediate read-back only. Never
+  -- serialize these bytes or use a path, timestamp or size as a cache key.
+  local proof
+  if verifyImmediately then
+    local digest=meta.sha256
+    proof=function(file,bytes,expected) return file==path and bytes==payload and expected==digest end
+  end
+  if stage then return meta,nil,finish,proof end
   finish(true)
-  return meta
+  return meta,nil,nil,proof
 end
 
 function Adapter:checkRoomCount(expected)
   return type(expected)=="number" and nativeRoomCount()==expected
 end
-function Adapter:verifyCollection(id,meta)
+function Adapter:verifyCollection(id,meta,proof)
   local path=self:mapCollectionPath(id)
   if not path or not meta or not meta.bytes or meta.bytes<1 or meta.bytes>20000000 or
       lfs.attributes(path,"size")~=meta.bytes then return nil,"The saved map is missing or incomplete." end
   local f=io.open(path,"rb")
   if not f then return nil,"Could not open the saved map." end
   local bytes=f:read(meta.bytes+1)
-  f:close()
-  if not bytes or #bytes~=meta.bytes or mapSnapshotDigest(path,bytes)~=meta.sha256 then
-    return nil,"The saved map could not be verified. Kept the current map."
+  local closed=f:close()
+  if closed and bytes and #bytes==meta.bytes then
+    if proof then
+      if proof(path,bytes,meta.sha256) then return true end
+    else
+      local checksum=mapSnapshotDigest(path,bytes,false,true)
+      if not checksum then return nil,Adapter.mapCheckTimeout end
+      if checksum==meta.sha256 then return true end
+    end
   end
-  return true
+  return nil,"The saved map could not be verified. Kept the current map."
 end
 function Adapter:loadMapCollection(id)
   if type(loadMap)~="function" then return nil,"Mudlet loadMap support is unavailable" end

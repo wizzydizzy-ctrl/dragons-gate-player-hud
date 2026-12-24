@@ -242,8 +242,9 @@ function Transfer:apply(plan,character)
   -- Link only after every destination room exists. Mudlet rejects exits whose
   -- destination has not yet been created, which otherwise made valid imports
   -- dependent on numeric room ordering.
+  local link=type(backend.linkPreparedRoom)=="function" and "linkPreparedRoom" or "putRoom"
   for _,room in ipairs(prepared) do
-    local ok,writeErr=invoke(backend,"putRoom",room); if not ok then return rollback(writeErr or ("room "..room.id.." import failed")) end
+    local ok,writeErr=invoke(backend,link,room); if not ok then return rollback(writeErr or ("room "..room.id.." import failed")) end
     applied=applied+1
   end
   return {applied=applied,created=plan.creates,replaced=plan.replaces,kept=plan.keeps,skipped=plan.skips,stash_owner=character,derived_from=copy(plan.model.provenance)}
