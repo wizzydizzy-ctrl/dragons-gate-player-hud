@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-Applies to DGHUD **v0.4.8**. Older screenshots and messages may use different labels.
+Applies to DGHUD **v0.4.9**. Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,11 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.8
+## What's new in v0.4.9
+
+- **Tactical** now shows complete rank lists even when combat continues without a prompt. Typing `tac` again or queuing an attack keeps the latest target counts and distances visible. Combat and movement still mark the list stale so you know when to refresh.
+
+## Previous changes in v0.4.8
 
 - **Tactical** keeps “I don't see what you are referring to” out of the list of occupants. Long lists that wrap across lines keep their names and counts together.
 - **Login** runs `who all` once after `time`. Manually checking the time or running `dghud refresh` leaves the roster alone.

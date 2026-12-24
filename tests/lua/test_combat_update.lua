@@ -263,3 +263,91 @@ test("tac wraps long lists but never adds trailing notices, commands or combat p
   eq(#s.ranks,2); eq(#s.ranks[1].groups,1); eq(s.ranks[1].groups[1].count,5)
   eq(#s.ranks[2].groups,1); eq(s.ranks[2].groups[1].name,"Dace")
 end)
+
+local function practice(t,n)
+  t:onLine("Standing in front of you at 5 UDs, is:")
+  t:onLine(string.rep("practice target, ",n-1).."practice target")
+  t:onLine("Standing in this rank is:")
+  t:onLine("Dace")
+end
+
+test("tac in the practice room survives repeated tac and a combat queue before any prompt",function()
+  local t=tracker()
+  t:onOutgoing("tac")
+  for _,count in ipairs({7,7,6}) do
+    practice(t,count)
+    t:onOutgoing("tac")
+    local s=t:status()
+    eq(#s.ranks,2); eq(s.pending,true); eq(s.ranks[1].offset,5)
+    eq(s.ranks[1].groups[1].name,"practice target"); eq(s.ranks[1].groups[1].count,count)
+    eq(s.ranks[2].groups[1].name,"Dace")
+  end
+  practice(t,6); t:onLine("")
+  eq(t:status().pending,false)
+  t:onLine("You throw your damaged simple wooden boomerang at the practice target!")
+  for _,cmd in ipairs({"q c","attackmob","km","kill target","look"}) do t:onOutgoing(cmd) end
+  t:onLine(">")
+  local s=t:status()
+  eq(s.stale,true); eq(s.reason,"Combat"); eq(s.failure,nil)
+  eq(#s.ranks[2].groups,1); eq(s.ranks[1].groups[1].count,6)
+end)
+
+test("complete tac is kept when another command or combat arrives with no separator",function()
+  for _,event in ipairs({"q c","kill target","north","You attack the practice target!"}) do
+    local t=tracker()
+    t:onOutgoing("tac"); practice(t,7)
+    if event:match("^You") then t:onLine(event) else t:onOutgoing(event) end
+    local s=t:status()
+    eq(s.pending,false); eq(#s.ranks,2); eq(s.ranks[1].groups[1].count,7)
+    eq(s.stale,event~="q c")
+    if event=="north" then t:onRoom(101); eq(#t:status().ranks,0) end
+  end
+end)
+
+test("promptless tac settles on the clock with trailing ranks and wrapped occupants",function()
+  local t,a=tracker()
+  t:onOutgoing("tac"); t:onLine(">"); practice(t,6)
+  t:onLine("Standing behind you at 1 UD, are:")
+  t:onLine("A guard,"); a.clock=101; t:tick()
+  eq(t:status().pending,true); eq(#t:status().ranks,0)
+  t:onLine("A guard"); t:tick(); eq(t:status().pending,true)
+  a.clock=102; t:tick()
+  local s=t:status()
+  eq(s.pending,false); eq(s.failure,nil); eq(#s.ranks,3)
+  eq(s.ranks[3].offset,-1); eq(s.ranks[3].groups[1].count,2)
+  local n=a.notices
+  t:onLine(">"); a.clock=103; t:tick(); eq(a.notices,n)
+end)
+
+test("an incomplete, expired or abandoned tac cannot replace saved ranks at a new boundary",function()
+  for _,bad in ipairs({"","I don't see what you are referring to.","practice target,","<bad>"}) do
+    local t,a=tracker()
+    report(t); t:onOutgoing("tac")
+    t:onLine("Standing in this rank is:"); t:onLine(bad); t:onLine("")
+    a.clock=101; t:tick(); t:onOutgoing("q c")
+    eq(#t:status().ranks,4)
+    t:onOutgoing("tac"); practice(t,7); t:onLine("Standing behind you at 3 UDs, is:")
+    t:onOutgoing("tac"); eq(#t:status().ranks,4)
+    practice(t,6); a.clock=120; t:onOutgoing("tac"); eq(#t:status().ranks,4)
+    practice(t,7); t:reset(); a.clock=121; t:tick(); eq(#t:status().ranks,0)
+  end
+end)
+
+test("Tactical renders the last completed ranks while a new tac is waiting and after combat",function()
+  local v=combatView("tactical",true)
+  v:applyLayout(Layout.compute(1920,1080))
+  local state=State.normalize({},{})
+  local t=Tactical.new({epoch=function() return 42 end},function(snapshot)
+    state.tactical=snapshot
+    v:update(state)
+  end)
+  t:onOutgoing("tac"); practice(t,7); t:onOutgoing("tac")
+  assert(v.tactical_refresh.message:find("WAITING",1,true))
+  assert(v.tactical_content.message:find("×7",1,true))
+  assert(v.tactical_content.message:find("Dace",1,true))
+  practice(t,6); t:onOutgoing("kill target")
+  assert(v.tactical_content.message:find("×6",1,true))
+  assert(v.tactical_content.message:find("Stale",1,true))
+  assert(v.tactical_refresh.message:find("REFRESH",1,true))
+  assert(not v.tactical_content.message:find("×7",1,true))
+end)

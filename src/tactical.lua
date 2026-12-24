@@ -71,6 +71,7 @@ local function rosterLine(p,line)
   end
   p.fragments[#p.fragments+1]=line
   p.lastFragment=line
+  return true
 end
 
 local function finishRank(p)
@@ -78,6 +79,19 @@ local function finishRank(p)
   local line=table.concat(p.fragments," ")
   p.fragments=nil; p.lastFragment=nil
   return addOccupants(p,line)
+end
+
+-- In combat a tac report can end without a prompt. Keep the current rank
+-- open for wrapping and rear ranks until a boundary or a quiet clock tick.
+local function ready(p,clock)
+  return p and p.seen[0] and p.lastFragment and not p.lastFragment:match("[,;]$") and clock<p.expires
+end
+
+local function saveReport(self,clock)
+  local p=self.pending
+  if not ready(p,clock) or not finishRank(p) then return false end
+  self.ranks=p.ranks; self.recorded=clock; self.stale=nil; self.pending=nil; self.failure=nil
+  return true
 end
 
 function Tactical.new(adapter,onChange)
@@ -108,6 +122,8 @@ function Tactical:onRoom(room)
 end
 function Tactical:invalidate(reason)
   if not self.pending and (not self.ranks or self.stale) then return false end
+  -- A combat or movement event can make the newest roster stale immediately.
+  if self.pending and reason~="Interrupted" then saveReport(self,now(self)) end
   self.pending=nil
   if self.ranks then self.stale=reason end
   return self:publish()
@@ -116,14 +132,19 @@ function Tactical:onOutgoing(command)
   if type(command)~="string" then return false end
   command=trim(command):lower()
   if command=="tac" or command=="tactical" or command=="tactics" then
-    self.pending={expires=now(self)+REPLY_SECONDS,ranks={},seen={},lines=0,entries=0}
+    local clock=now(self)
+    saveReport(self,clock)
+    self.pending={expires=clock+REPLY_SECONDS,ranks={},seen={},lines=0,entries=0}
     self.failure=nil
     return self:publish()
   end
   local verb=command:match("^(%a+)%f[%A]")
   if movement[verb] then return self:invalidate("Movement") end
   if engage[verb] then return self:invalidate("Combat") end
-  if self.pending and command~="" then return self:invalidate("Interrupted") end
+  if self.pending and command~="" then
+    if saveReport(self,now(self)) then return self:publish() end
+    return self:invalidate("Interrupted")
+  end
   return false
 end
 function Tactical:incomplete()
@@ -131,11 +152,17 @@ function Tactical:incomplete()
   if self.ranks then self.stale="Incomplete" end
   return self:publish()
 end
+function Tactical:finish(clock)
+  if not saveReport(self,clock) then return self:incomplete() end
+  return self:publish()
+end
 function Tactical:tick()
   local clock=now(self)
   local changed=false
   if self.hintUntil and clock>=self.hintUntil then self.hint=nil; self.hintUntil=nil; changed=true end
-  if self.pending and clock>=self.pending.expires then return self:incomplete() end
+  local p=self.pending
+  if p and clock>=p.expires then return self:incomplete() end
+  if ready(p,clock) and clock>p.lastRow then return self:finish(clock) end
   if self.recorded and not self.stale and clock-self.recorded>=FRESH_SECONDS then self.stale="Age"; changed=true end
   if changed then return self:publish() end
   return false
@@ -176,16 +203,14 @@ function Tactical:onLine(raw)
 
   local p=self.pending
   if not p then return false end
-  if now(self)>=p.expires then return self:incomplete() end
+  local clock=now(self)
+  if clock>=p.expires then return self:incomplete() end
   p.lines=p.lines+1
   if p.lines>MAX_LINES then return self:incomplete() end
   local current=p.ranks[#p.ranks]
-  if prompt then
-    -- Never replace the last known ranks with a partial or foreign reply.
-    if not p.seen[0] or not current or not finishRank(p) then return self:incomplete() end
-    self.ranks=p.ranks; self.recorded=now(self); self.stale=nil; self.pending=nil; self.failure=nil
-    return self:publish()
-  end
+  -- A queued command can supply a prompt before the first rank arrives.
+  if prompt and current then return self:finish(clock) end
+  if line=="" and ready(p,clock) then return self:finish(clock) end
   if line=="" or line:match("^%-+$") then return false end
   local offset=rankOffset(line)
   if offset then
@@ -194,7 +219,7 @@ function Tactical:onLine(raw)
     p.ranks[#p.ranks+1]={offset=offset,groups={}}
   elseif line:match("^Standing .-rank") or line:match("^Standing .-you at ") then
     return self:incomplete()
-  elseif current then rosterLine(p,line) end
+  elseif current and rosterLine(p,line) then p.lastRow=clock end
   return false
 end
 

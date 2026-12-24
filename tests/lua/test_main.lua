@@ -756,3 +756,30 @@ test("named character entry ends with who all while HUD reattachment only refres
     hud:shutdown()
   end
 end)
+
+test("Tactical refresh and typed tac both reach the HUD before a practice-room prompt",function()
+  withRoot(function()
+    local hud,f=runtime()
+    assert(hud:onCharacterEntry("Dace")); hud.collector:cancelActive()
+    assert(hud:setSkillsRunesTab("tactical"))
+    local function incoming(line) for _,fn in pairs(f.triggers) do fn(line) end end
+    local function outgoing(cmd)
+      for _,event in pairs(f.events) do if event.name=="sysDataSendRequest" then event.fn(event.name,cmd) end end
+    end
+    local sent=#f.sent
+    assert(f.options("tactical_refresh"))
+    for i=1,2 do
+      outgoing("tac")
+      incoming("Standing in front of you at 5 UDs, is:")
+      incoming(string.rep("practice target, ",7-i).."practice target")
+      incoming("Standing in this rank is:")
+      incoming("Dace")
+      if i==1 then incoming("") else outgoing("q c") end
+      local s=f.view.state.tactical
+      eq(s.pending,false); eq(#s.ranks,2); eq(s.ranks[1].groups[1].count,8-i)
+      eq(s.ranks[2].groups[1].name,"Dace")
+    end
+    eq(#f.sent,sent+1); eq(f.sent[#f.sent],"tac")
+    hud:shutdown()
+  end)
+end)

@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.8**.
+Documentation covers **DGHUD v0.4.9**.
 
 ## Quick start
 
@@ -44,7 +44,11 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.8
+## Latest changes — v0.4.9
+
+- **Tactical** now shows complete rank lists even when combat continues without a prompt. Typing `tac` again or queuing an attack keeps the latest target counts and distances visible. Combat and movement still mark the list stale so you know when to refresh.
+
+## Previous changes — v0.4.8
 
 - **Tactical** keeps “I don't see what you are referring to” out of the list of occupants. Long lists that wrap across lines keep their names and counts together.
 - **Login** runs `who all` once after `time`. Manually checking the time or running `dghud refresh` leaves the roster alone.

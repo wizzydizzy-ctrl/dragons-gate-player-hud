@@ -98,7 +98,7 @@ Click **Forget** twice to remove the selected closed receipt while keeping total
 
 ## Tactical
 
-Choose **Tactical** and click **Refresh** or enter `tac`. Each refresh asks the game once. The last complete report groups matching occupants by rank and marks old readings after movement, combat or 30 seconds. Entering another room clears the old ranks. The panel can show a recent reason an action failed, including distance, a full pair of hands or insufficient energy. You choose what to do next. The HUD never moves you into combat.
+Choose **Tactical** and click **Refresh** or enter `tac`. Each refresh asks the game once. During combat the list can update without a prompt, even if you immediately run another command. The last complete report groups matching occupants by rank and marks old readings after movement, combat or 30 seconds. Entering another room clears the old ranks. The panel can show a recent reason an action failed, including distance, a full pair of hands or insufficient energy. You choose what to do next. The HUD never moves you into combat.
 
 ## Identity
 
