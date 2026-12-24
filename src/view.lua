@@ -351,6 +351,7 @@ local function fallbackListViewport(cardHeight,padding,titleHeight,rowHeight,scr
   return padding,titleHeight,math.max(1,viewport)
 end
 SkillSettingsView.attach(View,{label=label,copy=viewCopy,safeText=safeText})
+require("roll_insights_view").attach(View,{label=label,place=place,safeText=safeText})
 function View:ensureInventoryTabs()
   self.inventory_active=self.inventory_active=="equipped" and "equipped" or "carried"
   self.inventory_tabs=self.inventory_tabs or {}; self.inventory_scroll_tabs=self.inventory_scroll_tabs or {}
@@ -825,6 +826,7 @@ function View.new(settings)
   self.roller_content=Geyser.ScrollBox:new({name="DGHUD.RollerSettings.Content",x=14,y=44,width=732,height=440},self.roller_panel)
   self.roller_session_best=label("DGHUD.RollerSettings.SessionBest",self.roller_content,"background:#15231b;border:1px solid "..t.jade..";border-radius:5px;color:"..t.text..";padding:6px;",self.geyser)
   self.roller_session_best:hide()
+  self:createRollInsights()
   self.roller_title=label("DGHUD.RollerSettings.Title",self.roller_panel,"background:transparent;color:"..t.accent..";font-weight:700;")
   self.roller_status=label("DGHUD.RollerSettings.Status",self.roller_panel,"background:transparent;color:"..t.muted..";")
   self.roller_save=label("DGHUD.RollerSettings.Save",self.roller_panel,"background:#193024;border:1px solid "..t.jade..";border-radius:5px;color:"..t.jade..";font-weight:700;")
@@ -2724,6 +2726,9 @@ end
 function View:setRollerSession(summary)
   if self.disposed then return nil,"HUD view is unavailable." end
   self.roller_session=type(summary)=="table" and viewCopy(summary) or nil
+  if self.roller_settings_visible and self.roller_insight_request then
+    return self:refreshRollInsights()
+  end
   if self.roller_settings_visible then
     local height=self:renderRollerSession()
     if height and self.roller_session_height and height>self.roller_session_height then
@@ -2981,12 +2986,27 @@ function View:layoutRollerSettings(layout)
   local widgets={self.roller_overlay,self.roller_panel,self.roller_bg,self.roller_content,self.roller_title,self.roller_status,self.roller_save,self.roller_cancel,self.roller_arrange_caption,self.roller_minimums_only}; for _,button in pairs(self.roller_arrange_buttons or {}) do widgets[#widgets+1]=button end; for _,entry in pairs(self.roller_fields or {}) do widgets[#widgets+1]=entry.caption; widgets[#widgets+1]=entry.input end; for _,button in pairs(self.roller_toggles or {}) do widgets[#widgets+1]=button end; for _,button in pairs(self.roller_action_buttons or {}) do widgets[#widgets+1]=button end
   widgets[#widgets+1]=self.roller_session_best
   for _,widget in ipairs(self:rollerAlertSettingsWidgets()) do widgets[#widgets+1]=widget end
-  if not self.roller_settings_visible then for _,widget in ipairs(widgets) do widget:hide() end; return true end
+  if not self.roller_settings_visible then
+    self:hideRollInsights()
+    for _,widget in ipairs(widgets) do widget:hide() end; return true
+  end
   local width=math.max(1,tonumber(layout.window_width) or 1200); local height=math.max(1,tonumber(layout.window_height) or 800); local margin=math.min(18,math.max(6,math.floor(math.min(width,height)*.025)))
   local panelWidth=math.min(820,math.max(1,width-margin*2)); local panelHeight=math.min(650,math.max(1,height-margin*2)); local x=math.floor((width-panelWidth)/2); local y=math.floor((height-panelHeight)/2)
   place(self.roller_overlay,0,0,"100%","100%"); place(self.roller_panel,x,y,panelWidth,panelHeight); place(self.roller_bg,0,0,"100%","100%")
   local font=math.max(10,math.min(14,(layout.body_font or 14)-3)); local header=math.min(math.max(30,font+20),math.max(30,panelHeight*.28)); local buttonHeight=math.max(24,font+14); local footer=panelHeight<220 and buttonHeight+14 or math.max(76,font*4+20)
-  place(self.roller_title,14,9,panelWidth-28,header-10); self.roller_title:echo(View.withFont("<b>AUTOROLLER SETTINGS</b>",font+2))
+  if self.roller_insight_request then
+    for _,widget in ipairs(widgets) do
+      if widget~=self.roller_overlay and widget~=self.roller_panel and widget~=self.roller_bg then widget:hide() end
+    end
+    View.raiseCards({self.roller_overlay,self.roller_panel,self.roller_bg})
+    return self:layoutRollInsights(panelWidth,panelHeight,font)
+  end
+  local tabWidth=math.min(156,math.floor(panelWidth*.42))
+  place(self.roller_title,14,8,panelWidth-34-tabWidth,header-8)
+  self.roller_title:echo(View.withFont(panelWidth<440 and "<b>AUTOROLLER</b>" or "<b>AUTOROLLER SETTINGS</b>",font+2))
+  place(self.roller_insight_tab,panelWidth-14-tabWidth,3,tabWidth,header-6)
+  self.roller_insight_tab:echo(View.withFont("<center><b>ROLL INSIGHTS</b></center>",math.min(font,math.max(9,math.floor(tabWidth/11)))))
+  widgets[#widgets+1]=self.roller_insight_tab
   local gap=10; local contentWidth=math.max(1,panelWidth-28); local compact=layout.mode=="compact"; local columns=not compact and panelWidth>=400 and 2 or 1; local columnWidth=columns==2 and (contentWidth-gap)/2 or contentWidth; local contentTop=header; local viewportHeight=math.max(1,panelHeight-header-footer); local rowHeight=42; local modeSectionHeight=compact and 110 or 64
   place(self.roller_content,14,contentTop,contentWidth,viewportHeight)
   local actionGap=6; local actionWidth=(contentWidth-actionGap*2)/3; local actionHeight=math.max(30,font+20)
@@ -3354,6 +3374,7 @@ function View:renderColorOptions()
   return true
 end
 function View:showRollerSettings(config)
+  if self.roller_insight_request then self:hideRollInsights() end
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
   self:stopRollerAlertPreview()
   config=type(config)=="table" and config or {}
@@ -3395,6 +3416,7 @@ function View:saveMapSettings()
   local called,ok,err,config=pcall(self.map_settings_callback,self:mapSettingsValues()); if not called then err="Could not save mapper settings: "..tostring(ok); ok=nil end; if not ok then self.map_settings_error=err; self:renderMapSettings(false); return nil,err end; self:hideMapSettings(); return true,config
 end
 function View:hideRollerSettings()
+  self:hideRollInsights()
   self:stopRollerAlertPreview()
   self.roller_settings_visible=false; self.roller_draft=nil; self.roller_error=nil; self.roller_alert_status=nil
   if self.layout then self:layoutRollerSettings(self.layout) end
@@ -3825,6 +3847,7 @@ function View.validateReusable(candidate,settings)
   for index=1,#Navigation.utilities do if type(candidate.utility_buttons)~="table" or type(candidate.utility_buttons[index])~="table" or not reusableLabel(candidate.utility_buttons[index].label) then return nil,"preserved HUD utility controls are incomplete" end end
   local rollerRequired={"target_total","hard_stop","max_rolls","reroll_delay","minimum_greats","minimum_good_plus","log_folder","master_file","STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}
   for _,name in ipairs(rollerRequired) do local field=type(candidate.roller_fields)=="table" and candidate.roller_fields[name] or nil; if type(field)~="table" or not reusableLabel(field.caption) or not reusableInput(field.input) then return nil,"preserved HUD autoroller view is incomplete" end end
+  if not reusableLabel(candidate.roller_insight_tab) or candidate.roller_insight_tab.container~=candidate.roller_panel then return nil,"preserved HUD roll insights control is incomplete" end
   if candidate.roller_session_best.container~=candidate.roller_content then return nil,"preserved HUD autoroller session parent is invalid" end
   if candidate.roller_minimums_only.container~=candidate.roller_content or type(candidate.roller_minimums_only.setClickCallback)~="function" then return nil,"preserved HUD autoroller preset control is incomplete" end
   if type(candidate.roller_alert_controls)~="table" or type(candidate.roller_alert_sounds)~="table" then return nil,"preserved HUD autoroller alert controls are incomplete" end
@@ -3869,6 +3892,7 @@ function View:prepareForReuse(settings)
   self.options_action_callback=nil; self.base_ui_status_callback=nil; self.feedback_callback=nil; self.copy_text_callback=nil; self.map_library_action_callback=nil
   self.map_collection_action_callback=nil; self.roller_settings_callback=nil; self.keybindings_settings_callback=nil; self.map_settings_callback=nil; self.map_settings_action_callback=nil
   self.map_zoom_callback=nil; self.map_clear_all_callback=nil
+  self:hideRollInsights()
   self.roller_session=nil; self.roller_session_height=nil
   -- Force the first refresh under the new runtime to repaint list content even
   -- when the character data itself did not change across the update.

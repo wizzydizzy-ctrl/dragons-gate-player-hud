@@ -1894,6 +1894,16 @@ function Main:start()
   end,function()
     if self.roller_alerts then self.roller_alerts:clear() end
   end)
+  if self.view.openRollInsights then
+    self.roller.openInsights=function(history)
+      if not self.view.roller_settings_visible then
+        self.roller:notifySession()
+        local ok,err=self.view:showRollerSettings(self.roller.cfg)
+        if not ok then return nil,err end
+      end
+      return self.view:openRollInsights(history)
+    end
+  end
   if self.view.setRollerAlertActionCallback then self.view:setRollerAlertActionCallback(function(action,config)
     return self.roller_alerts:action(action,config)
   end) end
@@ -1937,6 +1947,7 @@ function Main:start()
     if action=="chat_sound_choice" then return self:setChatSound(key,"sound",wanted) end
     if action=="chat_sound_volume" then return self:setChatSoundVolume(wanted) end
     if action=="chat_sound_preview" then return self:previewChatSound(key,wanted) end
+    if action=="roller_insights" then return self.roller:insightReport(key) end
     if action=="roller_settings" then if self.roller then self.roller:notifySession(); return self.roller.cfg end; return nil end
     if action=="keybindings_settings" then return self.keybindings and self.keybindings:snapshot() end
     if action=="base_ui_toggle" then return self:setBaseUIVisible(not self:baseUIStatus().visible) end

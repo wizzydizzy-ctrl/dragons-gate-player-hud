@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.5**.
+Documentation covers **DGHUD v0.4.6**.
 
 ## Quick start
 
@@ -37,13 +37,19 @@ dghud update
 | [Chatbox](docs/CHATBOX.md) | Tabs, Show in ALL, hiding chat, sounds, and saved history. |
 | [Color highlighting](docs/COLOR_HIGHLIGHTING.md) | Built-in styles and up to 1,000 custom words or phrases. |
 | [Automapper and map library](docs/AUTOMAPPER_AND_MAP_LIBRARY.md) | Explore, name areas, back up, share, download, combine, and clean maps. |
-| [Autoroller](docs/AUTOROLLER.md) | Both rolling methods, adjustable minimums, session highs, and safety alerts. |
+| [Autoroller](docs/AUTOROLLER.md) | Both rolling methods, [Roll Insights](docs/AUTOROLLER.md#roll-insights), saved builds, target previews and safety alerts. |
 | [Updates and recovery](docs/UPDATES_AND_RECOVERY.md) | Manual/automatic updates, safe upgrade, and emergency repair. |
 | [Command reference](docs/COMMAND_REFERENCE.md) | Searchable commands with an explanation beside each one. |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.5
+## Latest changes — v0.4.6
+
+Open [Roll Insights](docs/AUTOROLLER.md#roll-insights) in **Options → Autoroller** or type `rr insights`. See how often all your minimums appeared together, which roll came closest and which stats fell short. Use **−** and **+** to compare different targets on those same rolls. **Copy to Draft** lets you review changes before you save.
+
+Use `rr history` to compare saved race and class combinations. History stays in your profile with logging enabled. In-place rolls and unassigned pools are tracked separately. After 100 assigned rolls for a build, try suggested targets based on what you actually rolled.
+
+## Previous changes — v0.4.5
 
 If you've already saved the World Map, upgrades skip the map prompt and keep your current selection, even if you renamed the map or switched back to a personal map.
 

@@ -16,6 +16,7 @@ def migration_source_version():
 MODULES.append('roundtime')
 MODULES.append('roundtime_check')
 MODULES.extend(('autoroller_audio','autoroller_alerts'))
+MODULES.extend(('roll_insights','roll_context','roll_history','roll_insights_view'))
 MODULES.append('skill_display')
 MODULES.append('skill_sort')
 MODULES.append('skill_settings_view')
@@ -26,7 +27,7 @@ MODULES.append('chat_size')
 MODULES.append('wealth_display')
 MODULES.extend(('world_map', 'world_drawing', 'world_canvas', 'world_large', 'world_picker'))
 MODULES.extend(('world_import','world_mapper','world_walker','world_label_layout','world_places','world_preview','world_window','world_embed'))
-VIEW_CONTRACT_FILES=('view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
+VIEW_CONTRACT_FILES=('view.lua','roll_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
 def view_contract():
     digest=hashlib.sha256()
     for name in VIEW_CONTRACT_FILES:

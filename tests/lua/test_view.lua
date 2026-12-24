@@ -6243,3 +6243,30 @@ for _,operation in ipairs({"echo","move","resize","show","hide"}) do
     view:renderRunes(state); eq(repaints,0)
   end)
 end
+
+test("roll insights can be reopened, resized and previewed without replacing live settings or an unsaved draft",function()
+  for _,size in ipairs({{420,280},{800,600},{1600,900}}) do
+    local view=chatView(); view:applyLayout(require("layout").compute(size[1],size[2]))
+    local r=require("autoroller").new({}, {use_min_stats=true,min_stats={INT=4,CON=6,WIL=4},target_total=99,logging_enabled=false})
+    r:start()
+    local targets={STR=4,INT=3,WIS=4,DEX=7,AGI=6,CON=6,CHA=6,WIL=4,PRE=6,PER=3,LUK=4}
+    assert(r:record(targets,"creator",require("autoroller").order)); assert(r:confirmSessionRoll("creator"))
+    view:setOptionsActionCallback(function(action,q) eq(action,"roller_insights"); return r:insightReport(q) end)
+    view:showRollerSettings(r.cfg)
+    view.roller_fields.target_total.input:print("68")
+    assert(view.roller_insight_tab.click())
+    local items=view.roller_insight_items
+    eq(items.back.visible,true); eq(view.roller_content.visible,false); eq(items.detail11.visible,true)
+    assert(items.down2.click()); eq(view.roller_insight_result.matches,1); eq(r.cfg.min_stats.INT,4)
+    view:setRollerSession(r:sessionSummary()); eq(view.roller_insight_result.matches,1)
+    view:applyLayout(require("layout").compute(600,400)); eq(view.roller_insight_result.matches,1)
+    assert(items.back.click()); eq(items.detail1.visible,false); eq(view.roller_fields.target_total.input:getText(),"68")
+    assert(view.roller_insight_tab.click()); eq(items.detail1.visible,true); eq(view.roller_insight_result.matches,0)
+    assert(items.pool.click()); eq(items.copy.visible,false); eq(view.roller_insight_result.kind,"pool")
+    assert(items.stats.click()); assert(items.down2.click()); assert(items.copy.click())
+    eq(view.roller_fields.INT.input:getText(),"3"); eq(view.roller_fields.target_total.input:getText(),"68")
+    eq(r.cfg.min_stats.INT,4); eq(view.roller_insight_request,nil)
+    assert(view.roller_insight_tab.click()); view:hideRollerSettings()
+    eq(items.back.visible,false); eq(view.roller_insight_scroll.visible,false); eq(view.roller_insight_tab.visible,false)
+  end
+end)

@@ -308,6 +308,9 @@ rr stop
 rr status
 rr show
 rr stats
+rr insights
+rr history
+rr build Usil Elf / RuneMage
 rr last
 rr reset
 rr help
@@ -414,6 +417,35 @@ Roll and arrange:
 ```
 
 `TARGET HIT` means DGHUD has stopped sending rerolls. It does not mean the character was accepted. Inspect the game screen and enter `done` yourself only when satisfied.
+
+## Roll Insights
+
+Open **Options → Autoroller → Roll Insights** or type `rr insights`. The panel updates as you roll. Use `rr stats` for a text report and `rr history` to browse saved builds.
+
+### Reading the numbers
+
+- **Average** is the mean of the numeric scores. **Typical** is the most frequent rating. A tie means several ratings share first place.
+- **Best** shows the highest rating seen for that stat. **First** gives the first roll that reached it. On narrower screens, use `rr stats` for extra columns.
+- **Hits** counts rolls that met or exceeded one target. **All together** counts actual complete rolls that met every selected minimum at once.
+- **Minimum** adds the selected targets and counts each disabled stat as one point, the lowest rating. **Closest** adds up the missing points on the same roll. Extra points in one stat cannot make up for a shortfall in another.
+- For example, suppose all eleven targets have appeared over 417 rolls, but the targets add up to 68 and your best total was 58. The best total was at least 10 points short. None matched the entire build. This observation does not establish a racial limit or predict your next roll.
+- Choose **Sorted pools** for Roll and arrange. Slot 1 is the highest unassigned rating in each pool. The panel sorts the requested minimums the same way. No stat is credited with a pool value. Game placement and modifiers may change the final ratings.
+
+### Trying a build
+
+1. Use **−** or **+** beside a target. The preview checks the same rolls again. A one-step suggestion shows how many matches changing just that one target would produce. **Reset preview** returns to saved minimums.
+2. After 100 assigned rolls in a build, try **Realistic**, **Balanced**, **Class primes** or **Exceptional**. They raise targets one step at a time, keeping at least 10%, 5%, 5% or 1% of the selected sample respectively. These are starting points. Class primes uses only the priorities reported by the game. The sample can change as you roll.
+3. **Back to Settings** discards the preview. **Copy to Draft** copies assigned stat targets and enables minimums in the form. Check your other options, then use **Save** to apply. The preview never changes your live targets by itself.
+
+The comparison checks minimums only. Normal total, hard stop, pool count filters, game auto and maximum rolls still work separately. Use **Minimums Only** in the settings draft if you want strict minimums without the high-total override.
+
+### Saved history
+
+**Session** shows the current run for this build and method. **History** includes the current saved rolls and previous runs in this profile. Use **Previous build** and **Next build** to compare race and class pairs. History numbers refer to retained rows within that build and method.
+
+DGHUD reads the creator's race and profession confirmations. If you joined late and the build is unknown, type `rr build Usil Elf / RuneMage` with your own race and class before the next roll. This labels future results only. The game supplies the class primes.
+
+With **Enable roll logging** on, DGHUD saves confirmed modern 11-stat results with a known race and class in `DGHUDData/roll-history.tsv`. The file holds up to 10,000 rows per profile. The oldest 500 make room for new results at capacity. The session comparison also limits each method to 10,000 recent rows. The original session counters continue for the whole run. Turning logging off stops new history writes and preserves existing history. Old text logs are left alone. The new file contains race, class, method, scores and primes. No character names, chat or community uploads are included.
 
 ## Tips and tricks
 

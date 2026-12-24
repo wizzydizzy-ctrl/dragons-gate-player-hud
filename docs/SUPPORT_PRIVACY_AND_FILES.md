@@ -106,6 +106,7 @@ This directory may contain:
 | `maps/` | Private map exports, downloads, and transfer files. |
 | `diagnostics/` | Local privacy-safe failure and mapper reports. |
 | `og_dg_roller/` | Autoroller session and master logs by default. |
+| `roll-history.tsv` | Up to 10,000 confirmed rolls with race, class, method, scores and class priorities. Turning off roll logging stops new entries. |
 | `roller-settings.lua` | Saved autoroller preferences. |
 | `mapper-settings.lua` | Saved automapper preferences. |
 | `update-settings.lua` | Saved automatic-update choice. |

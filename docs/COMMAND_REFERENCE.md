@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.5.
+Applies to DGHUD v0.4.6.
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -201,6 +201,9 @@ The score ranges below apply to the [nine-rank scale](AUTOROLLER.md#current-char
 | `rr stop` | Stop automatic rolling and cancel queued work. |
 | `rr status` | Explain whether the roller is active and exactly what it is waiting for. |
 | `rr show` | Show every saved roller setting in clear groups. |
+| `rr insights` | Open [Roll Insights](AUTOROLLER.md#roll-insights) to compare all your minimums on the same rolls. Try changes without affecting the roller. |
+| `rr history` | Compare locally saved rolls by race, class and rolling method. |
+| `rr build Usil Elf / RuneMage` | Set a missing race and class for future rolls. Substitute your own build. |
 | `rr stats` | Show session roll count, average, best/worst rolls, and highest observed ranks beside your saved minimums. Also available as SESSION BEST in Options → Autoroller. |
 | `rr last` | Show the newest captured roll. |
 | `rr reset` | Clear the current roller session state and counters. |

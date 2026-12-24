@@ -1,4 +1,6 @@
 local Audio=require("autoroller_audio")
+local Insights=require("roll_insights")
+local Context=require("roll_context")
 local Roller={}; Roller.__index=Roller
 local order={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"}
 local legacyOrder={"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","VOI","PER","APP"}
@@ -167,7 +169,7 @@ function Roller.new(adapter,settings,onConfig,onAlert,onSession,onResult,onResul
   config.min_stats=copy(config.min_stats or {})
   synchronizeMinimums(config.min_stats)
   for _,key in ipairs(supportedStats) do if config.min_stats[key]==false then config.min_stats[key]=nil end end
-  local self=setmetatable({adapter=adapter,cfg=config,onConfig=onConfig,onAlert=onAlert,onSession=onSession,onResult=onResult,onResultCleared=onResultCleared},Roller); self:reset(); return self
+  local self=setmetatable({insights=Insights.new(adapter,order,rankLabels),context=Context.new(),adapter=adapter,cfg=config,onConfig=onConfig,onAlert=onAlert,onSession=onSession,onResult=onResult,onResultCleared=onResultCleared},Roller); self:reset(); return self
 end
 function Roller:echo(message) if self.adapter.reportRoller then self.adapter:reportRoller(message) end end
 function Roller:cancelReroll()
@@ -185,7 +187,11 @@ function Roller:clearResult()
   if type(self.onResultCleared)=="function" then pcall(self.onResultCleared) end
   return true
 end
+function Roller:insightReport(request)
+  return self.insights:report(request,self.cfg,self.context)
+end
 function Roller:reset()
+  self.insights:reset()
   local timerGeneration=0
   if self.state then self:cancelReroll(); timerGeneration=tonumber(self.state.timer_generation) or 0 end
   if self.state and self.state.log and self.adapter.closeRollerLog then pcall(self.adapter.closeRollerLog,self.adapter,self.state.log) end
@@ -230,6 +236,9 @@ function Roller:confirmSessionRoll(protocol)
     s.stat_rolls=s.stat_rolls+1
     for _,name in ipairs(roll.order) do local high=s.stat_highs[name]; if not high or roll.stats[name]>high.value then s.stat_highs[name]={value=roll.stats[name],roll=s.observed_rolls} end end
   end
+  -- Analytics must never block the normal roll decision or a pending alert.
+  local ok=pcall(self.insights.record,self.insights,roll,s.observed_rolls,self.context,self.cfg.logging_enabled~=false)
+  if not ok then self.insights.storageError=true end
   self:notifySession(); if not roll.pool then self:warnUnseenMinimums() end; return true
 end
 function Roller:sessionLines()
@@ -252,7 +261,14 @@ function Roller:warnUnseenMinimums()
   local s=self.state; local count=s.stat_rolls or 0
   if count<observationWarningInterval or count%observationWarningInterval~=0 or s.warning_roll_checkpoint==count then return true end
   s.warning_roll_checkpoint=count
-  local summary=self:sessionSummary(); if not summary.warning then return true end
+  local summary=self:sessionSummary()
+  if not summary.warning then
+    local report=self:insightReport({kind="stats"})
+    if report.count>=observationWarningInterval and report.enabled>1 and report.matches==0 then
+      self:echo("Each minimum has appeared separately. "..Insights.headline(report).."\nTry rr insights to compare targets. This is not a confirmed limit.")
+    end
+    return true
+  end
   local unmet={}; for _,row in ipairs(summary.unmet) do unmet[#unmet+1]=row.name..": target "..row.target_label..", best seen "..row.label end
   self:echo("MINIMUMS NOT YET SEEN ("..count.." stat rolls): "..table.concat(unmet,"; ").."\nPossible rare roll or race/class limit — not a confirmed cap. Review SESSION BEST in Options > Autoroller or rr stats. This notice does not stop rolling or change targets.")
   return true
@@ -334,7 +350,15 @@ function Roller:rollText(roll)
 end
 function Roller:report(reason)
   local s=self.state; local summary=self:sessionSummary(); local lines={reason or "Roller statistics","Confirmed rolls: "..summary.rolls.."  Average: "..string.format("%.2f",summary.average)}
-  if s.observed_best then lines[#lines+1]="Best: "..self:rollText(s.observed_best) end; if s.observed_worst then lines[#lines+1]="Worst: "..self:rollText(s.observed_worst) end; for _,line in ipairs(self:sessionLines()) do lines[#lines+1]=line end; self:echo(table.concat(lines,"\n")); return true
+  if s.observed_best then lines[#lines+1]="Best: "..self:rollText(s.observed_best) end; if s.observed_worst then lines[#lines+1]="Worst: "..self:rollText(s.observed_worst) end
+  for _,line in ipairs(self:sessionLines()) do lines[#lines+1]=line end
+  if self.insights.latest then
+    local r=self:insightReport()
+    if reason=="Roller statistics" then
+      for _,line in ipairs(Insights.lines(r,rankLabels)) do lines[#lines+1]=line end
+    else lines[#lines+1]=Insights.headline(r) end
+  end
+  self:echo(table.concat(lines,"\n")); return true
 end
 function Roller:waitReason()
   local s=self.state or {}
@@ -521,6 +545,7 @@ function Roller:onOutgoing(command)
   return false
 end
 function Roller:onDisconnect()
+  self.context:reset()
   if self.state.latent_psion then return self:reset() end
   if self.state.active or self.state.result_held or self.state.log then return self:stop("Disconnected") end
   self:cancelReroll(); self:clearCapture(); self.state.result_held=false; self.state.held_protocol=nil; self.state.phase="idle"; self:clearResult(); return true
@@ -587,6 +612,7 @@ function Roller:beginArrangement(roll,reason)
 end
 function Roller:onLine(line)
   line=tostring(line or "")
+  self.context:observe(line)
   local lower=trim(cleanLine(line)):lower(); local bare=lower:gsub("^>%s*",""); local s=self.state
   local cleaned=trim(cleanLine(line)):gsub("%s+"," ")
   local latentCandidate=cleaned
@@ -798,10 +824,23 @@ function Roller:configure(values,silent)
 end
 function Roller:command(action)
   action=trim(action); local lower=action:lower()
+  if lower=="build" or lower:match("^build%s") then
+    local race,class=action:match("^%S+%s+([^/]-)%s*/%s*([^/]+)$")
+    if not race or not self.context:setBuild(trim(race),trim(class)) then
+      self:echo("Use a known race and class, for example rr build Usil Elf / RuneMage.")
+      return false
+    end
+    self:echo("Next confirmed rolls use "..self.context.race.." / "..self.context.class..". Earlier rolls stay unchanged.")
+    self:notifySession(); return true
+  end
+  if lower=="insights" or lower=="history" then
+    if self.openInsights then return self.openInsights(lower=="history") end
+    self:echo(table.concat(Insights.lines(self:insightReport({history=lower=="history"}),rankLabels),"\n")); return true
+  end
   if lower=="start" then return self:start() elseif lower=="stop" then self.state.auto_suppressed=true; return self:stop("Manual stop") elseif lower=="status" then self:echo(self:statusText()); return true elseif lower=="show" or lower=="config" or lower=="settings" then self:echo(self:settingsText()); return true elseif lower=="stats" then return self:report("Roller statistics") elseif lower=="last" then if self.state.last then self:echo(self:rollText(self.state.last)) else self:echo("No roll captured yet.") end; return true elseif lower=="reset" then self:reset(); self:echo("Reset complete."); return true end
   local key,value=action:match("^[Ss][Ee][Tt]%s+(%S+)%s+(%S+)%s*$"); if key then local ok,err=self:set(key,value); if not ok then self:echo(err) end; return ok,err end
-  self:echo("Commands: rr start|stop|status|show|stats|last|reset|help; rr set total|hard|max|delay|greats|goodplus|arrange|STAT <value>. Use rr status to see what the roller is waiting for and rr show to display every saved setting. Roll-and-arrange modes: manual, game_auto, minimums. The HUD never sends done."); return true
+  self:echo("Commands: rr start|stop|status|show|stats|last|reset|help. Try rr insights, rr history, or rr build Usil Elf / RuneMage. rr set total|hard|max|delay|greats|goodplus|arrange|STAT <value>. Use rr status to see what the roller is waiting for and rr show to display every saved setting. Roll-and-arrange modes: manual, game_auto, minimums. The HUD never sends done."); return true
 end
 function Roller:shutdown() self:cancelReroll(); self.state.active=false; self:clearCapture(); if self.state.log and self.adapter.closeRollerLog then pcall(self.adapter.closeRollerLog,self.adapter,self.state.log); self.state.log=nil end; self:clearResult(); return true end
-Roller.order=order; Roller.ranks=ranks; Roller.maximumTotal=maximumTotal; Roller.observationWarningInterval=observationWarningInterval
+Roller.labels=rankLabels; Roller.order=order; Roller.ranks=ranks; Roller.maximumTotal=maximumTotal; Roller.observationWarningInterval=observationWarningInterval
 return Roller
