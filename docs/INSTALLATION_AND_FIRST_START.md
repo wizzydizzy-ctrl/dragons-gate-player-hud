@@ -1,6 +1,6 @@
 # DGHUD Installation and First Start
 
-This guide covers DGHUD **v0.4.16** including the [quiet character refresh](#first-character-login).
+This guide covers DGHUD **v0.4.17** including the [quiet character refresh](#first-character-login).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 

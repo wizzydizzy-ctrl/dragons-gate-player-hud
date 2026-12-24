@@ -5,6 +5,7 @@ local Storage = {}
 Storage.__index = Storage
 local MAX_BYTES, MAX_ROOMS, MAX_SKILLS = 1024*1024, 65536, 256
 Storage.maxSkills = MAX_SKILLS
+Storage.maxRaises = 1024
 local UNSAFE = "Character history storage is unavailable or unsafe."
 local DAMAGED = "Character history is invalid. The existing file was preserved."
 local CHANGED = "Character history changed on disk. The existing file was preserved."
@@ -13,7 +14,7 @@ local PREF = "character-history.pref"
 local fields = {"seconds","visits","unique_rooms","skill_gains","train_ready","attribute_gains",
   "fatigue_gains","deaths","knockouts","fumbles","kills"}
 local lists = {skills="skill_gains", ready="train_ready", attributes="attribute_gains"}
-local attributes = {}
+local attributes = {["Manual Dexterity"]=true}
 for name in ("Strength Intelligence Wisdom Dexterity Agility Constitution Charisma Will Voice Perception Appearance Presence Luck"):gmatch("%a+") do
   attributes[name] = true
 end
@@ -36,6 +37,7 @@ addPracticeFields(4,{"healSeconds","handsAttempts","handsSuccess","handsFailures
   "aidSamples","aidTotal","aidMin","aidMax","aidCapped","aidCappedHP","aidWounds",
   "handsSamples","handsTotal","handsMin","handsMax","handsCapped","handsCappedHP","handsWounds"})
 addPracticeFields(5,{"closing","retreats","lowFatigue","noEnergy","efficiencySeconds"})
+practiceCount[6]=practiceCount[5]
 Storage.practiceFields=practiceFields
 -- Keep a bounded set of damage categories. Never persist targets or raw messages.
 local combat=require("combat_events")
@@ -54,7 +56,7 @@ function Storage.practice(source)
 end
 
 function Storage.empty()
-  local t = {skills={}, ready={}, attributes={}, rooms={}, visited={}, practice=Storage.practice()}
+  local t = {skills={}, ready={}, attributes={}, raises={}, rooms={}, visited={}, practice=Storage.practice()}
   for _,field in ipairs(fields) do t[field] = 0 end
   return t
 end
@@ -67,6 +69,10 @@ function Storage.summary(t)
     local values = {}
     if t then for k,v in pairs(t[field]) do values[k] = v end end
     out[field] = values
+  end
+  out.raises={}
+  for i,row in ipairs(t and t.raises or {}) do
+    out.raises[i]={stat=row.stat,time=row.time,skill=row.skill,from=row.from,to=row.to,sessionOnly=row.sessionOnly}
   end
   return out
 end
@@ -115,8 +121,28 @@ local function checksum(bytes)
   return ("%04x%04x"):format(b,a)
 end
 
+-- A detail row belongs to an existing gain. Older saves only have totals.
+-- Retain a bounded history without ever reducing the lifetime counters.
+local function encodeRaises(t,rows)
+  if #t.raises==0 then return false end
+  local counts={}
+  for i,r in ipairs(t.raises) do
+    if i>Storage.maxRaises or not attributes[r.stat] or r.sessionOnly
+        or (r.skill and not Storage.skill(r.skill))
+        or (not r.skill and (r.from or r.to or r.awaiting))
+        or (r.time and not integer(r.time,999999999999))
+        or (r.from and not integer(r.from,999999999))
+        or (r.to and (not integer(r.to,999999999) or r.awaiting or (r.from and r.to~=r.from+1))) then return false end
+    counts[r.stat]=(counts[r.stat] or 0)+1
+    if counts[r.stat]>(t.attributes[r.stat] or 0) then return false end
+    rows[#rows+1]=table.concat({"a",r.stat,r.time or "-",r.skill or "-",r.from or "-",r.to or "-",r.awaiting and 1 or 0},"\t")
+  end
+  return true
+end
+
 local function encode(t,version)
-  version=version or 5
+  -- An in-place update may hand us an older session without any details.
+  version=version or (t.raises and #t.raises>0 and 6 or 5)
   local rows = {}
   for _,field in ipairs(fields) do
     if not integer(t[field],999999999999) then return end
@@ -133,6 +159,7 @@ local function encode(t,version)
     table.sort(names)
     for _,name in ipairs(names) do rows[#rows+1]=field.."\t"..name.."\t"..t[field][name] end
   end
+  if version>=6 and not encodeRaises(t,rows) then return end
   if t.unique_rooms~=#t.rooms or t.unique_rooms>MAX_ROOMS or t.unique_rooms>t.visits then return end
   for _,id in ipairs(t.rooms) do
     if not integer(id,2147483647) or id==0 then return end
@@ -173,17 +200,22 @@ end
 
 local function decode(bytes)
   if bytes==false then return Storage.empty() end
-  local version,digest,pos = bytes:match("^DGHUD%-Character%-([12345])\t(%x%x%x%x%x%x%x%x)\n()")
+  local version,digest,pos = bytes:match("^DGHUD%-Character%-([123456])\t(%x%x%x%x%x%x%x%x)\n()")
   if not pos or bytes:sub(-1)~="\n" or checksum(bytes:sub(pos))~=digest then return end
   version=tonumber(version)
   local t,i = Storage.empty(),0
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
     i=i+1
-    if #row>104 then return end
+    if #row>120 then return end
     if i<=#fields then
       local key,n=row:match("^([a-z_]+)\t(%d+)$")
       if key~=fields[i] then return end
       t[key]=tonumber(n)
+    elseif version>=6 and row:sub(1,2)=="a\t" then
+      local stat,time,skill,before,after,waiting=row:match("^a\t([%a ]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([01])$")
+      if not stat or #t.raises>=Storage.maxRaises then return end
+      t.raises[#t.raises+1]={stat=stat,time=tonumber(time),skill=skill~="-" and skill or nil,
+        from=tonumber(before),to=tonumber(after),awaiting=waiting=="1"}
     elseif version>=2 and row:sub(1,2)=="p\t" then
       local key,n=row:match("^p\t(%a+)\t(%d+)$")
       if not key or type(t.practice[key])~="number" then return end

@@ -994,3 +994,133 @@ test("finish saves a closed hunt once, keeps active data on write errors and iso
   assert(h:controlHunt("on"));f.t=225;assert(h:setEnabled(false))
   eq(h:controlHunt("finish"),nil);eq(h:snapshot().hunt.running,true)
 end)
+
+local function accepted(name)
+  return "There you are given advanced instruction in the "..name.." skill until your return."
+end
+local intellect="Your intelligence has increased!"
+
+test("Gains keeps one dated row per raise, including repeated Intelligence across training sessions",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  local cases={{"Channeling",2},{"Identify Magick",1},{"Channeling",3}}
+  for i,case in ipairs(cases) do
+    local name,level=case[1],case[2]
+    f.t=100+(i-1)*130*86400
+    h:onSkills({{name=name,level=level,remain=0}})
+    h:onLine(">train raise 9"); h:onLine("We do not offer that skill here.")
+    h:onLine("[DGHUD Quick Commands] trainall finished.")
+    h:onLine("\27[32m"..accepted(name).."\27[0m")
+    h:onLine(""); assert(h:onLine(fatigue)); h:onLine("")
+    assert(h:onLine(intellect));eq(h:onLine(intellect),false)
+    local before=h:snapshot().session.raises[1]
+    eq(before.stat,"Intelligence"); eq(before.skill,name); eq(before.from,level)
+    eq(before.to,nil);eq(before.time,f.t)
+    h:onSkills({{name=name,level=level+1,remain=200}})
+    local report=h:snapshot()
+    eq(report.skill_changes[1].from,level);eq(report.skill_changes[1].to,level+1)
+    eq(report.session.raises[1].to,level+1)
+    eq(report.lifetime.raises[i].to,level+1)
+    report.lifetime.raises[i].skill="Changed"
+    assert(h:stop()); h=f:new(); assert(h:start("Alpha"))
+  end
+  local data=h:snapshot()
+  eq(#data.session.raises,0);eq(#data.lifetime.raises,3)
+  eq(data.lifetime.attributes.Intelligence,3);eq(data.lifetime.attribute_gains,3)
+  for i,v in ipairs(data.lifetime.raises) do
+    eq(v.skill,cases[i][1]);eq(v.from,cases[i][2]);eq(v.to,v.from+1)
+    eq(v.time,100+(i-1)*130*86400)
+  end
+end)
+
+test("Gains scopes training to the trainer response, preserving distinct manual dexterity gains",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  h:onSkills({{name="Piercing",level=1,remain=0},{name="First Aid",level=3,remain=0}})
+  h:onLine(accepted("Pole Weapons"))
+  assert(h:onLine("Your manual dexterity has increased!"))
+  assert(h:onLine("Your dexterity has increased!"))
+  h:onLine(accepted("First Aid"))
+  assert(h:onLine("Your manual dexterity has increased!"))
+  h:onSkills({{name="Piercing Weapons",level=2,remain=200},{name="First Aid",level=4,remain=200}})
+  local s=h:snapshot().session
+  eq(s.attributes["Manual Dexterity"],2);eq(s.attributes.Dexterity,1)
+  eq(s.raises[1].skill,"Piercing Weapons");eq(s.raises[1].from,1);eq(s.raises[1].to,2)
+  eq(s.raises[2].skill,"Piercing Weapons");eq(s.raises[3].skill,"First Aid");eq(s.raises[3].to,4)
+  assert(h:stop());assert(h:start("Alpha"));eq(h:snapshot().lifetime.raises[3].stat,"Manual Dexterity")
+end)
+
+test("Gains never guesses a skill from a request, chat, stale instruction or unrelated result",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  for _,line in ipairs({"We do not offer that skill here.",">",">train raise 41",ready,gain,
+    "You cannot do that while in combat!",'Observer says, "'..accepted("First Aid")..'"',
+    "You step forward and speak with a trainer..."}) do
+    h:onLine(accepted("Clawing"));h:onLine(line)
+    assert(h:onLine(intellect))
+    local rows=h:snapshot().session.raises
+    eq(rows[#rows].skill,nil)
+  end
+  h:onLine(accepted("Biting"));f.t=f.t+5;assert(h:onLine(intellect))
+  h:onSkills({{name="Biting",level=4,remain=300}})
+  assert(h:stop());assert(h:start("Alpha"))
+  for _,row in ipairs(h:snapshot().lifetime.raises) do
+    eq(row.skill,nil);eq(row.from,nil);eq(row.to,nil)
+  end
+end)
+
+test("Gains confirms a level after training logout only on the right character and never revises it",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function list(level) h:onSkills({{name="Thrown",level=level,remain=0}}) end
+  list(6);h:onLine(accepted("Thrown Weapons"));assert(h:onLine("Your constitution has increased!"))
+  assert(h:stop());assert(h:start("Beta")); list(4);eq(#h:snapshot().lifetime.raises,0)
+  f.t=f.t+3600;assert(h:start("Alpha")); list(7);list(8)
+  local row=h:snapshot().lifetime.raises[1];eq(row.from,6);eq(row.to,7)
+  assert(h:stop());assert(h:start("Alpha"));eq(h:snapshot().lifetime.raises[1].to,7)
+end)
+
+test("Gains respects missing levels, repeated training and conflicting reports",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function sheet(n) h:onSkills({{name="Spellcasting",level=n,remain=100}}) end
+  local function raise() h:onLine(accepted("Spellcasting"));assert(h:onLine(intellect)) end
+  raise();sheet(2)
+  raise();raise();sheet(4)
+  raise();sheet(6)
+  raise();f.t=f.t+90000;sheet(7)
+  local r=h:snapshot().session.raises
+  eq(r[1].from,nil);eq(r[1].to,2)
+  eq(r[2].from,2);eq(r[2].to,nil)
+  eq(r[3].from,nil);eq(r[3].to,4)
+  eq(r[4].from,4);eq(r[4].to,nil)
+  eq(r[5].from,6);eq(r[5].to,nil)
+end)
+
+test("Gains respects handoff and history opt-out with no backfill or double count",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onSkills({{name="Biting",level=2,remain=0}})
+  h:onLine(accepted("Biting"));assert(h:onLine(intellect))
+  local b=f:new(h:handoff());assert(b:start("Alpha"))
+  b:onSkills({{name="Biting",level=3,remain=150}});eq(b:snapshot().session.raises[1].to,3)
+  assert(b:checkpoint());assert(b:setEnabled(false));local writes=f.writes
+  b:onLine(accepted("First Aid"));assert(b:onLine(intellect));assert(b:checkpoint())
+  eq(f.writes,writes);eq(b:snapshot().session.raises[2].sessionOnly,true)
+  assert(b:setEnabled(true));eq(#b:snapshot().session.raises,2);eq(#b:snapshot().lifetime.raises,1)
+  assert(b:stop());assert(b:start("Alpha"));eq(#b:snapshot().lifetime.raises,1)
+  eq(b:snapshot().lifetime.raises[1].skill,"Biting")
+end)
+
+test("Gains upgrades aggregate-only history without inventing details and rejects invalid saved rows",function()
+  local f=fixture();local store=Storage.new({fs=f})
+  local data=Storage.empty();data.attribute_gains=3;data.attributes.Intelligence=3
+  local old=assert(store:save("alpha",data,false));assert(old:match("^DGHUD%-Character%-5"))
+  local h=f:new();assert(h:start("Alpha"));eq(#h:snapshot().lifetime.raises,0)
+  h:onLine(accepted("Channeling"));assert(h:onLine(intellect));assert(h:stop())
+  local saved,bytes=store:load("alpha");eq(saved.attribute_gains,4);eq(#saved.raises,1)
+  assert(bytes:match("^DGHUD%-Character%-6"));assert(not bytes:find("advanced instruction",1,true))
+  local body=bytes:match("^[^\n]+\n(.*)$")
+  for _,invalid in ipairs({"Bogus","../folder","<b>","a\tb"}) do
+    local tampered=invalid=="Bogus" and body:gsub("a\tIntelligence","a\tBogus") or body:gsub("Channeling",invalid)
+    f.files[f.path]=characterBytes(6,tampered)
+    eq(store:load("alpha"),nil)
+  end
+  f.files[f.path]=bytes
+  saved.raises[1].from=1;saved.raises[1].to=3;saved.raises[1].awaiting=nil
+  eq(store:save("alpha",saved,bytes),nil);eq(f.files[f.path],bytes)
+end)

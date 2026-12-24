@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.16 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.17 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -40,6 +40,12 @@ Short windows use compact tabs, labeled **INV**, **RUN**, **SPL**, **SKL** and *
 ## Character Insights
 
 Choose **Options → Character Insights** or enter `dghud insights`. **Summary** compares the current session and lifetime in this profile. **Gains** breaks improvements down by skill and stat. Room visits count arrivals and distinguish different rooms. Fumbles count messages you saw, since the game may omit the attacker. Kills, deaths and knockouts depend on recognizable game messages.
+
+In **Gains → Stat gains**, each stat has session and lifetime counts. Each new raise gets its own line under that stat, newest first. For example, **Channeling · 2 → 3 · 12/24/26** under Intelligence means the trainer named Channeling and your personal skill reports showed level 2 before and level 3 after. A fatigue gain between the trainer's message and the stat increase is fine.
+
+The HUD reads the trainer's confirmation even when you use `trainall`. **From 2** means the HUD only saw the starting level. **Lv 3** means it only saw the resulting level. Run `skill` to check the latest levels if automatic refresh is off. A matching report can confirm a raise for up to 24 hours, including after you log back in. If the HUD misses the trainer message, the raise still counts and shows **Unknown skill**. A dash marks a missing value.
+
+With **History** on, the HUD keeps the most recent 1,024 raise details per character. Older raises still count toward lifetime totals. Earlier HUD versions saved only totals.
 
 **Summary** also shows skills at zero uses, new training notices to check, and this session’s purchases, sales and renewals. **Known** includes only prices the HUD could read. **Unpriced** counts items without a confirmed amount.
 

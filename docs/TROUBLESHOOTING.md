@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.16** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.17** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 

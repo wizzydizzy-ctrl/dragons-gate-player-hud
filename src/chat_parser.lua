@@ -90,10 +90,10 @@ local function parseWorldNotice(line,character,now)
   if speaker then return builtIn("WORLD",message,{speaker=speaker},character,now,line) end
 end
 
-local playerStats={strength=true,intelligence=true,wisdom=true,dexterity=true,agility=true,constitution=true,charisma=true,will=true,presence=true,perception=true,luck=true,voice=true,appearance=true}
+local playerStats={strength=true,intelligence=true,wisdom=true,dexterity=true,["manual dexterity"]=true,agility=true,constitution=true,charisma=true,will=true,presence=true,perception=true,luck=true,voice=true,appearance=true}
 local function parseStatIncrease(line,character,now)
   -- Accept current and legacy stat names, not arbitrary "has increased" prose.
-  local stat=line:lower():match("^your (%a+) has increased!$")
+  local stat=line:lower():match("^your ([%a ]+) has increased!$")
   if stat and playerStats[stat] then return builtIn("ALL",line,nil,character,now,line) end
 end
 

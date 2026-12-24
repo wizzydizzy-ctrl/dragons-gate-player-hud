@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.16** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.17** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.16
+## What's new in v0.4.17
+
+- **Character Insights → Gains** now lists each new stat raise under the stat it improved, newest first. See the date, the skill named by the trainer and the levels your skill reports confirmed.
+- **Manual Dexterity** raises now appear separately from Dexterity in Gains and show up in ALL chat.
+- Turning on **History** keeps up to 1,024 raise details per character. Older totals stay intact. Type `skill` to check the resulting level if automatic refresh is off.
+
+## Changes in v0.4.16
 
 - **Runes** now refresh correctly when your list includes `cure-all`. A complete `INFO MAGICK` report showing no runes clears old counts. An incomplete report keeps your last confirmed counts.
 - **Quiet refresh** keeps more TAC names and equipment descriptions, including enchanted boots, out of the main window. You can still type `tac` or `status` to see the full report.

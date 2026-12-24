@@ -148,7 +148,7 @@ WORLD recognizes server notices with any character name, including full names:
 
 Parsing is intentionally specific. DGHUD does not capture every line containing words such as `says` or `whispers`, because room scripts and NPC output can use those words too.
 
-Stat increases such as `Your will has increased!` and `Your constitution has increased!` are saved directly to **ALL**, even when COMBAT is excluded there. Supported stats are strength, intelligence, wisdom, dexterity, agility, constitution, charisma, will, presence, perception, and luck, plus the older voice and appearance names. The original message is preserved; these notices do not invent a new stat value.
+Stat increases such as `Your will has increased!` and `Your constitution has increased!` are saved directly to **ALL**, even when COMBAT is excluded there. Supported stats are strength, intelligence, wisdom, dexterity, manual dexterity, agility, constitution, charisma, will, presence, perception, and luck, plus the older voice and appearance names. The original message is preserved; these notices do not invent a new stat value.
 
 `Due to your diligent training, you have gained additional fatigue!` is also saved directly to **ALL**, with the full notice preserved.
 

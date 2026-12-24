@@ -1584,3 +1584,29 @@ test("smart alerts wait until quiet rows finish, never send commands, and drop o
     assert(h:shutdown())
   end)
 end)
+
+test("Gains uses confirmed training between silent SKILLS reports without sending extra commands",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    local function refresh(row)
+      for i,line in ipairs(quietLines) do
+        f:input(i==2 and row or line)
+      end
+      eq(hud.quiet_refresh.active,nil)
+    end
+    f:login();refresh("*Channeling                0      2")
+    f:input(">train raise 9");f:input("We do not offer that skill here.")
+    f:input(">train raise 41");f:input("[DGHUD Quick Commands] trainall finished.")
+    f:input("You step forward and speak with a trainer...")
+    f:input("There you are given advanced instruction in the Channeling skill until your return.")
+    f:input("");f:input("Due to your diligent training, you have gained additional fatigue!")
+    f:input("");eq(f:input("Your intelligence has increased!"),false)
+    local row=hud:characterReport().session.raises[1]
+    eq(row.skill,"Channeling");eq(row.from,2);eq(row.to,nil)
+    f:advance(30);refresh(" Channeling                203    3")
+    local s=hud:characterReport().session
+    eq(s.attributes.Intelligence,1);eq(#s.raises,1);eq(s.raises[1].to,3)
+    eq(#f.sent,1);eq(#f.quiet,18)
+    assert(hud:shutdown())
+  end)
+end)

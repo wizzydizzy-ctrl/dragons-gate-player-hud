@@ -6604,6 +6604,154 @@ test("Character Insights compares sessions, lists zero-use skills and closes cle
   v:delete()
 end)
 
+local function gainsView(session,lifetime)
+  local v=chatView()
+  local data={active=true,name="Dace",enabled=true,session=session,lifetime=lifetime}
+  v:setOptionsActionCallback(function(action,enabled)
+    if action=="character_history" then data.enabled=enabled; return true end
+    eq(action,"character_insights")
+    return data
+  end)
+  v:applyLayout(require("layout").compute(1200,800))
+  assert(v:showCharacterInsights("gains"))
+  return v,v.character_panel,data
+end
+
+local function gainRow(p,index)
+  local values={}
+  for _,cell in ipairs(p.cells[index]) do
+    if cell.insights_active then
+      values[#values+1]=cell.message:gsub("<.->",""):gsub("&nbsp;","")
+    end
+  end
+  return table.concat(values," | ")
+end
+
+test("Character Gains keeps the tallies and groups three raises newest first under their stat",function()
+  local storage=require("character_storage")
+  local s,l=storage.empty(),storage.empty()
+  local function day(d) return os.time{year=2026,month=12,day=d,hour=12} end
+  l.attributes={Intelligence=3,Wisdom=1}
+  l.raises={
+    {stat="Intelligence",skill="Alchemy",from=0,to=1,time=day(22)},
+    {stat="Intelligence",skill="Spellcasting",from=1,to=2,time=day(23)},
+    {stat="Wisdom",skill="First Aid",from=4,to=5,time=day(23)},
+    {stat="Intelligence",skill="Channeling",from=2,to=3,time=day(24)},
+  }
+  s.attributes.Intelligence=1
+  s.raises={l.raises[4]}
+  local v,p=gainsView(s,l)
+  eq(gainRow(p,3),"Stat gains | Session | Lifetime")
+  eq(gainRow(p,4),"Intelligence | 1 | 3")
+  eq(gainRow(p,5),"Channeling | 2 → 3 | 12/24/26")
+  eq(gainRow(p,6),"Spellcasting | 1 → 2 | 12/23/26")
+  eq(gainRow(p,7),"Alchemy | 0 → 1 | 12/22/26")
+  eq(gainRow(p,8),"Wisdom | 0 | 1")
+  eq(gainRow(p,9),"First Aid | 4 → 5 | 12/23/26")
+  eq(gainRow(p,10),"Ready notices | Session | Lifetime")
+  assert(p.cells[5][1].message:find("&nbsp;&nbsp;",1,true))
+  eq(p.cells[4][1].message:find("&nbsp;&nbsp;",1,true),nil)
+  assert(p.note.message:find("Skill • Level • Date",1,true))
+  assert(p.note.tooltip:find("newest first",1,true))
+  eq(l.raises[1].skill,"Alchemy")
+  v:delete()
+end)
+
+test("Character Gains leaves unknown skills, levels and dates unspecified",function()
+  local storage=require("character_storage")
+  local s,l=storage.empty(),storage.empty()
+  l.attributes.Intelligence=3
+  l.raises={{stat="Intelligence"},{stat="Intelligence",skill="Alchemy",to=3},
+    {stat="Intelligence",skill="Channeling",from=2}}
+  local v,p=gainsView(s,l)
+  eq(gainRow(p,5),"Channeling | From 2 | —")
+  eq(gainRow(p,6),"Alchemy | Lv 3 | —")
+  eq(gainRow(p,7),"Unknown skill | — | —")
+  v:delete()
+end)
+
+test("Character Gains fits a long skill and compact date in the existing narrow scroll area",function()
+  local storage=require("character_storage")
+  local s,l=storage.empty(),storage.empty()
+  l.attributes.Intelligence=2
+  l.raises={
+    {stat="Intelligence",skill=string.rep("A",24),from=123456788,to=123456789},
+    {stat="Intelligence",skill="Identify Weapon Quality",from=12,to=13,
+      time=os.time{year=2026,month=12,day=24,hour=12}},
+  }
+  local v,p,data=gainsView(s,l)
+  local list=p.list
+  data.skill_changes={{name="Channeling",used=4,left=3}}
+  v:applyLayout(require("layout").compute(320,240))
+  assert(p.note.message:find("Skill • Level • Date",1,true))
+  assert(p.note.tooltip:find("Progress compares",1,true))
+  local noteWidth,noteHeight=p.note:getSizeHint()
+  assert(noteWidth<=p.note.width and noteHeight<=p.note.height)
+  eq(gainRow(p,7),"Identify Weapon Quality | 12 → 13 | 12/24")
+  eq(gainRow(p,8),string.rep("A",24).." | 123456788 → 123456789 | —")
+  for i=7,8 do
+    for _,cell in ipairs(p.cells[i]) do
+      local width,height=cell:getSizeHint()
+      eq(cell.parent,list)
+      assert(width<=cell.width and height<=cell.height and cell.x+cell.width<=list.width)
+      assert(p.cells[i+1][1].y>=cell.y+cell.height)
+    end
+  end
+  v:applyLayout(require("layout").compute(1200,800))
+  eq(gainRow(p,7),"Identify Weapon Quality | 12 → 13 | 12/24/26")
+  v:delete()
+end)
+
+test("Character Gains interleaves history-off raises once and hides saved history on opt-out or error",function()
+  local storage=require("character_storage")
+  local s,l=storage.empty(),storage.empty()
+  l.attributes.Intelligence=3
+  l.raises={{stat="Intelligence",skill="Alchemy"},{stat="Intelligence",skill="Channeling"},
+    {stat="Intelligence",skill="Spellcasting"}}
+  s.attributes.Intelligence=3
+  s.raises={l.raises[2],{stat="Intelligence",skill="Conjuration",sessionOnly=true},l.raises[3]}
+  local v,p,data=gainsView(s,l)
+  local function check(saved)
+    eq(gainRow(p,4),"Intelligence | 3 | "..(saved and "3" or "—"))
+    eq(gainRow(p,5),"Spellcasting | — | —")
+    eq(gainRow(p,6),"Conjuration | — | —")
+    eq(gainRow(p,7),"Channeling | — | —")
+    if saved then eq(gainRow(p,8),"Alchemy | — | —") end
+    eq(gainRow(p,saved and 9 or 8),"Ready notices | Session | Lifetime")
+  end
+  check(true)
+  p.history.click(); check(false)
+  p.history.click(); check(true)
+  data.error="History unavailable"; v:renderCharacterInsights(); check(false)
+  assert(p.note.message:find(data.error,1,true))
+  assert(p.note.tooltip:find("Skill • Level • Date",1,true))
+  v:delete()
+end)
+
+test("Character Gains preserves old totals and flags missing detail even with a recent raise",function()
+  local storage=require("character_storage")
+  local s,l=storage.empty(),storage.empty()
+  s.attributes.Strength=2; s.raises=nil
+  l.attributes.Strength=8; l.raises=nil
+  local v,p=gainsView(s,l)
+  eq(gainRow(p,4),"Strength | 2 | 8")
+  eq(gainRow(p,5),"Earlier raise details unavailable")
+  eq(gainRow(p,6),"Ready notices | Session | Lifetime")
+  l.raises={{stat="Strength",skill="Brawling",from=3,to=4}}
+  v:renderCharacterInsights()
+  eq(gainRow(p,4),"Strength | 2 | 8")
+  eq(gainRow(p,5),"Brawling | 3 → 4 | —")
+  eq(gainRow(p,6),"Earlier raise details unavailable")
+  assert(p.note.message:find("Skill • Level • Date",1,true))
+  p.history.click()
+  eq(p.note.message:find("Skill • Level • Date",1,true),nil)
+  eq(p.note.tooltip:find("Skill • Level • Date",1,true),nil)
+  eq(gainRow(p,4),"Strength | 2 | —")
+  eq(gainRow(p,5),"Earlier raise details unavailable")
+  eq(gainRow(p,6),"Ready notices | Session | Lifetime")
+  v:delete()
+end)
+
 test("shopping report is passive at narrow sizes and requires a second click to forget",function()
   local v=chatView()
   local storage=require("character_storage")

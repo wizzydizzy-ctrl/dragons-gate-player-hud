@@ -1,5 +1,5 @@
 -- Controller owns identity, live input, disconnects and checkpoint scheduling.
--- The only durable state is aggregate data for the confirmed character.
+-- Store only per-character metrics and structured details, never raw lines.
 local Storage=require("character_storage")
 local SkillSort=require("skill_sort")
 local Combat=require("combat_events")
@@ -212,6 +212,28 @@ function Insights:restartPractice()
   return true
 end
 
+-- The trainer names the skill but does not report its new level. Keep the
+-- observed starting level and confirm the result from a personal list, even
+-- when training disconnected the character. Never reuse a later level-up.
+local function confirmRaises(data,current,t)
+  for _,row in ipairs(data.raises or {}) do
+    if row.awaiting then
+      local item=current[row.skill]
+      if not t or not row.time or t<row.time or t-row.time>86400 then
+        row.awaiting=nil
+      elseif item then
+        if row.from then
+          if item.level==row.from+1 then row.to=item.level end
+          if item.level~=row.from then row.awaiting=nil end
+        elseif item.remain>0 then
+          row.to=item.level
+          row.awaiting=nil
+        end
+      end
+    end
+  end
+end
+
 -- Use the first complete personal SKILL list of this run as a baseline.
 -- A new level resets uses. Never infer how many uses crossed that boundary.
 function Insights:onSkills(items)
@@ -230,6 +252,10 @@ function Insights:onSkills(items)
   for name in pairs(duplicates) do current[name]=nil end
   if not next(current) then return end
   advance(self)
+  run.lastLevels={}
+  for name,item in pairs(current) do run.lastLevels[name]=item.level end
+  confirmRaises(run.session,current,self.last)
+  if run.lifetime then confirmRaises(run.lifetime,current,self.last) end
   Training.observe(run,current)
   self.smart:skills(items)
   sample(run.session.practice,run.samples,current)
@@ -374,7 +400,7 @@ local function progression(line)
   if line=="due to your diligent training, you have gained additional fatigue!" then
     return "fatigue_gains"
   end
-  local attr=line:match("^your ([a-z]+) has increased!$")
+  local attr=line:match("^your ([a-z ]+) has increased!$")
   if attr and Storage.attribute(title(attr)) then return "attribute_gains","attributes",title(attr) end
   local gain=line:match("^you now feel more skilled in (.+)%.$")
     or line:match("^you have improved your skill at (.+)!$")
@@ -414,6 +440,36 @@ local function repeated(run,kind,label,t)
   return false
 end
 
+-- Only an accepted trainer response starts a group. A queued trainall,
+-- a rejected command or a ready notice is not evidence of training.
+local function beginTraining(run,name,t)
+  name=skillName(title(name))
+  local levels=run.lastLevels
+  run.batch={at=t or 0,count=0,seen={},skill=name,from=levels and levels[name]}
+  if levels then levels[name]=nil end
+  -- If the same skill trains twice between lists, the next observation
+  -- cannot tell us the result of the earlier training.
+  for _,data in ipairs({run.session,run.lifetime}) do
+    for _,row in ipairs(data.raises or {}) do
+      if row.awaiting and row.skill==name then
+        row.awaiting=nil
+        if data==run.lifetime then run.dirty=true end
+      end
+    end
+  end
+end
+
+local function recordRaise(run,stat,t)
+  local batch=run.batch
+  local row={stat=stat,time=t,skill=batch.skill,from=batch.from,
+    awaiting=batch.skill~=nil,sessionOnly=not run.lifetime}
+  for _,data in ipairs({run.session,run.lifetime}) do
+    data.raises=data.raises or {}
+    if #data.raises>=Storage.maxRaises then table.remove(data.raises,1) end
+    data.raises[#data.raises+1]=row
+  end
+end
+
 local function canAdd(t,field,label)
   if not field or t[field][label] then return true end
   local count=0
@@ -429,6 +485,7 @@ end
 -- matching substring. Only the game's prompt and terminal controls are framing.
 local function content(raw,continuation)
   if type(raw)~="string" or #raw>512 then return end
+  if raw=="" then return "" end
   if not continuation and not raw:find("^[YyTtDdIi%[%*>p%s\27\7]") then return end
   local line=raw:gsub("\27%[[0-9;]*m",""):gsub("\7",""):gsub("[\r\n]+$","")
   if line:find('[%z\r\n"]') then return end
@@ -543,11 +600,22 @@ function Insights:onLine(raw)
     if line=="" and raw:find(">",1,true) then observed=nil end
     run.hunt:line(observed,t,event,target,confirmed)
   end
-  if line=="" then return false end
+  if line=="" then
+    if run.batch and run.batch.skill and raw:find(">",1,true) then run.batch=nil end
+    return false
+  end
   if not line then run.batch=nil; return event~=nil end
+  local instruction=line:match("^there you are given advanced instruction in the (.+) skill until your return%.$")
+  if instruction and Storage.skill(instruction) then
+    beginTraining(run,instruction,now(self))
+    return false
+  end
   local kind,field,label=progression(line)
   if kind then
-    if repeated(run,kind,label,now(self)) then return false end
+    if run.batch and run.batch.skill and (kind=="train_ready" or kind=="skill_gains") then run.batch=nil end
+    local at=now(self)
+    if repeated(run,kind,label,at) then return false end
+    if kind=="attribute_gains" then recordRaise(run,label,at) end
   else
     run.batch=nil
     local actor,result=line:match("^the (%a+) (.+)[.!]$")

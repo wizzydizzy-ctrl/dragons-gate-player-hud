@@ -122,6 +122,43 @@ local function progressRows(data,add)
   end
 end
 
+local function raisesByStat(s,l,saved)
+  local groups={}
+  local function include(row)
+    local list=groups[row.stat] or {}
+    list[#list+1]=row
+    groups[row.stat]=list
+  end
+  -- Saved session raises are the tail of lifetime. Walk those slots together
+  -- so history-off raises keep their place even when timestamps tie or are absent.
+  local current,history=s.raises or {},saved and l.raises or {}
+  local i=#history
+  for j=#current,1,-1 do
+    local row=current[j]
+    if not saved or row.sessionOnly then include(row)
+    elseif i>0 then include(history[i]); i=i-1 end
+  end
+  for j=i,1,-1 do include(history[j]) end
+  return groups
+end
+
+local function raiseRows(list,session,lifetime,narrow,add)
+  local expected=lifetime
+  for _,row in ipairs(list) do
+    if row.sessionOnly then expected=expected+1 end
+    local level,date="—","—"
+    if row.from and row.to then level=row.from.." → "..row.to
+    elseif row.from then level="From "..row.from
+    elseif row.to then level="Lv "..row.to end
+    if row.time then
+      local ok,stamp=pcall(os.date,narrow and "%m/%d" or "%m/%d/%y",row.time)
+      if ok and stamp then date=stamp end
+    end
+    add(row.skill or "Unknown skill",level,date).indent=true
+  end
+  if #list<math.max(session,expected) then add("Earlier raise details unavailable").indent=true end
+end
+
 local function perHour(n,seconds)
   return seconds>0 and string.format("%.1f",n*3600/seconds) or "—"
 end
@@ -523,6 +560,8 @@ local function rows(data,page,p,stats)
     end
   else
     progressRows(data,add)
+    local raises=raisesByStat(s,l,saved)
+    result.hasRaises=next(raises)~=nil
     for _,def in ipairs({{"Skill gains","skills"},{"Stat gains","attributes"},{"Ready notices","ready"}}) do
       local a,b=s[def[2]],l[def[2]]
       local names={}
@@ -530,7 +569,12 @@ local function rows(data,page,p,stats)
       if saved then for key in pairs(b) do if a[key]==nil then names[#names+1]=key end end end
       table.sort(names)
       add(def[1],"Session","Lifetime",true)
-      for _,key in ipairs(names) do line(key,key,a,b) end
+      for _,key in ipairs(names) do
+        line(key,key,a,b)
+        if def[2]=="attributes" then
+          raiseRows(raises[key] or {},a[key] or 0,saved and b[key] or 0,p.width<440,add)
+        end
+      end
       if #names==0 then add("None recorded") end
     end
   end
@@ -566,18 +610,21 @@ function panel.attach(View,helpers)
   end
   -- Some label backends need explicit breaks. Escape each piece after
   -- splitting so the break can never land inside an HTML entity.
-  local function wrapLabel(value,limit)
+  local function wrapLabel(value,limit,indent)
     local rest=tostring(value or "")
-    if #rest<=limit then return safe(rest),1 end
+    local pad=indent and "&nbsp;&nbsp;" or ""
+    if #rest<=limit then return pad..safe(rest),1 end
     local parts={}
     while #rest>limit do
       local cut=rest:sub(1,limit):match("^.*() ")
+      -- A single long skill can fill the column. Never split a UTF-8 sequence.
+      if not cut and indent and not rest:find("[\128-\255]") then cut=limit end
       if not cut then break end
       parts[#parts+1]=safe(rest:sub(1,cut))
       rest=rest:sub(cut+1)
     end
     parts[#parts+1]=safe(rest)
-    return table.concat(parts,"<br>"),#parts
+    return pad..table.concat(parts,"<br>"..pad),#parts
   end
   local function retire(item)
     if item.insights_active then item:hide(); item.insights_active=false end
@@ -781,6 +828,7 @@ function panel.attach(View,helpers)
       or (training and data.training and data.training.error) or (page=="alerts" and data.alerts and data.alerts.error)
       or (dashboard and data.dashboard and data.dashboard.error)
       or ((showHistory or unavailable) and data.error)
+    local showRaiseHint=lines.hasRaises and not note
     if not note then
       if hunting then
         if data.active==false then note="Enter the world to start a hunt."
@@ -813,11 +861,19 @@ function panel.attach(View,helpers)
       elseif page=="gains" and #(data.skill_changes or {})>0 then note="Progress compares your first and latest skill lists this session."
       elseif page=="ready" then note=data.skills_known and "Zero uses in your last skill list. Type skill to refresh." or "Type skill to check which skills have zero uses."
       elseif not data.enabled then note="Session only. Saved history stays on this device."
+      elseif lines.hasRaises then note="Lifetime counts only raises recorded with History on."
       else note="Lifetime includes this session. Counts start when tracking begins." end
     end
     put(p.title,"<b>"..safe(data.name or "Character").." · Insights</b>",font+2)
     local elapsed=stats and ("Elapsed "..duration(math.floor(stats.seconds or 0)).."<br>") or ""
-    put(p.note,elapsed..safe(note),font)
+    local footer=elapsed..safe(note)
+    if lines.hasRaises then
+      local columns="Skill • Level • Date"
+      local hint="Stat raises show "..columns..", newest first."
+      if showRaiseHint then footer=w<540 and ("Stat raises<br>"..columns) or hint end
+      note=hint.." "..note
+    end
+    put(p.note,footer,font)
     if p.note.setToolTip and p.note.insights_tip~=note then
       p.note:setToolTip(safe(note))
       p.note.insights_tip=note
@@ -939,8 +995,14 @@ function panel.attach(View,helpers)
       local columns=row[2]==nil and row[3]==nil and 1 or 3
       -- Leave room for long room/skill names and wrapped notes at narrow widths.
       local labelWidth=columns==1 and width or first
-      local chars=math.max(1,math.floor((labelWidth-8)/(font*.59)))
-      local caption,wrapped=wrapLabel(row[1],chars)
+      local chars=math.max(1,math.floor((labelWidth-8)/(font*.59))-(row.indent and 2 or 0))
+      local caption,wrapped=wrapLabel(row[1],chars,row.indent)
+      local level
+      if row.indent and columns==3 then
+        local count
+        level,count=wrapLabel(row[2],math.max(10,math.floor(last/(font*.62))))
+        wrapped=math.max(wrapped,count)
+      end
       local height=math.max(28,wrapped*(font+3)+4)
       for j=1,columns do
         local item=p.cells[i][j]
@@ -962,7 +1024,7 @@ function panel.attach(View,helpers)
         if item.insights_style~=style then item:setStyleSheet(style); item.insights_style=style end
         local value=safe(row[j])
         local tip=action and safe(action.tip) or value
-        if j==1 then value=caption end
+        if j==1 then value=caption elseif j==2 and level then value=level end
         if action or row[4] then value="<b>"..value.."</b>" end
         put(item,j==1 and ("&nbsp;"..value) or ("<center>"..value.."</center>"),font)
         if item.setToolTip and item.insights_tip~=tip then item:setToolTip(tip); item.insights_tip=tip end

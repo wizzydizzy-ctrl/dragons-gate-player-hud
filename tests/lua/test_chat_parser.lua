@@ -188,9 +188,9 @@ test("captures only exact diligent-training fatigue notices in ALL",function()
   eq(speech.message,line); eq(speech.line,quoted)
 end)
 
-local playerStatNames={"strength","intelligence","wisdom","dexterity","agility","constitution","charisma","will","voice","perception","appearance","presence","luck"}
+local playerStatNames={"strength","intelligence","wisdom","dexterity","manual dexterity","agility","constitution","charisma","will","voice","perception","appearance","presence","luck"}
 
-test("captures all thirteen current and legacy stat increases with case ANSI and whitespace normalization",function()
+test("captures current and legacy stat increases with case ANSI and whitespace normalization",function()
   for _,stat in ipairs(playerStatNames) do
     local line="Your "..stat.." has increased!"
     local e=assert(Parser.parse(line,"Dace Alterac","2026-08-31T13:00:00-04:00"),line)
