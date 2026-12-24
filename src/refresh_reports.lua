@@ -10,8 +10,13 @@ local RELIGION, SPELLS, MAGICK = "info religion", "info runespells", "info magic
 local order = {skill=1, tac=2, stat=3, inventory=4, delay=5, info=6,
                [RELIGION]=7, [SPELLS]=8, [MAGICK]=9}
 
-function Reports.new()
-  return setmetatable({}, Reports)
+function Reports.new(character, players)
+  local first = type(character) == "string" and character:match("^%s*(%S+)")
+  local present = {}
+  for _,player in ipairs(players or {}) do
+    if type(player) == "table" and type(player.name) == "string" then present[player.name] = true end
+  end
+  return setmetatable({player=first ~= "Unknown" and first or nil, present=present}, Reports)
 end
 
 local function words(list)
@@ -27,11 +32,15 @@ local function rankHeading(s)
     and tonumber(distance) >= 1 and tonumber(distance) <= 999 and (verb == "is" or verb == "are")
 end
 
--- A single character name is ambiguous. Only accept it in the first
--- roster slot under the current-rank heading. Distant NPCs
--- and wrapped lists need independent evidence beyond a capital letter.
+-- A bare capitalized word in a distant rank needs independent evidence.
 local commands = words([[skill skills tac stat status inv inventory delay info religion runespells magick
-  look say tell attack kill cast get drop wear wield quit help please time who north south east west up down]])
+  look say tell attack kill cast get drop wear wield quit help please time who north south east west up down
+  send watch sense go come follow move approach retreat search open close set read use train raise shop buy
+  sell give take drink eat sit stand hide score contact whisper ask walk run stop wait heal assist emote
+  nod wave smile exit breakd put summon teleport goto]])
+local speech = words([[hello hey hi thanks sorry yes no please help i we he she you they me my your it
+  is am are was were have has do does can could will would should just now here there says asks tells
+  attacks hits misses swings stands arrives leaves]])
 local creatures = words("target guard hound statue torturer wolf rat orc ork goblin")
 -- Additional full labels seen in TAC. Do not treat any phrase ending in
 -- "presence" or "wight" as a creature.
@@ -40,40 +49,77 @@ local tacticalLabels = {
   wight=true, ["vengeful presence"]=true,
   ["chaotic petrified tree dryad"]=true, ["enticing forest siren"]=true,
 }
-local function occupant(name, allowName)
-  -- Invisible characters have one trailing asterisk in a TAC roster.
-  if allowName then name = name:gsub("^(%u[%l'%-]+)%*$", "%1") end
-  if #name > 64 or commands[name:lower():match("^%S+")] or name:match("^You ") then return false end
-  if allowName and name:match("^%u[%l'%-]+$") then return true end
-  -- A single unknown occupant leaves the whole row visible. Match exact
-  -- hunting labels and TAC-only sightings, never arbitrary lowercase phrases.
+-- A single star marks an invisible player. Names can contain internal
+-- capitals and punctuation, but all-caps command echoes are not names.
+local function playerName(label)
+  local name = label:match("^(%u[%a'%-]+)%*?$")
+  if name and name:find("%l") and not name:find("['%-]$") then return name end
+end
+
+local function occupant(name, player, confirmed)
+  if #name > 64 then return false end
+  if confirmed then return true end
+  if commands[(player or name):lower():match("^%S+")] or name:match("^You ") then return false end
+  if player then return player == "You" or not speech[player:lower()] end
+  -- Confirmed names can still be matched across interleaved prompts.
   if Hunt.isKnownCreature(name) or tacticalLabels[name] then return true end
   if creatures[name] or name:match("^An? [%l'%-]+$") then return true end
   return name:match("^[%a'%-]+ [%l '%-]+$") and creatures[name:match("(%l+)$")]
 end
 
+-- New NPCs do not need to appear in the hunting table. Only infer plain
+-- labels inside one rank, never a sentence, action, or an echoed command.
+local function npcLabel(name)
+  if #name < 3 or #name > 64 then return false end
+  local count = 0
+  for word in name:gmatch("%S+") do
+    if not word:match("^%l[%l'%-]*$") or word:match("['%-]$") or word:find("['%-]['%-]")
+        or speech[word] or (count == 0 and (#word < 2 or commands[word])) then return false end
+    count = count + 1
+  end
+  return count > 0 and count <= 8
+end
+
+function Reports:rankBoundary()
+  if self.key ~= "tac" then return end
+  self.inRank, self.quoted = nil, nil
+  if self.wrap then self.wrap, self.part = nil, "rankEnd" end
+end
+
 local function roster(self, s, _, padded)
   local current = self.part == "current"
   if (not current and self.part ~= "roster") or #s > 512 then return false end
+  -- Keep every fragment of interleaved quoted chat visible.
+  local _, quotes = s:gsub('"', '')
+  if quotes % 2 == 1 then self.quoted = not self.quoted end
+  if self.quoted or quotes > 0 then return false end
   local names = padded:gsub("  +", ", "):gsub(" and ", ", ")
   local list = names:find(",", 1, true)
   if list then names = names:gsub("%.$", "") end
   if names:find(",[^ ]") or names:sub(1,1) == "," then return false end
+  -- Only infer labels in an open rank. A current-rank list needs our
+  -- character (or You). Distant ranks and wraps have their own anchor.
+  local infer = self.inRank and not padded:find(".", 1, true) and not padded:find("  ", 1, true)
+  local anchored, inferred = not current, false
   local tail = names:match(", ([^,]+)$")
   local wrap
   local first = true
   for name in names:gmatch("[^,]+") do
     name = name:gsub("^ ", "")
+    local player = playerName(name)
+    local confirmed = player and (player == self.player or self.present[player])
+    if player and (not self.player or player == self.player or player == "You") then anchored = true end
     if self.wrap and first then
       if name ~= self.wrap then return false end
-    elseif not occupant(name, list or current) then
-      -- Only a repeated name proves that a final partial label is a wrap.
-      if name ~= tail or not wrap then return false end
+    elseif not occupant(name, (list or current) and player, confirmed) and not (name == tail and wrap) then
+      if not infer or not npcLabel(name) then return false end
+      inferred = true
     end
+    -- Only a repeated name proves that a final partial label is a wrap.
     if tail and name:sub(1,#tail+1) == tail.." " then wrap = name:sub(#tail+2) end
     first = false
   end
-  if first then return false end
+  if first or (inferred and not anchored) then return false end
   self.wrap = wrap
   self.part = (wrap or names:sub(-1) == ",") and "roster" or "rankEnd"
   return true
@@ -319,6 +365,8 @@ function Reports:line(raw)
   local plain = raw:gsub("\27%[[0-?]*[ -/]*[@-~]", ""):gsub("\7", ""):gsub("\r$", ""):gsub("\t", " ")
   if plain:find("[%z\1-\31\127]") then return nil, false end
   local padded = plain:match("^ *(.-) *$")
+  if padded == "" or padded:match("^>") or padded:match("^%[%d+%].-ftg%s*>")
+      or padded:match("^%[[^%]]+%]$") then self:rankBoundary() end
   if Parser.isPrompt(padded) then return nil, false end
   if padded == "" then return self.key, false end
   local s = padded:gsub(" +", " ")
@@ -326,6 +374,7 @@ function Reports:line(raw)
   if key then
     if self.key and order[key] < order[self.key] then return nil, false end
     self.key, self.part, self.wrap, self.columns = key, part, wrap, nil
+    self.inRank, self.quoted = key == "tac", nil
   else
     local accept = rows[self.key]
     if not accept or not accept(self, s, plain:sub(1,1) == " ", padded) then return nil, false end

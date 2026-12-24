@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.18** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.19** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.18
+## Latest changes — v0.4.19
+
+- **Quieter TAC refreshes.** The HUD now reads the layout of each tactical rank so newly encountered creatures can appear in the sidebar without printing the roster every 30 seconds.
+- **More reliable refresh confirmation.** Fixed a cause of the “Could not confirm TAC” warning for groups with unfamiliar creatures, invisible characters and names that wrap onto another line.
+- **Manual reports stay visible.** Type `tac` to see the full report. The HUD leaves uncertain lines visible to protect chat and combat messages.
+
+## Previous changes — v0.4.18
 
 - **Keep renewing while you check spells.** After `shoprenew` or `shoprenewall` queues your runes, other commands like `info runespell` leave the queue running. Use `shoprenewstop` to stop it.
 - **Recover older stat raises.** Open `dghud insights` → **Gains → Import logs → Scan logs**. Review the changes for your current character, then choose **Apply** or **Cancel**. Scanning uses local text logs and sends no game commands.

@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.18** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.19** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.18
+## What's new in v0.4.19
+
+- **Quieter TAC refreshes.** The HUD now reads the layout of each tactical rank so newly encountered creatures can appear in the sidebar without printing the roster every 30 seconds.
+- **More reliable refresh confirmation.** Fixed a cause of the “Could not confirm TAC” warning for groups with unfamiliar creatures, invisible characters and names that wrap onto another line.
+- **Manual reports stay visible.** Type `tac` to see the full report. The HUD leaves uncertain lines visible to protect chat and combat messages.
+
+## Changes in v0.4.18
 
 - **Keep renewing while you check spells.** After `shoprenew` or `shoprenewall` queues your runes, other commands like `info runespell` leave the queue running. Use `shoprenewstop` to stop it.
 - **Recover older stat raises.** Open `dghud insights` → **Gains → Import logs → Scan logs**. Review the changes for your current character, then choose **Apply** or **Cancel**. Scanning uses local text logs and sends no game commands.

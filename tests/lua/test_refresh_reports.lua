@@ -108,6 +108,87 @@ test("quiet TAC accepts known creature rosters only in an open rank", function()
   check(nextReport, cave)
 end)
 
+test("quiet TAC recognizes syraat warriors only as roster entries", function()
+  local r = Reports.new()
+  local row = "Tester*, syraat warrior, syraat warrior"
+  check(r, row)
+  check(r, current, "tac")
+  feed(r, nil, {"The swing misses.", "kill syraat warrior", 'Friend says, "syraat warrior"',
+    "Tester*, syraat warrior, send help", "Tester**, unknown warrior"})
+  check(r, row, "tac")
+  check(r, row)
+  feed(r, "tac", {"Standing behind you at 1 UD, is:", "syraat warrior"})
+  check(r, "Body Armor: 4%.", "stat")
+  check(r, "syraat warrior")
+  feed(Reports.new(), "tac", {current, "Tester*, syraat warrior,", "syraat warrior"})
+end)
+
+test("quiet TAC recognizes the blight raven in current, distant and wrapped ranks only", function()
+  local r = Reports.new()
+  local raven = "iridescent blight raven"
+  local row = "Tester, "..raven
+  feed(r, nil, {row, raven})
+  check(r, current, "tac")
+  feed(r, nil, {"The iridescent blight raven attacks you!", 'Friend says, "iridescent blight raven"',
+    "attack iridescent blight raven", "Tester, send help", "Tester, watch the raven", row..", send help"})
+  check(r, row, "tac")
+  check(r, row)
+  feed(r, "tac", {"Standing behind you at 2 UDs, is:", raven})
+  check(r, "Body Armor: 4%.", "stat")
+  check(r, row)
+  feed(Reports.new(), "tac", {current, "Tester,", raven})
+end)
+
+test("new TAC labels need an open roster and no creature dictionary", function()
+  local r = Reports.new()
+  local row = "Tester*, unknown warrior, luma, copper-winged veil moth"
+  local front = "Standing in front of you at 3 UDs, are:"
+  local rear = "Standing behind you at 1 UD, is:"
+  feed(r, nil, {row, "inkscale drifter", "dusk quill, dusk quill"})
+  check(r, front, "tac")
+  feed(r, nil, {"Someone", "sense presence", "attack dusk quill", "go north", 'Friend says, "dusk quill"'})
+  feed(r, "tac", {"dusk quill, dusk quill, dusk", "quill", current})
+  feed(r, nil, {"Tester, send help", "Tester, watch the raven", "Tester, come here",
+    "Tester, look at this", "Tester, are you there", "Tester, hello", "Tester**, dusk quill",
+    "Tester, dusk quill!", "Tester, dusk quill, say hello", "Tester, "..string.rep("a",65)})
+  check(r, row, "tac")
+  feed(r, nil, {row, "dusk quill"})
+  feed(r, "tac", {rear, "inkscale drifter"})
+  check(r, "Body Armor: 2%.", "stat")
+  check(r, row)
+  feed(Reports.new(), "tac", {current, "Tester, mist crawler,", "copper-winged veil moth"})
+  feed(Reports.new(), "tac", {current, "Tester, luma"})
+end)
+
+test("TAC checks the active character and keeps wrapped speech out of the roster", function()
+  local r = Reports.new("Tester Example", {{name="Guest"}})
+  check(r, "Standing in front of you at 4 UDs, is:", "tac")
+  feed(r, nil, {"Someone", "l", "q c", "yes", 'Guest says, "I will meet you', "by the west gate", 'at noon."'})
+  check(r, "Guest*", "tac")
+  check(r, current, "tac")
+  feed(r, nil, {"Sorry, wrong person", "Thanks, much appreciated", "Guest, wrong person",
+    "[GM] Guest: hello", "Tester, send help"})
+  check(r, "Guest, Tester*, unlisted hunter", "tac")
+  feed(r, "tac", {"Standing behind you at 2 UDs, is:", "fen drifter"})
+  feed(Reports.new("Tester"), "tac", {current, "You, unlisted hunter"})
+  feed(Reports.new("Will Example"), "tac", {current, "Will, unlisted hunter"})
+  feed(Reports.new("Jo-Anne Example"), "tac", {current, "Jo-Anne*, unlisted hunter"})
+  feed(Reports.new("O'Rin Example"), "tac", {current, "O'Rin, unlisted hunter"})
+end)
+
+test("an unfinished TAC rank cannot claim unfamiliar text past a boundary", function()
+  for _,boundary in ipairs({">", "[9] 100/120 hp, 8/80 ftg >", "", ">look", "[The Hidden Valley]"}) do
+    local r = Reports.new()
+    check(r, current, "tac")
+    r:line(boundary)
+    check(r, "Tester, ink moth")
+    feed(r, "tac", {current, "Tester, ink moth, ink"})
+    r:line(boundary)
+    check(r, "moth")
+    feed(r, "tac", {current, "Tester, ink moth"})
+  end
+end)
+
 test("quiet TAC recognizes separate and wrapped undead ranks without claiming chat or commands", function()
   local r = Reports.new()
   local mixed, rear = "Tester, wight", "vengeful presence"

@@ -1380,6 +1380,118 @@ test("automatic group hides staff vitals separators, starred TAC, invisible INFO
   end)
 end)
 
+test("starred current rank with two syraat warriors confirms refresh and stays visible on typed TAC",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    local roster="Tester*, syraat warrior, syraat warrior"
+    local function reply()
+      for _,line in ipairs(quietLines) do
+        -- Only the current rank is present. A stale snapshot must not prove success.
+        if line=="Tester" then
+          eq(f:input("The swing misses."),false)
+          eq(f:input("    Your right leg takes 4 points of impact damage!"),false)
+          eq(f:input(roster),true)
+          -- Interleaved damage makes the changed health prompt player output.
+          eq(f:input("[9006] 295/299 hp, 100/100 ftg >"),false)
+        elseif not line:find("^Standing in front") and not line:find("^practice target") then
+          f:input(line)
+        end
+      end
+      f:advance(1)
+      local ranks=f.view.state.tactical.ranks
+      eq(#ranks,1);eq(ranks[1].offset,0)
+      local groups=ranks[1].groups
+      eq(#groups,2);eq(groups[1].name,"Tester*")
+      eq(groups[2].name,"syraat warrior");eq(groups[2].count,2)
+    end
+    assert(h:refreshCharacterData());reply()
+    eq(#f.reports,1);eq(f.reports[1].ok,true)
+    f:advance(30);reply()
+    eq(#f.reports,1);eq(#f.quiet,27);eq(#f.sent,0)
+    f:sendCommand("tac")
+    for _,line in ipairs({"Standing in this rank is:",roster,quietPrompt}) do eq(f:input(line),false) end
+    assert(h:shutdown())
+  end)
+end)
+
+test("blight raven refresh confirms TAC and repeats silently every 30 seconds",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    local row="Tester, iridescent blight raven"
+    local function reply()
+      groupReply(f,function(line)
+        if line=="Tester" then
+          eq(f:input('Friend says, "iridescent blight raven"'),false)
+          eq(f:input(row),true)
+          return true
+        end
+        return line:find("^Standing in front") or line:find("^practice target")
+      end)
+      local ranks=f.view.state.tactical.ranks
+      eq(#ranks,1);eq(ranks[1].offset,0)
+      local groups=ranks[1].groups
+      eq(#groups,2);eq(groups[1].name,"Tester")
+      eq(groups[2].name,"iridescent blight raven");eq(groups[2].count,1)
+    end
+    assert(h:refreshCharacterData());reply()
+    eq(#f.reports,1);eq(f.reports[1].ok,true)
+    for seconds=1,60 do
+      local sent=#f.quiet
+      f:advance(1)
+      if seconds%30==0 then
+        eq(#f.quiet,sent+9);eq(f.quiet[sent+2],"tac")
+        reply()
+      else eq(#f.quiet,sent) end
+    end
+    eq(#f.reports,1);eq(#f.sent,0)
+    f:sendCommand("tac")
+    for _,line in ipairs({"Standing in this rank is:",row,">"}) do eq(f:input(line),false) end
+    assert(h:shutdown())
+  end)
+end)
+
+test("unknown TAC creatures populate ranks without hiding chat or overlapping manual commands",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    local front="dusk quill, dusk quill"
+    local row="Tester*, amber-tipped midge, luma"
+    local rear="silver fen glider"
+    assert(h:refreshCharacterData())
+    groupReply(f,function(line)
+      if line:find("^practice target") then
+        eq(f:input("The dusk quill attacks you!"),false)
+        eq(f:input(front),true)
+      elseif line=="Tester" then
+        eq(f:input('Friend says, "amber-tipped midge"'),false)
+        eq(f:input("I don't see what you are referring to."),false)
+        eq(f:input(row),true)
+        eq(f:input("Standing behind you at 1 UD, is:"),true)
+        eq(f:input(rear),true)
+        eq(f:input(row),false)
+      else return false end
+      return true
+    end)
+    eq(#f.reports,1);eq(f.reports[1].ok,true)
+    local ranks=f.view.state.tactical.ranks
+    eq(#ranks,3);eq(ranks[1].groups[1].count,2)
+    eq(ranks[2].groups[2].name,"amber-tipped midge");eq(ranks[2].groups[3].name,"luma")
+    eq(ranks[3].offset,-1);eq(ranks[3].groups[1].name,rear)
+    f:advance(30)
+    eq(f:input("Standing in this rank is:"),true)
+    eq(f:input(">"),true)
+    eq(f:input(row),false)
+    eq(f:input("Standing behind you at 2 UDs, is:"),true)
+    f:sendCommand("customalias")
+    eq(f:input("customalias"),false)
+    f:sendCommand("tac")
+    for _,line in ipairs({"Standing in this rank is:",row,">"}) do eq(f:input(line),false) end
+    assert(h:shutdown())
+  end)
+end)
+
 test("timer captures troll and cemetery rosters while manual TAC and combat stay visible",function()
   withRoot(function()
     local h,f=reloadedQuietRuntime()

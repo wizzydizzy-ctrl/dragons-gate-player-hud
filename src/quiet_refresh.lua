@@ -40,7 +40,10 @@ function Quiet:onOutgoing(command)
   local batch=self.active
   if batch then
     -- No command IDs. Once the player sends anything, preserve all prompts.
-    if not (batch.who and command=="who all") then batch.preservePrompts=true end
+    if not (batch.who and command=="who all") then
+      batch.preservePrompts=true
+      batch.reader:rankBoundary()
+    end
     local key=report(command)
     if key then
       -- A typed command (or another script) wins. The game provides no
@@ -85,7 +88,9 @@ function Quiet:request(login,manual,periodic)
   login=login or self.loginPending
   self.loginPending=nil; self.tail=nil
   self.due=now(self)+PERIOD
-  local batch={reader=Reports.new(),rows={},visible={},expires=now(self)+DEADLINE,
+  local room=h.last_state and h.last_state.room
+  local reader=Reports.new(h.characterName and h:characterName(),room and room.players)
+  local batch={reader=reader,rows={},visible={},expires=now(self)+DEADLINE,
     room=h.tactical.room,count=0,announce=login or manual,seen={},prompts=0,
     trackVitals=periodic and not (login or manual)}
   self.active=batch
@@ -213,6 +218,8 @@ function Quiet:onLine(value)
   if owner and not owner.preservePrompts and owner.prompts>0
       and (batch and clock<batch.expires or not batch and clock<=owner.expires)
       and (vitals or value:gsub("\27%[[0-9;]*m",""):match("^[ \t]*>[ \t\r]*$")) then
+    -- A consumed prompt never reaches Reports:line.
+    if batch then batch.reader:rankBoundary() end
     if batch and batch.trackVitals then
       if vitals then batch.vitals=value else batch.trackVitals=nil end
     elseif not batch and vitals then
