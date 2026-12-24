@@ -41,18 +41,121 @@ local function measurement(digits)
   if digits and #digits<=6 then return tonumber(digits) end
 end
 
-function Combat.new()
-  return setmetatable({},Combat)
+-- Only the two bounded summaries survive a package handoff. Never transfer a
+-- pending result, a clock baseline or a GMCP reading.
+function Combat.new(previous,reset)
+  return setmetatable({session=previous and previous.session or {},
+    interval=not reset and previous and previous.interval or {}},Combat)
 end
 
+function Combat:weapons(scope)
+  local rows={}
+  for name,stats in pairs(self[scope]) do
+    local row={name=name}
+    for key,n in pairs(stats) do row[key]=n end
+    rows[#rows+1]=row
+  end
+  table.sort(rows,function(a,b) return a.name<b.name end)
+  return rows
+end
+
+local function tally(a,key,n)
+  increment(a.session,key,n)
+  increment(a.interval,key,n)
+end
+
+function Combat:interrupt(breakTiming)
+  self.reading=nil
+  if self.attack then
+    self.attack.before,self.attack.drop=nil,nil
+    if breakTiming then self.attack.at=nil end
+  end
+end
+
+-- GMCP supplies no cause. Count at most one observed drop bracketing a
+-- confirmed action, even if its packet arrives before the result text.
+local function sample(a)
+  if a.drop and a.session then
+    tally(a,"fatigue",a.drop)
+    tally(a,"drops")
+    a.drop=nil
+  end
+end
+
+function Combat:vitals(v,t)
+  local n,cap
+  if type(v)=="table" then n,cap=tonumber(v.fatigue),tonumber(v.fatigue_max) end
+  if not t or not n or not cap or n%1~=0 or cap%1~=0 or n<0 or n>cap or cap<1 or cap>999999 then
+    self:interrupt()
+    return
+  end
+  local a=self.attack
+  local before=a and a.before
+  if before then
+    if t<a.at or t-a.at>2 or cap~=before.cap or n>before.n then self:interrupt()
+    elseif n<before.n then
+      a.before,a.drop=nil,before.n-n
+      sample(a)
+    end
+  end
+  self.reading={n=n,cap=cap,at=t}
+end
+
+local function beginAttack(self,name,t)
+  local a=self.attack
+  -- Close only a short, same-weapon attack-to-attack interval. A miss uses
+  -- time too. A descriptive hit has no measured amount and invalidates it.
+  if a and a.session and a.name==name and a.at and t and t-a.at>=1 and t-a.at<=10
+      and a.hits==a.measured and not a.fumble then
+    tally(a,"seconds",t-a.at)
+    tally(a,"timedDamage",a.damage)
+    tally(a,"timedHits",a.measured)
+  end
+  local before=self.reading
+  self.attack,self.reading=nil,nil
+  if not name or #name>64 then return end
+  if not self.session[name] then
+    local count=0
+    for _ in pairs(self.session) do count=count+1 end
+    if count>=32 then return end
+  end
+  if before and (not t or t<before.at or t-before.at>8) then before=nil end
+  self.attack={name=name,at=t,before=before,hits=0,measured=0,damage=0}
+end
+
+local function outcome(self,kind,n)
+  local a=self.attack
+  if not a then return end
+  if not a.session then
+    self.session[a.name]=self.session[a.name] or {}
+    self.interval[a.name]=self.interval[a.name] or {}
+    a.session,a.interval=self.session[a.name],self.interval[a.name]
+  end
+  if kind then tally(a,kind) end
+  if kind=="hits" then a.hits=a.hits+1 end
+  if n then
+    a.measured,a.damage=a.measured+1,a.damage+n
+    tally(a,"measured")
+    tally(a,"damage",n)
+  end
+  sample(a)
+end
+
+local natural={claw=true,bite=true,punch=true,kick=true}
 local function opener(s)
   local verb,rest=s:match("^you (%a+) ([%w '%-]+)!$")
   if outgoing[verb] then
     local target=(" "..rest):match(" at (.+)$") or (" "..rest):match(" towards (.+)$")
-    if target and target~="you" and target~="yourself" then return outgoing[verb],target end
+    if target and target~="you" and target~="yourself" then
+      local name
+      if outgoing[verb]=="swing" or outgoing[verb]=="shot" then
+        name=rest:match("^your (.-) at ") or rest:match("^your (.-) towards ")
+      elseif natural[verb] and rest:match("^at ") then name=verb end
+      return outgoing[verb],target,name
+    end
   end
   local target=s:match("^you try to bite ([%w '%-]+)!$")
-  if target then return "attack",target end
+  if target then return "attack",target,"bite" end
 
   local actor=s:match("^([%w '%-]+) at you!$") or s:match("^([%w '%-]+) towards you!$")
   if actor and not actor:find("^you ") and not actor:find(" depicts ")
@@ -61,6 +164,11 @@ local function opener(s)
       if incoming[word] then return "incoming" end
     end
   end
+end
+
+-- Reuse the same ownership rules for scheduling when Insights is disabled.
+function Combat.isAttack(line)
+  return type(line)=="string" and #line<=4096 and line:sub(-1)=="!" and opener(line:lower())~=nil
 end
 
 local function bridge(s)
@@ -96,9 +204,10 @@ local function record(e,inbound,n,alreadyHit,part,dtype)
   end
 end
 
-local function consume(self,s,e,bundle)
-  local kind,target=opener(s)
+local function consume(self,s,e,bundle,t)
+  local kind,target,name=opener(s)
   if kind then
+    if kind=="incoming" then self:interrupt() else beginAttack(self,name,t) end
     self.pending={kind=kind,target=target,left=10}
     return
   end
@@ -109,6 +218,7 @@ local function consume(self,s,e,bundle)
     return bundle,true
   end
   if bridge(s) then return end
+  if s:match("^you ") then self:interrupt(true) end
   self.pending=nil
   local subject,n,dtype=amount(s)
   if n then
@@ -128,6 +238,7 @@ local function consume(self,s,e,bundle)
     local owner,limb=subject:match("^(.+)'s ([a-z ]+)$")
     if subject~=a.target and (owner~=a.target or not parts[limb] or a.part and a.part~=limb) then return end
     record(e,false,n,a.part)
+    outcome(self,not a.part and "hits" or nil,n)
     return a
   end
 
@@ -141,8 +252,10 @@ local function consume(self,s,e,bundle)
   if a and not inbound and roll~=a.kind then return end
   if result=="fumbles" or result=="badly fumbles" then
     if a then increment(e,inbound and "takenFumbles" or "fumbles") end
+    if a and not inbound and self.attack then self.attack.fumble=true; self:interrupt() end
   elseif misses[result] then
     if a then increment(e,inbound and "takenMisses" or "misses") end
+    if a and not inbound then outcome(self,"misses") end
   else
     local digits,dtype=result:match(" for (%d+) points? of ([a-z %-]+) damage$")
     digits=digits or result:match(" for (%d+) damage$") or result:match(" for (%d+) points? of damage$")
@@ -163,8 +276,10 @@ local function consume(self,s,e,bundle)
     if not a then return end
     if tail:find(" totally ",1,true) then
       increment(e,inbound and "takenMisses" or "misses")
+      if not inbound then outcome(self,"misses") end
     else
       record(e,inbound,value,false,part,dtype)
+      if not inbound then outcome(self,"hits",value) end
       if not value or inbound then
         a.part=part
         a.inline,a.dtype=value,dtype
@@ -176,7 +291,7 @@ local function consume(self,s,e,bundle)
   return a
 end
 
-function Combat:line(raw)
+function Combat:line(raw,t)
   if type(raw)~="string" or #raw>4096 then self.pending=nil; return end
   local line=raw:gsub("\27%[[%d;]*m",""):gsub("\7",""):lower():gsub("%s+"," ")
     :gsub("^ ",""):gsub(" $",""):gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *","")
@@ -186,7 +301,11 @@ function Combat:line(raw)
   elseif line=="you must retreat to that target." then field="retreats"
   elseif line=="you try, but find you don't have enough energy to do that!" then field="noEnergy"
   elseif line:match("^%*%* warning: current fatigue below %d+%%!$") then field="lowFatigue" end
-  if field then self.pending=nil; return {[field]=1} end
+  if field then
+    if field~="lowFatigue" then self:interrupt(true) end
+    self.pending=nil
+    return {[field]=1}
+  end
   if line=="" and raw:find(">",1,true) then self.pending=nil; return end
   if self.pending then
     self.pending.left=self.pending.left-1
@@ -205,7 +324,7 @@ function Combat:line(raw)
     s=s:gsub("^ +","")
     local notice
     local before=e.hits
-    bundle,notice=consume(self,s,e,bundle)
+    bundle,notice=consume(self,s,e,bundle,t)
     if e.hits~=before and bundle then hitTarget=bundle.target end
     if not self.pending and not bundle and not notice then break end
   end

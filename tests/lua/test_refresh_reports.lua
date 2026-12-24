@@ -223,6 +223,45 @@ test("quiet STATUS recognizes enchanted items and preserves unrelated indented t
   check(r, boots)
 end)
 
+test("STATUS recognizes equipment by layout including previously unseen item names", function()
+  local r = Reports.new()
+  local item = "  A short iron rapier."
+  check(r, item)
+  check(r, "Body Armor: 3%.", "stat")
+  check(r, item)
+  feed(r, "stat", {"  ::: Equipment Readied :::", "", item, "  An obsidian flamberge.",
+    "  A silver-dusted starry velvet cloak of returning.", "  Some copper-threaded greaves.",
+    "  A star of psycia emblazoned iron hammer.", "  A hand-carved totem of the First Dawn."})
+  feed(r, nil, {"A short iron rapier.", "  A steel gate is here.", "  A rat bites you.",
+    "  An ork turns and runs southwest.", "  A guard draws his rapier.", "  A torch goes out.",
+    "  A troll picks up a hammer.", "  A small creature scurries away.", "  An orc falls to the ground.",
+    "You find its long bronze dagger.", "  A long bronze dagger and a shield are here.",
+    "[Shadowy Paths of Taath]", item})
+end)
+
+test("STATUS accepts drug intervals with skipped or omitted units only inside a report", function()
+  local r = Reports.new()
+  local function dose(time) return "It has been "..time.." since your last dose of the drug." end
+  check(r, dose("11 days, 7 hrs, 45 mins"))
+  check(r, "Body Armor: 3%.", "stat")
+  for _,time in ipairs({"11 days, 7 hrs, 32 mins", "11 days, 7 hrs, 45 mins", "1 day, 1 hr, 1 min, 1 sec",
+      "9 days, 1 min, 3 secs", "1 hr", "1 day", "12 mins", "4 secs", "7 hours, 1 minute"}) do
+    check(r, dose(time), "stat")
+  end
+  feed(r, nil, {dose(""), dose("3 bears"), dose("3 secs, 1 day"), dose("3 hrs, 4 hrs"),
+    dose("1 day, "), dose("1 day").." Hello", 'Someone says, "'..dose("1 min")..'"'})
+  check(r, "Items equipped:", "inventory")
+  check(r, dose("1 day"))
+end)
+
+test("INFO recognizes a death condition only in the character description", function()
+  local r = Reports.new()
+  check(r, "You are dead.")
+  check(r, [[You are Tester Vale, a delicate boned and skinny bodied 29 year old Orderly Male young Leuian.  You are 7'8" and weigh 262 lbs.  You are dead.]], "info")
+  check(r, "You are dead.")
+  check(r, "Unfortunately, you have died and departed from the world.")
+end)
+
 test("alternate status and inventory sections handle empty, numbered and legacy rows", function()
   local r = Reports.new()
   feed(r, "stat", {"OR: 20 DR: 99", "You are in the center of the area!", "You are seated.",

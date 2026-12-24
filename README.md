@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.19** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.20** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.19
+## Latest changes — v0.4.20
+
+- **Choose your refresh schedule.** In **Options → Refresh Settings**, pick 30, 60 or 120 seconds, or turn scheduled checks off. Toggle each report separately. Login and `dghud refresh` still check everything.
+- **Less clutter during play.** Background checks wait briefly during combat and movement, and skip reports you just requested. Fixed stray equipment names, drug timers with no seconds, character details after death and extra delay output. Commands you type stay visible.
+- **See what trained.** `trainall` still targets skills with zero uses left. Its summary shows how many requests succeeded, were refused or went unanswered.
+- **Compare weapons and hunting spots.** Character Insights shows weapon accuracy, observed fatigue changes and DPS when the game reports damage amounts. Rank saved hunting locations by kills or net silver per hour.
+- **Estimate your wait.** `rr insights` estimates how many in-place rolls might meet all your targets together. With enough timed rerolls, it also estimates the wait. High-total overrides alone do not count.
+
+## Previous changes — v0.4.19
 
 - **Quieter TAC refreshes.** The HUD now reads the layout of each tactical rank so newly encountered creatures can appear in the sidebar without printing the roster every 30 seconds.
 - **More reliable refresh confirmation.** Fixed a cause of the “Could not confirm TAC” warning for groups with unfamiliar creatures, invisible characters and names that wrap onto another line.
@@ -342,13 +350,23 @@ The right sidebar splits evenly between **Inventory** and a shared **Skills / Ru
 
 Use `info magick` for rune weaves and `info runespells` for prepared spells, shortcuts and cast counts. Switching tabs sends no commands.
 
+### Comparing results
+
+- Open **Character Insights → Combat** to compare weapon accuracy, observed fatigue changes and measured damage. In **Hunting → Compare locations**, rank saved hunts by kills or net silver per hour.
+- Use `rr insights` to estimate how many rolls might meet your targets together. The estimate excludes stops caused solely by a high total.
+- `trainall` reports how many requests succeeded, were refused or went unanswered.
+
 ### Quiet character refresh
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a complete 30-second refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
-DGHUD quietly refreshes your panels at character login and every 30 seconds while your character is active in the game world. Run `dghud refresh` or choose **OPTIONS → Refresh Character Data** to refresh now. DGHUD sends all nine commands together in this order.
+Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all nine reports.
+
+Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
+
+Run `dghud refresh` or choose **Options → Refresh Character Data** to refresh now. The full group runs in this order.
 
 ```text
 SKILLS

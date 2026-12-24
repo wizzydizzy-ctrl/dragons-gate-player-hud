@@ -10,7 +10,7 @@ end
 
 local function response(raw)
   if type(raw) ~= "string" or #raw > MAX_LINE then return nil end
-  local plain = raw:gsub("\27%[[0-?]*[ -/]*[@-~]", ""):gsub("\r+$", "")
+  local plain = raw:gsub("\27%[[0-?]*[ -/]*[@-~]", ""):gsub("^\7+", ""):gsub("\r+$", "")
   plain = plain:match("^[ \t]*(.-)[ \t]*$")
   if plain:find("[%z\1-\31\127]") then return nil end
   local content, prompts = plain:gsub("^%[%d+%] +%d+/%d+ +hp, +%d+/%d+ +ftg *> *", "", 1)
@@ -50,7 +50,7 @@ end
 function Check:_clear()
   -- Invalidate first, including callbacks from timers whose cancellation fails.
   self.generation = self.generation + 1
-  self.queued_at = nil; self.sending = nil; self.pending = {}; self.ambiguous = false
+  self.queued_at = nil; self.sending = nil; self.pending = {}; self.ambiguous = false; self.prompt_at = nil
   local probeOK = self:_cancel("probe_timer")
   local replyOK = self:_cancel("reply_timer")
   return probeOK and replyOK
@@ -183,6 +183,9 @@ function Check:onDelay(value)
 end
 
 function Check:onOutgoing(command)
+  self.prompt_at = nil
+  local first = self.pending[1]
+  if first and first.proven then first.interleaved = true end
   if type(command) ~= "string" or #command > MAX_LINE or self.stopped then return false end
   if command:match("^%s*(.-)%s*$"):lower() ~= "delay" then return false end
   local now = self:_clock()
@@ -207,7 +210,21 @@ end
 function Check:onLine(raw)
   if self.stopped then return nil, false end
   local remaining, isolated = response(raw)
-  if remaining == nil then return nil, false end
+  local promptAt = self.prompt_at
+  self.prompt_at = nil
+  if remaining == nil then
+    -- Only the immediately adjacent bare prompt after a proven, hidden
+    -- check is eligible. Any command or intervening output cancels it.
+    if self.pending[1] then self.pending[1].interleaved = true end
+    if promptAt and type(raw)=="string" and raw:match("^ *> *$") and self:_allowed() then
+      local clock = self:_clock()
+      if clock and clock >= promptAt and clock - promptAt <= .25 then
+        local ok, hidden = pcall(self.adapter.hideRefreshPrompt, self.adapter, raw)
+        return nil, ok and hidden == true
+      end
+    end
+    return nil, false
+  end
   if self.handling then self:_fail(); return remaining, false end
   if self.pending[1] then
     local now = self:_clock()
@@ -243,6 +260,9 @@ function Check:onLine(raw)
       return remaining, false
     end
     hidden = true
+    if not request.interleaved and type(self.adapter.hideRefreshPrompt)=="function" then
+      self.prompt_at = self.last_now
+    end
   end
   self:_queueProbe()
   return remaining, hidden

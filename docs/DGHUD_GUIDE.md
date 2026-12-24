@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.19** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.20** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.19
+## What's new in v0.4.20
+
+- **Choose your refresh schedule.** In **Options → Refresh Settings**, pick 30, 60 or 120 seconds, or turn scheduled checks off. Toggle each report separately. Login and `dghud refresh` still check everything.
+- **Less clutter during play.** Background checks wait briefly during combat and movement, and skip reports you just requested. Fixed stray equipment names, drug timers with no seconds, character details after death and extra delay output. Commands you type stay visible.
+- **See what trained.** `trainall` still targets skills with zero uses left. Its summary shows how many requests succeeded, were refused or went unanswered.
+- **Compare weapons and hunting spots.** Character Insights shows weapon accuracy, observed fatigue changes and DPS when the game reports damage amounts. Rank saved hunting locations by kills or net silver per hour.
+- **Estimate your wait.** `rr insights` estimates how many in-place rolls might meet all your targets together. With enough timed rerolls, it also estimates the wait. High-total overrides alone do not count.
+
+## Changes in v0.4.19
 
 - **Quieter TAC refreshes.** The HUD now reads the layout of each tactical rank so newly encountered creatures can appear in the sidebar without printing the roster every 30 seconds.
 - **More reliable refresh confirmation.** Fixed a cause of the “Could not confirm TAC” warning for groups with unfamiliar creatures, invisible characters and names that wrap onto another line.
@@ -350,7 +358,9 @@ INFO MAGICK
 
 DGHUD runs `WHO ALL` once after the login group to show the roster. Later refreshes and HUD reloads leave the roster alone. The group omits `TIME`, so enter `time` manually to sync the game clock.
 
-While your character is active in the game world, DGHUD repeats the group every 30 seconds. It skips a check if another read or automation would conflict. Missed checks never queue up.
+Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all nine reports.
+
+Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 
 DGHUD hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Manual commands and their results stay visible too, including `skill`, `skills`, `stat` and `status`.
 

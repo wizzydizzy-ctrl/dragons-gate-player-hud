@@ -380,11 +380,24 @@ function Panel.attach(View,helpers)
     info("rules",(r.saved and "Preview" or "Saved rules").." · "..ruleText(r.rules),t.accent)
     local headline=Insights.headline(r)
     paragraph("goal",color("<b>"..headline.."</b>",r.matches==0 and t.accent or t.jade),headline)
+    local prediction=Insights.predictionText(r)
+    if prediction then
+      -- Keep the sample and uncertainty visible even without label word wrap.
+      local parts,part,limit={},"",math.floor((w-10)/(font*.72))
+      for word in prediction:gmatch("%S+") do
+        if part~="" and #part+1+#word>limit then parts[#parts+1]=safe(part); part="" end
+        part=part=="" and word or (part.." "..word)
+      end
+      parts[#parts+1]=safe(part)
+      line("prediction",color(table.concat(parts,"<br>"),r.prediction and r.prediction.rolls and t.jade or t.muted),#parts)
+    end
     if r.count>0 then
       local text=Insights.countText(r)
       if not pool and r.qualifiedFit>0 then text=text.." · "..r.qualifiedGood.."/"..r.qualifiedFit.." Good+ Fit among rated qualifiers" end
       info("qualify",text,r.qualified>0 and t.jade or t.accent)
-      if r.rules.target_total or r.rules.hard_stop then info("observed",Insights.frequencyText(r),t.muted) end
+      if r.rules.target_total or r.rules.hard_stop then
+        info("observed",(prediction and "All qualifiers · " or "")..Insights.frequencyText(r),t.muted)
+      end
       info("stop",Insights.stopText(r,labels),r.firstHold and t.jade or t.accent)
       local blocks=Insights.blockText(r)
       if blocks then info("blocks",blocks,t.muted) end

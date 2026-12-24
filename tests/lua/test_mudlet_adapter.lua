@@ -150,10 +150,24 @@ test("combined settings serialize privately per profile and retain saved choices
     getMudletHomeDir=function() return home end
     loadfile=function(name) if not files[name] then return nil,"missing" end; return loadstring(files[name]) end
     local config={side_text_scale=.9,combine_skills_runes=false,skills_runes_tab="runes",auto_wrap=false,align_input=true,main_skills=false,skill_filter=false,shoprenew=false,shoprenewall=true,trainall=false}
+    for _,seconds in ipairs({30,60,120,0}) do
+      config.auto_refresh_seconds=seconds
+      config.auto_refresh_sections={tac=false,["info runespells"]=false}
+      assert(Adapter.new():saveDisplaySettings(config))
+      local loaded=assert(Adapter.loadDisplaySettings())
+      eq(loaded.auto_refresh_seconds,seconds)
+      for _,command in ipairs(Settings.refreshCommands) do
+        eq(loaded.auto_refresh_sections[command],command~="tac" and command~="info runespells")
+      end
+    end
+    eq(Adapter.displaySettingsSnapshot({side_text_scale=1,auto_refresh_seconds=9}),nil)
+    eq(Adapter.displaySettingsSnapshot({side_text_scale=1,auto_refresh_sections={sell=true}}),nil)
+    eq(Adapter.displaySettingsSnapshot({side_text_scale=1,auto_refresh_sections={skills="yes"}}),nil)
     for _,enabled in ipairs({false,true}) do
       for _,tab in ipairs({"skills","spells","tactical","runes"}) do
         config.movement_buttons=enabled; config.combine_skills_runes=enabled; config.skills_runes_tab=tab; assert(Adapter.new():saveDisplaySettings(config))
         local loaded=assert(Adapter.loadDisplaySettings()); eq(loaded.combine_skills_runes,enabled); eq(loaded.skills_runes_tab,tab); eq(loaded.movement_buttons,enabled)
+        eq(loaded.auto_refresh_seconds,0);eq(loaded.auto_refresh_sections.tac,false)
         eq(loaded.auto_wrap,false); eq(loaded.align_input,true); eq(loaded.main_skills,false); eq(loaded.skill_filter,false)
         eq(loaded.shoprenew,false); eq(loaded.shoprenewall,true); eq(loaded.trainall,false)
         local resolved=Settings.resolve(require("defaults"),{schema=1,display=loaded,update={auto_apply=true}})
@@ -313,12 +327,23 @@ end)
 
 test("refresh hides one exact current row including blank and padded output",function()
   local adapter=Adapter.new(); local count=0
-  for i,source in ipairs({"","  ","  Row  12  ","See <example> for details.","\27[32mExample\27[0m"}) do
+  for i,source in ipairs({"","  ","  Row  12  ","See <example> for details.","\27[32mExample\27[0m","\7You have 8 second(s) remaining!"}) do
     local api={getCurrentLine=function() return source end,isPrompt=function() return false end,
       getLineNumber=function() return 8 end,getLastLineNumber=function() return 8 end,
       deleteLine=function(...) count=count+1; eq(select("#",...),0); return true end}
     eq(adapter:hideRefreshLine(source,api),true); eq(count,i)
   end
+end)
+
+test("automatic delay accepts a leading bell only on the matching reply",function()
+  local adapter=Adapter.new()
+  local current="\7You have 8 second(s) remaining!"
+  local n=0
+  local api={getCurrentLine=function() return current end,deleteLine=function() n=n+1 end}
+  eq(adapter:hideRoundtimeCheckLine(current,api),true)
+  eq(adapter:hideRoundtimeCheckLine("\7You have 9 second(s) remaining!",api),false)
+  eq(adapter:hideRoundtimeCheckLine("\7>"..current,api),false)
+  eq(n,1)
 end)
 
 test("refresh leaves changed rows, prompts, malformed lines and Mudlet diagnostics visible",function()

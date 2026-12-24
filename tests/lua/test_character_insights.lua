@@ -710,6 +710,47 @@ test("combat and skill tracking stores only personal totals, preserves history a
   eq(p.session.hits,0);eq(p.lifetime.hits,1);eq(p.lifetime.misses,2);eq(p.lifetime.seconds,35)
 end)
 
+test("weapon fatigue counts one nearby GMCP drop and rejects stale, mixed or invalid readings",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  local function read(n,max) h:onVitals({fatigue=n,fatigue_max=max or 80}) end
+  local function attack() h:onLine("You claw at the guard! The attack misses.") end
+  read("80"); attack(); read("77"); read(77); read(75)
+  f.t=104; h:onLine("You claw at the guard!"); read(71); h:onLine("The attack misses.")
+  local w=h:snapshot().practice.session.weapons[1]
+  eq(w.name,"claw"); eq(w.fatigue,7); eq(w.drops,2)
+  f.t=130; attack(); read(60)
+  attack(); f.t=135; read(55)
+  attack(); read(51,75)
+  attack(); read(52,75); read(49,75)
+  attack(); h:onVitals(nil); read(40)
+  attack(); h:onLine("Your head takes 3 points of burn damage!"); read(37)
+  attack(); h:onRoom(20); read(34)
+  attack(); read(-1); read(32)
+  attack(); h:onLine("You expend 1 fatigue keeping up the ward."); read(31)
+  w=h:snapshot().practice.session.weapons[1]
+  eq(w.fatigue,7); eq(w.drops,2)
+end)
+
+test("weapon comparisons reset independently and never serialize names or transfer live samples",function()
+  local f=fixture(); local h=f:new(); assert(h:start("Alpha"))
+  local strike="You swing your tin mace at the guard! The swing is a good blow to the head for 0 damage!"
+  h:onLine(strike); h:onVitals({fatigue=45,fatigue_max=50})
+  f.t=103; assert(h:restartPractice())
+  eq(#h:snapshot().practice.interval.weapons,0)
+  h:onLine(strike); h:onVitals({fatigue=43,fatigue_max=50})
+  local p=h:snapshot().practice
+  eq(p.session.weapons[1].hits,2); eq(p.interval.weapons[1].hits,1)
+  eq(p.session.weapons[1].damage,0); eq(p.session.weapons[1].seconds,nil)
+  eq(p.interval.weapons[1].drops,nil); eq(p.lifetime.weapons,nil)
+  local token=h:handoff(); assert(h:stop()); assert(not f.files[f.path]:find("tin mace",1,true))
+  local nextHUD=f:new(token); assert(nextHUD:start("Alpha"))
+  f.t=106; nextHUD:onLine(strike); nextHUD:onVitals({fatigue=40,fatigue_max=50})
+  p=nextHUD:snapshot().practice
+  eq(p.session.weapons[1].hits,3); eq(p.interval.weapons[1].hits,2)
+  eq(p.session.weapons[1].seconds,nil); eq(p.session.weapons[1].drops,nil)
+  assert(nextHUD:start("Beta")); eq(#nextHUD:snapshot().practice.session.weapons,0)
+end)
+
 local function characterBytes(version,body)
   local a,b=1,0
   for i=1,#body do a=(a+body:byte(i))%65521;b=(b+a)%65521 end

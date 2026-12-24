@@ -17,8 +17,16 @@ function Hunt.roomName(name)
 end
 
 local function captureStart(self)
-  if not self.running or not self.currentRoom then return end
-  if self.startRoom==0 then self.startRoom=self.currentRoom end
+  if not self.running then return end
+  -- Once tracking has run without a room, a later arrival cannot establish
+  -- where the hunt began. Paused travel only matters upon resuming.
+  if not self.currentRoom then self.locationKind="unknown"; return end
+  if self.startRoom==0 then
+    self.startRoom=self.currentRoom
+    self.locationKind=self.locationKind or "single"
+  elseif self.startRoom~=self.currentRoom and self.locationKind~="unknown" then
+    self.locationKind="mixed"
+  end
   if self.startRoom==self.currentRoom and self.startName=="" then self.startName=self.currentName end
 end
 
@@ -51,13 +59,18 @@ function Hunt.new(previous)
   for _,k in ipairs(fields) do self[k]=previous and previous[k] or 0 end
   self.startRoom=previous and previous.startRoom or 0
   self.startName=Hunt.roomName(previous and previous.startName)
+  self.locationKind=previous and previous.locationKind
+  if not self.locationKind then
+    if self.startRoom>0 then self.locationKind="start"
+    elseif self.running or self.seconds>0 then self.locationKind="unknown" end
+  end
   for name,n in pairs(previous and previous.targets or {}) do self.targets[name]=n end
   clearContext(self)
   return self
 end
 
 function Hunt:snapshot()
-  local data={running=self.running,targets={},startRoom=self.startRoom,startName=self.startName}
+  local data={running=self.running,targets={},startRoom=self.startRoom,startName=self.startName,locationKind=self.locationKind}
   for _,k in ipairs(fields) do data[k]=self[k] end
   data.net=data.gold*100+data.silver+data.sold-data.spent
   for name,n in pairs(self.targets) do data.targets[name]=n end
@@ -68,7 +81,7 @@ function Hunt:control(action)
   if action=="reset" then
     for _,k in ipairs(fields) do self[k]=0 end
     self.targets={}
-    self.startRoom,self.startName=0,""
+    self.startRoom,self.startName,self.locationKind=0,"",nil
   elseif action=="on" or action=="off" then
     if self.running==(action=="on") then return true end
     self.running=action=="on"

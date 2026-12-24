@@ -1,4 +1,4 @@
-# DGHUD v0.4.19 manual acceptance checklist
+# DGHUD v0.4.20 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 

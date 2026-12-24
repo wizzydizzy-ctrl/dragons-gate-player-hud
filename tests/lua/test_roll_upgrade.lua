@@ -312,6 +312,92 @@ local function sampleRace(io,n,race,class,fit,primes,session,kind)
   end
 end
 
+test("target estimates use joint criteria, measured reroll intervals and the current preview only",function()
+  local r,a=actor({target_total=99,use_min_stats=true,min_stats={INT=7,WIS=7}})
+  local now=100
+  function a:chatSoundTime() return now end
+  local q={rules={target_total=53,hard_stop=58,minimum_fit=6}}
+  for i=1,100 do
+    if i>1 then a:fire(); now=now+.25 end
+    -- Five joint hits also meet the hard stop. The sixth misses Fit.
+    offer(r,i<=6 and "57755555555" or i%2==0 and "67666666666" or "55755555555",i==6 and "Fair" or "Good")
+    if i==99 then
+      local small=r:insightReport(q)
+      eq(small.prediction.rolls,nil); assert(Insights.predictionText(small):find("Small sample",1,true))
+    end
+  end
+  local report=r:insightReport(q)
+  local p=report.prediction
+  eq(report.overrideOnly,48); eq(report.matches,6); eq(p.count,100); eq(p.hits,5)
+  eq(p.rolls,20); eq(p.intervals,99); eq(p.perMinute,240); eq(p.seconds,5)
+  assert(table.concat(Insights.lines(report,Roller.labels)," "):find("5/100 comparable rolls",1,true))
+  p.hits=99; q.rules.require_min_stats_to_stop=false
+  eq(r:insightReport(q).prediction.hits,5)
+  local v=panel(r,320)
+  v.roller_fields.minimum_fit.input:print("6"); v.roller_fields.hard_stop.input:print("58")
+  assert(v:openRollInsights(false))
+  local items=v.roller_insight_items
+  assert(items.prediction.html:find("INT 7+, WIS 7+",1,true))
+  local function prediction() return (items.prediction.html:gsub("<br>"," ")) end
+  assert(prediction():find("20.0 rolls · 5 s at 240.0 rolls/min",1,true))
+  assert(items.prediction.html:find("<br>",1,true))
+  assert(items.prediction.y+items.prediction.height<=items.qualify.y)
+  assert(items.up2.click()); assert(prediction():find("No hits yet",1,true))
+  eq(v.roller_insight_result.prediction.seconds,nil)
+  assert(items.pool.click()); eq(items.prediction.visible,false)
+  eq(r.cfg.target_total,99); eq(r.cfg.min_stats.INT,7); eq(#a.sent,99); eq(#a.results,0)
+  assert(a.tick); eq(r.state.active,true)
+end)
+
+test("estimates filter history by build, primes, method and Fit and never borrow another race's pace",function()
+  local r,a=actor({target_total=99,use_min_stats=true,min_stats={INT=6,WIS=6}})
+  local now=0
+  function a:epoch() return now end
+  for i=1,6 do
+    if i>1 then a:fire(); assert(r:onOutgoing("reroll")); now=now+2 end
+    offer(r,"66666666666","Good")
+  end
+  sampleRace(a,100,"Human","Psion",6,"INT WIS WIL","1")
+  sampleRace(a,100,"Psycian","Fighter",6,"STR DEX","2")
+  sampleRace(a,100,"Psycian","Psion",nil,"INT WIS WIL","3","pool")
+  sampleRace(a,1,"Psycian","Psion",6,"STR DEX","4")
+  sampleRace(a,1,"Psycian","Psion",6,"","4")
+  sampleRace(a,1,"Psycian","Psion",6,"INT WIS WIL",nil)
+  sampleRace(a,1,"Psycian","Psion",nil,"INT WIS WIL","4")
+  sampleRace(a,94,"Psycian","Psion",6,"WIL INT WIS","5")
+  sampleRace(a,1,"Psycian","Psion",nil,"STR DEX","6","pool")
+  local q={history=true,key="psycian/psion",rules={target_total=50,minimum_fit=6}}
+  local p=r:insightReport(q).prediction
+  eq(p.count,100); eq(p.excluded,4); eq(p.hits,100); eq(p.seconds,2)
+  local other=r:insightReport({history=true,key="human/psion",rules=q.rules})
+  eq(other.prediction.count,100); eq(other.prediction.rolls,1); eq(other.prediction.seconds,nil)
+  assert(Insights.predictionText(other):find("time unavailable",1,true))
+  assert(r:onOutgoing("reroll")); now=now+3600; offer(r,"66666666666","Good")
+  p=r:insightReport(q).prediction; eq(p.count,101); eq(p.seconds,nil)
+  r:reset(); eq(r:insightReport(q).prediction.seconds,nil)
+  q.kind="pool"; eq(r:insightReport(q).prediction,nil)
+end)
+
+test("estimates stay unavailable for sparse hits, disabled targets and unmeasurable pace",function()
+  local r,a=actor({target_total=99,use_min_stats=true,min_stats={INT=7,WIS=7}})
+  function a:epoch() return 123 end
+  local q={rules={target_total=53}}
+  for i=1,100 do
+    if i>1 then a:fire() end
+    offer(r,i<=4 and "57755555555" or "55755555555","Good")
+  end
+  local sparse=r:insightReport(q)
+  eq(sparse.prediction.hits,4); eq(sparse.prediction.rolls,nil)
+  assert(Insights.predictionText(sparse):find("Small sample",1,true))
+  function a:epoch() error("clock unavailable") end
+  a:fire(); offer(r,"57755555555","Good")
+  local p=r:insightReport(q).prediction
+  eq(p.count,101); eq(p.rolls,101/5); eq(p.seconds,nil); eq(#a.rows,101)
+  q.rules.target_total=0
+  assert(Insights.predictionText(r:insightReport(q)):find("unavailable",1,true))
+  q.targets={}; eq(Insights.predictionText(r:insightReport(q)),nil)
+end)
+
 test("Race comparison needs 100 comparable in-place offers per race, ignoring other classes and unknowns",function()
   local r,io=actor({target_total=60})
   sampleRace(io,99,"Human","Psion",7,"INT WIS WIL","1")

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.19 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.20 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -121,6 +121,12 @@ Use `dghud insights combat` or open **Options → Character Insights → Combat*
 
 **Efficiency** shows move-closer notices, retreats required to reach the target, low-fatigue warnings and insufficient-energy messages. The hourly rates for these four rows start with this update.
 
+### Comparing weapons
+
+Open **Combat** and choose **Session** or **Since Reset**. Compare accuracy and sample sizes for attacks the game links to a weapon. For a short experiment, reset the interval before you start. The average fatigue drop is an observed change in the character’s fatigue between readings. Other actions or recovery can affect it.
+
+DPS uses measured damage over gaps of 1–10 seconds between attacks with the same weapon. A miss contributes zero damage. A hit without a numeric amount leaves that gap out of the calculation. A dash means the HUD lacks measurements. Descriptive hits still count for accuracy.
+
 ### Healing estimates
 
 Open **Character Insights → Combat** or type `dghud insights combat`. Scroll to **Recovery** and **Self Lay Hands**. A successful treatment can mend multiple wounds, even when your HP is already full. The HUD counts the treatment once and tallies each confirmed wound separately. A prayer alone does not confirm a successful heal. Healing another character cannot be measured from your own HP.
@@ -153,6 +159,10 @@ An unfinished hunt lasts for this character session. Resetting it leaves saved h
 - **Gold and silver** count coins you pick up, including coins removed from matching containers picked up during the hunt. The bag rows show the portion already included. Identical bag descriptions can be ambiguous. Finding coins, selling items, trading and bank transfers do not add to gross pickups. These are gross pickups, so picking up coins you dropped can increase the count.
 - **Value in silver** adds 100 silver per gold. A half-hour hunt with one gold and 50 silver is worth 150 silver, or 300 per active hour. With five kills that averages 30 silver per kill. Short samples can make hourly rates swing sharply.
 - **Combat and travel** show hits, misses, reported damage taken, deaths, successful First Aid and Lay Hands treatments, bodies stripped and rooms entered. Moving back into a room counts as another visit. Scroll down for the creature breakdown.
+
+### Comparing hunting locations
+
+Under **Hunting → Compare locations**, sort the last ten saved hunts by kills or net silver per hour. The HUD combines the time and results for each location before calculating the rate, so a one-minute hunt carries less weight than a one-hour hunt. Single-room hunts, trips through several rooms grouped by starting location, and older saves with only a starting room are shown separately. Missing locations stay unranked. XP rates require a reliable experience award from the game and are currently unavailable.
 
 ### Posture in Mudlet scripts
 
@@ -376,11 +386,13 @@ The bars divide the main-display width according to how many are visible and may
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a complete 30-second refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. Use `time` separately for the clock.
 
-DGHUD repeats this quiet refresh every 30 seconds while your character is active in the game world. If another read or automation would conflict, it skips that check. Missed checks never stack up.
+Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all nine reports.
+
+Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 
 To see a report, type its command yourself. Both `skill` and `skills` show your skills. Both `stat` and `status` show combat details. Manual results, unrecognized output and messages interleaved with refresh replies stay visible.
 

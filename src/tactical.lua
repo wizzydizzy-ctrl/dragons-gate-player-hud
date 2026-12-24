@@ -1,5 +1,6 @@
 -- Session-only observations. The controller owns the one explicit tac request.
 local Parser=require("command_parser")
+local Combat=require("combat_events")
 local Tactical={}; Tactical.__index=Tactical
 local MAX_RANKS,MAX_ENTRIES,MAX_LINES=32,128,96
 local REPLY_SECONDS,HINT_SECONDS,FRESH_SECONDS=10,12,30
@@ -113,6 +114,7 @@ end
 function Tactical:onRoom(room)
   local id=tonumber(type(room)=="table" and room.num or room)
   if not id or id<=0 or id>=math.huge or id%1~=0 or id==self.room then return false end
+  if self.onActivity then self.onActivity("Movement") end
   self.room=id
   -- A reload may have missed the first room event. Never carry a snapshot
   -- of an unknown room into the first confirmed room after such a reload.
@@ -121,6 +123,7 @@ function Tactical:onRoom(room)
   return self:publish()
 end
 function Tactical:invalidate(reason)
+  if self.onActivity and (reason=="Movement" or reason=="Combat") then self.onActivity(reason) end
   if not self.pending and (not self.ranks or self.stale) then return false end
   -- A combat or movement event can make the newest roster stale immediately.
   if self.pending and reason~="Interrupted" then saveReport(self,now(self)) end
@@ -141,6 +144,7 @@ function Tactical:onOutgoing(command)
   local verb=command:match("^(%a+)%f[%A]")
   if movement[verb] then return self:invalidate("Movement") end
   if engage[verb] then return self:invalidate("Combat") end
+  if self.onActivity and (verb=="swim" or verb=="in" or verb=="out") then self.onActivity("Movement") end
   -- Follow-up read-only reports can be sent before the first TAC row.
   -- They do not move the character or take ownership of the rank list.
   if self.pending and #self.pending.ranks==0 and (command=="info rune" or command=="info runespells"
@@ -181,6 +185,11 @@ function Tactical:onLine(raw)
   local line=trim(raw:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""))
   local prompt=self.pending and Parser.isPrompt(line)
   line=line:gsub("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>%s*",""):gsub("^>%s*","")
+  -- Aimed attacks and damage also indicate activity when there is no
+  -- roster or character history. They need not invalidate the roster.
+  if self.onActivity and (Combat.isAttack(line) or line:match("^Your [%a ]+ takes %d+ points? of ")) then
+    self.onActivity("Combat")
+  end
   local hint=failures[line]
   if hint then
     self.hint=hint; self.hintUntil=now(self)+HINT_SECONDS

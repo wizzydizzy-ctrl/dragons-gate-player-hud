@@ -6,8 +6,15 @@ local Tactical=require("tactical")
 local Spells=require("prepared_spells")
 local RoundtimeCheck=require("roundtime_check")
 local Quiet={}; Quiet.__index=Quiet
-local COMMANDS={"skills","tac","status","inventory","delay","info","info religion","info runespells","info magick"}
-local PERIOD,DEADLINE=30,10
+local Settings=require("settings")
+local COMMANDS=Settings.refreshCommands
+local DEADLINE=10
+local function preferences(h)
+  local d=h.settings and h.settings.display
+  if type(d)~="table" then return 30 end
+  return Settings.refreshSeconds(d.auto_refresh_seconds),
+    type(d.auto_refresh_sections)=="table" and d.auto_refresh_sections or nil
+end
 local aliases={skill="skill",skills="skill",tac="tac",tactics="tac",tactical="tac",
   stat="stat",status="stat",inventory="inventory",inv="inventory",i="inventory",delay="delay"}
 local function report(command)
@@ -23,37 +30,55 @@ end
 local function now(self) return self.adapter:epoch() end
 
 function Quiet.new(hud)
-  return setmetatable({hud=hud,adapter=hud.adapter},Quiet)
+  return setmetatable({hud=hud,adapter=hud.adapter,recent={}},Quiet)
 end
 function Quiet:reset()
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
-  self.prompt=nil; self.notice=nil
+  self.prompt=nil; self.notice=nil; self.rowKey=nil
+  self.recent={}; self.deferUntil=nil
+end
+function Quiet:settingsChanged()
+  local period=preferences(self.hud)
+  if not self.loginPending then self.due=period>0 and now(self)+period or nil end
+end
+function Quiet:activity(reason)
+  local wait=reason=="Combat" and 10 or 3
+  self.deferUntil=math.max(self.deferUntil or 0,now(self)+wait)
 end
 function Quiet:owned(command)
   return self.sending and type(command)=="string" and self.sending==command:lower():match("^%s*(.-)%s*$")
 end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
+  local key=report(command)
+  -- Allow a command in flight to return its own prompt before the next
+  -- periodic group. Explicit login and button refreshes bypass this guard.
+  if not key then self.deferUntil=math.max(self.deferUntil or 0,now(self)+1) end
+  -- Targeted lookups and HUD probes are not fresh self reports.
+  local check=self.hud.roundtime_check
+  if key and (aliases[command] or command=="info" or
+      (key~="info" and command:match("^info%s+%a+$")))
+      and not (key=="delay" and check and check.sending)
+      and not self.hud.collector.sending_requested_command then
+    self.recent[key]=now(self)
+  end
   self.tail=nil
   -- Another trigger can send between classification and the late display check.
-  if self.prompt=="vitals" then self.row=nil; self.prompt=nil end
+  if self.prompt or (key and self.rowKey==key) then self.row=nil; self.prompt=nil end
   local batch=self.active
   if batch then
     -- No command IDs. Once the player sends anything, preserve all prompts.
     if not (batch.who and command=="who all") then
       batch.preservePrompts=true
+      batch.public=true
       batch.reader:rankBoundary()
     end
-    local key=report(command)
     if key then
       -- A typed command (or another script) wins. The game provides no
       -- request ID, so never hide either copy of an ambiguous response.
       batch.interrupted=true
       batch.visible[key]=true
       batch.rows[key]=nil
-      -- A manual request can arrive after this row was classified but
-      -- before the final display trigger runs.
-      if batch.last==key then self.row=nil end
     end
   end
   return false
@@ -80,22 +105,41 @@ end
 function Quiet:request(login,manual,periodic)
   local h=self.hud
   if not h.character_entry_started or not h.started then return false end
+  local clock=now(self)
+  local period,sections=preferences(h)
+  login=login or self.loginPending
+  periodic=periodic and not (login or manual)
+  if periodic and period==0 then self.due=nil; return false end
   if self:busy() then
     if login then self.loginPending=true end
-    if login or not self.due then self.due=now(self)+1 end
+    if login or periodic then self.due=clock+1 end
     return false
   end
-  login=login or self.loginPending
+  if periodic and self.deferUntil and clock<self.deferUntil then
+    self.due=self.deferUntil
+    return false
+  end
   self.loginPending=nil; self.tail=nil
-  self.due=now(self)+PERIOD
+  self.due=period>0 and clock+period or nil
+  local commands,wanted={},{}
+  for _,command in ipairs(COMMANDS) do
+    local key=report(command)
+    local last=self.recent[key]
+    if not periodic or ((not sections or sections[command]~=false) and (not last or clock-last>=period)) then
+      commands[#commands+1]=command
+      wanted[key]=true
+    end
+  end
+  if #commands==0 then return false end
   local room=h.last_state and h.last_state.room
   local reader=Reports.new(h.characterName and h:characterName(),room and room.players)
-  local batch={reader=reader,rows={},visible={},expires=now(self)+DEADLINE,
+  local batch={reader=reader,rows={},visible={},expires=clock+DEADLINE,
+    commands=commands,wanted=wanted,final=report(commands[#commands]),
     room=h.tactical.room,count=0,announce=login or manual,seen={},prompts=0,
-    trackVitals=periodic and not (login or manual)}
+    trackVitals=periodic}
   self.active=batch
   h.collector.refreshed=true
-  for _,command in ipairs(COMMANDS) do
+  for _,command in ipairs(commands) do
     if self.active~=batch then break end
     self.sending=command
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,command)
@@ -156,7 +200,7 @@ function Quiet:finish(batch,complete)
   self.active=nil
   self.applying=true
   local missing={}
-  for _,command in ipairs(COMMANDS) do
+  for _,command in ipairs(batch.commands) do
     local key=report(command)
     local valid=key=="delay" and batch.delay
     if key~="delay" and (complete or key~=batch.last) then
@@ -168,8 +212,7 @@ function Quiet:finish(batch,complete)
   end
   self.applying=nil
   local rendered,updated=pcall(self.hud.refresh,self.hud)
-  -- Each validated section earns one prompt. With only the last one left,
-  -- the eight previous sections must all have ended in matching vitals.
+  -- Only grant a trailing vitals prompt after matching earlier separators.
   if complete and #missing==0 and rendered and updated and self.tail
       and batch.trackVitals and not batch.preservePrompts
       and batch.expectPrompt and batch.prompts==1 then
@@ -187,22 +230,29 @@ function Quiet:finish(batch,complete)
 end
 function Quiet:tick()
   local h=self.hud
-  if not self.due or not h.started or not h.character_entry_started then return end
+  if not h.started or not h.character_entry_started then return end
   local clock=now(self)
   if self.notice then
     local notice=self.notice; self.notice=nil
     notify(self,notice.ok,notice.message)
   end
   if self.active and clock>=self.active.expires then self:finish(self.active,false) end
-  if clock<self.due then return end
-  self.due=clock+PERIOD
-  if self.adapter.isCharacterActive and not self.adapter:isCharacterActive() then return end
-  if self:busy() then self.due=clock+1; return end
+  if not self.due or clock<self.due then return end
+  if self.adapter.isCharacterActive and not self.adapter:isCharacterActive() then
+    self:settingsChanged()
+    return
+  end
   -- Reload and practice reset are also silent, but only the timer owns a final prompt.
   self:request(self.loginPending,false,true)
 end
+local function completed(self,batch,clock)
+  if not batch.interrupted then
+    self.tail={clock=clock,left=3,prompts=batch.prompts,expires=clock+1,preservePrompts=batch.preservePrompts}
+  end
+  self:finish(batch,true)
+end
 function Quiet:onLine(value)
-  self.row=nil; self.prompt=nil
+  self.row=nil; self.prompt=nil; self.rowKey=nil
   local batch=self.active
   local owner=batch or self.tail
   local clock=owner and now(self)
@@ -213,13 +263,13 @@ function Quiet:onLine(value)
     -- Exact match to a strict physical row, in the footer's own clock second.
     vitals=true
   end
-  -- A bare prompt can arrive between reports, or all nine may arrive together
+  -- A bare prompt can arrive between reports, or several may arrive together
   -- just after the last line. Spend at most one per recognized report.
   if owner and not owner.preservePrompts and owner.prompts>0
       and (batch and clock<batch.expires or not batch and clock<=owner.expires)
       and (vitals or value:gsub("\27%[[0-9;]*m",""):match("^[ \t]*>[ \t\r]*$")) then
     -- A consumed prompt never reaches Reports:line.
-    if batch then batch.reader:rankBoundary() end
+    if batch then batch.reader:promptBoundary() end
     if batch and batch.trackVitals then
       if vitals then batch.vitals=value else batch.trackVitals=nil end
     elseif not batch and vitals then
@@ -228,6 +278,9 @@ function Quiet:onLine(value)
     owner.prompts=owner.prompts-1
     owner.expectPrompt=nil
     self.row=value; self.prompt=vitals and "vitals" or true
+    if batch and batch.last==batch.final and batch.final~="info magick" then
+      completed(self,batch,clock)
+    end
     return true
   end
   -- Some servers surround the whole response with several blank rows.
@@ -245,15 +298,21 @@ function Quiet:onLine(value)
     self:finish(batch,false)
     return false
   end
-  local ok,key,done=pcall(batch.reader.line,batch.reader,value)
+  local ok,key,done=pcall(batch.reader.line,batch.reader,value,batch.wanted)
   if not ok then self:finish(batch,false); return false end
+  if blank and batch.public then return false end
   if not key then
-    if not blank then batch.expectPrompt=nil; batch.trackVitals=nil end
+    if not blank then
+      batch.expectPrompt=nil; batch.trackVitals=nil
+      if batch.last then batch.public=true end
+    end
+    if batch.reader.foreign then batch.interrupted=true; batch.preservePrompts=true end
     if blank and not batch.interrupted and batch.count<=3 then self.row=value; return true end
     return false
   end
   batch.last=key
   local owned=not batch.visible[key]
+  batch.public=not owned
   if owned then
     if not batch.seen[key] then
       batch.seen[key]=true; batch.prompts=batch.prompts+1
@@ -262,7 +321,7 @@ function Quiet:onLine(value)
       -- More report text after a prompt means it was not a section boundary.
       batch.trackVitals=nil
     end
-    self.row=value
+    self.row=value; self.rowKey=key
     if key=="delay" then
       local seconds=RoundtimeCheck.remaining(value)
       if seconds then self.hud:onRoundtime(seconds,"delay"); batch.delay=true end
@@ -272,11 +331,10 @@ function Quiet:onLine(value)
       rows[#rows+1]=value
     end
   end
-  if done then
-    if not batch.interrupted then
-      self.tail={clock=clock,left=3,prompts=batch.prompts,expires=clock+1,preservePrompts=batch.preservePrompts}
-    end
-    self:finish(batch,true)
+  -- Short groups may not include the rune footer. Prefer a definite
+  -- terminator, otherwise wait for the final report's physical prompt.
+  if done or (owned and key==batch.final and batch.reader:ended(blank)) then
+    completed(self,batch,clock)
   end
   return owned
 end

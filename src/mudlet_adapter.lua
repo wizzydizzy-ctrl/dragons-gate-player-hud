@@ -1369,6 +1369,7 @@ function Adapter.loadUpdateSettings()
   local loader=loadfile(updateSettingsPath()); if not loader then return nil end; local ok,value=pcall(loader); if ok and type(value)=="table" and type(value.auto_apply)=="boolean" then return value end; return nil
 end
 local function displaySettingsPath() return Adapter.dataBase().."/display-settings.lua" end
+local RefreshSettings=require("settings")
 function Adapter.displaySettingsSnapshot(config)
   local scale=tonumber(type(config)=="table" and config.side_text_scale)
   if not scale or scale<.8 or scale>1.2 then return nil,"HUD text scale must be between 0.8 and 1.2" end
@@ -1382,6 +1383,15 @@ function Adapter.displaySettingsSnapshot(config)
   if skillFilter==nil then skillFilter=true elseif type(skillFilter)~="boolean" then return nil,"skill filters must be a boolean" end
   local visibilityStatus=config.visibility_status
   if visibilityStatus==nil then visibilityStatus=true elseif type(visibilityStatus)~="boolean" then return nil,"Visibility display must be ON or OFF" end
+  local seconds=RefreshSettings.refreshSeconds(config.auto_refresh_seconds)
+  if config.auto_refresh_seconds~=nil and config.auto_refresh_seconds~=seconds then return nil,"Invalid refresh interval" end
+  local sections=RefreshSettings.refreshSections(config.auto_refresh_sections)
+  if config.auto_refresh_sections~=nil then
+    if type(config.auto_refresh_sections)~="table" then return nil,"Invalid refresh sections" end
+    for key,value in pairs(config.auto_refresh_sections) do
+      if value~=sections[key] then return nil,"Invalid refresh section" end
+    end
+  end
   local movementButtons=config.movement_buttons
   if movementButtons==nil then movementButtons=false elseif type(movementButtons)~="boolean" then return nil,"Movement buttons must be ON or OFF" end
   local combineSkillsRunes=config.combine_skills_runes
@@ -1404,6 +1414,7 @@ function Adapter.displaySettingsSnapshot(config)
   return {side_text_scale=scale,auto_wrap=autoWrap,align_input=alignInput,main_skills=mainSkills,skill_filter=skillFilter,visibility_status=visibilityStatus,
     shoprenew=quick.shoprenew,shoprenewall=quick.shoprenewall,trainall=quick.trainall,
     movement_buttons=movementButtons,combine_skills_runes=combineSkillsRunes,skills_runes_tab=skillsRunesTab,
+    auto_refresh_seconds=seconds,auto_refresh_sections=sections,
     main_skill_sort=sorts.main_skill_sort,sidebar_skill_sort=sorts.sidebar_skill_sort}
 end
 function Adapter:saveDisplaySettings(config)
@@ -1415,7 +1426,11 @@ function Adapter:saveDisplaySettings(config)
     return string.format("{primary=%q,direction=%q,secondary=%q,secondary_direction=%q}",
       value.primary,value.direction,value.secondary,value.secondary_direction)
   end
-  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, trainall=%s, movement_buttons=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.trainall),tostring(snapshot.movement_buttons),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
+  local sections={}
+  for _,key in ipairs(RefreshSettings.refreshCommands) do
+    sections[#sections+1]=string.format("[%q]=%s",key,tostring(snapshot.auto_refresh_sections[key]))
+  end
+  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, trainall=%s, movement_buttons=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s, auto_refresh_seconds=%d, auto_refresh_sections={%s} }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.trainall),tostring(snapshot.movement_buttons),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort),snapshot.auto_refresh_seconds,table.concat(sections,","))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
   local closed,closeErr=file:close(); if closed==nil then os.remove(temp); return nil,closeErr end
   local backup=destination..".bak"; os.remove(backup); local existing=io.open(destination,"rb"); if existing then existing:close(); local moved,moveErr=os.rename(destination,backup); if not moved then os.remove(temp); return nil,moveErr end end
   local ok,renameErr=os.rename(temp,destination); if not ok then os.rename(backup,destination); return nil,renameErr end; os.remove(backup); return true
@@ -1427,6 +1442,8 @@ function Adapter.loadDisplaySettings()
   value.main_skill_sort=SkillSort.normalize(value.main_skill_sort)
   value.sidebar_skill_sort=SkillSort.normalize(value.sidebar_skill_sort)
   value.movement_buttons=value.movement_buttons==true
+  value.auto_refresh_seconds=RefreshSettings.refreshSeconds(value.auto_refresh_seconds)
+  value.auto_refresh_sections=RefreshSettings.refreshSections(value.auto_refresh_sections)
   if type(value.combine_skills_runes)~="boolean" then value.combine_skills_runes=true end
   if value.skills_runes_tab~="skills" and value.skills_runes_tab~="runes" and value.skills_runes_tab~="spells" and value.skills_runes_tab~="tactical" then value.skills_runes_tab="skills" end
   local snapshot=Adapter.displaySettingsSnapshot(value); return snapshot
@@ -1670,7 +1687,7 @@ function Adapter:hideRefreshLine(source,api)
   if type(api)~="table" or type(api.deleteLine)~="function" or type(source)~="string" or #source>2048 then return false end
   -- Strip color only for the safety checks. Never trim or normalize the
   -- classified row for comparison, including empty and space-padded rows.
-  local plain=source:gsub("\27%[[%d;]*m",""):gsub("^[ \t]+","")
+  local plain=source:gsub("\27%[[%d;]*m",""):gsub("^\7+",""):gsub("^[ \t]+","")
   if plain:find("[%z\1-\8\10-\31\127]") or Adapter.characterPrompt(plain)
     or plain:find(">%s*$") or plain:lower():find("^error:") then return false end
   return deleteRefreshRow(source,api,false)
@@ -1695,7 +1712,7 @@ end
 function Adapter:hideRoundtimeCheckLine(source,api)
   api=api or _G
   if type(source)~="string" or #source>2048 or type(api.getCurrentLine)~="function" or type(api.deleteLine)~="function" then return false end
-  local function plain(value) return type(value)=="string" and value:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\r",""):match("^%s*(.-)%s*$") or nil end
+  local function plain(value) return type(value)=="string" and value:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("^\7+",""):gsub("\r",""):match("^%s*(.-)%s*$") or nil end
   local expected=plain(source)
   if not expected or not (expected=="You may act at any time!" or expected:match("^You have %d+ second%(s%) remaining!$") or expected:match("^You have %d+ seconds? remaining!$")) then return false end
   -- Other triggers or command echoes may have moved the current row. Never

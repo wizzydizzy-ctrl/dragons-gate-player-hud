@@ -12,6 +12,7 @@ local RollerAudio=require("autoroller_audio")
 local Roller=require("autoroller")
 local SkillSort=require("skill_sort")
 local SkillSettingsView=require("skill_settings_view")
+local RefreshSettings=require("settings")
 local View={}; View.__index=View
 local mainInputAlignmentTooltip="Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."
 function View.withFont(text,size) return "<span style='font-size:"..tonumber(size).."px'>"..text.."</span>" end
@@ -653,6 +654,9 @@ function View.new(settings)
   actionLabels.character_insights="CHARACTER INSIGHTS"
   table.insert(self.option_action_order,2,"character_insights")
   for index,key in ipairs(self.option_action_order) do if key=="main_skills" then table.insert(self.option_action_order,index+1,"skill_settings"); break end end
+  table.insert(self.option_action_order,4,"refresh_settings")
+  actionLabels.refresh_settings="REFRESH SETTINGS…"
+  self:createRefreshMenu()
   self.option_action_buttons={}
   for _,key in ipairs(self.option_action_order) do local button=label("DGHUD.Header.Options."..key,self.options_scroll); button.option_text=actionLabels[key]; button:setClickCallback(function() return self:selectOptionsAction(key) end); self.option_action_buttons[key]=button end
   self:setMainSkillsEnabled(not (self.settings.display and self.settings.display.main_skills==false))
@@ -1918,21 +1922,91 @@ function View:hideLatentPsionAlert()
   if self.layout then self:layoutLatentPsionAlert(self.layout) end
   return true
 end
+-- Use a second page of the existing scrollable Options menu, including on
+-- small screens. Every selection is saved before the button changes state.
+local refreshLabels={skills="Skills",tac="Tactical",status="Combat status",inventory="Inventory",
+  delay="Roundtime",info="Character",["info religion"]="Religion",
+  ["info runespells"]="Prepared spells",["info magick"]="Rune weaves"}
+function View:createRefreshMenu()
+  self.refresh_buttons={}
+  local function control(key)
+    local button=label("DGHUD.Header.Refresh."..tostring(key):gsub(" ","_"),self.options_scroll)
+    self.refresh_buttons[key]=button
+    button:hide()
+    button:setClickCallback(function()
+      if self.disposed or not self.root or not self.color_menu_visible or not self.refresh_page then return end
+      if key=="back" then
+        self.refresh_page=false
+      elseif key~="hint" and self.options_action_callback then
+        local ok,result=pcall(self.options_action_callback,"auto_refresh",key)
+        self.refresh_save_error=not ok or type(result)~="table"
+        if not self.refresh_save_error then
+          local display=self.settings.display or {}
+          display.auto_refresh_seconds=result.auto_refresh_seconds
+          display.auto_refresh_sections=RefreshSettings.refreshSections(result.auto_refresh_sections)
+          self.settings.display=display
+        end
+      end
+      self:layoutColorMenu(self.layout)
+      return not self.refresh_save_error
+    end)
+  end
+  control("back"); control("hint")
+  for _,seconds in ipairs(RefreshSettings.refreshIntervals) do control(seconds) end
+  for _,command in ipairs(RefreshSettings.refreshCommands) do control(command) end
+end
+
+function View:layoutRefreshMenu(width,row,font)
+  local t=self.settings.theme
+  local display=self.settings.display or {}
+  local seconds=RefreshSettings.refreshSeconds(display.auto_refresh_seconds)
+  local sections=RefreshSettings.refreshSections(display.auto_refresh_sections)
+  local function show(key,text,y,x,w,on)
+    local button=self.refresh_buttons[key]
+    local color=on==nil and t.accent or on and t.jade or t.muted
+    button:setStyleSheet("background:"..(on and "#172c21" or "#101814")..";color:"..color..";border:1px solid "..(on and t.jade or t.border)..";border-radius:4px;")
+    button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
+    place(button,x,y,w,row-2)
+    if button.raise then button:raise() end
+  end
+  show("back","‹ OPTIONS &nbsp; / &nbsp; AUTO REFRESH",0,0,width)
+  local slot=math.floor(width/4)
+  for i,n in ipairs(RefreshSettings.refreshIntervals) do
+    show(n,n==0 and "OFF" or n.."s",row,(i-1)*slot,slot-2,n==seconds)
+  end
+  local any=false
+  for i,command in ipairs(RefreshSettings.refreshCommands) do
+    local on=sections[command]
+    any=any or on
+    show(command,refreshLabels[command].." &nbsp; "..(on and "ON" or "OFF"),(i+2)*row,0,width,on)
+  end
+  local hint=(seconds==0 or not any) and "Paused · Manual refresh still works" or "Login and manual refresh check all"
+  show("hint",self.refresh_save_error and "Could not save. Try again." or hint,2*row,0,width)
+end
+
 function View:layoutColorMenu(layout)
+  for _,button in pairs(self.refresh_buttons) do button:hide() end
   if not self.color_menu_visible then
     self.color_menu_scrim:hide(); self.color_menu:hide(); self.color_menu_bg:hide(); self.options_scroll:hide(); for _,button in pairs(self.option_action_buttons or {}) do button:hide() end; return true
   end
   local width=math.max(1,tonumber(layout.window_width) or 1200); local height=math.max(1,tonumber(layout.window_height) or 800)
   local all={}; for _,key in ipairs(self.option_action_order or {}) do all[#all+1]={kind="action",key=key} end
   local anchor=self.options_anchor or {}; local anchorY=tonumber(anchor.y) or 0; local anchorHeight=tonumber(anchor.height) or 0
-  local columns=1; local rows=#all
-  local menuWidth=math.min(250,math.max(1,width-8)); local rowHeight=math.max(30,(layout.color_toggle_font or 11)+16); local y=anchorY+anchorHeight+4; local availableHeight=math.max(1,height-y-4); local menuHeight=math.min(availableHeight,rowHeight*rows+8)
+  if self.refresh_page then
+    for _,button in pairs(self.option_action_buttons) do button:hide() end
+    all={}
+  end
+  local columns=1; local rows=self.refresh_page and (#RefreshSettings.refreshCommands+3) or #all
+  local menuWidth=math.min(self.refresh_page and 316 or 250,math.max(1,width-8)); local rowHeight=math.max(30,(layout.color_toggle_font or 11)+16); local y=anchorY+anchorHeight+4; local availableHeight=math.max(1,height-y-4); local menuHeight=math.min(availableHeight,rowHeight*rows+8)
   local x=0
   place(self.color_menu_scrim,0,0,"100%","100%"); place(self.color_menu,x,y,menuWidth,menuHeight); place(self.color_menu_bg,0,0,"100%","100%"); place(self.options_scroll,4,4,menuWidth-8,math.max(1,menuHeight-8))
   local columnWidth=(menuWidth-8)/columns; self.options_scroll.content_height=rowHeight*rows
   for index,item in ipairs(all) do local column=0; local row=index-1; local button=self.option_action_buttons[item.key]; place(button,column*columnWidth,row*rowHeight,columnWidth,rowHeight) end
   self:renderColorOptions()
   local raised={self.color_menu_scrim,self.color_menu,self.color_menu_bg,self.options_scroll}; for _,item in ipairs(all) do raised[#raised+1]=self.option_action_buttons[item.key] end; raised[#raised+1]=self.color_toggle; View.raiseCards(raised)
+  if self.refresh_page then
+    self:layoutRefreshMenu(math.max(1,menuWidth-28),rowHeight,math.min(13,layout.color_toggle_font or 11))
+  end
   return true
 end
 local colorPalette={"#FFFFFF","#C0C0C0","#808080","#000000","#FF6860","#FFA34D","#FFD966","#79D98B","#56CFD2","#74A9FF","#B69CFF","#F29CCC"}
@@ -3514,6 +3588,11 @@ function View:setMapSettingsCallback(callback) self.map_settings_callback=type(c
 function View:setMapSettingsActionCallback(callback) self.map_settings_action_callback=type(callback)=="function" and callback or nil; return true end
 function View:selectOptionsAction(action)
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
+  if action=="refresh_settings" then
+    if not self.color_menu_visible then return end
+    self.refresh_page=true; self.refresh_save_error=false
+    return self:layoutColorMenu(self.layout)
+  end
   self:setColorMenuVisible(false)
   if action=="character_insights" then return self:showCharacterInsights() end
   if action=="skill_settings" then return self:showSkillSettings() end
@@ -3637,6 +3716,7 @@ function View:setMapLibraryFilter(scope) if scope~="all" and scope~="full_map" a
 function View:selectedMapLibraryEntry() return self.map_library_selected and self.map_library_visible_catalog[self.map_library_selected] or nil end
 function View:setMapLibraryImportPending(value,combine) self.map_library_import_pending=value==true; self.map_library_combine_pending=self.map_library_import_pending and combine==true; if self.layout then self:layoutMapLibrary(self.layout) end; return true end
 function View:setColorMenuVisible(visible)
+  self.refresh_page=false; self.refresh_save_error=false
   self.color_menu_visible=visible==true
   if self.color_menu_visible then self:hideSkillSettings(); self:hideCharacterInsights() end
   if self.color_menu_visible and self.color_settings_visible then self:hideColorSettings() end
@@ -4067,6 +4147,13 @@ function View.validateReusable(candidate,settings)
   local expectedSettings=type(settings)=="table" and settings.view_settings_contract or nil
   if type(expected)~="string" or #expected~=64 or candidate.view_contract~=expected then return nil,"preserved HUD view contract does not match" end
   if type(expectedSettings)~="string" or #expectedSettings~=64 or candidate.view_settings_contract~=expectedSettings then return nil,"preserved HUD settings contract does not match" end
+  if not reusableLabel(candidate.option_action_buttons and candidate.option_action_buttons.refresh_settings)
+      or type(candidate.refresh_buttons)~="table" then return nil,"Missing refresh settings" end
+  for _,group in ipairs({{"back","hint"},RefreshSettings.refreshIntervals,RefreshSettings.refreshCommands}) do
+    for _,key in ipairs(group) do
+      if not reusableLabel(candidate.refresh_buttons[key]) then return nil,"Missing refresh control" end
+    end
+  end
   local skillSettingsValid,skillSettingsError=SkillSettingsView.validate(candidate,reusableWidget,reusableLabel)
   if not skillSettingsValid then return nil,skillSettingsError end
   for _,name in ipairs(reusableWidgetNames) do
@@ -4204,6 +4291,7 @@ end
 function View:prepareForReuse(settings)
   local valid,why=View.validateReusable(self,settings); if not valid then return nil,why end
   self:bindChatSizeCallbacks()
+  self.refresh_page=false; self.refresh_save_error=false
   self:hideCharacterInsights(); self:setAssignNotice(nil)
   self:hideRollerSettings(); self:hideRollerResultAlert()
   self.roller_alert_action_callback=nil

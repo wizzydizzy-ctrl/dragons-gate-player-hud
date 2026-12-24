@@ -5,6 +5,7 @@ local SkillSort=require("skill_sort")
 local Runes=require("rune_variables")
 local REQUESTS={shoprenew="info magick",shoprenewall="info magick",trainall="skill"}
 local RENEW_PREFIX="shop renew "
+local TRAIN_REPLY_WAIT=3 -- seconds after the last send, never a retry
 local MAX_ITEMS,MAX_SKILL_NAME=256,2048
 local MAX_INTEGER=9007199254740991
 local BUSY="A shortcut is already running. Use shoprenewstop or trainallstop to stop it."
@@ -144,19 +145,26 @@ function QuickActions:_enabled(operation)
   end
   return true
 end
-function QuickActions:_stop(message)
+local function trainingSummary(t)
+  return ("%d sent, %d successful, %d refused, %d unanswered."):format(
+    t.sent,t.success,t.refused,t.sent-t.success-t.refused)
+end
+function QuickActions:_stop(message,finished)
   local operation=self.current
   self.generation=self.generation+1
   self.current=nil -- Invalidate callbacks before calling any external code.
   if not operation then return true end
-  operation.error=message
+  if operation.training and operation.training.sent>0 then
+    message=message.." "..trainingSummary(operation.training)
+  end
+  if not finished then operation.error=message end
   local timer=operation.timer
   operation.timer=nil
   local ok,cancelled,err=true
   if timer and timer.id~=nil then
     ok,cancelled,err=pcall(self.adapter.cancelTimer,self.adapter,timer.id)
   end
-  self:_notify(operation.error)
+  self:_notify(message)
   if not ok or cancelled==false or err~=nil then
     return nil,operation.name.." stopped; a pending delay could not be cleared. No further actions will run."
   end
@@ -224,22 +232,82 @@ function QuickActions:onOutgoing(command)
   return self:cancel("interrupted by outgoing command")
 end
 
+local refusals={
+  ["We do not offer that skill here."]=true,
+  ["You are not ready to advance in that skill yet. You need more practice."]=true,
+  ["You have not yet learned that skill."]=true,
+  ["There is no training hall here!"]=true,
+}
+-- A named success belongs to its send position. An unnamed refusal belongs
+-- somewhere in the prefix sent so far. Once every request in a prefix has
+-- a reply, no delayed duplicate from it may use a later request's slot.
+local function recordReply(t,position)
+  t.replies[position]=(t.replies[position] or 0)+1
+  local count,closed=0,0
+  for i=1,t.sent do
+    count=count+(t.replies[i] or 0)
+    if count==i then closed=i end
+  end
+  for id,index in pairs(t.pending) do
+    if index<=closed then t.pending[id]=nil end
+  end
+end
+function QuickActions:onLine(raw)
+  local op=self.current
+  local t=op and op.training
+  if not t or t.sent==t.success+t.refused then return end
+  local trainer=t.trainer
+  t.trainer=nil
+  if type(raw)~="string" or #raw>512 then return end
+  local line=raw:gsub("\27%[[%d;]*m",""):gsub("^\7+",""):gsub("\r?\n?$","")
+    :gsub("[ \t]+"," "):gsub("^ ",""):gsub(" $","")
+  if line:find("%c") then return end
+  if line=="You step forward and speak with a trainer..." then t.trainer=true; t.denied=nil; return end
+  if line=="" or line=="We don't normally train your type here, but for an additional fee we'll do what we can." then
+    t.trainer=trainer; return
+  end
+  local name=line:match("^There you are given advanced instruction in the ([%a' /%-]+) skill until your return%.$")
+  local id=name and SkillSort.skillId(name)
+  local position=id and t.pending[id]
+  if position then
+    t.pending[id]=nil
+    t.success=t.success+1
+  elseif refusals[line] or line:match("^You must specify a valid skill number between %d+ and %d+%.$")
+      or line:match("^You don't have the %d+[gs]p it takes for additional training in that skill!$")
+      or line:match("^You don't have the %d+gp%+%d+sp it takes for additional training in that skill!$")
+      -- The rank limit also appears at the bottom of TRAIN LIST.
+      or (trainer and line:match("^We can only train through rank %d+ in any skill we offer here%.$"))
+      or (line=="You cannot do that while in combat!" and t.sent-t.success-t.refused==1) then
+    if t.denied then return end
+    t.denied=true
+    position=t.sent
+    t.refused=t.refused+1
+  else return end
+  recordReply(t,position)
+  if op.index>#op.queue and t.success+t.refused==t.sent then self:_stop("trainall finished.",true) end
+end
+
 function QuickActions:_schedule(operation)
   if not self:_live(operation) then return nil,operation.error or "Shortcut stopped." end
   local enabled,err=self:_enabled(operation)
   if not enabled then return self:_fail(operation,err,"setting") end
   if not self:_live(operation) then return nil,operation.error or "Shortcut stopped." end
-  if operation.index>#operation.queue then
+  local waiting=operation.index>#operation.queue
+  local training=operation.training
+  if waiting and not training then
     self.current=nil
     local count=#operation.queue
-    self:_notify(operation.name=="trainall" and "trainall finished."
-      or operation.name..": "..count.." renewal request"..(count==1 and "" or "s").." sent.")
+    self:_notify(operation.name..": "..count.." renewal request"..(count==1 and "" or "s").." sent.")
     return true
+  end
+  if waiting and training.sent==training.success+training.refused then
+    return self:_stop("trainall finished.",true)
   end
   local timer={}; operation.timer=timer
   local registering=true
-  local ok,id,scheduleErr=pcall(self.adapter.schedule,self.adapter,1,function()
+  local ok,id,scheduleErr=pcall(self.adapter.schedule,self.adapter,waiting and TRAIN_REPLY_WAIT or 1,function()
     if not self:_live(operation) or operation.timer~=timer then return end
+    if waiting then operation.timer=nil; return self:_stop("trainall finished.",true) end
     -- A scheduler must defer the callback; do not spend before the delay.
     if registering then self:_fail(operation,"timer fired before delay","timer"); return end
     operation.timer=nil
@@ -249,8 +317,15 @@ function QuickActions:_schedule(operation)
     local command=operation.queue[operation.index]
     -- The last pending rune may have been renewed manually during the delay.
     if not command then return self:_schedule(operation) end
+    -- Reserve the ID before dispatch so a synchronous reply is visible.
+    if training then
+      training.sent=training.sent+1
+      training.denied=nil
+      training.pending[tonumber(command:match("%d+$"))]=training.sent
+    end
     local called,sent,sendErr=self:_markedCall(command,self.adapter.sendCommand,self.adapter,command)
     if not called or sent==false or sendErr~=nil then
+      if training and training.sent>training.success+training.refused then training.sent=training.sent-1 end
       self:_fail(operation,(not called and sent) or sendErr or "command send failed","send")
       return
     end
@@ -271,6 +346,7 @@ function QuickActions:_schedule(operation)
     return nil,operation.error or "Shortcut stopped."
   end
   if id==nil or id==false or scheduleErr~=nil then
+    if waiting then return self:_stop("trainall finished.",true) end
     return self:_fail(operation,scheduleErr or "timer could not be created","timer")
   end
   return true
@@ -292,6 +368,7 @@ function QuickActions:_accept(operation)
     return true
   end
   local unit=operation.name=="trainall" and "skill" or "rune"
+  if operation.name=="trainall" then operation.training={pending={},replies={},sent=0,success=0,refused=0} end
   local action=operation.name=="trainall" and "training" or "renewal"
   self:_notify(operation.name..": "..count.." "..unit..(count==1 and "" or "s")
     .." queued for "..action..", one per second. Use "..stopAlias(operation.name).." to stop.")

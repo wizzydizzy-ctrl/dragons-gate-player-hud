@@ -1010,6 +1010,33 @@ local function quietRuntime(reload)
   local hud=runtime(nil,f)
   return hud,f
 end
+test("trainall receives trainer lines through Main and retires the reply timer on character exit",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local hud,f=quietRuntime()
+    local notes={}
+    function f:reportQuickAction(message) notes[#notes+1]=message end
+    local function sendQueue()
+      assert(hud:runQuickAction("trainall"))
+      for _,line in ipairs({"Skill Remain Level","*Dodging 0 1","*Channeling 0 2",">"}) do f:input(line) end
+      for i=1,2 do
+        local id=hud.quick_actions.current.timer.id
+        local fn=f.timers[id]; f.timers[id]=nil; fn()
+        if i==1 then f:input("You step forward and speak with a trainer..."); f:input("We do not offer that skill here.") end
+      end
+    end
+    sendQueue()
+    f:input("There you are given advanced instruction in the Channeling skill until your return.")
+    eq(notes[3],"trainall finished. 2 sent, 1 successful, 1 refused, 0 unanswered.")
+    sendQueue()
+    local id=hud.quick_actions.current.timer.id
+    local stale=f.timers[id]
+    f:input("Dragon's Gate Menu")
+    eq(f.timers[id],nil); eq(hud.quick_actions:busy(),false)
+    stale(); eq(#notes,6); assert(notes[6]:find("character changed",1,true))
+    assert(hud:shutdown())
+  end)
+end)
 local quietLines={
   "Skill                     Remain Level"," Biting   749  5","*Dodging   0   1","",
   "Standing in front of you at 3 UDs, is:","practice target, practice target, practice target",
@@ -1257,6 +1284,134 @@ local function reloadedQuietRuntime()
   f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={}}}
   return h,f
 end
+local function periodicOnly(h,...)
+  local enabled={}
+  for cmd in refreshCommands:gmatch("[^,]+") do enabled[cmd]=false end
+  for _,cmd in ipairs({...}) do enabled[cmd]=nil end
+  h.settings.display.auto_refresh_sections=enabled
+  h.quiet_refresh:settingsChanged()
+end
+
+test("period changes restart the clock and off still permits full login, timeout and button reads",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    local d=h.settings.display
+    d.auto_refresh_seconds=0;periodicOnly(h)
+    f:login();eq(table.concat(f.quiet,","),refreshCommands);eq(table.concat(f.sent,","),"who all")
+    groupReply(f);f:advance(240);eq(#f.quiet,9)
+    assert(h:refreshCharacterData());eq(#f.quiet,18)
+    f:advance(11);eq(h.quiet_refresh.active,nil);eq(f.reports[2].ok,false)
+    assert(h:refreshCharacterData());groupReply(f);eq(#f.quiet,27);eq(#f.sent,1)
+    d.auto_refresh_seconds=60;periodicOnly(h);f:advance(60);eq(h.quiet_refresh.active,nil)
+    eq(#f.quiet,27);d.auto_refresh_sections=nil
+    for _,period in ipairs({60,120,30,1,"60"}) do
+      d.auto_refresh_seconds=period;h.quiet_refresh:settingsChanged()
+      local n=#f.quiet
+      f:advance((period==60 and 60 or period==120 and 120 or 30)-1);eq(#f.quiet,n)
+      f:advance(1);eq(#f.quiet,n+9);groupReply(f)
+    end
+    f:advance(29);d.auto_refresh_seconds=120;h.quiet_refresh:settingsChanged()
+    f:advance(119);eq(h.quiet_refresh.active,nil);f:advance(1);assert(h.quiet_refresh.active)
+    d.auto_refresh_seconds=0;h.quiet_refresh:settingsChanged();groupReply(f)
+    f:advance(240);eq(h.quiet_refresh.active,nil);eq(#f.quiet,81);h:shutdown()
+  end)
+end)
+
+test("each periodic section works alone and earns exactly one prompt even without the rune footer",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f)
+    local index=0
+    for cmd in refreshCommands:gmatch("[^,]+") do
+      index=index+1;periodicOnly(h,cmd);f.quiet={};f:advance(30)
+      eq(table.concat(f.quiet,","),cmd)
+      local part=1
+      for _,row in ipairs(quietLines) do
+        if quietBoundary(row) then part=part+1 end
+        if part==index then assert(f:input(row),cmd.." leaked "..row) end
+      end
+      eq(f:input(">"),true);eq(h.quiet_refresh.active,nil);eq(f:input(">"),false)
+    end
+    eq(#f.sent,0);eq(#f.reports,0);h:shutdown()
+  end)
+end)
+
+test("recent manual sections skip one cycle, preserve other reads and never grant extra prompts",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f)
+    periodicOnly(h,"skills","tac","delay","info runespells","info magick")
+    f:advance(28)
+    f:sendCommand(" SKILL ");f:input("Skill Remain Level");f:input("Biting 24 5");f:input(">")
+    f:sendCommand("info runeSPELL");f:input("You have prepared the following corridors...");f:input("None.");f:input(">")
+    f:sendCommand("info mag");f:input(runeHeader);f:input(" force - 1 weave remain");f:input(">")
+    f.quiet={};f:advance(2);eq(table.concat(f.quiet,","),"tac,delay")
+    for _,row in ipairs({"Standing in this rank is:","Tester",quietPrompt,"You may act at any time!","",quietPrompt}) do
+      assert(f:input(row),"short group leaked "..row)
+    end
+    eq(h.quiet_refresh.active,nil);eq(f:input(quietPrompt),false)
+    eq(f.view.state.skills.items[1].remain,24);eq(f.view.state.runes.items[1].remaining,1)
+    f.quiet={};f:advance(30);eq(table.concat(f.quiet,","),"skills,tac,delay,info runespells,info magick")
+    eq(#f.sent,3);h:shutdown()
+  end)
+end)
+
+test("omitted or manual rows, continuations, blanks and prompts remain public during a short group",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"skills","info magick");f:advance(30)
+    eq(f:input("Skill Remain Level"),true);eq(f:input("Biting 33 5"),true)
+    eq(f:input('Friend says, "Wait!"'),false);eq(f:input(""),false)
+    for _,line in ipairs({"Standing in this rank is:","Tester","","Biting 99 5",">"}) do eq(f:input(line),false) end
+    f:sendCommand("INFO MAGICK")
+    for _,line in ipairs({runeHeader,""," force - 8 weaves remain",runeFooter,">"}) do eq(f:input(line),false) end
+    eq(f.view.state.skills.items[1].remain,33);eq(f.view.state.runes.items[1].remaining,8)
+    eq(#f.sent,1);h:shutdown()
+  end)
+end)
+
+test("a manual command arriving after a short group's last row still wins the display check",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"delay");f:advance(30)
+    local q=h.quiet_refresh
+    local hide=q.hide
+    function q:hide(value)
+      self.hide=hide
+      f:sendCommand("delay")
+      return hide(self,value)
+    end
+    eq(f:input("You may act at any time!"),false);eq(q.active,nil)
+    eq(f:input("You have 2 second(s) remaining!"),false);eq(f:input(">"),false)
+    eq(#f.sent,1);h:shutdown()
+  end)
+end)
+
+test("recent actions avoid prompt collisions and aimed attacks postpone only periodic reads",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"delay");f.quiet={}
+    f:advance(29);f:sendCommand("open pouch");f:advance(0.5)
+    eq(#f.quiet,0)
+    f:sendCommand("turn wight");f:advance(0.5);eq(#f.quiet,0)
+    f:input("The 2nd lesser wight claws at you!");f:advance(9);eq(#f.quiet,0)
+    f:input("You try to bite the dark hound!");f:advance(9);eq(#f.quiet,0)
+    f:input("Someone waves at you!");f:advance(1);eq(#f.quiet,1)
+    eq(f:input("\7You have 8 second(s) remaining!"),true)
+    eq(f:input(">"),true);eq(f:input(">"),false)
+    h:shutdown()
+  end)
+end)
+
+test("combat and movement defer periodic reads without catch-up bursts or blocking a full refresh",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"delay");f.quiet={}
+    f:advance(29);f:sendCommand("north");f:advance(1);eq(#f.quiet,0)
+    f.gmcp.Room={Info={num=102}};f:event("gmcp.Room.Info");f:advance(2);eq(#f.quiet,0)
+    f:sendCommand("attack troll");f:advance(9);eq(#f.quiet,0)
+    eq(f:input("The grumpy troll scratches at you!"),false);f:advance(9);eq(#f.quiet,0)
+    f:advance(1);eq(#f.quiet,1);eq(f:input("You may act at any time!"),true)
+    f:advance(29);eq(#f.quiet,1);f:advance(1);eq(#f.quiet,2);f:input("You may act at any time!")
+    f:input("The troll attacks you!");assert(h:refreshCharacterData());eq(#f.quiet,11)
+    groupReply(f);eq(#f.sent,2);h:shutdown()
+  end)
+end)
+
 local function vitalsReply(f,intercept)
   local boundaries=0
   local function feed(line,index)
@@ -1521,6 +1676,70 @@ test("timer captures troll and cemetery rosters while manual TAC and combat stay
     f:advance(30)
     f:sendCommand("tac")
     for _,line in ipairs({"Standing in this rank is:",cave,">"}) do eq(f:input(line),false) end
+    assert(h:shutdown())
+  end)
+end)
+
+test("refresh settings change scheduling only after a successful save and persist with other options",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    eq(h:displayPreferences().auto_refresh_seconds,30)
+    eq(f.options("auto_refresh",9),nil)
+    eq(f.options("auto_refresh","quit"),nil)
+    assert(f.options("auto_refresh",60))
+    assert(f.options("auto_refresh","tac"))
+    assert(f.options("movement_buttons"))
+    assert(h:setSkillSettings(h:displayPreferences()))
+    eq(f.saved.auto_refresh_seconds,60);eq(f.saved.auto_refresh_sections.tac,false)
+    eq(DGHUD.user_settings.display.auto_refresh_sections.tac,false)
+    f.failure="throw"
+    eq(f.options("auto_refresh",0),nil);eq(f.options("auto_refresh","tac"),nil)
+    eq(h.settings.display.auto_refresh_sections.tac,false)
+    f.failure=nil
+    f:advance(59);eq(#f.quiet,9);f:advance(1);eq(#f.quiet,17)
+    eq(f.quiet[10],"skills");eq(f.quiet[11],"status")
+    groupReply(f,function(line) return line:find("^Standing ") or line=="Tester" or line:find("^practice target") end)
+    assert(f.options("auto_refresh",0))
+    f:advance(240);eq(#f.quiet,17)
+    assert(h:refreshCharacterData());eq(#f.quiet,26);eq(f.quiet[19],"tac");groupReply(f)
+    assert(h:shutdown())
+  end)
+end)
+
+test("automatic STATUS hides rapier and minute-only dose while manual results stay visible",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    local item="  A short iron rapier."
+    local dose="It has been 11 days, 7 hrs, 45 mins since your last dose of the drug."
+    f:advance(30)
+    groupReply(f,function(line)
+      if line=="  ::: Equipment Readied :::" then
+        f:sendCommand("open pouch")
+        eq(f:input(dose),true)
+        eq(f:input("You open the closed striped burlap pouch."),false)
+      elseif line=="  A wooden boomerang." then
+        eq(f:input(" ** Current fatigue: 70 out of 80"),false)
+        eq(f:input(item),true)
+        eq(f:input("  An obsidian flamberge."),true)
+        f:sendCommand("look")
+        for _,row in ipairs({"[Shadowy Paths of Taath]","A long bronze dagger and a steel helm are here.",
+            "You find its silver coins.", "The ork scratches at you!", "The attack misses."}) do
+          eq(f:input(row),false)
+        end
+        return true
+      end
+    end)
+    eq(f.view.state.equipment.items[1],"A short iron rapier")
+    eq(f.view.state.equipment.items[2],"An obsidian flamberge")
+    eq(f:input(item),false);eq(f:input(dose),false)
+    f:advance(30)
+    f:sendCommand("status")
+    for _,row in ipairs({"Body Armor: 4%.",dose,"  ::: Equipment Readied :::",item,">"}) do
+      eq(f:input(row),false)
+    end
     assert(h:shutdown())
   end)
 end)

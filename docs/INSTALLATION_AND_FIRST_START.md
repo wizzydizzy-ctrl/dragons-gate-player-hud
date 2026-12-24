@@ -1,6 +1,6 @@
 # DGHUD Installation and First Start
 
-This guide covers DGHUD **v0.4.19** including the [quiet character refresh](#first-character-login).
+This guide covers DGHUD **v0.4.20** including the [quiet character refresh](#first-character-login).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -61,13 +61,13 @@ INFO MAGICK
 
 At login only, `WHO ALL` follows the group and shows the roster once. The group omits `TIME`, so enter `time` manually to sync the game clock.
 
-While your character is active in the game world, DGHUD checks every 30 seconds. If another read or automation would conflict, it skips that check without queuing a retry.
+DGHUD checks every 30 seconds by default. Use **Options → Refresh Settings** to select 60 or 120 seconds, turn off individual reports or disable background checks. Your login and manual refresh still check every report.
 
 ## If a section remains blank
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a complete 30-second refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 Once the current refresh finishes, run `dghud refresh` to repeat the same quiet group without reinstalling the HUD.
 

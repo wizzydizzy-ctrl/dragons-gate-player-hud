@@ -189,6 +189,7 @@ test("quick actions train ready skills by authoritative IDs in numeric order",fu
   f:advance(4)
   eq(f:actions(),"train raise 1,train raise 7,train raise 23,train raise 46")
   for index=2,#f.sent do eq(f.sent[index].at,index-1) end
+  f:advance(3)
   eq(q:busy(),false)
 end)
 test("quick actions pasted trainall fixture queues only 26 and 54, never 42 or nonzero skills",function()
@@ -200,12 +201,100 @@ test("quick actions pasted trainall fixture queues only 26 and 54, never 42 or n
   eq(f.notices[2],"trainall: 2 skills queued for training, one per second. Use trainallstop to stop.")
   f:advance(1); eq(f:actions(),"train raise 26"); eq(q:busy(),true)
   f:advance(1); eq(f:actions(),"train raise 26,train raise 54")
+  eq(q:busy(),true); eq(f:pending(),1); eq(#f.notices,2)
+  f:advance(3)
   eq(q:busy(),false); eq(f:pending(),0)
   f:advance(30); eq(#f.sent,3)
   eq(f.sent[2].at,1); eq(f.sent[3].at,2)
   for index=2,#f.sent do eq(f.sent[index].marked,true) end
   assert(not f:actions():find("train raise 42",1,true))
-  eq(f.notices[3],"trainall finished.")
+  eq(f.notices[3],"trainall finished. 2 sent, 0 successful, 0 refused, 2 unanswered.")
+  eq(#f.notices,3)
+end)
+local function instruction(name)
+  return "There you are given advanced instruction in the "..name.." skill until your return."
+end
+local approach="You step forward and speak with a trainer..."
+local rankLimit="We can only train through rank 5 in any skill we offer here."
+local unavailable="We do not offer that skill here."
+local combat="You cannot do that while in combat!"
+test("trainall matches delayed and out-of-order named replies once, including old skill names",function()
+  local q,f,c=fixture()
+  assert(q:start("trainall")); c:reply(skills({"Piercing Weapons",0,2},{"Shield Use",0,4},{"Dodging",0,3}))
+  q:onLine(unavailable); f:advance(1)
+  q:onLine(instruction("Shield Use")) -- not sent yet
+  f:advance(2); local late=f.history[f.nextTimer].callback
+  q:onLine("\27[32m"..instruction("Shield Parry").."\27[0m")
+  q:onLine(instruction("Shield Use")); q:onLine(instruction("Biting"))
+  q:onLine(approach); q:onLine(""); q:onLine(unavailable)
+  eq(#f.notices,2)
+  q:onLine(instruction("Pole Weapons"))
+  eq(f.notices[3],"trainall finished. 3 sent, 2 successful, 1 refused, 0 unanswered.")
+  eq(q:busy(),false); eq(f:pending(),0)
+  late(); q:onLine(unavailable); f:advance(30); eq(#f.notices,3); eq(#f.sent,4)
+end)
+test("trainall never shifts an earlier refusal into a later unanswered slot",function()
+  local q,f,c=fixture(); assert(q:start("trainall"))
+  c:reply(skills({"Shield Use",0,3},{"Dodging",0,2},{"Channeling",0,1}))
+  f:advance(2); q:onLine(approach); q:onLine(unavailable); q:onLine(unavailable)
+  f:advance(1); q:onLine(instruction("Dodging")); q:onLine(instruction("Shield Use"))
+  eq(#f.notices,2); f:advance(3)
+  eq(f.notices[3],"trainall finished. 3 sent, 1 successful, 1 refused, 1 unanswered.")
+end)
+test("trainall recognizes terminal refusals and ignores fees, previews, ambiguous combat and chat",function()
+  local q,f,c=fixture(); assert(q:start("trainall")); c:reply(pastedTrainallSkills())
+  f:advance(2)
+  for _,line in ipairs({combat,rankLimit,approach,"","The attendant accepts your 0sp fee and directs you to the training area...",
+      "Your dexterity has increased!",'Someone says, "'..unavailable..'"',">"..instruction("Spellcasting"),
+      instruction("Spellcasting"):sub(1,-2),"[Staff] "..instruction("Martial Arts"),unavailable.." extra"}) do
+    q:onLine(line)
+  end
+  q:onLine(instruction("Spellcasting").."\r\n")
+  f:advance(2.9); eq(#f.notices,2)
+  f:advance(.2); eq(f.notices[3],"trainall finished. 2 sent, 1 successful, 0 refused, 1 unanswered.")
+  q:onLine(instruction("Martial Arts")); eq(#f.notices,3); eq(#f.sent,3)
+end)
+test("trainall reports only sent commands if sending or scheduling the reply timeout fails",function()
+  local q,f,c=fixture(); assert(q:start("trainall")); c:reply(pastedTrainallSkills())
+  f:advance(1); q:onLine(instruction("Martial Arts"))
+  function f:sendCommand() return false end
+  f:advance(20)
+  eq(q:busy(),false); eq(#f.sent,2); eq(#f.notices,3)
+  assert(f.notices[3]:find("1 sent, 1 successful, 0 refused, 0 unanswered.",1,true))
+  q,f,c=fixture(); assert(q:start("trainall")); c:reply(skills({"Hiding",0,1}))
+  function f:schedule() return nil,"unavailable" end
+  f:advance(20)
+  eq(q:busy(),false); eq(#f.sent,2); eq(#f.notices,3)
+  eq(f.notices[3],"trainall finished. 1 sent, 0 successful, 0 refused, 1 unanswered.")
+end)
+test("trainall captures synchronous refusals including training caps, cost and combat",function()
+  for _,line in ipairs({combat,"There is no training hall here!",rankLimit,"You have not yet learned that skill.",
+      "You are not ready to advance in that skill yet.  You need more practice.",
+      "You don't have the 3gp+90sp it takes for additional training in that skill!"}) do
+    local q,f,c=fixture(); assert(q:start("trainall")); c:reply(pastedTrainallSkills())
+    f.onSend=function(cmd)
+      if cmd=="train raise 26" then
+        if line~=combat then q:onLine(approach); q:onLine("") end
+        q:onLine(line); q:onLine(line)
+      else
+        q:onLine(instruction("Martial Arts")); q:onLine(instruction("Spellcasting"))
+      end
+    end
+    f:advance(2); eq(q:busy(),false); eq(f:pending(),0)
+    eq(f.notices[3],"trainall finished. 2 sent, 1 successful, 1 refused, 0 unanswered.")
+  end
+end)
+test("trainall cancellation during reply wait invalidates the timer and retains only sent totals",function()
+  for _,reason in ipairs({"cancelled","disconnected","character changed","package update","shutdown"}) do
+    local q,f,c=fixture(); assert(q:start("trainall")); c:reply(pastedTrainallSkills())
+    f:advance(1); q:onLine(combat); f:advance(1)
+    local stale=f.history[f.nextTimer].callback
+    if reason=="shutdown" then q:shutdown() else q:cancel(reason) end
+    eq(q:busy(),false); eq(f:pending(),0)
+    assert(f.notices[3]:find("stopped") and f.notices[3]:find("2 sent, 0 successful, 1 refused, 1 unanswered.",1,true))
+    q:onLine(instruction("Spellcasting")); stale(); f:advance(10)
+    eq(#f.notices,3); eq(#f.sent,3)
+  end
 end)
 test("quick actions pasted trainall fixture stops on foreign 42 and invalidates its pending 54",function()
   local q,f,c=fixture(); assert(q:start("trainall")); c:reply(pastedTrainallSkills())
@@ -214,7 +303,7 @@ test("quick actions pasted trainall fixture stops on foreign 42 and invalidates 
   local stale=f.history[2].callback
   assert(q:onOutgoing("train raise 42"))
   eq(q:busy(),false); eq(f:pending(),0); eq(f.canceled[1],2)
-  eq(f.notices[3],"trainall stopped because you sent another command.")
+  eq(f.notices[3],"trainall stopped because you sent another command. 1 sent, 0 successful, 0 refused, 1 unanswered.")
   stale(); f:advance(30)
   eq(f:actions(),"train raise 26"); eq(#f.sent,2); eq(q.sending,false)
 end)
@@ -423,7 +512,7 @@ test("quick actions cancellation invalidates callbacks across disconnect charact
     assert(q:cancel(reason)); eq(q:busy(),false); assert(q:start("trainall"))
     old(runes({"Force",0})); eq(q:busy(),true); eq(f:pending(),0)
     c:reply(skills({"Biting",0,1})); f:advance(1)
-    eq(f:actions(),"train raise 46"); eq(q:busy(),false)
+    eq(f:actions(),"train raise 46"); q:onLine(instruction("Biting")); eq(q:busy(),false)
   end
 end)
 test("quick actions stale timers and duplicate timer delivery cannot advance new work",function()
@@ -433,7 +522,7 @@ test("quick actions stale timers and duplicate timer delivery cannot advance new
   old(); eq(f:actions(),""); eq(f:pending(),1)
   f:advance(1); eq(f:actions(),"train raise 1"); eq(f:pending(),1)
   current(); old(); eq(f:actions(),"train raise 1"); eq(f:pending(),1)
-  f:advance(1); eq(f:actions(),"train raise 1,train raise 46"); eq(q:busy(),false)
+  f:advance(1); eq(f:actions(),"train raise 1,train raise 46"); f:advance(3); eq(q:busy(),false)
 end)
 test("quick actions repeated collector callbacks cannot replace or duplicate the queue",function()
   local q,f,c=fixture(); assert(q:start("shoprenew")); local done=c.callbacks[1]
@@ -567,7 +656,7 @@ test("a shop refusal invalidates a pending rune refresh and leaves trainall alon
   eq(q:onShopRefusal(),false); c:reply(pastedTrainallSkills())
   f:advance(1); eq(q:onShopRefusal(),false); f:advance(5)
   eq(f:actions(),"train raise 26,train raise 54"); eq(reported,0)
-  eq(f.notices[#f.notices],"trainall finished.")
+  eq(f.notices[#f.notices],"trainall finished. 2 sent, 0 successful, 0 refused, 2 unanswered.")
 end)
 test("a refusal during dispatch or its callback leaves only the dispatched renewal",function()
   for _,duringSend in ipairs({true,false}) do

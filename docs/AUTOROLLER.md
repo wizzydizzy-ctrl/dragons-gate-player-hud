@@ -420,6 +420,10 @@ Roll and arrange:
 
 ## Roll Insights
 
+**Estimating a wait.** In `rr insights`, select an in-place build with a known race and class, a normal total and at least one enabled stat minimum. The estimate counts comparable rolls that met your total, all chosen minimums and any required Fit together. High-total overrides alone do not count.
+
+After at least 100 comparable rolls and five matches, the HUD estimates the average number of rolls per match. For example, five matches in 200 rolls gives an estimate of 40 rolls. Five timed rerolls for this build in the current session also give a rough wait at your current pace. Actual waits vary. Changing the preview leaves the roller’s stopping rules alone.
+
 Open **Options → Autoroller → Roll Insights** or type `rr insights`. The panel updates as you roll. Use `rr stats` for a text report and `rr history` to browse saved builds.
 
 ### Reading the numbers

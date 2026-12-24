@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.19** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.20** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -124,11 +124,13 @@ Version 0.4.12 raises the panel, its tabs and its list above the dimmed backgrou
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a complete 30-second refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 DGHUD sends the [nine commands](DGHUD_GUIDE.md#what-happens-after-character-login) together at character login and on `dghud refresh`. It hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Only at login does `who all` show the roster once after the group.
 
-While your character is active in the game world, DGHUD checks every 30 seconds. If another read or automation conflicts, it skips that check. Missed checks never queue up. Wait for the current activity to finish, then use `dghud refresh` if the panel is still stale.
+Check **Options → Refresh Settings**. Choose an interval and make sure the report you need is on. Movement, combat or another request can postpone a background check. Try `dghud refresh` for a full update.
+
+If an equipment line or drug timer appears repeatedly, type `status` once and compare. The automatic reader recognizes indented items under **Equipment Readied** and timers that omit seconds. Your manual report, loot, healing, fatigue notices and unrelated game messages stay visible. When ownership is unclear the HUD leaves the line visible.
 
 ## Roundtime is stuck
 

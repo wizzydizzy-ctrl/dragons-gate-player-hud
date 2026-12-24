@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.19 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.20 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -80,6 +80,8 @@ Wait for the first list to finish loading. Interrupting that check or receiving 
 Disconnecting, changing characters, reloading or updating the HUD, or disabling the active shortcut stops either queue. Commands already sent cannot be undone.
 
 Normal modifier, shape, and corridor sections are supported. Rune counts can appear in the sidebar before those sections finish, but renewal commands wait for the complete response. Chat mentioning weave counts is ignored as rune data.
+
+After the last training request, the HUD allows up to three seconds for replies and summarizes requests sent, successful, refused and unanswered. An unanswered request may still have worked. Check `skill` before trying it again. The HUD never retries a missing reply automatically.
 
 If `trainall` sends commands for positive-use skills, check for an older personal alias with the same command. Disable that alias in Mudlet's Aliases editor before using the HUD shortcut. DGHUD preserves personal aliases, and its stop command cannot cancel timers started by a separate script.
 
@@ -255,7 +257,7 @@ See the [Autoroller Guide](AUTOROLLER.md) before changing hard-stop or automatic
 
 ## Normal game commands DGHUD reads
 
-At character login, on `dghud refresh` and every 30 seconds while your character is active in the game world, DGHUD sends these commands together in order.
+Character login and `dghud refresh` request all nine reports. **Options → Refresh Settings** lets you choose which reports run in the background every 30, 60 or 120 seconds. Choose **OFF** to disable scheduled checks. The full command order follows.
 
 ```text
 skills

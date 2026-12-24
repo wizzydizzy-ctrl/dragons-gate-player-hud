@@ -426,6 +426,30 @@ test("Combat displays damage, separate defenses, confirmed treatment rate and me
   p.skills.click();checkRow(p,"Shield Use","9","18.0")
 end)
 
+test("Combat compares weapon accuracy, measured time and net fatigue only in the selected scope",function()
+  local v,p,d=fixture()
+  d.practice.session.weapons={
+    {name="iron sword",hits=3,misses=1,measured=2,damage=17,timedHits=1,timedDamage=12,seconds=8,fatigue=7,drops=2},
+    {name="claw",hits=2,misses=2,seconds=3,timedDamage=0,timedHits=0}}
+  v:layoutCharacterInsights({window_width=320,window_height=240})
+  checkRow(p,"Reported DPS (online)","0.02","0.01")
+  local i=checkRow(p,"Iron sword","75.0%","1.50")
+  local basis=text(p.cells[i+1][1])
+  assert(basis:find("17 damage (2 measured)",1,true))
+  assert(basis:find("3/4 hits",1,true) and basis:find("12 damage in 8.0s",1,true))
+  assert(basis:find("Avg fatigue drop 3.5 (n=2)",1,true))
+  eq(p.cells[i+1][1].parent,p.list); assert(p.cells[i+1][1].height>28)
+  local j=checkRow(p,"Claw","50.0%","—")
+  assert(text(p.cells[j+1][1]):find("Avg fatigue drop —",1,true))
+  d.practice.interval={seconds=0,weapons={{name="bite",hits=1,measured=1,damage=0,timedHits=1,timedDamage=0,seconds=4}}}
+  p.interval.click(); checkRow(p,"Bite","100.0%","0.00")
+  checkRow(p,"Reported DPS (online)","—","—")
+  p.lifetime.click()
+  for _,r in ipairs(p.cells) do
+    if r[1].visible then assert(text(r[1])~="Bite" and text(r[1])~="Iron sword") end
+  end
+end)
+
 test("Combat separates confirmed outcomes, clean self heals, capped gains and reported HP",function()
   local v,p,data=fixture()
   data.recent_heals={hands={before=128,after=147}}
@@ -781,7 +805,7 @@ test("Detail controls stay inside the panel with two visible report rows at 320 
   d.dashboard={today={kills=3},yesterday={kills=1}}
   for _,size in ipairs({{320,240},{340,270},{360,300},{560,400},{652,520},{1024,768}}) do
     v:layoutCharacterInsights({window_width=size[1],window_height=size[2]})
-    for _,action in ipairs({"summary","dashboard","week","records","hunting","huntHistory","nextPage",
+    for _,action in ipairs({"summary","dashboard","week","records","hunting","huntHistory","nextPage","huntCompare","huntNet",
       "huntCurrent","skills","training","nextPage","skillUses","alerts"}) do
       p[action].click()
       if size[1]==320 and action=="training" then
@@ -816,4 +840,32 @@ test("Detail controls stay inside the panel with two visible report rows at 320 
     end
   end
   eq(#v.changes,0);eq(v.resets,0);eq(#v.huntCommands,0)
+end)
+
+test("Compare ranks hourly kills or net across saved starts without changing live or saved hunts",function()
+  local v,p,d=fixture("hunting")
+  d.hunt_history={entries={
+    {startRoom=10,startName="Cave",locationKind="single",seconds=600,kills=6,net=120},
+    {startRoom=10,startName="Old name",locationKind="single",seconds=3000,kills=0,net=-20},
+    {startRoom=11,startName="Cave",locationKind="single",seconds=1800,kills=4,net=-15},
+    {startRoom=10,startName="Cave",locationKind="mixed",seconds=120,kills=12,net=5},
+    {startRoom=10,startName="Cave",seconds=3600,kills=2,net=5},
+    {startRoom=0,seconds=50,kills=1,net=1}}}
+  p.huntCompare.click()
+  eq(p.huntClear.visible,false);eq(p.nextPage.visible,false)
+  checkRow(p,"1. Cave #11","8.0","-30.0")
+  local i=checkRow(p,"2. Cave #10","6.0","100.0")
+  eq(text(p.cells[i+1][1]),"2 hunts · 1h 00m 00s")
+  checkRow(p,"Mixed · by start","Kills/hr","Net sp/hr")
+  checkRow(p,"Start only","Kills/hr","Net sp/hr")
+  assert(text(p.note):find("XP unavailable",1,true))
+  p.huntNet.click();checkRow(p,"1. Cave #10","6.0","100.0")
+  p.huntKills.click();checkRow(p,"1. Cave #11","8.0","-30.0")
+  p.huntClear.click();p.huntFinish.click();p.huntToggle.click()
+  eq(#v.huntCommands,0)
+  p.huntHistory.click();eq(text(p.pageCount),"Hunt 1 / 6")
+  p.huntClear.click();p.huntCompare.click();eq(p.confirm,nil)
+  d.name="Beta";d.hunt_history={entries={}};v:renderCharacterInsights()
+  eq(text(p.cells[1][1]),"No saved hunts yet.");eq(p.cells[2][1].visible,false)
+  p.huntCurrent.click();eq(p.huntNet.visible,false);eq(p.huntToggle.visible,true)
 end)

@@ -3,6 +3,21 @@ local SkillSort=require("skill_sort")
 local Channels=require("chat_channels")
 local ChatSize=require("chat_size")
 local Settings={CURRENT_SCHEMA=1}
+-- Only these read-only game commands can be scheduled. Never use a saved
+-- string as a command or pass through extra keys from the preferences file.
+Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","info magick"}
+Settings.refreshIntervals={30,60,120,0}
+function Settings.refreshSeconds(value)
+  for _,seconds in ipairs(Settings.refreshIntervals) do if value==seconds then return seconds end end
+  return 30
+end
+function Settings.refreshSections(value)
+  local sections={}
+  for _,key in ipairs(Settings.refreshCommands) do
+    sections[key]=type(value)~="table" or value[key]~=false
+  end
+  return sections
+end
 local function copy(value,seen)
   if type(value)~="table" then return value end
   seen=seen or {}; if seen[value] then return seen[value] end
@@ -74,6 +89,8 @@ function Settings.resolve(defaults,input)
     if type(resolved.display[key])~="boolean" then resolved.display[key]=true end
   end
   resolved.display.movement_buttons=resolved.display.movement_buttons==true
+  resolved.display.auto_refresh_seconds=Settings.refreshSeconds(resolved.display.auto_refresh_seconds)
+  resolved.display.auto_refresh_sections=Settings.refreshSections(resolved.display.auto_refresh_sections)
   if type(resolved.display.combine_skills_runes)~="boolean" then resolved.display.combine_skills_runes=true end
   if resolved.display.skills_runes_tab~="skills" and resolved.display.skills_runes_tab~="runes" and resolved.display.skills_runes_tab~="spells" and resolved.display.skills_runes_tab~="tactical" then resolved.display.skills_runes_tab="skills" end
   for _,key in ipairs({"main_skill_sort","sidebar_skill_sort"}) do

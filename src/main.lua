@@ -601,11 +601,35 @@ function Main:displayPreferences(overrides)
     main_skills=self:mainSkillsEnabled(),skill_filter=self:skillFilterEnabled(),visibility_status=display.visibility_status~=false,
     shoprenew=self:quickActionEnabled("shoprenew"),shoprenewall=self:quickActionEnabled("shoprenewall"),trainall=self:quickActionEnabled("trainall"),
     movement_buttons=display.movement_buttons==true,
+    auto_refresh_seconds=Settings.refreshSeconds(display.auto_refresh_seconds),
+    auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections),
     combine_skills_runes=self:combinedSkillsRunesEnabled(),skills_runes_tab=self:skillsRunesTab(),
     main_skill_sort=SkillSort.normalize(display.main_skill_sort),
     sidebar_skill_sort=SkillSort.normalize(display.sidebar_skill_sort)}
   for key,value in pairs(overrides or {}) do result[key]=value end
   return result
+end
+function Main:changeAutoRefresh(key)
+  local candidate=self:displayPreferences()
+  if type(key)=="number" and Settings.refreshSeconds(key)==key then
+    candidate.auto_refresh_seconds=key
+  elseif candidate.auto_refresh_sections[key]~=nil then
+    candidate.auto_refresh_sections[key]=not candidate.auto_refresh_sections[key]
+  else return nil,"Unknown refresh control." end
+  local ok,saved=pcall(self.adapter.saveDisplaySettings,self.adapter,candidate)
+  if not ok or not saved then return nil,"Could not save refresh settings." end
+  local display=self.settings.display
+  display.auto_refresh_seconds=candidate.auto_refresh_seconds
+  display.auto_refresh_sections=candidate.auto_refresh_sections
+  local root=rawget(_G,"DGHUD")
+  if root then
+    root.user_settings=root.user_settings or {}
+    root.user_settings.display=root.user_settings.display or {}
+    root.user_settings.display.auto_refresh_seconds=display.auto_refresh_seconds
+    root.user_settings.display.auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections)
+  end
+  if self.quiet_refresh then self.quiet_refresh:settingsChanged() end
+  return candidate
 end
 function Main:skillSettings()
   local display=self:displayPreferences()
@@ -694,7 +718,7 @@ function Main:setSkillSettings(config)
   if root then
     root.user_settings=type(root.user_settings)=="table" and root.user_settings or {}
     root.user_settings.display=type(root.user_settings.display)=="table" and root.user_settings.display or {}
-    for key,value in pairs(candidate) do root.user_settings.display[key]=type(value)=="table" and SkillSort.normalize(value) or value end
+    for key,value in pairs(candidate) do root.user_settings.display[key]=type(value)=="table" and Settings.merge({},value) or value end
   end
   if self.skill_display then
     if wasFilterEnabled and not filterEnabled then self.skill_display:cancel() end
@@ -2165,6 +2189,7 @@ function Main:start()
     if action=="send_debug" then return self.failure_reports:submitReport(nil,function(result,sendErr) local message=sendErr and ("Could not send report: "..tostring(sendErr)) or ("Report sent anonymously. Reference: "..tostring(result.report_id or result.number or "received")); if self.view.setSupportStatus then self.view:setSupportStatus(message) end; self:reportMapTransfer(message,sendErr~=nil) end) end
     if action=="map_settings" then local config={}; for key,value in pairs(self.settings.mapper or {}) do config[key]=value end; local current=self.automapper and self.automapper:currentRoom(); local scope=current and self.map:currentTransferScope(current); if scope then config.current_area_name=scope.area_name; config.current_subarea_name=scope.subarea_name end; return config end
     if action=="refresh_data" then return self:refreshCharacterData() end
+    if action=="auto_refresh" then return self:changeAutoRefresh(key) end
     if action=="chat_clear_visible" then return self:clearVisibleChat() end
     if action=="chat_clear_saved" then return self:clearSavedChat(true) end
     if action=="chat_all_source" then return self:setChatAllSource(key,wanted) end
@@ -2372,6 +2397,8 @@ function Main:start()
   if self.adapter.sendRefreshCommand and self.adapter.addRefreshTrigger and self.adapter.hideRefreshLine then
     self.quiet_refresh=require("quiet_refresh").new(self)
     self.collector.quiet=self.quiet_refresh
+    local quiet=self.quiet_refresh
+    self.tactical.onActivity=function(reason) quiet:activity(reason) end
   end
   self.collector.selfProvider=selfIdentity
   self.collector.native_skill_arguments=not self:skillFilterEnabled()
@@ -2694,6 +2721,7 @@ function Main:start()
     pcall(self.posture.onLine,self.posture,line,not (self.collector and self.collector.active and self.collector.active.command=="info"))
     pcall(self.tactical.onLine,self.tactical,line)
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
+    if self.quick_actions and self.quick_actions:busy() then pcall(self.quick_actions.onLine,self.quick_actions,line) end
     pcall(self.onShopLine,self,line)
     local observed,changed=pcall(self.assign.observe,self.assign,line)
     if observed and changed and self.view.setAssignNotice then pcall(self.view.setAssignNotice,self.view,self.assign:notice()) end

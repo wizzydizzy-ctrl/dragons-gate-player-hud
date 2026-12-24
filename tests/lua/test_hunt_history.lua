@@ -205,6 +205,63 @@ test("Insights finishes only after a successful save and keeps the active hunt o
   eq(report.hunt.running,false);eq(report.hunt.kills,0)
   eq(report.hunt_history.bestRate,60);eq(report.hunt_history.bestSilverRate,6000)
   local e=report.hunt_history.entries[1]
-  eq(e.finished,now);eq(e.startRoom,47);eq(e.startName,"Stone Bridge")
+  eq(e.finished,now);eq(e.startRoom,47);eq(e.startName,"Stone Bridge");eq(e.locationKind,"mixed")
   assert(insights:controlHunt("clear"));empty(insights:snapshot().hunt_history)
+end)
+
+test("location rankings pool seconds and net proceeds within each room and kind",function()
+  local history=fixture()
+  local function save(t,room,kind,seconds,kills,gold,sold,spent)
+    assert(history:finish("alpha",{startRoom=room,startName="Cave",locationKind=kind,
+      seconds=seconds,kills=kills,gold=gold,sold=sold,spent=spent},t))
+  end
+  save(1,12,"single",600,6,1,50,10)
+  save(2,12,"single",3000,0,0,0,40)
+  save(3,13,"single",1800,4,0,5,20)
+  save(4,12,"mixed",120,12,3)
+  save(5,0,"unknown",10,20)
+  save(6,12,"single",0,30,9)
+  save(7,14,"single",1800,4,0,5,20)
+  local entries=assert(history:load("alpha")).entries
+  local ranks=History.compare(entries,"kills")
+  eq(#ranks.single,3);eq(ranks.single[1].startRoom,13);eq(ranks.single[2].startRoom,14)
+  eq(ranks.single[3].startRoom,12);eq(ranks.unknown,1);eq(ranks.untimed,1)
+  eq(#ranks.mixed,1);eq(ranks.mixed[1].kills,12)
+  local byNet=History.compare(entries,"net").single
+  eq(byNet[1].startRoom,12);eq(byNet[1].hunts,2);eq(byNet[1].seconds,3600)
+  eq(byNet[1].kills,6);eq(byNet[1].net,100);eq(byNet[2].net,-15)
+  eq(entries[1].startRoom,14);eq(entries[2].seconds,0)
+end)
+
+test("old hunt files remain start-only and upgrade on explicit save with strict location validation",function()
+  local history,fs=fixture()
+  local body="3\t3\t60\t0\t0\n100\t60\t3\t0\t0\t0\t7\tRoad\n"
+  local original="DGHUD-Hunt-1\t"..Storage.checksum(body).."\n"..body
+  fs.mkdir(fs.home.."/DGHUDData")
+  fs.files[fs.path]=original
+  local h=assert(history:load("alpha"))
+  eq(fs.files[fs.path],original);eq(h.entries[1].locationKind,"start")
+  local hunt=Hunt.new()
+  hunt:location(7,"Road");hunt:control("on");hunt.seconds=30
+  assert(history:finish("alpha",hunt:snapshot(),101))
+  h=assert(history:load("alpha"))
+  eq(h.bestKills,3);eq(h.bestRate,180)
+  local ranks=History.compare(h.entries)
+  eq(#ranks.single,1);eq(#ranks.start,1);eq(ranks.start[1].kills,3)
+  local invalid=body:gsub("Road\n","Road\twrong\n")
+  local damaged="DGHUD-Hunt-2\t"..Storage.checksum(invalid).."\n"..invalid
+  fs.files[fs.path]=damaged
+  eq(history:load("alpha"),nil);eq(history:finish("alpha",hunt:snapshot(),102),nil)
+  eq(fs.files[fs.path],damaged)
+end)
+
+test("location evidence survives pause and reload without promoting an unknown start",function()
+  local h=Hunt.new()
+  h:control("on");h:location(4,"Bridge");eq(h:snapshot().locationKind,"unknown")
+  h:control("reset");h:location(4,"Bridge");eq(h:snapshot().locationKind,"single")
+  h:control("off");h:location(5,"Road");h:location(4,"Bridge");h:control("on")
+  eq(h:snapshot().locationKind,"single")
+  h:control("off");h:location(5,"Road");h:control("on");h:location(4,"Bridge")
+  eq(Hunt.new(h:snapshot()):snapshot().locationKind,"mixed")
+  eq(Hunt.new({running=true,startRoom=4}):snapshot().locationKind,"start")
 end)

@@ -1493,7 +1493,7 @@ test("color options menu exposes current and future feature toggles",function()
   view:setColorOptions({enabled=true,notice=true,room=true,exits=false,currency=true,races=true,classes=true,portal=true,attack=true,damage=true,danger=true,recovery=true,upkeep=true,spell=true,discovery=true,illumination=true})
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(view.color_menu_visible,true); eq(view.color_menu.visible,true); eq(view.color_menu_scrim.visible,true)
-  eq(#view.option_action_order,19); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
+  eq(#view.option_action_order,20); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
   for _,key in ipairs(view.color_option_order) do eq(view.color_option_buttons[key].visible,true) end
   eq(view.color_option_buttons.room.message:find("ROOM TITLES",1,true)~=nil,true)
   eq(view.color_option_buttons.exits.message:find("OFF",1,true)~=nil,true)
@@ -1523,11 +1523,48 @@ test("movement buttons are opt-in and the menu reflects the saved choice",functi
   eq(calls,2); eq(button.option_text,"MOVEMENT BUTTONS: OFF")
 end)
 
+test("refresh settings stay reachable on small screens and show only saved choices",function()
+  local view=chatView()
+  local config={auto_refresh_seconds=30,auto_refresh_sections=require("settings").refreshSections()}
+  local failed,calls=false,0
+  view:setOptionsActionCallback(function(action,key)
+    eq(action,"auto_refresh");calls=calls+1
+    if failed then return nil end
+    if type(key)=="number" then config.auto_refresh_seconds=key
+    else config.auto_refresh_sections[key]=not config.auto_refresh_sections[key] end
+    return config
+  end)
+  view:applyLayout(require("layout").compute(320,240))
+  view.color_toggle.click()
+  view.option_action_buttons.refresh_settings.click()
+  local buttons=view.refresh_buttons
+  eq(view.option_action_buttons.refresh_data.visible,false)
+  for _,size in ipairs({{320,240},{780,530},{1600,900}}) do
+    view:applyLayout(require("layout").compute(size[1],size[2]))
+    for _,btn in pairs(buttons) do
+      eq(btn.visible,true);eq(btn.parent,view.options_scroll)
+      assert(btn.x>=0 and btn.x+btn.width<=view.options_scroll.width)
+      assert(btn.y>=0 and btn.y+btn.height<=view.options_scroll.content_height)
+    end
+  end
+  buttons[120].click();eq(config.auto_refresh_seconds,120)
+  buttons.tac.click();eq(config.auto_refresh_sections.tac,false)
+  assert(buttons.tac.message:find("OFF",1,true))
+  failed=true;buttons.tac.click()
+  assert(buttons.tac.message:find("OFF",1,true));assert(buttons.hint.message:find("Could not save",1,true))
+  failed=false;buttons[0].click();assert(buttons.hint.message:find("Paused",1,true))
+  buttons.back.click();eq(buttons.tac.visible,false);eq(view.option_action_buttons.refresh_data.visible,true)
+  buttons.tac.click();eq(calls,4)
+  view.option_action_buttons.refresh_settings.click();assert(buttons.tac.message:find("OFF",1,true))
+  view.color_menu_scrim.click();eq(buttons.back.visible,false)
+  view.color_toggle.click();eq(view.option_action_buttons.refresh_data.visible,true)
+end)
+
 test("main input alignment defaults off immediately after automatic main wrap",function()
   local view=chatView(); local button=view.option_action_buttons.align_main_input
   eq(view.main_input_aligned,false); eq(button.option_text,"ALIGN INPUT: OFF")
   eq(button.tooltip,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."); eq(button.parent,view.options_scroll)
-  eq(table.concat(view.option_action_order,","),"command_help,character_insights,refresh_data,auto_update,base_ui_toggle,text_size,combine_skills_runes,auto_main_wrap,align_main_input,visibility_status,main_skills,skill_settings,chat_settings,keybindings_settings,color_settings,movement_buttons,map_settings,roller_settings,support")
+  eq(table.concat(view.option_action_order,","),"command_help,character_insights,refresh_data,refresh_settings,auto_update,base_ui_toggle,text_size,combine_skills_runes,auto_main_wrap,align_main_input,visibility_status,main_skills,skill_settings,chat_settings,keybindings_settings,color_settings,movement_buttons,map_settings,roller_settings,support")
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(button.visible,true); assert(button.message:find("ALIGN INPUT: OFF",1,true))
   local wrap=view.option_action_buttons.auto_main_wrap

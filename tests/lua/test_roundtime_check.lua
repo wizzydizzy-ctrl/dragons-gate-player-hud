@@ -151,6 +151,25 @@ test("roundtime check rechecks eligibility and send capability before sending", 
   end
 end)
 
+test("bell-prefixed probe owns at most one adjacent bare prompt and never a manual reply", function()
+  for _,mode in ipairs({"clean","incoming","outgoing","during","late","vitals","manual"}) do
+    local f,c=fake()
+    local n=0
+    function f:hideRefreshPrompt(text) eq(text,">"); n=n+1; return true end
+    if mode=="manual" then c:onOutgoing("delay") else probe(f,c) end
+    if mode=="during" then c:onOutgoing("open pouch") end
+    local value,hidden=c:onLine("\7"..reply(8))
+    eq(value,8);eq(hidden,mode~="manual")
+    if mode=="incoming" then c:onLine("The attack misses.")
+    elseif mode=="outgoing" then c:onOutgoing("look")
+    elseif mode=="late" then f:advance(1)
+    elseif mode=="vitals" then c:onLine("[1] 27/30 hp, 21/30 ftg >") end
+    eq(select(2,c:onLine(">")),mode=="clean")
+    eq(select(2,c:onLine(">")),false)
+    eq(n,mode=="clean" and 1 or 0)
+  end
+end)
+
 test("roundtime check proves the actual synchronous owned command and passes the raw reply to gag", function()
   local f, c = fake(); probe(f, c)
   local raw = "\27[36m" .. reply(12) .. "\27[0m\r"

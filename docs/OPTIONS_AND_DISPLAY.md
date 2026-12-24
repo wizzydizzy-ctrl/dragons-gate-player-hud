@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.19** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.20** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -66,11 +66,17 @@ For more explanation than the in-game panel can hold, see the [Command Reference
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a complete 30-second refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 **REFRESH CHARACTER DATA** and `dghud refresh` run the same [quiet group of commands](DGHUD_GUIDE.md#what-happens-after-character-login) as character login. Neither reinstalls the HUD or repeats the login roster. Type `time` separately to sync the game clock.
 
-DGHUD also checks every 30 seconds while your character is active in the game world. It skips conflicting checks without queuing them. There is no new setting to configure.
+## Refresh Settings
+
+Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all nine reports.
+
+Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
+
+The **Roundtime** switch controls scheduled `delay` requests. A separate check can still reconcile an action delay after combat.
 
 ## Automatic Updates
 

@@ -577,6 +577,7 @@ function Roller:rearmForManualReroll(protocol)
   local s=self.state; local controlled=s.active or s.result_held or s.held_protocol~=nil
   if not controlled then return false end
   local previous=protocol or s.protocol or s.held_protocol or "arrange"
+  self.insights.pace=nil -- Do not time a player's manual pause as an automatic reroll.
   if not s.active then s.active=true; s.result_held=false; s.phase="observing" end
   self:prepareForReroll(previous)
   -- A player can change creator rolling methods before manually entering

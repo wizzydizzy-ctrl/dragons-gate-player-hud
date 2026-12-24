@@ -11,19 +11,29 @@ local function copy(t)
 end
 local function normalize(s) return (s or ""):lower():gsub("%s+"," ") end
 local function key(r) return normalize(r.race).."/"..normalize(r.class) end
+local function primaryStats(primes)
+  local p={}
+  for name in (primes or ""):gmatch("%u+") do p[name]=true end
+  return p
+end
+local function primeKey(text)
+  local stats,names=primaryStats(text),{}
+  for _,name in ipairs(Rules.order) do if stats[name] then names[#names+1]=name end end
+  return table.concat(names," ")
+end
 local function bucket(r)
-  return {race=r.race,class=r.class,primes=r.primes or "",stats={},pool={}}
+  return {race=r.race,class=r.class,primes=r.kind~="pool" and r.primes or "",stats={},pool={}}
 end
 local function remember(groups,r,number)
   local id=key(r)
   local b=groups[id] or bucket(r); groups[id]=b
-  if r.primes and r.primes~="" then b.primes=r.primes end
+  if r.kind=="stats" and r.primes and r.primes~="" then b.primes=r.primes end
   local list=b[r.kind]
   list[#list+1]={values=r.values,number=number or (#list+1),fit=r.fit,session=r.session,primes=r.primes}
   return b
 end
 function Insights.new(adapter,order,labels)
-  local self=setmetatable({order=order,labels=labels},Insights)
+  local self=setmetatable({order=order,labels=labels,adapter=adapter},Insights)
   self:reset()
   if adapter.dataBase then
     local ok,base=pcall(adapter.dataBase)
@@ -32,6 +42,7 @@ function Insights.new(adapter,order,labels)
   return self
 end
 function Insights:reset()
+  self.pace=nil
   self.session=nil; self.latest=nil; self.cache=nil; self.savedCache=nil
   self.sessionId=nil; self.buildCache=nil; self.minimumCache=nil
 end
@@ -48,6 +59,20 @@ function Insights:historyGroups()
     for _,r in ipairs(list or {}) do remember(self.history,r); self.length=self.length+1 end
   end
   return self.history
+end
+-- Time confirmed offers, including network latency. Never infer elapsed
+-- time from a configured delay or from saved session identifiers.
+function Insights:observePace(r)
+  local clock=self.adapter.chatSoundTime or self.adapter.epoch
+  if r.kind~="stats" or not clock then self.pace=nil; return end
+  local ok,now=pcall(clock,self.adapter)
+  if not ok or type(now)~="number" or not (now>=0 and now<math.huge) then self.pace=nil; return end
+  local id=key(r).."/"..primeKey(r.primes)
+  local p=self.pace
+  if not p or p.id~=id or now<p.last then
+    p={id=id,start=now,intervals=0}; self.pace=p
+  else p.intervals=p.intervals+1 end
+  p.last=now
 end
 function Insights:record(roll,number,context,logging)
   -- Older tables have different characteristics. Do not align them by position.
@@ -68,13 +93,14 @@ function Insights:record(roll,number,context,logging)
   if not self.session or key(r)~=key(self.session) then self.session=bucket(r) end
   self.latest=r.kind
   local b=self.session
-  if r.primes~="" then b.primes=r.primes end
+  if r.kind=="stats" and r.primes~="" then b.primes=r.primes end
   local list=b[r.kind]
   if #list>=cap then
     -- Trim in batches to avoid shifting 10,000 rows on every update.
     list={}; for i=501,cap do list[#list+1]=b[r.kind][i] end; b[r.kind]=list
   end
   list[#list+1]={values=r.values,number=number,fit=r.fit,session=r.session,primes=r.primes}
+  self:observePace(r)
   if logging and r.race and r.class and self.store then
     local ok,saved=pcall(self.store.append,self.store,r)
     if not ok or not saved then self.storageError=true; return end
@@ -192,6 +218,14 @@ local function addRoll(a,row,cfg,pool,locks)
     end
   end
   local roll,kind=score(a,row,cfg,pool,short)
+  -- Optional minimums still have to occur together for this question.
+  -- score() counts a hard stop as normal only if it also met the criteria.
+  local p=a.prediction
+  if p and (not p.history or row.session) and (not cfg.minimum_fit or roll.fit)
+      and (row.primes==p.primes or primeKey(row.primes)==p.primes) then
+    p.count=p.count+1
+    if short==0 and kind=="normal" then p.hits=p.hits+1 end
+  end
   local total=roll.total
   -- A candidate goal must be supported by the very same offers that meet
   -- the other required criteria. A hard stop alone is never evidence.
@@ -231,12 +265,6 @@ local function initialTargets(cfg,names,pool)
   if pool then table.sort(goals,function(a,b) return a>b end) end
   return goals
 end
-local function primaryStats(primes)
-  local p={}
-  for name in (primes or ""):gmatch("%u+") do p[name]=true end
-  return p
-end
-
 -- Start from all-off. Raise a single floor for a balanced build, or for the
 -- reported prime stats only. Every candidate must have occurred together.
 local rates={balanced=0.05,realistic=0.10,exceptional=0.01,class=0.05}
@@ -374,11 +402,6 @@ end
 
 -- Only compare recorded, in-place offers with the same reported prime set.
 -- A class can appear with or without spaces. Count each race just once.
-local function primeKey(text)
-  local stats,names=primaryStats(text),{}
-  for _,name in ipairs(Rules.order) do if stats[name] then names[#names+1]=name end end
-  return table.concat(names," ")
-end
 local function compareRaces(self,groups,keys,group,rules,targets)
   local primes=primeKey(group.primes)
   local result={rows={},minimum=100,eligible=0,ready=false,primes=primes}
@@ -499,12 +522,17 @@ function Insights:report(request,cfg,context)
     setTargets(rules,targets)
     if pool then rules.sorted_slots=true end
   end
-  local fingerprint=signature(rules,targets,locks)
+  local primes=primeKey(group.primes)
+  local fingerprint=signature(rules,targets,locks).."/"..primes
   local a=self.cache
   if not a or a.list~=list or a.fingerprint~=fingerprint then
     a=tally()
     a.list=list; a.fingerprint=fingerprint; a.sum=0; a.best=0; a.cols={}; a.suggestions={}
     a.withoutMinimums=Rules.criteriaOnly(rules); a.withoutMinimums.use_min_stats=false
+    if not pool and rules.target_total and rules.use_min_stats and table.concat(targets):find("[1-9]")
+        and group.race and group.class and (not history or primes~="") then
+      a.prediction={count=0,hits=0,history=history,primes=primes}
+    end
     if not pool and rules.target_total and rules.target_total>1 then
       a.forGoal=Rules.criteriaOnly(rules); a.forGoal.target_total=1; a.totals={}
     end
@@ -513,6 +541,20 @@ function Insights:report(request,cfg,context)
   end
   for i=a.n+1,#list do addRoll(a,list[i],rules,pool,locks) end
   local result=summary(a)
+  if a.prediction then
+    local p=copy(a.prediction)
+    result.prediction=p
+    p.excluded=a.n-p.count
+    if p.count>=100 and p.hits>=5 then
+      p.rolls=p.count/p.hits
+      local pace=self.pace
+      if pace and pace.id==key(group).."/"..primes and pace.intervals>=5 and pace.last>pace.start then
+        p.intervals=pace.intervals
+        p.perMinute=60*pace.intervals/(pace.last-pace.start)
+        p.seconds=p.rolls*60/p.perMinute
+      end
+    end
+  end
   result.kind=kind; result.history=history; result.key=key(group); result.index=index; result.groups=#keys
   result.race=group.race; result.class=group.class; result.primes=group.primes
   result.targets=targets; result.notice=notice; result.rules=rules
@@ -629,6 +671,34 @@ end
 function Insights.countText(r)
   return string.format("%d/%d qualify · %d meet criteria · %d by high-total override only",r.qualified,r.count,r.criteria,r.overrideOnly)
 end
+local function duration(seconds)
+  if seconds<1 then return "under 1 s" end
+  if seconds<60 then return string.format("%.0f s",seconds) end
+  if seconds<3600 then return string.format("%.1f min",seconds/60) end
+  return string.format("%.1f h",seconds/3600)
+end
+function Insights.predictionText(r)
+  if r.kind=="pool" or r.enabled==0 then return end
+  if not r.rules.target_total then return "Estimate unavailable with the normal total off." end
+  local p=r.prediction
+  if not p then
+    return r.history and "Estimate unavailable without saved class primes." or "Estimate needs a known race and class. Use rr build Race / Class."
+  end
+  local targets={}
+  for _,row in ipairs(r.rows) do
+    if row.target>0 then targets[#targets+1]=row.name.." "..row.target.."+" end
+  end
+  local sample=table.concat(targets,", ").." · total "..r.rules.target_total.."+"
+  if r.rules.minimum_fit then sample=sample.." · Fit "..(Rules.labels[r.rules.minimum_fit] or r.rules.minimum_fit).."+" end
+  sample=sample.." · Met together on "..p.hits.."/"..p.count.." comparable rolls"
+  if p.excluded>0 then sample=sample.." · "..p.excluded.." excluded" end
+  if p.count==0 then return sample.." · Estimate unavailable until comparable rolls arrive." end
+  if p.hits==0 then return sample.." · No hits yet. Estimate unavailable." end
+  if not p.rolls then return sample.." · Small sample. Estimates need 100 rolls and 5 hits." end
+  local time=p.seconds and string.format("%s at %.1f rolls/min (%d timed rerolls this session)",
+    duration(p.seconds),p.perMinute,p.intervals) or "time unavailable (need 5 timed rerolls for this build this session)"
+  return string.format("%s · Estimated average %.1f rolls · %s. Assumes continued rolling. Actual waits vary.",sample,p.rolls,time)
+end
 -- Describe the retained sample only. Callers may have stopped at the first
 -- success, so even a large count is not an unbiased time-to-next-roll model.
 function Insights.frequencyText(r)
@@ -674,6 +744,7 @@ end
 function Insights.lines(r,labels)
   local lines={string.format("ROLL INSIGHTS   %s / %s   %s   %d rolls",r.race or "Race unknown",r.class or "Class unknown",
     r.kind=="pool" and "Sorted pool" or "In place",r.count),Insights.headline(r)}
+  lines[#lines+1]=Insights.predictionText(r)
   if r.count==0 then return lines end
   lines[#lines+1]=string.format("Average %.2f   ",r.average)..Insights.bestText(r,labels)
   if r.kind~="pool" then lines[#lines+1]=Insights.fitText(r,labels) end

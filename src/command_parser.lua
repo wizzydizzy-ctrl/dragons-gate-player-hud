@@ -145,20 +145,27 @@ function Parser.parseStatCombat(lines)
   if next(result)==nil then return nil,"unrecognized stat combat response" end
   return result
 end
--- STATUS lacks inventory weights. Only suppress recognized equipment nouns
--- in the readied section. Without indentation require the stronger paired
--- enchantment form, both when filtering and when storing the item.
+-- A known equipment noun can also be recognized after an interleaved
+-- prompt. For unfamiliar items require an open STATUS list and the game's
+-- two-space indent. Never infer an item from a bare sentence elsewhere.
 local gear = {}
 for word in ([[armor armour mail helm helmet shield sash robes robe dress pants shirt cloak boots shoes
   sandals tabard belt gloves gauntlets pack backpack bag pouch sack sheath ring necklace amulet bracers
   torch lantern boomerang blade sword axe club spear mace dagger dart staff cudgel hammer lance bow
   crossbow blowgun arrow arrows whip pan wand buckler tunic trousers cap hat slippers quiver knife
   apron coat mop bucket talisman broadsword pike rock]]):gmatch("%S+") do gear[word] = true end
-function Parser.isReadiedEquipment(s, indented)
+local action = {}
+for word in ([[you your he she it they its his her their our is are was were here there has have had
+  attacks strikes hits misses scratches bites claws draws swings drops picks puts takes gives wields
+  glows goes falls speaks says asks tells looks stands sits moves appears vanishes runs turns
+  starts stops arrives leaves scurries dies begins seems suddenly]]):gmatch("%S+") do action[word]=true end
+function Parser.isReadiedEquipment(s, indented, listRow)
   if not indented and not s:match("^A pair of .+ of [%a'%-]+%.$") then return false end
   local item = s:match("^An? (.+)%.$") or s:match("^Some (.+)%.$")
   if not item or not item:match("^[%a][%w '%-]*$") then return false end
-  if item:match(" %a+s an? ") or item:match(" %a+s the ") or item:match(" %a+s its ") then return false end
+  if #item > 180 or item:match(" %a+s an? ") or item:match(" %a+s the ") then return false end
+  for word in item:gmatch("%S+") do if action[word] then return false end end
+  if listRow and indented then return true end
   if gear[item:match("(%a+)$")] then return true end
   -- Split at the last "of" so a pair of boots of wandering retains its
   -- equipment noun. Accept a single enchantment or a proper name.

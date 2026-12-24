@@ -86,6 +86,11 @@ function Reports:rankBoundary()
   if self.wrap then self.wrap, self.part = nil, "rankEnd" end
 end
 
+function Reports:promptBoundary()
+  self:rankBoundary()
+  self.itemList = nil
+end
+
 local function roster(self, s, _, padded)
   local current = self.part == "current"
   if (not current and self.part ~= "roster") or #s > 512 then return false end
@@ -133,10 +138,27 @@ local function combatRow(s)
   return tail:match("^ Move Rate: %d+/%d+ UDs Dam Bonus: [%w+%-]+/[%w+%-]+ Stance: %a+$")
 end
 
-local function status(self, s, indented)
-  if s == "::: Equipment Readied :::" then self.part = "equipment"; return true end
+-- The game omits zero units, including seconds. Require a complete
+-- descending interval inside STATUS, never just a mention of a drug.
+local units = {day=4, hr=3, hour=3, min=2, minute=2, sec=1, second=1}
+local function dose(s)
+  local time = s:match("^It has been (.+) since your last dose of the drug%.$")
+  if not time then return false end
+  local previous = 5
+  while true do
+    local unit, rest = time:match("^%d+ (%a+)(.*)$")
+    local order = unit and units[(unit:gsub("s$", ""))]
+    if not order or order >= previous then return false end
+    if rest == "" then return true end
+    if rest:sub(1,2) ~= ", " then return false end
+    time, previous = rest:sub(3), order
+  end
+end
+
+local function status(self, s, indented, _, listRow)
+  if s == "::: Equipment Readied :::" then self.part, self.itemList = "equipment", true; return true end
   if s == "You have no equipment readied." then self.part = "statEnd"; return true end
-  if self.part == "equipment" then return Parser.isReadiedEquipment(s, indented) end
+  if self.part == "equipment" then return Parser.isReadiedEquipment(s, indented, listRow and self.itemList) end
   if self.part == "statEnd" then return false end
   if s == "Martial disciplines studied:" then self.part = "disciplines"; return true end
   return (self.part == "disciplines" and s == "brawling.")
@@ -146,7 +168,7 @@ local function status(self, s, indented)
     or s:match("^You are towards the back of the area at %d+ UDs? from center!$")
     or s:match("^You are still protected by the %d+ hour novice protection%.$")
     or s:match("^Your martial art belt ranking is: [%w ]+%.$")
-    or s:match("^It has been %d+ [%d%a, ]-secs? since your last dose of the drug%.$")
+    or dose(s)
 end
 
 local function inventory(self, s, indented)
@@ -200,7 +222,9 @@ end
 
 local function measurements(s)
   local tail = s:match([[^You are %d+'%d+" and weigh %d+%.?%d* lbs?%.(.*)$]])
-  if tail then return conditionTail(tail:gsub("^ ", "")) end
+  -- A death message on its own is gameplay. Only claim it when attached
+  -- to the height and weight in a recognized INFO biography.
+  if tail then return conditionTail(tail:gsub(" You are dead%.$", ""):gsub("^ ", "")) end
 end
 
 local function biography(s)
@@ -238,10 +262,11 @@ local function info(self, s)
   local part = self.part
   if s == "Use: INFO <subject> for more info." then self.part = "help"; return true end
   if part == "help" and s:match("^%(Valid subjects: RELIGION, [A-Z, ]+%)?$") then
+    self.infoFooter = s:sub(-1) == ")"
     self.part = s:sub(-1) == "," and "subjects" or "infoEnd"
     return true
   end
-  if part == "subjects" and s == "PSIONICS)" then self.part = "infoEnd"; return true end
+  if part == "subjects" and s == "PSIONICS)" then self.part = "infoEnd"; self.infoFooter = true; return true end
   if part == "race" and s:match("^%a+%. You are ") then s = s:gsub("^%a+%. ", ""); part = "height" end
   if part == "height" or part == "conditions" then
     local wrap
@@ -360,24 +385,44 @@ local rows = {
   [RELIGION]=religion, [SPELLS]=corridors, [MAGICK]=magick,
 }
 
-function Reports:line(raw)
+-- Optional end markers for periodic groups without an INFO MAGICK footer.
+-- A blank inside a roster, equipment list or corridor heading is not an end.
+function Reports:ended(blank)
+  return self.key == "delay" or self.part == "total" or self.part == "alignment"
+    or (self.key == "info" and self.infoFooter)
+    or (blank and (self.part == "empty" and self.key == SPELLS or self.hasRows))
+end
+
+function Reports:line(raw, wanted)
   if self.finished or type(raw) ~= "string" or #raw > 2048 then return nil, false end
   local plain = raw:gsub("\27%[[0-?]*[ -/]*[@-~]", ""):gsub("\7", ""):gsub("\r$", ""):gsub("\t", " ")
   if plain:find("[%z\1-\31\127]") then return nil, false end
   local padded = plain:match("^ *(.-) *$")
-  if padded == "" or padded:match("^>") or padded:match("^%[%d+%].-ftg%s*>")
-      or padded:match("^%[[^%]]+%]$") then self:rankBoundary() end
+  if padded == "" then self:rankBoundary()
+  elseif padded:match("^>") or padded:match("^%[%d+%].-ftg%s*>")
+      or padded:match("^%[[^%]]+%]$") then self:promptBoundary() end
   if Parser.isPrompt(padded) then return nil, false end
-  if padded == "" then return self.key, false end
+  if padded == "" then
+    if self.foreign then return nil, false end
+    return self.key, false
+  end
   local s = padded:gsub(" +", " ")
   local key, part, wrap = start(s)
   if key then
-    if self.key and order[key] < order[self.key] then return nil, false end
+    -- An omitted report owns neither a prompt nor the previous report's
+    -- continuation rows. Do not advance the requested sequence past it.
+    if wanted and not wanted[key] then self.foreign = true; return nil, false end
+    if self.key and order[key] < order[self.key] then
+      if wanted then self.foreign = true end
+      return nil, false
+    end
+    self.foreign, self.hasRows = nil, nil
     self.key, self.part, self.wrap, self.columns = key, part, wrap, nil
-    self.inRank, self.quoted = key == "tac", nil
+    self.inRank, self.quoted, self.itemList = key == "tac", nil, nil
   else
-    local accept = rows[self.key]
-    if not accept or not accept(self, s, plain:sub(1,1) == " ", padded) then return nil, false end
+    local accept = not self.foreign and rows[self.key]
+    if not accept or not accept(self, s, plain:sub(1,1) == " ", padded, plain:sub(1,2) == "  ") then return nil, false end
+    if self.key == "skill" or (self.key == SPELLS and s:match("^%d")) then self.hasRows = true end
   end
   return self.key, self.finished == true
 end

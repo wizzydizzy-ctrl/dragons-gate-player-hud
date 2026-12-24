@@ -4,6 +4,42 @@ local hit="The swing is a well-delivered blow to the left leg."
 local incoming="The guard hacks with a short sword at you!"
 local damage="The guard's left leg takes 7 points of slash damage!"
 
+test("weapon comparisons keep roll ownership across bundles, delayed amounts and natural attacks",function()
+  local c=Combat.new()
+  c:line(swing,10); c:line(hit,10); c:line(damage,10); c:line(damage,10)
+  c:line(swing.." The swing misses. The swing is a good blow to the head for 5 damage!",13)
+  c:line(swing.." "..hit,18)
+  c:line(swing.." The swing fumbles!",21)
+  c:line(incoming.." The swing is a good blow to the head for 8 damage!",22)
+  c:line("You try to bite the wolf! The attack misses.",23)
+  c:line("You throw your damaged wooden disc at the guard! The shot misses.",24)
+  c:line('Someone says, "You swing your axe at the guard!"',25)
+  c:line("The swing misses.",25)
+  local rows=c:weapons("session")
+  eq(#rows,3); eq(rows[1].name,"bite"); eq(rows[1].misses,1)
+  eq(rows[2].name,"damaged wooden disc"); eq(rows[2].misses,1)
+  local s=rows[3]
+  eq(s.name,"iron sword"); eq(s.hits,3); eq(s.misses,1)
+  eq(s.measured,2); eq(s.damage,12); eq(s.timedDamage,12); eq(s.seconds,8)
+  s.hits=100; eq(c:weapons("session")[3].hits,3)
+end)
+
+test("weapon timing excludes swaps, long pauses, clock reversals and unknown hit amounts",function()
+  local c=Combat.new()
+  local strike=swing.." The swing is a good blow to the head for 6 damage!"
+  c:line(strike,5); c:line(strike,20); c:line(strike,19)
+  c:line("You claw at the guard! The attack misses.",21)
+  c:line(swing.." "..hit,23); c:line(strike,27)
+  local row=c:weapons("session")[2]
+  eq(row.hits,5); eq(row.measured,4); eq(row.seconds,nil)
+  c:line(swing.." The swing misses.",30); c:line(strike,34)
+  row=c:weapons("session")[2]
+  eq(row.timedDamage,6); eq(row.seconds,7); eq(row.timedHits,1)
+  c:line("You must retreat to that target.",35); c:line(strike,38)
+  c:line("You attack your opponent at the head! The attack misses.",40)
+  eq(#c:weapons("session"),2); eq(c:weapons("session")[2].seconds,7)
+end)
+
 test("queued claw echoes preserve the owner until one result",function()
   local e=Combat.new()
   for _,s in ipairs({"You claw at the practice target!","q c","attackmob","claws","claw target"}) do

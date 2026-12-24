@@ -127,7 +127,7 @@ function Insights:start(name)
   run.hunt=Hunt.new(run==old and token.hunt or run.hunt)
   run.hunt:location(run.lastRoom,run.lastRoomName)
   self.smart:reset()
-  run.combat,run.recovery,run.estimate=Combat.new(),Recovery.new(),Estimate.new()
+  run.combat,run.recovery,run.estimate=Combat.new(run.combat),Recovery.new(),Estimate.new()
   self.last=now(self)
   self.running=true
   if not ok then return nil,err end
@@ -234,7 +234,7 @@ function Insights:restartPractice()
   self.run.interval=Storage.practice()
   self.run.intervalSamples={}
   self.run.training=nil
-  self.run.combat,self.run.recovery,self.run.estimate=Combat.new(),Recovery.new(),Estimate.new()
+  self.run.combat,self.run.recovery,self.run.estimate=Combat.new(self.run.combat,true),Recovery.new(),Estimate.new()
   return true
 end
 
@@ -368,6 +368,11 @@ function Insights:snapshot()
     end
   end
   local saved=run and self.enabled and run.lifetime
+  local function practice(stats,scope)
+    local copy=Storage.practice(stats)
+    copy.weapons=run.combat:weapons(scope)
+    return copy
+  end
   return {active=active(self)==true,name=run and run.name,enabled=self.enabled,
     stat_import=Import.snapshot(self.import),
     stat_progress=Progress.report(saved or (run and run.session),not not saved),
@@ -376,9 +381,9 @@ function Insights:snapshot()
     training=Training.snapshot(run,run and self.smart:pins(run.key)),
     dashboard=Dashboard.snapshot(run,self.last),
     recent_heals=recent,ready_alerts=alerts,skill_changes=changes,
-    practice=run and {session=Storage.practice(run.session.practice),
+    practice=run and {session=practice(run.session.practice,"session"),
       lifetime=run.lifetime and Storage.practice(run.lifetime.practice) or nil,
-      interval=Storage.practice(run.interval),waiting=next(run.intervalSamples)==nil} or nil,
+      interval=practice(run.interval,"interval"),waiting=next(run.intervalSamples)==nil} or nil,
     error=self.preferenceError or (run and (run.error or run.limitError)),
     session=Storage.summary(run and run.session),lifetime=Storage.summary(run and run.lifetime)}
 end
@@ -394,6 +399,7 @@ function Insights:onRoom(info)
   run.lastRoomName=Hunt.roomName(name)
   run.hunt:location(id,run.lastRoomName)
   if id==run.lastRoom then return false end
+  run.combat:interrupt(true)
   run.lastRoom=id
   run.hunt:room()
   local tracked=Storage.visit(run.session,id)
@@ -592,6 +598,7 @@ end
 
 function Insights:onVitals(vitals)
   local t=self:tickHealing()
+  if active(self) then self.run.combat:vitals(vitals,t) end
   if t then
     self.run.estimate:vitals(vitals,t)
     self.smart:vitals(vitals)
@@ -613,9 +620,11 @@ end
 function Insights:onLine(raw)
   if not active(self) then return false end
   local run=self.run
-  local event,target=run.combat:line(raw)
   local t=self:tickHealing()
+  local event,target=run.combat:line(raw,t)
   local treatment,conflict=run.recovery:line(raw,t)
+  if treatment or conflict then run.combat:interrupt(true)
+  elseif event and event.takenAmounts then run.combat:interrupt() end
   if treatment then
     if not event then event=treatment
     else for key,n in pairs(treatment) do event[key]=n end end

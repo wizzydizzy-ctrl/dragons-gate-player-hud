@@ -2,7 +2,8 @@
 -- request fresh game data. The Ready page uses the last complete self list.
 local panel={}
 local tabs={"summary","gains","ready","shopping","combat","skills","hunting","alerts"}
-local huntControls={"huntToggle","huntTime","huntReset","huntFinish","huntHistory","huntCurrent","huntClear"}
+local huntControls={"huntToggle","huntTime","huntReset","huntFinish","huntHistory","huntCurrent","huntClear",
+  "huntCompare","huntKills","huntNet"}
 local detailControls={"overview","dashboard","day","week","totals","records","skillUses","training",
   "prevPage","pageCount","nextPage","gainTotals","bySkill","importLogs","importScan","importApply","importCancel"}
 local practiceActions={"session","lifetime","interval","restart"}
@@ -18,6 +19,7 @@ local function duration(n)
   return string.format("%dh %02dm %02ds",math.floor(n/3600),math.floor(n/60)%60,n%60)
 end
 local Shopping=require("shopping")
+local HuntHistory=require("hunt_history")
 local SkillSort=require("skill_sort")
 local function amount(row)
   if row.silver==nil or (row.count and row.count>0 and row.unknown==row.count) then return "Unknown" end
@@ -250,8 +252,36 @@ local function location(hunt)
   return name~="" and name or "Unknown start"
 end
 
+local function huntLocation(hunt)
+  if hunt.locationKind=="unknown" then
+    if (hunt.startRoom or 0)==0 then return "Unknown start" end
+    return "Unknown start · First seen at "..location(hunt)
+  end
+  local label=hunt.locationKind=="mixed" and "Mixed · start" or hunt.locationKind=="single" and "Single room" or "Start"
+  return label.." · "..location(hunt)
+end
+
 local function profit(hunt,gross)
   return hunt.net or (gross+(hunt.sold or 0)-(hunt.spent or 0))
+end
+
+local function comparisonRows(history,p,add)
+  if not history or history.error then add("Hunt history unavailable."); return end
+  if #history.entries==0 then add("No saved hunts yet."); return end
+  local ranks=HuntHistory.compare(history.entries,p.huntMetric)
+  local function section(label,list)
+    if #list==0 then return end
+    add(label,"Kills/hr","Net sp/hr",true)
+    for i,g in ipairs(list) do
+      add(i..". "..location(g),perHour(g.kills,g.seconds),perHour(g.net,g.seconds))
+      add(g.hunts..(g.hunts==1 and " hunt" or " hunts").." · "..duration(g.seconds)).indent=true
+    end
+  end
+  section("Single room",ranks.single)
+  section("Mixed · by start",ranks.mixed)
+  section("Start only",ranks.start)
+  if ranks.unknown>0 then add("Unranked · Unknown location ("..ranks.unknown..")") end
+  if ranks.untimed>0 then add("Unranked · No elapsed time ("..ranks.untimed..")") end
 end
 
 local function paginate(p,count,size)
@@ -273,7 +303,7 @@ local function historyRows(history,p,add)
   local seconds,kills=hunt.seconds or 0,hunt.kills or 0
   local stamp=hunt.finished and when({time=hunt.finished}) or "Unknown date"
   add("Finished "..stamp.." · "..duration(seconds),nil,nil,true)
-  add("Start · "..location(hunt))
+  add(huntLocation(hunt))
   add("This hunt","Total","Per hour",true)
   add("Kills",kills,perHour(kills,seconds))
   local net=profit(hunt,hunt.silver or 0)
@@ -288,7 +318,9 @@ local function historyRows(history,p,add)
   for i=1,count do
     local entry=entries[i]
     local value=profit(entry,entry.silver or 0)
-    add((i==index and "› " or "")..i..". "..location(entry),value,perHour(value,entry.seconds or 0))
+    local label=entry.locationKind=="unknown" and "Unknown start" or location(entry)
+    if entry.locationKind=="mixed" then label="Mixed · "..label end
+    add((i==index and "› " or "")..i..". "..label,value,perHour(value,entry.seconds or 0))
   end
 end
 
@@ -391,7 +423,7 @@ local function huntingRows(hunt,add,narrow)
     add(label,n,perHour(n,hunt.seconds or 0))
   end
   local kills=hunt.kills or 0
-  if (hunt.startRoom or 0)~=0 or (hunt.startName or "")~="" then add("Start · "..location(hunt)) end
+  if hunt.locationKind or (hunt.startRoom or 0)~=0 or (hunt.startName or "")~="" then add(huntLocation(hunt)) end
   add("This hunt","Total","Per hour",true)
   metric("Kills",kills)
   metric("Estimates included",hunt.inferred)
@@ -478,6 +510,12 @@ local function practiceRows(page,stats,scope,add,recent)
   add("Damage total",measuredValue(stats.damage,measured),measuredValue(stats.takenDamage,received))
   add("Damage/hour",measuredValue(hourly(stats.damage or 0),measured),
     measuredValue(hourly(stats.takenDamage or 0),received))
+  local function dps(damage,elapsed,count)
+    if not damage or (count or 0)==0 or (elapsed or 0)<=0 then return "—" end
+    if damage>0 and damage/elapsed<0.01 then return "<0.01" end
+    return string.format("%.2f",damage/elapsed)
+  end
+  add("Reported DPS (online)",dps(stats.damage,seconds,measured),dps(stats.takenDamage,seconds,received))
   add("Largest hit",measuredValue(stats.peakDamage,stats.peaks),measuredValue(stats.takenPeak,stats.takenPeaks))
   add("Fumbles",stats.fumbles or 0,stats.takenFumbles or 0)
 
@@ -491,6 +529,32 @@ local function practiceRows(page,stats,scope,add,recent)
   efficiency("Retreat notices",stats.retreats)
   efficiency("Low fatigue warnings",stats.lowFatigue)
   efficiency("No energy notices",stats.noEnergy)
+
+  if scope=="lifetime" then
+    add("Weapon comparisons are available in Session and Since Reset.")
+  else
+    add("Weapon / attack","Accuracy","DPS",true)
+    local weapons=stats.weapons or {}
+    if #weapons==0 then add("Waiting for a named weapon or natural attack.") end
+    for _,w in ipairs(weapons) do
+      local h,m=w.hits or 0,w.misses or 0
+      local name=w.name:gsub("^%l",string.upper)
+      add(name,rate(h,m),dps(w.timedDamage,w.seconds,w.timedHits)).indent=true
+      local basis=h.."/"..(h+m).." hits"
+      if (w.measured or 0)>0 then
+        basis=basis.." · "..w.damage.." damage ("..w.measured.." measured)"
+      elseif h>0 then basis=basis.." · Damage unreported" end
+      if (w.timedHits or 0)>0 then
+        basis=basis..string.format(" · DPS sample %d damage in %.1fs",w.timedDamage,w.seconds)
+      end
+      local drop=(w.drops or 0)>0 and (average(w.fatigue,w.drops).." (n="..w.drops..")") or "—"
+      add(basis.." · Avg fatigue drop "..drop).indent=true
+    end
+    if #weapons>0 then
+      add("Weapon DPS uses gaps of 1–10s between attacks with the same weapon. Misses count. Hits without amounts exclude that gap.")
+      add("Fatigue averages observed GMCP drops within 2s of an attack. Other actions and recovery can affect them.")
+    end
+  end
 
   add("Defense","Full","Partial",true)
   add("Shield defenses",stats.shieldFull or 0,stats.shieldPartial or 0)
@@ -587,6 +651,7 @@ local function rows(data,page,p,stats)
   if p.subview=="importLogs" then importRows(data,add); return result end
   if p.subview=="dashboard" then dashboardRows(data.dashboard,p,add); return result end
   if p.subview=="training" then trainingRows(data.training,p,add); return result end
+  if p.subview=="huntCompare" then comparisonRows(data.hunt_history,p,add); return result end
   if p.subview=="huntHistory" then historyRows(data.hunt_history,p,add); return result end
   if page=="shopping" then shoppingRows(p,data.shopping,add); return result end
   if page=="hunting" then huntingRows(data.hunt or {},add,p.width<440); return result end
@@ -737,7 +802,7 @@ function panel.attach(View,helpers)
       p.subview,p.pageNumber,p.warning,p.confirm=subview,1,nil,nil
       view:renderCharacterInsights(true)
     end
-    for key,page in pairs({dashboard="summary",training="skills",huntHistory="hunting",bySkill="gains",importLogs="gains"}) do
+    for key,page in pairs({dashboard="summary",training="skills",huntHistory="hunting",huntCompare="hunting",bySkill="gains",importLogs="gains"}) do
       button(key,function()
         if view.character_page==page then switch(key) end
       end)
@@ -815,6 +880,13 @@ function panel.attach(View,helpers)
       end
       view:renderCharacterInsights()
     end
+    for key,metric in pairs({huntKills="kills",huntNet="net"}) do
+      button(key,function()
+        if view.character_page~="hunting" or p.subview~="huntCompare" then return end
+        p.huntMetric=metric
+        view:renderCharacterInsights(true)
+      end)
+    end
     button("huntToggle",function() huntAction(p.huntRunning and "off" or "on") end)
     button("huntReset",function() huntAction("reset") end)
     button("huntFinish",function() huntAction("finish") end)
@@ -882,6 +954,7 @@ function panel.attach(View,helpers)
     local hunt=hunting and (data.hunt or {})
     local history=hunting and data.hunt_history
     local saved=p.subview=="huntHistory"
+    local comparing=p.subview=="huntCompare"
     local training=p.subview=="training"
     local dashboard=p.subview=="dashboard"
     local bySkill=p.subview=="bySkill"
@@ -931,6 +1004,7 @@ function panel.attach(View,helpers)
       elseif hunting then
         if data.active==false then note="Enter the world to start a hunt."
         elseif data.enabled==false then note="Turn History on in Summary to save hunts."
+        elseif comparing then note="Last 10 hunts · Rates use total time. XP unavailable."
         elseif saved then note="Newest first · Last 10 hunts. Net is loot plus sales minus spending."
         else note="Off pauses the hunt. Finish & save adds it to Hunt history." end
       elseif page=="alerts" then
@@ -1031,8 +1105,14 @@ function panel.attach(View,helpers)
       button("training","Training Assistant",training)
     elseif hunting then
       p.huntRunning=hunt.running==true
-      if saved then
+      button("huntCompare",w<440 and "Compare" or "Compare locations")
+      if comparing then
         button("huntCurrent","Current hunt")
+        button("huntHistory","Hunt history")
+        button("huntKills","Rank by kills/hr",p.huntMetric~="net")
+        button("huntNet","Rank by net sp/hr",p.huntMetric=="net")
+      elseif saved then
+        button("huntCurrent",w<400 and "Current" or "Current hunt")
         button("huntClear",p.confirm=="clear" and "CONFIRM CLEAR" or "Clear history",p.confirm=="clear",not p.canClear)
       else
         button("huntToggle",p.huntRunning and "HUNT ON" or "HUNT OFF",p.huntRunning)
@@ -1072,11 +1152,15 @@ function panel.attach(View,helpers)
         strip({"newer","older","preview","finish"})
         strip({"bags","weaves","remember","forget"})
       elseif hunting then
-        if saved then strip({"huntCurrent","huntClear"})
+        if comparing then
+          strip({"huntCurrent","huntHistory"})
+          strip({"huntKills","huntNet"})
+        elseif saved then
+          strip({"huntCurrent","huntCompare","huntClear"},w<360 and {76,w-218,110} or nil)
         else
           local size=math.min(134,math.floor((w-24)*.28))
           strip({"huntToggle","huntTime","huntReset"},{size,w-32-2*size,size})
-          strip({"huntFinish","huntHistory"})
+          strip({"huntFinish","huntHistory","huntCompare"})
         end
       elseif page=="summary" then
         strip({"overview","dashboard"})
@@ -1126,7 +1210,7 @@ function panel.attach(View,helpers)
       local labelWidth=columns==1 and width or first
       local charWidth=(bySkill or importing) and math.max(7,font*.60) or font*.59
       local chars=math.max(1,math.floor((labelWidth-8)/charWidth)-(row.indent and 2 or 0))
-      local caption,wrapped=wrapLabel(row[1],chars,row.indent,importing or bySkill)
+      local caption,wrapped=wrapLabel(row[1],chars,row.indent,importing or bySkill or comparing)
       local level,stamp
       if row.indent and columns==3 then
         local count
