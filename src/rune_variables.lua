@@ -1,4 +1,13 @@
 local Runes={}; Runes.__index=Runes
+-- Share the same spelling rules across report parsing, variables and
+-- explicit renewal commands. Cure-all is a game label, not a general
+-- allowance for punctuation in commands.
+function Runes.validName(name)
+  if type(name)~="string" or #name==0 or #name>80 then return false end
+  if name:lower()=="cure-all" then return true end
+  return name:match("^[A-Za-z ]+$")~=nil and not name:find("  ",1,true)
+    and name:sub(1,1)~=" " and name:sub(-1)~=" "
+end
 local function validCount(value)
   return type(value)=="number" and value==value and value>=0 and value<=9007199254740991 and value%1==0
 end
@@ -34,15 +43,17 @@ function Runes.snapshot(items)
     if key>highest then highest=key end
   end
   if count~=highest then return nil,"Incomplete rune list." end
-  local values,rows={},{}
+  local values,rows,labels={},{},{}
   for _,item in ipairs(items) do
     if type(item)~="table" or getmetatable(item)~=nil or type(item.name)~="string" or #item.name>80 or not validCount(item.remaining) then
       return nil,"Invalid rune value."
     end
     local display=item.name:match("^%s*(.-)%s*$"):gsub("%s+"," ")
     local name=display:lower()
-    if name=="" or name:find("[^a-z ]") then return nil,"Invalid rune name." end
-    local key=name:gsub(" ","_")
+    if not Runes.validName(name) then return nil,"Invalid rune name." end
+    local key=name:gsub("[ %-]","_")
+    if labels[key] and labels[key]~=name then return nil,"Ambiguous rune names." end
+    labels[key]=name
     if values[key]~=nil and values[key]~=item.remaining then return nil,"Conflicting rune counts." end
     if values[key]==nil then rows[#rows+1]={name=display,remaining=item.remaining} end
     values[key]=item.remaining

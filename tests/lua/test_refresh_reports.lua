@@ -108,6 +108,40 @@ test("quiet TAC accepts known creature rosters only in an open rank", function()
   check(nextReport, cave)
 end)
 
+test("quiet TAC recognizes separate and wrapped undead ranks without claiming chat or commands", function()
+  local r = Reports.new()
+  local mixed, rear = "Tester, wight", "vengeful presence"
+  feed(r, nil, {mixed, rear})
+  check(r, current, "tac")
+  feed(r, nil, {"kill wight", "sense presence", "kill guard", "Tester, send help", "Tester, wight, send help"})
+  check(r, mixed, "tac")
+  check(r, rear)
+  check(r, "Standing behind you at 1 UD, is:", "tac")
+  feed(r, nil, {"The wight attacks you!", 'Friend says, "vengeful presence"', "please help guard"})
+  check(r, rear, "tac")
+  check(r, rear)
+  feed(r, "stat", {"Body Armor: 2%."})
+  feed(r, nil, {mixed, rear})
+  feed(Reports.new(), "tac", {current, "Tester, wight,", rear})
+end)
+
+test("quiet STATUS recognizes enchanted items and preserves unrelated indented text", function()
+  local r = Reports.new()
+  local boots = "  A pair of gilded crimson leather boots of wandering."
+  check(r, boots)
+  check(r, "Body Armor: 4%.", "stat")
+  check(r, boots)
+  check(r, "  ::: Equipment Readied :::", "stat")
+  feed(r, "stat", {boots, boots:sub(3), "  Some boots of speed.", "  A grey sash of Unknown.", "  A pair of leather boots.",
+    "  A quiver of elm arrows.", "  An iron pike.", "  A gold talisman.", "  A cloth apron.", "  A wool coat.",
+    "  A wooden broadsword.", "  A wooden mop.", "  A jagged rock.", "  A steel bucket."})
+  feed(r, nil, {"A pair of leather boots.", "A pair of voices speaks of wandering.", "  A guard draws a sword of wandering.",
+    "  A guard drops its boots of wandering.", "  A voice speaks of wandering.", "  A pair of boots of wandering glows.",
+    '  Someone says, "A pair of boots of wandering."'})
+  check(r, "Items equipped:", "inventory")
+  check(r, boots)
+end)
+
 test("alternate status and inventory sections handle empty, numbered and legacy rows", function()
   local r = Reports.new()
   feed(r, "stat", {"OR: 20 DR: 99", "You are in the center of the area!", "You are seated.",

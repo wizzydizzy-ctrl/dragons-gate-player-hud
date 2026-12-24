@@ -48,6 +48,9 @@ function Quiet:onOutgoing(command)
       batch.interrupted=true
       batch.visible[key]=true
       batch.rows[key]=nil
+      -- A manual request can arrive after this row was classified but
+      -- before the final display trigger runs.
+      if batch.last==key then self.row=nil end
     end
   end
   return false
@@ -114,6 +117,7 @@ end
 
 local function publish(h,batch,key,lines)
   if not lines or #lines==0 or batch.visible[key] then return end
+  if key=="info magick" and (not batch.reader.sawElements or batch.reader.badElement) then return end
   if key=="tac" then
     if batch.room~=h.tactical.room or h.tactical.pending then return end
     local t=Tactical.new(h.adapter)

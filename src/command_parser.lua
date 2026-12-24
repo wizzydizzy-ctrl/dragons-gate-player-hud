@@ -1,4 +1,5 @@
 local Parser={}
+local Runes=require("rune_variables")
 local ATTR_ORDERS={
   {"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"},
   {"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","VOI","PER","APP"},
@@ -144,6 +145,28 @@ function Parser.parseStatCombat(lines)
   if next(result)==nil then return nil,"unrecognized stat combat response" end
   return result
 end
+-- STATUS lacks inventory weights. Only suppress recognized equipment nouns
+-- in the readied section. Without indentation require the stronger paired
+-- enchantment form, both when filtering and when storing the item.
+local gear = {}
+for word in ([[armor armour mail helm helmet shield sash robes robe dress pants shirt cloak boots shoes
+  sandals tabard belt gloves gauntlets pack backpack bag pouch sack sheath ring necklace amulet bracers
+  torch lantern boomerang blade sword axe club spear mace dagger dart staff cudgel hammer lance bow
+  crossbow blowgun arrow arrows whip pan wand buckler tunic trousers cap hat slippers quiver knife
+  apron coat mop bucket talisman broadsword pike rock]]):gmatch("%S+") do gear[word] = true end
+function Parser.isReadiedEquipment(s, indented)
+  if not indented and not s:match("^A pair of .+ of [%a'%-]+%.$") then return false end
+  local item = s:match("^An? (.+)%.$") or s:match("^Some (.+)%.$")
+  if not item or not item:match("^[%a][%w '%-]*$") then return false end
+  if item:match(" %a+s an? ") or item:match(" %a+s the ") or item:match(" %a+s its ") then return false end
+  if gear[item:match("(%a+)$")] then return true end
+  -- Split at the last "of" so a pair of boots of wandering retains its
+  -- equipment noun. Accept a single enchantment or a proper name.
+  local base, suffix = item:match("^(.+) of ([%a][%a'%- ]*)$")
+  if not base or not gear[base:match("(%a+)$")] then return false end
+  return suffix:match("^%u") ~= nil or not suffix:find(" ", 1, true)
+end
+
 function Parser.parseStat(lines)
   if not hasPrompt(lines) then return nil,"incomplete stat response" end
   local result=Parser.parseStatCombat(lines); if not result then return nil,"unrecognized stat response" end
@@ -160,6 +183,7 @@ function Parser.parseStat(lines)
     if message=="::: Equipment Readied :::" then result.equipment={}; reading=true
     elseif reading then
       local item=line:match("^%s+(.+)%.$")
+      if not item and Parser.isReadiedEquipment(line,false) then item=line:sub(1,-2) end
       if item then result.equipment[#result.equipment+1]=item elseif trim(line)~="" then reading=false end
     end
   end
@@ -333,7 +357,7 @@ function Parser.runeSectionBoundary(value)
 end
 
 function Parser.parseRunes(lines,tableBoundary)
-  local result={items={}}; local seen={}; local header=false; local complete=false; local tail=false
+  local result={items={}}; local seen={}; local header=false; local complete=false; local tail=false; local empty=false
   for _,raw in ipairs(lines or {}) do
     local line=clean(raw)
     if trim(line)==RUNE_HEADER then
@@ -341,13 +365,17 @@ function Parser.parseRunes(lines,tableBoundary)
       header=true
     elseif header and isPrompt(line) then complete=true; break
     elseif header and Parser.runeSectionBoundary(line) then tail=true
+    elseif header and not tail and trim(line)=="None." then
+      if empty or #result.items>0 then return nil,"conflicting empty rune list" end
+      empty=true
     elseif header and not tail and not responseChatter(trim(line)) then
       local cursor=1
       while true do
-        local first,last,name,remaining=line:find("([%a][%a%s]-)%s*%-%s*(%d+)%s+weaves?%s+remain",cursor)
+        local first,last,name,remaining=line:find("([%a][%a%s%-]-)%s*%-%s*(%d+)%s+weaves?%s+remain",cursor)
         if not first then break end
         name=name:match("^%s*(.-)%s*$"):gsub("%s+"," ")
         if name~="" then
+          if empty or not Runes.validName(name) then return nil,"invalid rune row" end
           local key,count=name:lower(),tonumber(remaining)
           if seen[key]~=nil and seen[key]~=count then return nil,"conflicting rune counts" end
           if seen[key]==nil then result.items[#result.items+1]={name=name:gsub("^%l",string.upper),remaining=count}; seen[key]=count end
@@ -393,7 +421,7 @@ end
 function Parser.validateActionResponse(command,lines,tableBoundary)
   if command~="skill" and command~="info mag" and command~="info magic" and command~="info magick" then return true,nil,lines end
   if type(lines)~="table" or #lines>1024 then return nil,"The game response could not be confirmed. No actions were sent." end
-  local header=false; local vetted={}; local complete=false; local rows=0; local runeTail
+  local header=false; local vetted={}; local complete=false; local rows=0; local runeTail; local emptyRunes=false
   for _,raw in ipairs(lines) do
     local line=trim(raw)
     local isHeader=command=="skill" and line:match("^Skill%s+Remain%s+Level$")
@@ -414,9 +442,12 @@ function Parser.validateActionResponse(command,lines,tableBoundary)
         if runeTail=="footer" or #line>4096 or not (line:match("^[A-Za-z][A-Za-z ]*$") or line=="None.") then
           return nil,"The game response contained an unreadable rune section. Refresh it and try again; no actions were sent."
         end
+      elseif command~="skill" and line=="None." then
+        if emptyRunes or rows>0 then return nil,"Conflicting empty rune list. No actions were sent." end
+        emptyRunes=true; vetted[#vetted+1]=line
       else
         local valid=true
-        if #line>4096 or line:find("%c") then valid=false
+        if emptyRunes or #line>4096 or line:find("%c") then valid=false
         elseif command=="skill" then
           local name= line:match("^(.-)%s+%d+%s+%d+$")
           name=name and name:gsub("^%*","")
@@ -424,9 +455,9 @@ function Parser.validateActionResponse(command,lines,tableBoundary)
         else
           local remaining=line; local count=0
           while remaining~="" do
-            local _,finish,rune=remaining:find("^([A-Za-z][A-Za-z ]-)%s*%-%s*%d+%s+weaves?%s+remain")
+            local _,finish,rune=remaining:find("^([A-Za-z][A-Za-z %-]-)%s*%-%s*%d+%s+weaves?%s+remain")
             local name=rune and rune:match("^%s*(.-)%s*$"); local last=finish
-            if not last or not name or #name>80 or name:find("  ",1,true) then valid=false; break end
+            if not last or not Runes.validName(name) then valid=false; break end
             count=count+1
             remaining=remaining:sub(last+1)
             -- Adjacent columns require whitespace, not an attached suffix.

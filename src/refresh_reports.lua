@@ -31,8 +31,15 @@ end
 -- roster slot under the current-rank heading. Distant NPCs
 -- and wrapped lists need independent evidence beyond a capital letter.
 local commands = words([[skill skills tac stat status inv inventory delay info religion runespells magick
-  look say tell attack cast get drop wear wield quit help time who north south east west up down]])
+  look say tell attack kill cast get drop wear wield quit help please time who north south east west up down]])
 local creatures = words("target guard hound statue torturer wolf rat orc ork goblin")
+-- Additional full labels seen in TAC. Do not treat any phrase ending in
+-- "presence" or "wight" as a creature.
+local tacticalLabels = {
+  ["grumpy troll"]=true, ["demonic possessed gopher"]=true,
+  wight=true, ["vengeful presence"]=true,
+  ["chaotic petrified tree dryad"]=true, ["enticing forest siren"]=true,
+}
 local function occupant(name, allowName)
   -- Invisible characters have one trailing asterisk in a TAC roster.
   if allowName then name = name:gsub("^(%u[%l'%-]+)%*$", "%1") end
@@ -40,7 +47,7 @@ local function occupant(name, allowName)
   if allowName and name:match("^%u[%l'%-]+$") then return true end
   -- A single unknown occupant leaves the whole row visible. Match exact
   -- hunting labels and TAC-only sightings, never arbitrary lowercase phrases.
-  if Hunt.isKnownCreature(name) or name == "grumpy troll" or name == "demonic possessed gopher" then return true end
+  if Hunt.isKnownCreature(name) or tacticalLabels[name] then return true end
   if creatures[name] or name:match("^An? [%l'%-]+$") then return true end
   return name:match("^[%a'%-]+ [%l '%-]+$") and creatures[name:match("(%l+)$")]
 end
@@ -80,24 +87,10 @@ local function combatRow(s)
   return tail:match("^ Move Rate: %d+/%d+ UDs Dam Bonus: [%w+%-]+/[%w+%-]+ Stance: %a+$")
 end
 
--- STAT has no weights. Require an indented equipment noun phrase so
--- incidental sentences such as NPC actions do not become equipment.
-local gear = words([[armor armour mail helm helmet shield sash robes robe dress pants shirt cloak boots shoes
-  sandals tabard belt gloves gauntlets pack backpack bag pouch sack sheath ring necklace amulet bracers
-  torch lantern boomerang blade sword axe club spear mace dagger dart staff cudgel hammer lance bow
-  crossbow blowgun arrow whip pan wand buckler tunic trousers cap hat slippers quiver knife]])
-local function equipment(s)
-  local item = s:match("^An? (.+)%.$") or s:match("^Some (.+)%.$")
-  if not item or not item:match("^[%a][%w '%-]*$") then return false end
-  item = item:gsub(" of [%u][%a'%- ]*$", "")
-  return gear[item:match("(%a+)$")] and not item:match(" %a+s an? ")
-    and not item:match(" %a+s the ") and not item:match(" %a+s its ")
-end
-
 local function status(self, s, indented)
   if s == "::: Equipment Readied :::" then self.part = "equipment"; return true end
   if s == "You have no equipment readied." then self.part = "statEnd"; return true end
-  if self.part == "equipment" then return indented and equipment(s) end
+  if self.part == "equipment" then return Parser.isReadiedEquipment(s, indented) end
   if self.part == "statEnd" then return false end
   if s == "Martial disciplines studied:" then self.part = "disciplines"; return true end
   return (self.part == "disciplines" and s == "brawling.")
@@ -256,7 +249,7 @@ end
 -- complete vocabulary rows under their corresponding INFO MAGICK header.
 local modifiers = words("small average large mighty heroic fast slow")
 local shapes = words([[armor arrow aura ball bear being blast body bolt burst call carpet chant chi
-  cloud cone curse dart disease dove drake eagle explosion feet fist food fury gate globe ground
+  cloud cone curse dart disease dove drake eagle essence explosion feet fist food fury gate globe ground
   hand hands image jackal mace melody mist net paint pathway pillar protection rabbit ring shield
   sight skin song sphere spike spirit spray storm strike swarm sword tiger touch trap vulture wall
   weapon web whip word]])
@@ -271,9 +264,15 @@ local function magick(self, s, indented)
   local boundary = Parser.runeSectionBoundary(s)
   if boundary == "footer" then self.finished = true; return true end
   if boundary then self.part = boundary; return true end
+  if self.part == "elements" then
+    -- Keep explicit emptiness distinct from a missing or unreadable list.
+    -- Pass contradictory rows to the validator, never silently drop them.
+    if s == "None." or elemental(s) then self.sawElements = true; return true end
+    if s:match("^[%a][%a %-]* %- .*weaves?") then self.badElement = true end
+    return false
+  end
   if self.part == "empty" then return false end
   if s == "None." then self.part = "empty"; return true end
-  if self.part == "elements" then return elemental(s) end
   local labels = self.part == "modifiers" and modifiers or shapes
   if not indented and not s:find(" ", 1, true) then return false end
   for word in s:gmatch("%S+") do if not labels[word] then return false end end

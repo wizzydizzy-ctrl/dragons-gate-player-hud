@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.15 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.16 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -293,7 +293,7 @@ This puts the runes closest to needing renewal at the top.
 
 The counts refresh as soon as a recognized modifier, shape, or corridor section confirms that the elemental table has ended; otherwise they refresh at the final prompt. Those later sections and recognized chat messages are not counted as elemental runes. The HUD keeps capturing the remaining output, and shortcuts wait for a completed, validated response before sending renewals.
 
-Each new rune request clears the old exported values before saving the complete fresh list. Scripts can read `DGHUD.runes.values.disruption`, `DGHUD.runes.remaining.disruption`, or `DGHUD.runes.getRemaining("disruption")`. Simple rune names also become individual Lua variables, such as `disruption = 3`, unless that name belongs to an existing unrelated global. Multiword names use underscores in the direct variables. Missing/unknown values are `nil`, not zero. The existing `items`, `by_name`, `get`, and `all` rune APIs remain supported. Rune values clear on disconnect/character exit and must be refreshed for the next character.
+Each new rune request clears the old exported values before saving the complete fresh list. Scripts can read `DGHUD.runes.values.disruption`, `DGHUD.runes.remaining.disruption`, or `DGHUD.runes.getRemaining("disruption")`. Simple rune names also become individual Lua variables, such as `disruption = 3`, unless that name belongs to an existing unrelated global. Multiword names use underscores in the direct variables. For Cure-all, use `DGHUD.runes.values.cure_all` or `DGHUD.runes.getRemaining("cure-all")`. Missing/unknown values are `nil`, not zero. The existing `items`, `by_name`, `get`, and `all` rune APIs remain supported. Rune values clear on disconnect/character exit and must be refreshed for the next character.
 
 Use `shoprenew` to renew only runes below 20 weaves, or `shoprenewall` for every rune. Both request fresh `info magick` before renewing. `trainall` likewise requests fresh skills and raises known zero-use skills by their game numbers. Commands run one second apart and can spend game resources. Turn each shortcut off or on in **OPTIONS → Skills & Runes → Quick Commands**, then **Save**. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 

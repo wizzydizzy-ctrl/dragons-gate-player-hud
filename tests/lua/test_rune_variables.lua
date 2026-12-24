@@ -11,6 +11,20 @@ test("rune variables replace fresh counts and remove retired runes without delet
   assert(vars:save({{name="Disruption",remaining=43}})); eq(env.disruption,43); eq(env.life_force,nil)
   env.disruption="user edit"; vars:clear(); eq(env.disruption,"user edit"); eq(env.custom,17)
 end)
+test("Cure-all has a unique script key and never overwrites all or an unrelated global",function()
+  local ns,env={},{all=50}
+  local vars=Runes.new(ns,env)
+  assert(vars:save({{name="Cure-all",remaining=19}}))
+  eq(env.all,50);eq(env.cure_all,19);eq(ns.runes.values.cure_all,19)
+  eq(ns.runes.remaining["cure-all"],19);eq(ns.runes.remaining.all,nil)
+  eq(vars:save({{name="Cure all",remaining=18},{name="Cure-all",remaining=18}}),nil)
+  eq(vars:save({{name="life-force",remaining=1}}),nil);eq(env.cure_all,19)
+  vars:clear();eq(env.cure_all,nil);eq(env.all,50)
+  env.cure_all="owned"
+  assert(vars:save({{name="Cure-all",remaining=0}}))
+  eq(env.cure_all,"owned");eq(ns.runes.values.cure_all,0)
+end)
+
 test("rune variables allow zero and reject malformed data before publishing",function()
   local root={}; local env={}; local vars=Runes.new(root,env)
   assert(vars:save({{name="Force",remaining=0}})); eq(env.force,0)

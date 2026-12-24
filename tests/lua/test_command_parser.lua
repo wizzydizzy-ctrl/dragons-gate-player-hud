@@ -472,6 +472,28 @@ test("action response validator accepts complete two-column rune tables with ANS
     end
   end
 end)
+test("Cure-all keeps its full name in both columns and explicit None cannot mix with counts",function()
+  for _,row in ipairs({" cure-all - 4 weaves remain   restore - 6 weaves remain",
+      " comfort - 7 weaves remain   cure-all - 4 weaves remain"}) do
+    local lines=actionLines(actionRuneHeader,{row})
+    local ok,_,vetted=Parser.validateActionResponse("info magick",lines)
+    eq(ok,true)
+    for _,data in ipairs({lines,vetted}) do
+      local result=assert(Parser.parseRunes(data))
+      eq(#result.items,2);eq(result.items[1].name,"Cure-all");eq(result.items[1].remaining,4)
+    end
+  end
+  local empty=actionLines(actionRuneHeader,{"None."})
+  assert(Parser.validateActionResponse("info magick",empty))
+  eq(#assert(Parser.parseRunes(empty)).items,0)
+  for _,rows in ipairs({{"None.","None."},{"None."," cure-all - 0 weaves remain"},
+      {" force - 1 weave remain","None."},{" cure-all-extra - 1 weave remain"}}) do
+    local lines=actionLines(actionRuneHeader,rows)
+    eq(Parser.validateActionResponse("info magick",lines),nil)
+    eq(Parser.parseRunes(lines),nil)
+  end
+end)
+
 test("action response validator accepts confirmed empty rune tables but rejects a missing header",function()
   for _,prompt in ipairs({">","[199] 301/301 hp, 173/173 ftg >"}) do
     local lines={actionRuneHeader,"",prompt}

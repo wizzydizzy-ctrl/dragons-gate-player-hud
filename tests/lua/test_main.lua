@@ -1372,6 +1372,152 @@ test("timer captures troll and cemetery rosters while manual TAC and combat stay
   end)
 end)
 
+test("periodic TAC and STATUS hide undead and enchanted boots but retain both snapshots",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    f:advance(30)
+    local boots="A pair of gilded crimson leather boots of wandering"
+    vitalsReply(f,function(line)
+      if line=="Tester" then
+        eq(f:input("Tester, wight"),true)
+        eq(f:input("Standing behind you at 1 UD, is:"),true)
+        eq(f:input("vengeful presence"),true)
+        return true
+      elseif line=="  A wooden boomerang." then
+        eq(f:input("  "..boots.."."),true)
+        return true
+      end
+    end)
+    eq(f:input(quietPrompt),true)
+    local ranks=f.view.state.tactical.ranks
+    eq(#ranks,3);eq(ranks[2].groups[2].name,"wight")
+    eq(ranks[3].groups[1].name,"vengeful presence")
+    eq(f.view.state.equipment.items[1],boots)
+    f:advance(30)
+    f:sendCommand("TAC");f:sendCommand("status")
+    for _,line in ipairs({"Standing in this rank is:","Tester, wight","Standing behind you at 1 UD, is:",
+        "vengeful presence","Body Armor: 4%.","  ::: Equipment Readied :::","  "..boots..".",">"}) do
+      eq(f:input(line),false)
+    end
+    assert(h:shutdown())
+  end)
+end)
+
+test("repeated quiet STATUS hides enchanted boots while movement and recovery remain visible",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    local item="A pair of gilded crimson leather boots of wandering"
+    for i,dir in ipairs({"n","e","w","sw"}) do
+      local row=(i%2==1 and "" or "  ")..item.."."
+      f:advance(30)
+      groupReply(f,function(line)
+        if line~="  A wooden boomerang." then return end
+        eq(f:input(row),true)
+        eq(f:input(" ** Current hit points: 165 out of 166"),false)
+        eq(f:input(" ** Current fatigue: 63 out of 70"),false)
+        f:sendCommand(dir)
+        for _,row in ipairs({">"..dir,"[Upper Graveyard]","An open steel gate is here.",
+            "This area is not illuminated.","Obvious paths: east south southwest."}) do
+          eq(f:input(row),false)
+        end
+        return true
+      end)
+      eq(h.quiet_refresh.active,nil)
+      eq(f.view.state.equipment.items[1],item)
+      eq(f:input(row),false) -- the same text outside a report stays visible
+    end
+    eq(#f.quiet,45);eq(#f.sent,4)
+    assert(h:shutdown())
+  end)
+end)
+
+test("a manual request between reading and hiding a matching refresh row preserves it",function()
+  for _,cmd in ipairs({"tac","stat"}) do
+    withRoot(function()
+      local h,f=reloadedQuietRuntime()
+      if cmd=="tac" then eq(f:input("Standing in this rank is:"),true)
+      else eq(f:input("Body Armor: 4%."),true);eq(f:input("  ::: Equipment Readied :::"),true) end
+      local quiet=h.quiet_refresh
+      local hide=quiet.hide
+      function quiet:hide(value)
+        f:sendCommand(cmd)
+        return hide(self,value)
+      end
+      eq(f:input(cmd=="tac" and "Tester, ork" or "  A wooden shield."),false)
+      assert(h:shutdown())
+    end)
+  end
+end)
+
+test("login, timed and button refreshes publish cure-all and clear an explicit empty elemental list",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    local function reply(rows)
+      groupReply(f,function(line)
+        if line:find("force       -",1,true) then
+          for _,row in ipairs(rows) do assert(f:input(row),"leaked rune "..row) end
+          return true
+        elseif line==" strike     " then
+          assert(f:input(" essence     net         protection  rabbit     "))
+          return true
+        end
+      end)
+    end
+    f:login()
+    reply({"   comfort - 100 weaves remain   cure-all - 19 weaves remain","   restore - 70 weaves remain"})
+    eq(f.reports[1].ok,true);eq(#f.view.state.runes.items,3)
+    eq(f.view.state.runes.items[1].name,"Cure-all")
+    eq(_G.DGHUD.runes.getRemaining("cure-all"),19);eq(_G.DGHUD.runes.values.cure_all,19)
+    eq(_G.DGHUD.runes.getRemaining("all"),nil)
+    f:advance(30)
+    reply({"   cure-all - 1 weave remain   restore - 69 weaves remain"})
+    eq(#f.reports,1);eq(#f.view.state.runes.items,2);eq(f.view.state.runes.items[1].remaining,1)
+    eq(_G.DGHUD.runes.getRemaining("cure-all"),1)
+    assert(h:refreshCharacterData());reply({"None."})
+    eq(f.reports[2].ok,true);eq(#f.view.state.runes.items,0)
+    eq(_G.DGHUD.runes.getRemaining("cure-all"),nil);eq(_G.DGHUD.runes.values.cure_all,nil)
+    eq(table.concat(f.sent,","),"who all");eq(#f.quiet,27)
+    assert(h:shutdown())
+  end)
+end)
+
+test("damaged or contradictory quiet rune tables cannot replace the last confirmed counts",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    for i,rows in ipairs({{},{"None."," force - 1 weave remain"},{" force - 1 weave remain","None."},
+        {" force - 1 weave remain","   cure-all - ??? weaves remain"},
+        {" force - 1 weave remain","   life-force - 3 weaves remain"}}) do
+      assert(h:refreshCharacterData())
+      groupReply(f,function(line)
+        if not line:find("force       -",1,true) then return end
+        for _,row in ipairs(rows) do f:input(row) end
+        return true
+      end)
+      eq(f.reports[i].ok,false);assert(f.reports[i].message:find("INFO MAGICK",1,true))
+      eq(#f.view.state.runes.items,2);eq(f.view.state.runes.items[1].remaining,59)
+    end
+    eq(#f.sent,0);assert(h:shutdown())
+  end)
+end)
+
+test("manually typed INFO MAGICK stays visible and publishes the full hyphenated name",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=reloadedQuietRuntime();groupReply(f)
+    f:sendCommand("INFO MAGICK")
+    for _,line in ipairs({runeHeader,"  comfort - 91 weaves remain   cure-all - 4 weaves remain",
+        modifierHeading," small average",shapeHeading," essence",runeFooter,">"}) do eq(f:input(line),false) end
+    eq(#f.view.state.runes.items,2);eq(f.view.state.runes.items[1].name,"Cure-all")
+    eq(_G.DGHUD.runes.getRemaining("cure-all"),4);eq(_G.DGHUD.runes.getRemaining("all"),nil)
+    assert(h:shutdown())
+  end)
+end)
+
+
 test("full health prompts require an owned section, and manual INFO MAG stays visible during a refresh",function()
   withRoot(function()
     local h,f=quietRuntime(true)

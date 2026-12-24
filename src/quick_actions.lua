@@ -2,9 +2,10 @@
 -- capture, connection events and rune variables; this module owns no globals.
 local QuickActions={}; QuickActions.__index=QuickActions
 local SkillSort=require("skill_sort")
+local Runes=require("rune_variables")
 local REQUESTS={shoprenew="info magick",shoprenewall="info magick",trainall="skill"}
 local RENEW_PREFIX="shop renew "
-local MAX_ITEMS,MAX_RUNE_NAME,MAX_SKILL_NAME=256,80,2048
+local MAX_ITEMS,MAX_SKILL_NAME=256,2048
 local MAX_INTEGER=9007199254740991
 local BUSY="A shortcut is already running. Use shoprenewstop or trainallstop to stop it."
 local function listName(name) return name=="trainall" and "skill list" or "rune list" end
@@ -47,9 +48,7 @@ end
 local function plain(value) return type(value)=="table" and getmetatable(value)==nil end
 local function runeName(value)
   -- Never repair unsafe text into a command: validate the entire ASCII name.
-  if type(value)~="string" or #value==0 or #value>MAX_RUNE_NAME
-      or not value:match("^[A-Za-z ]+$") or value:find("  ",1,true)
-      or value:sub(1,1)==" " or value:sub(-1)==" " then return nil end
+  if not Runes.validName(value) then return nil end
   return value:lower()
 end
 local function queueFor(name,result)

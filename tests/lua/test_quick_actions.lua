@@ -270,6 +270,34 @@ test("quick actions reject all injection characters and malformed rune spacing",
   end
   rejected("shoprenew",{items={{name={},remaining=0}}})
 end)
+test("renewals preserve cure-all exactly and reject other hyphenated or decorated names",function()
+  for _,cmd in ipairs({"shoprenew","shoprenewall"}) do
+    local q,f,c=fixture()
+    assert(q:start(cmd));c:reply(runes({"Cure-all",2},{"Force",20}))
+    f:advance(3)
+    eq(f:actions(),cmd=="shoprenew" and "shop renew cure-all" or "shop renew cure-all,shop renew force")
+    for _,name in ipairs({"life-force","cure-all;quit","cure--all","cure-all extra"}) do
+      rejected(cmd,runes({"Force",0},{name,3}))
+    end
+  end
+end)
+
+test("renewals wait for a complete cure-all response and do nothing with empty or invalid lists",function()
+  for _,row in ipairs({"   comfort - 51 weaves remain   cure-all - 3 weaves remain","None.",
+      "   comfort - 1 weave remain   cure-all - ??? weaves remain"}) do
+    local q,f=collectedFixture()
+    assert(q:start("shoprenew"))
+    f:lines({"You have the following elemental runes available to you...",row,
+      "You may use the following modifier runes upon them...","None.",
+      "You may use them with the following shapes..."," essence     net",
+      "See INFO RUNESPELLS for memorized corridors."})
+    eq(f:actions(),"")
+    f:lines({">"});f:advance(4)
+    eq(f:actions(),row:find("51",1,true) and "shop renew cure-all" or "")
+    eq(q:busy(),false)
+  end
+end)
+
 test("quick actions accept a bounded ASCII name of eighty letters",function()
   local q,f,c=fixture(); local name=string.rep("A",80)
   assert(q:start("shoprenew")); c:reply(runes({name,0})); f:advance(1)
