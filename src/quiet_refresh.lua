@@ -1,6 +1,7 @@
 -- One group of read-only commands. Never share a reply with a spending
 -- shortcut. Keep unrecognised text and all ambiguous manual replies visible.
 local Reports=require("refresh_reports")
+local Parser=require("command_parser")
 local Tactical=require("tactical")
 local Spells=require("prepared_spells")
 local RoundtimeCheck=require("roundtime_check")
@@ -183,14 +184,18 @@ end
 function Quiet:onLine(value)
   self.row=nil; self.prompt=nil
   local batch=self.active
+  -- Suppress one full room/HP prompt immediately after a recognized report
+  -- inside the batch. Leave the final live prompt and any typed input alone.
+  local vitals=batch and batch.expectPrompt and Parser.isRefreshVitalsPrompt(value)
   -- A bare prompt can arrive between reports, or all nine may arrive together
   -- just after the last line. Spend at most one per recognized report.
   local owner=batch or self.tail
   if owner and not owner.preservePrompts and owner.prompts>0
       and (batch and now(self)<batch.expires or not batch and now(self)<=owner.expires)
-      and value:gsub("\27%[[0-9;]*m",""):match("^[ \t]*>[ \t\r]*$") then
+      and (vitals or value:gsub("\27%[[0-9;]*m",""):match("^[ \t]*>[ \t\r]*$")) then
     owner.prompts=owner.prompts-1
-    self.row=value; self.prompt=true
+    owner.expectPrompt=nil
+    self.row=value; self.prompt=vitals and "vitals" or true
     return true
   end
   -- Some servers surround the whole response with several blank rows.
@@ -211,6 +216,7 @@ function Quiet:onLine(value)
   local ok,key,done=pcall(batch.reader.line,batch.reader,value)
   if not ok then self:finish(batch,false); return false end
   if not key then
+    if not blank then batch.expectPrompt=nil end
     if blank and not batch.interrupted and batch.count<=3 then self.row=value; return true end
     return false
   end
@@ -219,6 +225,7 @@ function Quiet:onLine(value)
   if owned then
     if not batch.seen[key] then
       batch.seen[key]=true; batch.prompts=batch.prompts+1
+      batch.expectPrompt=true
     end
     self.row=value
     if key=="delay" then
@@ -243,7 +250,7 @@ function Quiet:hide(value)
   local expected,prompt,notice=self.row,self.prompt,self.notice
   self.row=nil; self.prompt=nil; self.notice=nil
   if expected~=nil and value==expected then
-    if prompt then pcall(self.adapter.hideRefreshPrompt,self.adapter,value)
+    if prompt then pcall(self.adapter.hideRefreshPrompt,self.adapter,value,nil,prompt=="vitals")
     else pcall(self.adapter.hideRefreshLine,self.adapter,value) end
   end
   if notice then notify(self,notice.ok,notice.message) end

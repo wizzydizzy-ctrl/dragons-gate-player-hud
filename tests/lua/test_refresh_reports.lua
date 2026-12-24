@@ -150,3 +150,30 @@ test("unknown, malformed and out of context rows remain visible", function()
   feed(r, nil, {"  some unknown words", "look", "Someone", "strike", "  cold - 8 weaves remain", footer.."!"})
   check(r, footer, "info magick")
 end)
+
+test("expanded magick lists are recognized only within the matching report section",function()
+  local r=Reports.new()
+  local m=" small       average     large       mighty      heroic      fast"
+  local shape=" web         whip        word        dove        drake       eagle"
+  feed(r,nil,{m," slow",shape,"Tester*","Tester, demonic possessed gopher, demonic possessed gopher"})
+  check(r,current,"tac")
+  feed(r,nil,{"Look*","Tester**","Tester* says hi."})
+  check(r,"Tester*","tac")
+  check(r,"Other*")
+  feed(r,"info magick",{elements,"   force - 98 weaves remain",modifiers,m," slow"})
+  check(r,shape)
+  feed(r,"info magick",{shapes,
+    " armor       arrow       aura        ball        being       blast",
+    " bolt        burst       call        carpet      chant       chi",
+    " cloud       cone        curse       dart        disease     explosion",
+    " feet        fist        melody      food        fury        gate",
+    " globe       ground      hand        image       mace        pathway",
+    " pillar      ring        shield      sight       skin        song",
+    " sphere      spike       spray       storm       strike      swarm",
+    " sword       touch       trap        wall        mist        weapon",shape,
+    " jackal      tiger       vulture     bear        net         protection",
+    " rabbit      body        spirit      paint"})
+  feed(r,nil,{m," slow"," strike suddenly","gate","You are invisible."})
+  check(r,footer,"info magick")
+  feed(r,nil,{shape,m," slow"})
+end)

@@ -1,6 +1,6 @@
 # DGHUD Installation and First Start
 
-This guide covers DGHUD **v0.4.12** including the [quiet character refresh](#first-character-login).
+This guide covers DGHUD **v0.4.13** including the [quiet character refresh](#first-character-login).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -67,7 +67,7 @@ While your character is active in the game world, DGHUD checks every 30 seconds.
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra bare `>` prompts that it can match to its own reports. Prompts with your health or a command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. Your final health prompt and any prompt with a typed command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 Once the current refresh finishes, run `dghud refresh` to repeat the same quiet group without reinstalling the HUD.
 

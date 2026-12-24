@@ -190,15 +190,17 @@ function Combat:line(raw)
   if bridge(line) then return end
   if not self.pending and not line:match("^you ") and not line:match("^your ")
       and not line:find(" you!",1,true) and not line:find(" by your ",1,true) then return end
-  local e,bundle={},nil
+  local e,bundle,hitTarget={},nil,nil
   -- Never scan through a chat or narrative prefix looking for an attack.
   for s in line:gmatch("([^.!]+[.!]?)") do
     s=s:gsub("^ +","")
     local notice
+    local before=e.hits
     bundle,notice=consume(self,s,e,bundle)
+    if e.hits~=before and bundle then hitTarget=bundle.target end
     if not self.pending and not bundle and not notice then break end
   end
-  if next(e) then return e end
+  if next(e) then return e,hitTarget end
 end
 
 return Combat

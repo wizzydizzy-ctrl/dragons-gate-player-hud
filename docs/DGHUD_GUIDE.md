@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.12** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.13** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,16 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.12
+## What's new in v0.4.13
+
+- The 30-second refresh now recognizes expanded rune lists, wrapped invisible character descriptions, starred TAC names and gophers. Commands you type still show their replies.
+- Open [Hunting](HUD_SCREEN_AND_CHARACTER_DATA.md#tracking-a-hunt) with `dghud hunt`. Start a timer to compare kills, coins and combat results per hunt and per hour. Pause it for breaks or reset it for the next hunt.
+- Open **Character Insights → Combat** or type `dghud insights combat` to compare **First Aid** and **Lay Hands** on yourself. See attempts, outcomes, success rates, and individual wounds mended.
+- See estimated minimum, average and maximum healing. Gains that reach full health count toward total HP and HP per hour only. Switch between **Session**, **Since Reset**, and **Lifetime** to compare training runs.
+
+[How the HUD measures healing](HUD_SCREEN_AND_CHARACTER_DATA.md#healing-estimates)
+
+## Previous changes in v0.4.12
 
 - **Character Insights** now opens in front of the dimmed background. Click **Close** when you’re finished. Clicking the background leaves the panel open.
 - **Combat** shows total damage, damage per hour and the largest measured hit. Scroll down for full and partial shield defenses, armor absorption, First Aid outcomes and incoming damage by body location and type.

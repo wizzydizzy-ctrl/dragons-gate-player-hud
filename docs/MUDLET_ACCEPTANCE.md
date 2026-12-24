@@ -1,4 +1,4 @@
-# DGHUD v0.4.12 manual acceptance checklist
+# DGHUD v0.4.13 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
@@ -43,7 +43,7 @@ Rune columns and quick-command acceptance (use synthetic responses and a local s
 - Verify both renewal shortcuts and Check Weaves request only `info magick` for rune data. Check that manual `info mag`, `info magic` and `info rune` still update the appropriate panel without another send.
 
 - Confirm one green result for nine verified reports after login and after pressing the refresh button. Drop one report while keeping the final footer. Expect one red result. Check the timeout and a failed send separately.
-- Replay nine plain prompts after a quiet refresh. Keep manual commands, health prompts and unrelated output visible. Expect no timer notices.
+- Replay nine plain prompts after a quiet refresh. Replay full room and health prompts between the nine recognized sections. Keep the final health prompt, prompts with typed commands, manual replies and unrelated output visible. Expect no timer notices.
 - In Character Insights, switch between Combat and Skills, press Restart and compare all three periods. Record two different skill drops, repeat the same list and then change levels. Check that only confirmed drops count. Reopen the profile and check lifetime history and a new session.
 
 - Open Character Insights from Options and from the combat alias. Ensure the panel and its tabs receive clicks above the dim background at narrow and wide sizes, including after resizing and reopening. Check Close.

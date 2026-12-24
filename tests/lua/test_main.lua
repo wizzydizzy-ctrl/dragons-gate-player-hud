@@ -925,8 +925,9 @@ local function quietRuntime(reload)
   function f:reportRefreshResult(ok,message)
     self.reports[#self.reports+1]={ok=ok,message=message,deleted=self.deleted}
   end
-  function f:hideRefreshPrompt(source)
-    assert(source:match("^%s*>%s*$")); return self:hideRefreshLine(source)
+  function f:hideRefreshPrompt(source,_,allowVitals)
+    assert(source:match("^%s*>%s*$") or allowVitals and require("command_parser").isRefreshVitalsPrompt(source))
+    return self:hideRefreshLine(source)
   end
   f.connected=reload==true
   function f:epoch() return self.clock end
@@ -1139,16 +1140,127 @@ test("practice restart quietly establishes a fresh baseline and keeps the curren
   end)
 end)
 
+test("only real matching Char.Vitals events supply healing samples without extra commands",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login();groupReply(f)
+    local v={hp=100,hp_max=213}
+    f.gmcp={Char={Status={name="Tester"},Vitals=v}}
+    local function data() return f.options("character_insights").practice.session end
+    local function aid() f:input("You tend your wounds.");f:input("You feel a little better.") end
+    f:event("gmcp.Char.Vitals");aid();v.hp=112;h:refresh();f:advance(3)
+    eq(data().aidSamples,0)
+    f:event("gmcp.Char.Vitals");f:advance(3)
+    aid();v.hp=121;f:event("gmcp.Char.Vitals");f:advance(3)
+    eq(data().aidSamples,1);eq(data().aidTotal,9)
+    aid();v.hp=140;f.gmcp.Char.Status.name="Other";f:event("gmcp.Char.Vitals");f:advance(3)
+    eq(data().aidSamples,1);eq(data().aidTotal,9)
+    eq(#f.quiet,9);eq(#f.sent,1)
+    assert(h:shutdown())
+  end)
+end)
+
 test("one insights alias opens the overview or a named practice tab without sending",function()
   withRoot(function()
     local h,f=quietRuntime()
     function f.view:showCharacterInsights(page) return page or "summary" end
     local open
     for _,entry in pairs(f.aliases) do
-      if entry.pattern=="^dghud insights(?: (combat|skills))?$" then open=entry.fn end
+      if entry.pattern=="^dghud insights(?: (combat|skills|hunting))?$" then open=entry.fn end
     end
     eq(open({}),"summary");eq(open({"dghud insights combat","combat"}),"combat")
     eq(open("skills"),"skills");eq(#f.sent,0);eq(#f.quiet,0)
+    assert(h:shutdown())
+  end)
+end)
+
+test("hunt shortcuts and Options share one local tracker and send nothing to the game",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    local open,hunt
+    for _,entry in pairs(f.aliases) do
+      if entry.pattern=="^dghud insights(?: (combat|skills|hunting))?$" then open=entry.fn end
+      if entry.pattern=="^dghud hunt(?: (on|off|reset))?$" then hunt=entry.fn end
+    end
+    local messages={}
+    function f:reportHunt(message) messages[#messages+1]=message end
+    function f.view:showCharacterInsights(page) return page end
+    local function data() return f.options("character_insights").hunt end
+    eq(hunt({}),"hunting");eq(open("hunting"),"hunting")
+    eq(hunt("on"),false)
+    f:login();groupReply(f)
+    eq(data().running,false);assert(hunt({"dghud hunt on","on"}))
+    f:input("You pick up 15 silver coins.")
+    f:input("You claw at the ork!");f:input("The attack is a good slash to the head.")
+    f:input("The ork scrabbles at the ground and squeals before becoming still.")
+    eq(data().silver,15);eq(data().kills,1)
+    assert(f.options("hunt","off"));f:input("You pick up 1 gold coin.")
+    eq(data().gold,0);eq(data().silver,15)
+    assert(hunt("reset"));eq(data().running,false);eq(data().silver,0)
+    assert(f.options("hunt","on"));eq(data().running,true)
+    assert(hunt("off"));eq(data().running,false)
+    eq(#messages,3);eq(#f.quiet,9);eq(#f.sent,1)
+    assert(h:shutdown())
+  end)
+end)
+
+test("automatic group hides staff vitals separators, starred TAC, invisible INFO and expanded shapes",function()
+  withRoot(function()
+    local h,f=quietRuntime(true)
+    local prompt="[9006] 299/299 hp, 100/100 ftg >"
+    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={}}}
+    local function quiet(row) assert(f:input(row),"leaked "..row) end
+    local function reply(staff)
+      local boundaries=0
+      for _,line in ipairs(quietLines) do
+        if line:find("^Standing in front") or line:find("^Body Armor") or line=="Items equipped:"
+          or line:find("^You have 3 second") or line:find("^You are Tester") or line:find("^You are a Devoted")
+          or line:find("^You have prepared") or line:find("^You have the following elemental") then
+          quiet(staff and prompt or ">");boundaries=boundaries+1
+        end
+        if line=="Tester" then line=staff and "Tester*" or "Tester, demonic possessed gopher, demonic possessed gopher"
+        elseif staff and line:find("^You are Tester") then
+          line=[[You are Tester Example, a light boned and muscular bodied 57 year old Entropic Male young Elder.  You are 7'7" and weigh 239 lbs.  You are invisible.  You are ]]
+        elseif staff and line=="thirsty." then line="satiated.  Your thirst is quenched."
+        elseif staff and line=="None." then
+          quiet(" small       average     large       mighty      heroic      fast       ")
+          line=" slow       "
+        elseif staff and line==" strike     " then
+          quiet(" web         whip        word        dove        drake       eagle      ")
+          line=" rabbit      body        spirit      paint      "
+        end
+        quiet(line)
+      end
+      eq(boundaries,8);eq(f:input(staff and prompt or ">look"),false)
+      eq(h.quiet_refresh.active,nil);eq(#f.view.state.runes.items,2)
+      eq(f.view.state.character.physical.age,staff and 57 or 28)
+      local groups=f.view.state.tactical.ranks[2].groups
+      if staff then eq(groups[1].name,"Tester*") else eq(groups[2].count,2) end
+    end
+    reply(true);f:advance(30);reply(false)
+    eq(#f.quiet,18);eq(#f.sent,0);eq(#f.reports,0)
+    assert(h:shutdown())
+  end)
+end)
+
+test("full health prompts require an owned section, and manual INFO MAG stays visible during a refresh",function()
+  withRoot(function()
+    local h,f=quietRuntime(true)
+    local prompt="[9006] 299/299 hp, 100/100 ftg >"
+    eq(f:input(prompt),false);eq(f:input("Skill Remain Level"),true)
+    eq(f:input(prompt),true);eq(f:input(prompt),false)
+    eq(f:input("Standing in this rank is:"),true);eq(f:input("Tester*"),true)
+    eq(f:input(prompt.."look"),false);eq(f:input(prompt),false)
+    eq(f:input("Body Armor: 4%."),true)
+    eq(f:input('Someone says, "Hello!"'),false);eq(f:input(prompt),false)
+    eq(f:input("Items equipped:"),true)
+    f:sendCommand("info mag");eq(f:input(prompt),false)
+    for _,line in ipairs({"You have the following elemental runes available to you...",
+      "   force - 62 weaves remain","You may use the following modifier runes upon them...",
+      " small average large mighty heroic fast"," slow","You may use them with the following shapes...",
+      " jackal tiger vulture bear net protection","See INFO RUNESPELLS for memorized corridors.",prompt}) do
+      eq(f:input(line),false)
+    end
     assert(h:shutdown())
   end)
 end)

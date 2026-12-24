@@ -523,6 +523,7 @@ function Main:refreshClock()
   if self.shopping then self.shopping:tick() end
   if self.insights and self.character_entry_started then
     local now=os.time()
+    self.insights:tickHealing()
     if now>=(self.insight_checkpoint or 0) then
       self.insight_checkpoint=now+60
       self.insights:checkpoint()
@@ -2052,7 +2053,10 @@ function Main:start()
   self.assign=require("assign_assistant").new()
   self.spells=require("prepared_spells").new(self.adapter,function() if self.started then self:refresh() end end)
   self.tactical=require("tactical").new(self.adapter,function() if self.started then self:refresh() end end)
-  self.insights=require("character_insights").new({handoff=self.insight_handoff})
+  self.insights=require("character_insights").new({handoff=self.insight_handoff,healClock=function()
+    if self.adapter.updateClock then return self.adapter:updateClock() end
+    return self.adapter:epoch()
+  end})
   self.insight_handoff=nil
   self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end)
   local selfIdentity=function()
@@ -2143,6 +2147,7 @@ function Main:start()
       return report
     end
     if action=="character_insights" then return self:characterReport() end
+    if action=="hunt" then return self.insights:controlHunt(key) end
     if action=="practice_reset" then
       local ok,err=self.insights:restartPractice()
       if not ok then return nil,err end
@@ -2356,7 +2361,18 @@ function Main:start()
   self.colorizer=OutputColorizer.new(self.adapter,self.colorizer_enabled==true,self.settings.colorization); local colorizerOk,colorizerErr=self.colorizer:start(); if not colorizerOk then error(colorizerErr,0) end
   for _,name in ipairs(Events.gmcp) do local eventName=name; self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(eventName,function()
     if eventName=="gmcp.Char.Status" and not self.insight_identity then startInsights(self) end
-    if eventName=="gmcp.Char.Vitals" then local data=self.adapter:getGMCP(); local vitals=data and data.Char and data.Char.Vitals; self:onRoundtime(vitals and vitals.roundtime,"gmcp"); return end
+    if eventName=="gmcp.Char.Vitals" then
+      local data=self.adapter:getGMCP()
+      local char=data and data.Char
+      local vitals=char and char.Vitals
+      if self.insight_identity then
+        local name=char and char.Status and char.Status.name
+        local matches=type(name)=="string" and name:lower():match("^%s*(%S+)")==self.insight_identity:lower()
+        self.insights:onVitals(matches and vitals or nil)
+      end
+      self:onRoundtime(vitals and vitals.roundtime,"gmcp")
+      return
+    end
     self:refresh()
   end) end
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysExitEvent",function()
@@ -2426,6 +2442,7 @@ function Main:start()
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
     if self.quiet_refresh and self.quiet_refresh:owned(command) then return end
     self.tactical:onOutgoing(command)
+    if self.insight_identity then self.insights:onOutgoing(command) end
     if self.skill_display and not self.skills_filter_sending and type(command)=="string"
         and command:lower():match("^%s*skills?%s*$") then self.skill_display:cancel() end
     -- A HUD-owned probe is not player movement or autoroller input. Keep its
@@ -2512,8 +2529,23 @@ function Main:start()
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear$",function() return self:clearVisibleChat() end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved$",function() if self.adapter.reportCommandError then self.adapter:reportCommandError("This permanently deletes saved DGHUD chat logs. Run: dghud chat clear saved confirm") end; return nil,"confirmation required" end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud chat clear saved confirm$",function() return self:clearSavedChat(true) end)
-  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud insights(?: (combat|skills))?$",function(value)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud insights(?: (combat|skills|hunting))?$",function(value)
     return self.view:showCharacterInsights(aliasArgument(value))
+  end)
+  self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud hunt(?: (on|off|reset))?$",function(value)
+    local action=aliasArgument(value)
+    if not action or action=="" then return self.view:showCharacterInsights("hunting") end
+    local ok,err=self.insights:controlHunt(action)
+    if not ok then
+      if self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
+      return false
+    end
+    if self.adapter.reportHunt then
+      local state=self.insights.run.hunt.running and "ON" or "OFF"
+      self.adapter:reportHunt((action=="reset" and "Hunt reset. " or "").."Tracking is "..state..".")
+    end
+    if self.view.character_insights_visible then self.view:renderCharacterInsights() end
+    return true
   end)
   self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud shop(?: (.*))?$",function(value)
     local args=tostring(aliasArgument(value) or ""):match("^%s*(.-)%s*$")

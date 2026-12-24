@@ -4,6 +4,8 @@ local Storage=require("character_storage")
 local SkillSort=require("skill_sort")
 local Combat=require("combat_events")
 local Recovery=require("recovery_events")
+local Hunt=require("hunt")
+local Estimate=require("healing_estimate")
 local Insights={}
 Insights.__index=Insights
 
@@ -27,14 +29,18 @@ local function advance(self)
   local elapsed=t-self.last
   self.last=t
   local run=self.run
+  if run.hunt.running then run.hunt.seconds=run.hunt.seconds+elapsed end
   run.session.seconds=run.session.seconds+elapsed
   run.session.practice.seconds=run.session.practice.seconds+elapsed
   run.interval.seconds=run.interval.seconds+elapsed
+  run.session.practice.healSeconds=run.session.practice.healSeconds+elapsed
   run.session.practice.detailSeconds=run.session.practice.detailSeconds+elapsed
+  run.interval.healSeconds=run.interval.healSeconds+elapsed
   run.interval.detailSeconds=run.interval.detailSeconds+elapsed
   if run.lifetime then
     run.lifetime.seconds=run.lifetime.seconds+elapsed
     run.lifetime.practice.seconds=run.lifetime.practice.seconds+elapsed
+    run.lifetime.practice.healSeconds=run.lifetime.practice.healSeconds+elapsed
     run.lifetime.practice.detailSeconds=run.lifetime.practice.detailSeconds+elapsed
     run.dirty=true
   end
@@ -45,7 +51,8 @@ function Insights.new(options)
   local store=Storage.new(options)
   local enabled,err=store:preference()
   return setmetatable({store=store,enabled=enabled==true,preferenceError=err,
-    clock=options.clock or os.time,pending=options.handoff,lease={}},Insights)
+    clock=options.clock or os.time,healClock=options.healClock or options.clock or os.time,
+    pending=options.handoff,lease={}},Insights)
 end
 
 local function loadLifetime(self)
@@ -98,7 +105,8 @@ function Insights:start(name)
   run.samples=run.samples or {}
   run.intervalSamples=run.intervalSamples or {}
   run.lifetimeSamples=run.lifetimeSamples or {}
-  run.combat,run.recovery=Combat.new(),Recovery.new()
+  run.hunt=Hunt.new(run==old and token.hunt or run.hunt)
+  run.combat,run.recovery,run.estimate=Combat.new(),Recovery.new(),Estimate.new()
   self.last=now(self)
   self.running=true
   if not ok then return nil,err end
@@ -107,6 +115,7 @@ end
 
 function Insights:checkpoint()
   if not active(self) then return true end
+  self:tickHealing()
   advance(self)
   local run=self.run
   if self.enabled and run.lifetime and run.dirty then
@@ -121,6 +130,7 @@ function Insights:stop()
   self.pending=nil
   if not active(self) then return true end
   local ok,err=self:checkpoint()
+  self.run.hunt:control("off")
   self.running,self.last=false,nil
   return ok,err
 end
@@ -129,7 +139,7 @@ function Insights:handoff()
   if not active(self) then return end
   self.transferring=true
   advance(self)
-  return {home=self.store.home,run=self.run,lease=self.lease,
+  return {home=self.store.home,run=self.run,lease=self.lease,hunt=self.run.hunt:snapshot(),
     unsavedOptOut=not self.enabled and self.preferenceError~=nil}
 end
 
@@ -142,7 +152,10 @@ function Insights:setEnabled(value)
   -- Disabling takes effect in memory even if the preference cannot be saved.
   -- Never backfill a disabled interval or write a history file on opt-out.
   self.enabled=ok==true and value
-  if self.run and self.run.lease==self.lease then loadLifetime(self) end
+  if self.run and self.run.lease==self.lease then
+    self.run.recovery,self.run.estimate=Recovery.new(),Estimate.new()
+    loadLifetime(self)
+  end
   return result(self)
 end
 
@@ -173,7 +186,7 @@ function Insights:restartPractice()
   advance(self)
   self.run.interval=Storage.practice()
   self.run.intervalSamples={}
-  self.run.combat,self.run.recovery=Combat.new(),Recovery.new()
+  self.run.combat,self.run.recovery,self.run.estimate=Combat.new(),Recovery.new(),Estimate.new()
   return true
 end
 
@@ -217,7 +230,14 @@ function Insights:onSkills(items)
   run.skillChanges=changes
 end
 
+function Insights:controlHunt(action)
+  if not active(self) then return nil,"Enter the world first." end
+  advance(self)
+  return self.run.hunt:control(action)
+end
+
 function Insights:snapshot()
+  self:tickHealing()
   advance(self)
   local run=self.run
   if run and run.lease~=self.lease then run=nil end
@@ -230,6 +250,7 @@ function Insights:snapshot()
     end
   end
   return {active=active(self)==true,name=run and run.name,enabled=self.enabled,
+    hunt=run and run.hunt:snapshot() or Hunt.new():snapshot(),
     ready_alerts=alerts,skill_changes=changes,
     practice=run and {session=Storage.practice(run.session.practice),
       lifetime=run.lifetime and Storage.practice(run.lifetime.practice) or nil,
@@ -246,6 +267,7 @@ function Insights:onRoom(info)
   local run=self.run
   if type(id)~="number" or id<1 or id>2147483647 or id%1~=0 or id==run.lastRoom then return false end
   run.lastRoom=id
+  run.hunt:room()
   local tracked=Storage.visit(run.session,id)
   if run.lifetime then
     tracked=Storage.visit(run.lifetime,id) and tracked
@@ -332,16 +354,16 @@ end
 
 -- Never strip speech, channel, staff or narration prefixes to look for a
 -- matching substring. Only the game's prompt and terminal controls are framing.
-local function content(raw)
+local function content(raw,continuation)
   if type(raw)~="string" or #raw>512 then return end
-  if not raw:find("^[YyTtDd%[%*>p%s\27\7]") then return end
+  if not continuation and not raw:find("^[YyTtDdIi%[%*>p%s\27\7]") then return end
   local line=raw:gsub("\27%[[0-9;]*m",""):gsub("\7",""):gsub("[\r\n]+$","")
   if line:find('[%z\r\n"]') then return end
   line=line:match("^%s*(.-)%s*$")
   line=line:gsub("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>%s*","")
     :gsub("^prompt>%s*",""):gsub("^>%s*","")
   if line=="" then return "" end
-  if not line:find("^[YyTtDd*]") then return end
+  if not continuation and not line:find("^[YyTtDdIi*]") then return end
   return (line:lower():gsub("[ \t]+"," "))
 end
 
@@ -359,14 +381,18 @@ local function kill(line)
   local target=line:match("^you have slain ([a-z][a-z '%-]+)[.!]$")
     or line:match("^you have killed ([a-z][a-z '%-]+)[.!]$")
   return target and target~="yourself" and target~="nothing" and target~="no one"
-    and target~="nobody" and not target:match("^yourself ")
+    and target~="nobody" and not target:match("^yourself ") and target
 end
 
 local function recordCombat(stats,event)
   for _,key in ipairs(Storage.practiceFields) do
     local n=event[key]
     if n then
-      if key=="peakDamage" or key=="takenPeak" then
+      if key=="aidMin" or key=="handsMin" then
+        if stats[key]==0 or n<stats[key] then stats[key]=n end
+      elseif key=="aidMax" or key=="handsMax" then
+        stats[key]=math.max(stats[key],n)
+      elseif key=="peakDamage" or key=="takenPeak" then
         stats[key]=math.max(stats[key],n)
         local seen=key=="peakDamage" and "peaks" or "takenPeaks"
         stats[seen]=stats[seen]+1
@@ -379,21 +405,53 @@ local function recordCombat(stats,event)
     end
   end
 end
+local function recordAll(run,event)
+  recordCombat(run.session.practice,event)
+  recordCombat(run.interval,event)
+  if run.lifetime then recordCombat(run.lifetime.practice,event); run.dirty=true end
+end
+
+-- The HP stream is independent of the parsed INFO fallback and the HUD
+-- repaint loop. Use fractional arrival times, not character playtime.
+function Insights:tickHealing()
+  if not active(self) then return end
+  local ok,t=pcall(self.healClock)
+  if not ok or type(t)~="number" or not (t>=0 and t<1e12) then t=nil end
+  local event=self.run.estimate:tick(t)
+  if event then recordAll(self.run,event) end
+  return t
+end
+
+function Insights:onVitals(vitals)
+  local t=self:tickHealing()
+  if t then self.run.estimate:vitals(vitals,t) end
+end
+
+function Insights:onOutgoing(command)
+  if active(self) and type(command)=="string" and command:match("^%s*[Ll][Aa][Yy]%s") then
+    self.run.recovery:outgoing(command,self.run.key,self:tickHealing())
+  end
+end
+
 function Insights:onLine(raw)
   if not active(self) then return false end
   local run=self.run
-  local event=run.combat:line(raw)
-  local treatment=run.recovery:line(raw)
+  local event,target=run.combat:line(raw)
+  local t=self:tickHealing()
+  local treatment,conflict=run.recovery:line(raw,t)
   if treatment then
     if not event then event=treatment
     else for key,n in pairs(treatment) do event[key]=n end end
   end
-  if event then
-    recordCombat(run.session.practice,event)
-    recordCombat(run.interval,event)
-    if run.lifetime then recordCombat(run.lifetime.practice,event); run.dirty=true end
+  if t and (event or conflict) then run.estimate:observe(event or {},t,conflict) end
+  if event then recordAll(run,event) end
+  local line=content(raw,run.hunt.pending and run.hunt.pending.remainder)
+  local confirmed=line and kill(line)
+  if run.hunt.running then
+    local observed=raw=="" and "" or line
+    if line=="" and raw:find(">",1,true) then observed=nil end
+    run.hunt:line(observed,t,event,target,confirmed)
   end
-  local line=content(raw)
   if line=="" then return false end
   if not line then run.batch=nil; return event~=nil end
   local kind,field,label=progression(line)
@@ -414,8 +472,9 @@ function Insights:onLine(raw)
     elseif death(line) then
       if run.dead then return false end
       run.dead=true
+      if run.hunt.running then run.hunt.deaths=run.hunt.deaths+1 end
       kind="deaths"
-    elseif kill(line) then
+    elseif confirmed then
       kind="kills" -- target text is never retained
     else return event~=nil end
   end

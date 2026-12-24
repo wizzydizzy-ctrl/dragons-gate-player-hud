@@ -33,8 +33,11 @@ local commands = words([[skill skills tac stat status inv inventory delay info r
   look say tell attack cast get drop wear wield quit help time who north south east west up down]])
 local creatures = words("target guard hound statue torturer wolf rat orc ork goblin")
 local function occupant(name, allowName)
+  -- Invisible characters have one trailing asterisk in a TAC roster.
+  if allowName then name = name:gsub("^(%u[%l'%-]+)%*$", "%1") end
   if #name > 64 or commands[name:lower()] or name:match("^You ") then return false end
   if allowName and name:match("^%u[%l'%-]+$") then return true end
+  if name == "demonic possessed gopher" or name == "pesky gopher" then return true end
   if creatures[name] or name:match("^An? [%l'%-]+$") then return true end
   return name:match("^[%a'%-]+ [%l '%-]+$") and creatures[name:match("(%l+)$")]
 end
@@ -133,7 +136,7 @@ local function delay(s)
 end
 
 local conditions = {
-  "You are hidden.", "You are seated.", "You are lying down.", "You are hungry.",
+  "You are hidden.", "You are invisible.", "You are seated.", "You are lying down.", "You are hungry.",
   "You are ravenous.", "You are starving.", "You are satiated.", "You are thirsty.",
   "You are parched.", "You are dehydrated.", "Your thirst is quenched.",
 }
@@ -246,10 +249,14 @@ local function corridors(self, s)
   end
 end
 
-local modifiers = words("small average large")
-local shapes = words([[armor arrow aura bear being blast body bolt burst call chant chi cloud curse dart
-  eagle fist fury globe hand hands mist paint protection ring shield sight skin sphere spirit spray
-  storm strike sword touch web word]])
+-- The expanded lists appear on characters with more runes. Only match
+-- complete vocabulary rows under their corresponding INFO MAGICK header.
+local modifiers = words("small average large mighty heroic fast slow")
+local shapes = words([[armor arrow aura ball bear being blast body bolt burst call carpet chant chi
+  cloud cone curse dart disease dove drake eagle explosion feet fist food fury gate globe ground
+  hand hands image jackal mace melody mist net paint pathway pillar protection rabbit ring shield
+  sight skin song sphere spike spirit spray storm strike swarm sword tiger touch trap vulture wall
+  weapon web whip word]])
 
 local function elemental(s)
   s = s:gsub("life force %- ", "life-force - ")

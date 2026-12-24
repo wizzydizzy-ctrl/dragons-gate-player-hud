@@ -710,17 +710,23 @@ test("combat and skill tracking stores only personal totals, preserves history a
   eq(p.session.hits,0);eq(p.lifetime.hits,1);eq(p.lifetime.misses,2);eq(p.lifetime.seconds,35)
 end)
 
+local function characterBytes(version,body)
+  local a,b=1,0
+  for i=1,#body do a=(a+body:byte(i))%65521;b=(b+a)%65521 end
+  return ("DGHUD-Character-%d\t%04x%04x\n"):format(version,b,a)..body
+end
+
 test("previous character histories load without adding old time to the new practice rates",function()
   local f=fixture()
   local old=seed(f)
   local body=old:match("^[^\n]+\n(.-)p\tseconds\t")
   assert(body)
-  local a,b=1,0
-  for i=1,#body do a=(a+body:byte(i))%65521;b=(b+a)%65521 end
-  f.files[f.path]=("DGHUD-Character-1\t%04x%04x\n"):format(b,a)..body
+  f.files[f.path]=characterBytes(1,body)
   local h=f:new(); assert(h:start("Alpha"))
   eq(h:snapshot().lifetime.seconds,5);eq(h:snapshot().practice.lifetime.seconds,0)
+  eq(h:snapshot().practice.lifetime.healSeconds,0)
   f.t=115;observe(h,12,23);observe(h,10,20);assert(h:stop())
+  assert(f.files[f.path]:match("^DGHUD%-Character%-4\t"))
   local b=f:new();assert(b:start("Alpha"));local x=b:snapshot()
   eq(x.lifetime.seconds,15);eq(x.lifetime.skill_gains,1)
   eq(x.practice.lifetime.seconds,10);eq(x.practice.lifetime.uses["First Aid"],3)
@@ -763,17 +769,136 @@ test("v0.4.11 character data carries into expanded insights without inventing pa
   local f=fixture();local h=f:new();assert(h:start("Alpha"))
   h:onLine("Your torso takes 9 points of slash damage!")
   observe(h,50,20);observe(h,48,16);f.t=120;assert(h:stop())
-  -- Recreate the preceding version's canonical format and checksum.
+  -- Recreate the v2 practice fields and skill uses.
   local _,endAt=f.files[f.path]:find("p\ttakenAmounts\t1\n")
   local body=f.files[f.path]:match("^[^\n]+\n(.-)p\tdetailSeconds\t")..f.files[f.path]:sub(endAt+1):match("(u\t.*)$")
-  local a,b=1,0
-  for i=1,#body do a=(a+body:byte(i))%65521;b=(b+a)%65521 end
-  f.files[f.path]=("DGHUD-Character-2\t%04x%04x\n"):format(b,a)..body
-  local j=f:new();assert(j:start("Alpha"));f.t=125
+  f.files[f.path]=characterBytes(2,body)
+  local j=f:new();assert(j:start("Alpha"))
+  eq(j:snapshot().practice.lifetime.healSeconds,0);f.t=125
   local p=j:snapshot().practice.lifetime
   eq(p.takenDamage,9);eq(p.takenPeaks,0);eq(p.uses["First Aid"],4)
   eq(p.seconds,25);eq(p.detailSeconds,5)
   j:onLine("Your torso takes 5 points of slash damage!");assert(j:stop())
+  assert(f.files[f.path]:match("^DGHUD%-Character%-4\t"))
   local k=f:new();assert(k:start("Alpha"));local totals=k:snapshot().practice.lifetime
   eq(totals.takenDamage,14);eq(totals.takenPeak,5);eq(totals.locations.torso,5)
+end)
+
+local healing={
+  healSeconds=45,handsAttempts=9,handsSuccess=7,handsFailures=2,
+  aidSamples=2,aidTotal=18,aidMin=7,aidMax=11,aidCapped=1,aidCappedHP=3,aidWounds=4,
+  handsSamples=3,handsTotal=42,handsMin=10,handsMax=17,handsCapped=2,handsCappedHP=6,handsWounds=5,
+}
+
+test("v4 round trips separate First Aid and Lay Hands aggregates without raw HP or events",function()
+  local f=fixture();local store=Storage.new({fs=f})
+  local data=Storage.empty();local p=data.practice
+  local exported={}
+  for _,key in ipairs(Storage.practiceFields) do
+    assert(not exported[key]);exported[key]=true
+  end
+  for key,value in pairs(healing) do
+    assert(exported[key],key);eq(p[key],0);p[key]=value
+  end
+  p.seconds,p.detailSeconds=120,85
+  p.aidAttempts,p.aidSuccess,p.aidFailures=6,4,2
+  p.rawHP,p.events=87654321,{"private event"}
+  local bytes=assert(store:save("alpha",data,false))
+  assert(bytes:match("^DGHUD%-Character%-4\t"))
+  assert(not bytes:find("87654321",1,true) and not bytes:find("private event",1,true))
+  local saved,expected=store:load("alpha");eq(expected,bytes)
+  local copy=Storage.practice(saved.practice)
+  for key,value in pairs(healing) do eq(saved.practice[key],value);eq(copy[key],value) end
+  eq(copy.detailSeconds,85);eq(copy.aidAttempts,6);eq(copy.aidSuccess,4);eq(copy.aidFailures,2)
+  eq(store:save("alpha",saved,expected),bytes)
+end)
+
+test("v3 retains existing treatment, combat, rooms and skills and starts healing measurements at zero",function()
+  local f=fixture();local store=Storage.new({fs=f})
+  -- Captured from the v3 writer so the old field names and order are independent of v4.
+  local old="DGHUD-Character-3\t16b7ce67\nseconds\t320\nvisits\t1\nunique_rooms\t1\nskill_gains\t1\n"..
+    "train_ready\t0\nattribute_gains\t0\nfatigue_gains\t0\ndeaths\t0\nknockouts\t0\nfumbles\t0\nkills\t0\n"..
+    "skills\tFirst Aid\t1\nr\t91\np\tseconds\t220\np\thits\t0\np\tmisses\t0\np\tdamage\t0\n"..
+    "p\tdamagingHits\t0\np\tfumbles\t0\np\ttakenHits\t1\np\ttakenMisses\t0\np\ttakenDamage\t9\n"..
+    "p\ttakenAmounts\t1\np\tdetailSeconds\t120\np\tpeakDamage\t0\np\ttakenPeak\t9\np\tpeaks\t0\n"..
+    "p\ttakenPeaks\t1\np\ttakenFumbles\t0\np\tshieldFull\t0\np\tshieldPartial\t0\np\tabsorbedFull\t0\n"..
+    "p\tabsorbedPartial\t0\np\taidAttempts\t7\np\taidSuccess\t5\np\taidFailures\t2\np\trestored\t1\n"..
+    "p\thealingDone\t25\np\thealingReceived\t13\np\tdoneAmounts\t3\np\treceivedAmounts\t2\n"..
+    "locations\ttorso\t9\ntypes\tslash\t9\nu\tFirst Aid\t10\n"
+  f.modes[f.base]="directory";f.files[f.path]=old
+  local data,expected=store:load("alpha");eq(expected,old);eq(f.writes,0)
+  for key in pairs(healing) do eq(data.practice[key],0) end
+  local bytes=assert(store:save("alpha",data,expected))
+  assert(bytes:match("^DGHUD%-Character%-4\t"))
+  local saved=assert(store:load("alpha"));local p=saved.practice
+  eq(saved.seconds,320);eq(saved.visited[91],true);eq(saved.skills["First Aid"],1)
+  eq(p.seconds,220);eq(p.detailSeconds,120);eq(p.uses["First Aid"],10)
+  eq(p.aidAttempts,7);eq(p.aidSuccess,5);eq(p.aidFailures,2)
+  eq(p.healingDone,25);eq(p.healingReceived,13);eq(p.locations.torso,9);eq(p.types.slash,9)
+  for key in pairs(healing) do eq(p[key],0) end
+end)
+
+test("healing fields require bounded integers and the exact checksummed schema for each version",function()
+  local f=fixture();local store=Storage.new({fs=f})
+  local data=Storage.empty()
+  data.practice.aidMin=-1/math.huge -- Lua 5.1 prints signed zero as "-0".
+  local bytes=assert(store:save("alpha",data,false))
+  eq(assert(store:load("alpha")).practice.aidMin,0)
+  for _,bad in ipairs({-1,1.5,"1",false,math.huge,0/0,1000000000000}) do
+    data.practice.handsCappedHP=bad
+    eq(store:save("alpha",data,bytes),nil)
+  end
+  data.practice.handsCappedHP=nil
+  eq(store:save("alpha",data,bytes),nil);eq(f.files[f.path],bytes);eq(f.writes,1)
+  local body=bytes:match("^[^\n]+\n(.*)$")
+  for _,invalid in ipairs({
+    characterBytes(3,body),characterBytes(5,body),
+    characterBytes(4,body:gsub("p\taidMin\t0\n","")),
+    characterBytes(4,body:gsub("p\taidMin\t0\n","%0%0")),
+    characterBytes(4,body:gsub("p\taidMin\t0\n","p\taidMin\t00\n")),
+    characterBytes(4,body:gsub("p\taidMin\t0\n","p\taidMin\t1000000000000\n")),
+    characterBytes(4,body:gsub("p\taidMin\t0\n","p\trawHP\t0\n")),
+    characterBytes(4,body:gsub("p\taidMin\t0\np\taidMax\t0\n","p\taidMax\t0\np\taidMin\t0\n")),
+  }) do
+    f.files[f.path]=invalid
+    eq(store:load("alpha"),nil);eq(f.files[f.path],invalid)
+  end
+end)
+
+test("measured heals persist per character and unconfirmed HP never crosses an update or privacy boundary",function()
+  local f=fixture()
+  local h=f:new();assert(h:start("Alpha"))
+  local function hp(n) h:onVitals({hp=n,hp_max=213}) end
+  local function aid(before,after)
+    hp(before)
+    h:onLine("You tend your wounds.")
+    h:onLine("You feel a little better.")
+    hp(after)
+    f.t=f.t+4
+    h:tickHealing()
+  end
+  aid(155,168);aid(168,176)
+  h:onLine("You place your hands upon your chest and pray for a moment.")
+  h:onLine("You feel the healing power of your deity channel through you!")
+  h:onLine("You suddenly feel better.");hp(194)
+  h:onLine("A slash across your torso is healed.")
+  f.t=f.t+4
+  assert(h:checkpoint())
+  h:onLine("You tend your wounds.");h:onLine("You feel a little better.")
+  local token=h:handoff();assert(h:stop())
+  h=f:new(token);assert(h:start("Alpha"));hp(201);f.t=f.t+4
+  local p=h:snapshot().practice
+  eq(p.interval.aidSamples,2);eq(p.session.aidTotal,21)
+  eq(p.lifetime.handsTotal,18);eq(p.lifetime.handsWounds,1)
+  assert(h:setEnabled(false));aid(201,213);assert(h:setEnabled(true))
+  eq(h:snapshot().practice.session.aidCappedHP,12)
+  eq(h:snapshot().practice.lifetime.aidCappedHP,0)
+  assert(h:stop())
+  h=f:new();assert(h:start("Alpha"))
+  p=h:snapshot().practice
+  eq(p.lifetime.aidSamples,2);eq(p.lifetime.aidMin,8);eq(p.lifetime.aidMax,13)
+  eq(p.lifetime.handsSamples,1);eq(p.lifetime.handsMin,18);eq(p.lifetime.handsMax,18)
+  -- Turning history off retains the last saved checkpoint without a final write.
+  eq(p.lifetime.healSeconds,12);eq(p.session.handsSamples,0)
+  assert(h:start("Beta"));eq(h:snapshot().practice.lifetime.aidSamples,0)
 end)

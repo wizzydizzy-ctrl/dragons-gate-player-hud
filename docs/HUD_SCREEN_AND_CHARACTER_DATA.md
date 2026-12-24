@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.12 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.13 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -70,10 +70,37 @@ Use `dghud insights combat` or open **Options → Character Insights → Combat*
 | --- | --- |
 | Combat | Outgoing covers your attacks. Incoming covers attacks against you. Total damage, the largest hit and damage per hour use reported amounts. A damage message can count toward the total even when the game omits the start of the attack. |
 | Defense | Shield defenses include full and partial blocks, parries and deflections. An armor or natural protection message counts once per absorbing layer. Multiple layers can absorb damage from one attack. |
-| Recovery | First Aid attempts, confirmed successes, failures and any unresolved attempts appear here. Success rate is successes divided by confirmed outcomes. Other heals include explicit restoration messages. HP done and received appear only with numerical healing reports. |
+| Recovery | First Aid attempts, confirmed successes, failures and any unresolved attempts appear here. Success rate is successes divided by confirmed outcomes. Other heals include explicit restoration messages. Reported HP uses explicit amounts. The [self-healing estimates](#healing-estimates) appear separately. |
 | Damage by location and type | The largest amount comes first. The percentages apply to the amounts the game identified in that group. For example, torso damage is a share of damage with a known body location. |
 
 **Restart** clears the shared **Since Reset** interval for Combat and Skills. It preserves both the current session and lifetime data. The new breakdowns and peak values begin when v0.4.12 starts tracking. Existing hit counts and measured damage totals carry over. Passive HP gains never count as confirmed healing.
+
+### Healing estimates
+
+Open **Character Insights → Combat** or type `dghud insights combat`. Scroll to **Recovery** and **Self Lay Hands**. A successful treatment can mend multiple wounds, even when your HP is already full. The HUD counts the treatment once and tallies each confirmed wound separately. A prayer alone does not confirm a successful heal. Healing another character cannot be measured from your own HP.
+
+**Clean gains only** compares First Aid with Lay Hands on yourself. The HUD matches a recent GMCP health reading to one positive change near the success message. Allow about three seconds for a result. This check sends no game commands.
+
+- **Isolated samples** counts the gains used for minimum, average and maximum. **Est. total HP** also includes the points actually gained when a heal reaches full HP. HP per hour divides this total by elapsed time in the selected period since tracking began. A dash means there is no measurement yet.
+- **Capped at full HP** lists treatments that took you to full health. Going from 210 to 213 out of 213 adds 3 to **Capped HP gained**. The unused healing potential is unknown, so that gain stays out of the clean statistics.
+- **Missing or mixed readings** leave the confirmed outcome intact. Damage, a second HP change, an overlapping heal or an old reading can disqualify a sample. After three similar, regularly spaced gains without a treatment, the HUD skips estimates near the next expected recovery times. GMCP supplies no cause for a change, so simultaneous natural recovery can still affect an estimate.
+
+Choose **Session**, **Since Reset** or **Lifetime**. **Restart** clears only the shared practice interval. Lifetime history saves totals for that character when enabled. Older treatment counts carry forward without retroactive estimates.
+
+### Tracking a hunt
+
+Open **Options → Character Insights → Hunting** or type `dghud hunt`. Tracking starts **OFF** each character session. It reads game messages as you play and sends no game commands.
+
+1. Click **Hunt OFF** to turn tracking on, or type `dghud hunt on` before leaving town.
+2. Click **Hunt ON** or type `dghud hunt off` when you stop. Time and counts freeze. Turn it back on to resume. Collect the coins from your loot bags before pausing.
+3. Review your results before logging out. To start fresh, click **Reset** twice. The shortcut `dghud hunt reset` clears the hunt immediately. Both keep the current on/off setting.
+
+The hunt lasts for this character session only. Resetting a hunt leaves Combat, Skills and lifetime records alone. Restarting a practice interval leaves the hunt alone.
+
+- **Kills** include direct confirmations and estimates. The HUD looks for a known death message matching a creature you just hit or turned. The estimate count is part of the total. Group fights can make credit uncertain, and unfamiliar death messages can be missed. A corpse by itself adds no kills. Destroyed practice targets appear separately.
+- **Gold and silver** count coins you pick up, including coins removed from matching containers picked up during the hunt. The bag rows show the portion already included. Identical bag descriptions can be ambiguous. Finding coins, selling items, trading and bank transfers do not add earnings. These are gross pickups, so picking up coins you dropped can increase the count.
+- **Value in silver** adds 100 silver per gold. A half-hour hunt with one gold and 50 silver is worth 150 silver, or 300 per active hour. With five kills that averages 30 silver per kill. Short samples can make hourly rates swing sharply.
+- **Combat and travel** show hits, misses, reported damage taken, deaths, successful First Aid and Lay Hands treatments, bodies stripped and rooms entered. Moving back into a room counts as another visit. Scroll down for the creature breakdown.
 
 ## Shopping and rune renewals
 
@@ -291,7 +318,7 @@ The bars divide the main-display width according to how many are visible and may
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-The 30-second checks skip these notices. DGHUD hides extra bare `>` prompts that it can match to its own reports. Prompts with your health or a command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+The 30-second checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. Your final health prompt and any prompt with a typed command stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
 At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. Use `time` separately for the clock.
 

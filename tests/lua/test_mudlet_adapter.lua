@@ -456,3 +456,20 @@ test("late refresh trigger forwards raw rows after observers without consuming o
   tempRegexTrigger,line,matches,getCurrentLine=savedTrigger,savedLine,savedMatches,savedRead
   if not ok then error(err,0) end
 end)
+
+test("only exact unchanged full health prompt rows can be removed with refresh ownership",function()
+  local adapter=Adapter.new()
+  local row="[9006] 299/299 hp, 100/100 ftg >"
+  local current,last,count=row,8,0
+  local api={getCurrentLine=function() return current end,isPrompt=function() return true end,
+    getLineNumber=function() return 8 end,getLastLineNumber=function() return last end,
+    deleteLine=function() count=count+1;return true end}
+  eq(adapter:hideRefreshPrompt(row,api),false)
+  eq(adapter:hideRefreshPrompt(row,api,true),true)
+  last=9;eq(adapter:hideRefreshPrompt(row,api,true),false)
+  last=8;current=row.."look";eq(adapter:hideRefreshPrompt(row,api,true),false)
+  for _,bad in ipairs({row.."look",row.."\n","Wizzy*","[GM] "..row,"[1] x/3 hp, 3/4 ftg >",row.." >",row.."\0"}) do
+    current=bad;eq(adapter:hideRefreshPrompt(bad,api,true),false)
+  end
+  eq(count,1)
+end)

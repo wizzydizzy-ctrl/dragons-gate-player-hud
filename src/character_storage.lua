@@ -17,16 +17,23 @@ for name in ("Strength Intelligence Wisdom Dexterity Agility Constitution Charis
   attributes[name] = true
 end
 
--- Practice time starts with this feature, never when the older history began.
-local practiceFields={"seconds","hits","misses","damage","damagingHits","fumbles",
-  "takenHits","takenMisses","takenDamage","takenAmounts"}
-local previousFields={}
-for i,key in ipairs(practiceFields) do previousFields[i]=key end
-for _,key in ipairs({"detailSeconds","peakDamage","takenPeak","peaks","takenPeaks","takenFumbles",
-    "shieldFull","shieldPartial","absorbedFull","absorbedPartial",
-    "aidAttempts","aidSuccess","aidFailures","restored","healingDone","healingReceived","doneAmounts","receivedAmounts"}) do
-  practiceFields[#practiceFields+1]=key
+-- Each version stores a fixed prefix in canonical order. Fields introduced
+-- later start at zero, including the clocks for each new set of measurements.
+local practiceFields,practiceCount={},{}
+local function addPracticeFields(version,keys)
+  for _,key in ipairs(keys) do practiceFields[#practiceFields+1]=key end
+  practiceCount[version]=#practiceFields
 end
+addPracticeFields(2,{"seconds","hits","misses","damage","damagingHits","fumbles",
+  "takenHits","takenMisses","takenDamage","takenAmounts"})
+addPracticeFields(3,{"detailSeconds","peakDamage","takenPeak","peaks","takenPeaks","takenFumbles",
+  "shieldFull","shieldPartial","absorbedFull","absorbedPartial",
+  "aidAttempts","aidSuccess","aidFailures","restored","healingDone","healingReceived","doneAmounts","receivedAmounts"})
+-- Only aggregate self-heals. Capped HP is separate from samples and a zero
+-- minimum means no uncapped positive measurement has been observed.
+addPracticeFields(4,{"healSeconds","handsAttempts","handsSuccess","handsFailures",
+  "aidSamples","aidTotal","aidMin","aidMax","aidCapped","aidCappedHP","aidWounds",
+  "handsSamples","handsTotal","handsMin","handsMax","handsCapped","handsCappedHP","handsWounds"})
 Storage.practiceFields=practiceFields
 -- Keep a bounded set of damage categories. Never persist targets or raw messages.
 local combat=require("combat_events")
@@ -91,6 +98,11 @@ end
 local function integer(v,max)
   return type(v)=="number" and v>=0 and v<=max and v%1==0
 end
+-- Normalize signed zero and avoid precision loss for large shopping totals.
+local function decimal(n)
+  if n==0 then return "0" end
+  return ("%.0f"):format(n)
+end
 -- Detect accidental damage, including valid-looking changed digits.
 local function checksum(bytes)
   local a,b = 1,0
@@ -102,7 +114,7 @@ local function checksum(bytes)
 end
 
 local function encode(t,version)
-  version=version or "3"
+  version=version or 4
   local rows = {}
   for _,field in ipairs(fields) do
     if not integer(t[field],999999999999) then return end
@@ -124,14 +136,15 @@ local function encode(t,version)
     if not integer(id,2147483647) or id==0 then return end
     rows[#rows+1]="r\t"..id
   end
-  if version~="1" then
+  if version>=2 then
     local p=t.practice
     if type(p)~="table" or type(p.uses)~="table" then return end
-    for _,key in ipairs(version=="2" and previousFields or practiceFields) do
+    for i=1,practiceCount[version] do
+      local key=practiceFields[i]
       if not integer(p[key],999999999999) then return end
-      rows[#rows+1]="p\t"..key.."\t"..p[key]
+      rows[#rows+1]="p\t"..key.."\t"..decimal(p[key])
     end
-    if version=="3" then
+    if version>=3 then
       for _,group in ipairs(categories) do
         if type(p[group])~="table" then return end
         for _,key in ipairs(combat[group]) do
@@ -157,8 +170,9 @@ end
 
 local function decode(bytes)
   if bytes==false then return Storage.empty() end
-  local version,digest,pos = bytes:match("^DGHUD%-Character%-([123])\t(%x%x%x%x%x%x%x%x)\n()")
+  local version,digest,pos = bytes:match("^DGHUD%-Character%-([1234])\t(%x%x%x%x%x%x%x%x)\n()")
   if not pos or bytes:sub(-1)~="\n" or checksum(bytes:sub(pos))~=digest then return end
+  version=tonumber(version)
   local t,i = Storage.empty(),0
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
     i=i+1
@@ -167,15 +181,15 @@ local function decode(bytes)
       local key,n=row:match("^([a-z_]+)\t(%d+)$")
       if key~=fields[i] then return end
       t[key]=tonumber(n)
-    elseif version~="1" and row:sub(1,2)=="p\t" then
+    elseif version>=2 and row:sub(1,2)=="p\t" then
       local key,n=row:match("^p\t(%a+)\t(%d+)$")
       if not key or type(t.practice[key])~="number" then return end
       t.practice[key]=tonumber(n)
-    elseif version=="3" and (row:sub(1,10)=="locations\t" or row:sub(1,6)=="types\t") then
+    elseif version>=3 and (row:sub(1,10)=="locations\t" or row:sub(1,6)=="types\t") then
       local group,key,n=row:match("^(%a+)\t([a-z %-]+)\t(%d+)$")
       if not key or t.practice[group][key] then return end
       t.practice[group][key]=tonumber(n)
-    elseif version~="1" and row:sub(1,2)=="u\t" then
+    elseif version>=2 and row:sub(1,2)=="u\t" then
       local name,n=row:match("^u\t([^\t]+)\t(%d+)$")
       if not name or t.practice.uses[name] then return end
       t.practice.uses[name]=tonumber(n)
@@ -388,12 +402,6 @@ local function label(s,limit)
 end
 
 -- TSV needs no escaping because labels cannot contain tabs or line breaks.
--- Decimal formatting avoids precision loss from Lua 5.1's default tostring.
-local function decimal(n)
-  if n==0 then return "0" end
-  return ("%.0f"):format(n)
-end
-
 local function encodeShopping(data)
   if not record(data,shoppingFields) or type(data.history)~="boolean"
       or not record(data.totals,kindFields) then return end

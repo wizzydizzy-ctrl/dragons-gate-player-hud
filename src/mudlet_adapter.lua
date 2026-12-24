@@ -1237,6 +1237,7 @@ function Adapter:reportColorizerStatus(status)
   cecho("\n<gold>[DGHUD Options]<reset> All "..word(status.enabled).."  Room "..word(status.room).."  Exits "..word(status.exits).."  Currency "..word(status.currency).."  Races "..word(status.races).."  Classes "..word(status.classes).."  Travel "..word(status.portal).."  Attacks "..word(status.attack).."  Damage "..word(status.damage).."  Danger "..word(status.danger).."  Recovery "..word(status.recovery).."  Costs "..word(status.upkeep).."  Spells "..word(status.spell).."  Discovery "..word(status.discovery).."  Illumination "..word(status.illumination).."  World "..word(status.world).."\n")
   return true
 end
+function Adapter:reportHunt(message) cecho("\n<gold>[DGHUD Hunting]<reset> "..message.."\n"); return true end
 function Adapter:reportRoller(message) cecho("\n<gold>[DGHUD Roller]<reset> "..tostring(message or "").."\n"); return true end
 function Adapter:alertLatentPsion()
   if type(rawget(_G,"beep"))=="function" then pcall(beep) elseif type(rawget(_G,"echo"))=="function" then pcall(echo,"\a") end
@@ -1671,12 +1672,13 @@ function Adapter:hideRefreshLine(source,api)
     or plain:find(">%s*$") or plain:lower():find("^error:") then return false end
   return deleteRefreshRow(source,api,false)
 end
-function Adapter:hideRefreshPrompt(source,api)
+function Adapter:hideRefreshPrompt(source,api,allowVitals)
   if api==nil then api=_G end
   if type(api)~="table" or type(api.deleteLine)~="function" or type(source)~="string" or #source>2048 then return false end
-  -- Only quiet_refresh can establish ownership. A bare prompt may arrive
-  -- with or without a prompt flag, and requires a verified tail position.
-  if not source:match("^ *> *$") then return false end
+  -- A vitals prompt requires explicit ownership during an active read.
+  -- Both forms must still be unchanged at the end of the main display.
+  if not source:match("^ *> *$") and not (allowVitals==true
+      and require("command_parser").isRefreshVitalsPrompt(source)) then return false end
   return deleteRefreshRow(source,api,true)
 end
 function Adapter:sendRoundtimeCheck(api)

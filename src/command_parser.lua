@@ -18,6 +18,12 @@ local function isPrompt(value)
 end
 local function hasPrompt(lines) for _,raw in ipairs(lines or {}) do if isPrompt(raw) then return true end end return false end
 Parser.isPrompt=isPrompt
+-- Strict physical row for removal between owned reports. Do not normalize
+-- control characters or accept any command or text following the prompt.
+function Parser.isRefreshVitalsPrompt(value)
+  return type(value)=="string" and #value<=128
+    and value:match("^ *%[%d+%] +%d+/%d+ +hp, +%d+/%d+ +ftg *> *$")~=nil
+end
 local function infoBoundary(line)
   line=trim(line)
   local lower=line:lower()

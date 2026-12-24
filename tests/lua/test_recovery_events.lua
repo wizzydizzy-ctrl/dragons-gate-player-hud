@@ -15,8 +15,9 @@ test("personal first aid survives queued commands and counts only one result",fu
   check(p:line("\7\27[32m"..tend.."\27[0m"),{aidAttempts=1})
   for _,s in ipairs({"q c","treat Tester","",">stand","[3 sec. delay]"}) do eq(p:line(s),nil) end
   check(p:line(better),{aidSuccess=1})
-  for _,s in ipairs({"The slash across your left arm is healed.","The burn on your head is healed.",
-    better,"More bandages down the drain...","\7 ** You are fully healed."}) do eq(p:line(s),nil) end
+  check(p:line("The slash across your left arm is healed."),{aidWounds=1})
+  check(p:line("The burn on your head is healed."),{aidWounds=1})
+  for _,s in ipairs({better,"More bandages down the drain...","\7 ** You are fully healed."}) do eq(p:line(s),nil) end
 end)
 
 test("each distinct failed treatment closes exactly one attempt",function()
@@ -63,8 +64,9 @@ end)
 test("deity, full restores and healing effects count once without inventing HP",function()
   local p=Recovery.new()
   p:line(tend)
-  check(p:line(deity),{restored=1})
-  for _,s in ipairs({"You suddenly feel better.","A slash across your torso is healed.",
+  eq(p:line(deity),nil)
+  check(p:line("You suddenly feel better."),{restored=1})
+  for _,s in ipairs({"A slash across your torso is healed.",
     better,"You feel your deity smiling down upon you.","You are fully healed.",
     "You are fully rested.","shop heal all"}) do eq(p:line(s),nil) end
   for _,s in ipairs({deity.." You suddenly feel better.",full,"You are granted restored health and vitality!",

@@ -1,7 +1,8 @@
 -- A profile-local report. Opening it, switching pages and repainting never
 -- request fresh game data. The Ready page uses the last complete self list.
 local panel={}
-local tabs={"summary","gains","ready","shopping","combat","skills"}
+local tabs={"summary","gains","ready","shopping","combat","skills","hunting"}
+local huntControls={"huntToggle","huntTime","huntReset"}
 local practiceActions={"session","lifetime","interval","restart"}
 local function practicePage(page) return page=="combat" or page=="skills" end
 local actions={"newer","older","preview","finish","bags","weaves","remember","forget"}
@@ -119,23 +120,81 @@ local function progressRows(data,add)
   end
 end
 
+local function perHour(n,seconds)
+  return seconds>0 and string.format("%.1f",n*3600/seconds) or "—"
+end
+
+local function rankedNames(counts,exclude)
+  local names={}
+  for name in pairs(counts) do
+    if name~=exclude then names[#names+1]=name end
+  end
+  table.sort(names,function(a,b)
+    if counts[a]==counts[b] then return a<b end
+    return counts[a]>counts[b]
+  end)
+  return names
+end
+
+local function huntingRows(hunt,add,narrow)
+  local function metric(label,n)
+    n=n or 0
+    add(label,n,perHour(n,hunt.seconds or 0))
+  end
+  local kills=hunt.kills or 0
+  add("This hunt","Total","Per hour",true)
+  metric("Kills",kills)
+  metric("Estimates included",hunt.inferred)
+  if (hunt.inferred or 0)>0 then
+    add("Estimates use a foe's death message after your hit.")
+  end
+  metric("Corpses stripped",hunt.loot)
+  metric("Rooms entered",hunt.rooms)
+
+  -- Coins from containers picked up on this hunt are already in gold/silver.
+  local value=(hunt.gold or 0)*100+(hunt.silver or 0)
+  add(narrow and "Coins (1gp = 100sp)" or "Coins (1 gold = 100 silver)","Total","Per hour",true)
+  metric("Gold",hunt.gold)
+  metric("Silver",hunt.silver)
+  metric("Value in silver",value)
+  add("Avg silver / kill",kills>0 and string.format("%.1f",value/kills) or "—")
+  add("Hunt bags (included)","Total","Per hour",true)
+  metric("Bag gold",hunt.bagGold)
+  metric("Bag silver",hunt.bagSilver)
+
+  add("Combat","Total","Per hour",true)
+  metric("Hits",hunt.hits)
+  metric("Misses",hunt.misses)
+  metric("Damage taken",hunt.takenDamage)
+  metric("Deaths",hunt.deaths)
+  metric("First Aid successes",hunt.aidSuccess)
+  metric("Lay Hands successes",hunt.handsSuccess)
+  if (hunt.practiceTargets or 0)>0 then
+    metric("Practice targets",hunt.practiceTargets)
+    add("Destroyed practice targets don't count as kills.")
+  end
+
+  local targets=hunt.targets or {}
+  -- Unidentified kills still count toward the hunt, but aren't a creature name.
+  local names=rankedNames(targets,"other")
+  add("Known creatures","Kills","Per hour",true)
+  for _,name in ipairs(names) do metric(name,targets[name]) end
+  if #names==0 then add("No creatures identified yet.") end
+end
+
 local function practiceRows(page,stats,scope,add)
   if not stats then
     add(scope=="lifetime" and "Lifetime unavailable" or "No data yet")
     return
   end
   local seconds=stats.seconds or 0
-  local function hourly(n)
-    return seconds>0 and string.format("%.1f",n*3600/seconds) or "—"
+  local function hourly(n,elapsed)
+    return perHour(n,elapsed or seconds)
   end
   if page=="skills" then
-    local uses,names=stats.uses or {},{}
-    for name in pairs(uses) do names[#names+1]=name end
-    table.sort(names,function(a,b)
-      if uses[a]==uses[b] then return a<b end
-      return uses[a]>uses[b]
-    end)
+    local uses=stats.uses or {}
     add("Skill","Uses","Uses/hour",true)
+    local names=rankedNames(uses)
     for _,name in ipairs(names) do add(name,uses[name],hourly(uses[name])) end
     if #names==0 then add("No skills recorded") end
     return
@@ -145,8 +204,8 @@ local function practiceRows(page,stats,scope,add)
     local attempts=hits+misses
     return attempts>0 and string.format("%.1f%%",100*hits/attempts) or "—"
   end
-  local function average(damage,count)
-    return count>0 and string.format("%.1f",damage/count) or "—"
+  local function average(total,count)
+    return count>0 and string.format("%.1f",total/count) or "—"
   end
   local hits,misses=stats.hits or 0,stats.misses or 0
   local taken,avoided=stats.takenHits or 0,stats.takenMisses or 0
@@ -173,18 +232,49 @@ local function practiceRows(page,stats,scope,add)
   add("Shield defenses",stats.shieldFull or 0,stats.shieldPartial or 0)
   add("Absorption messages",stats.absorbedFull or 0,stats.absorbedPartial or 0)
 
-  local attempts,successes,failures=stats.aidAttempts or 0,stats.aidSuccess or 0,stats.aidFailures or 0
-  local function recovery(name,count)
-    local t=stats.detailSeconds or 0
-    add(name,count,t>0 and string.format("%.1f",count*3600/t) or "—")
+  -- Older histories may include First Aid outcomes from before HP tracking.
+  local detailSeconds,healSeconds=stats.detailSeconds or 0,stats.healSeconds or 0
+  local function outcomes(prefix,elapsed,attemptLabel,successLabel,failureLabel)
+    local attempts=stats[prefix.."Attempts"] or 0
+    local successes=stats[prefix.."Success"] or 0
+    local failures=stats[prefix.."Failures"] or 0
+    add(attemptLabel,attempts,hourly(attempts,elapsed))
+    add(successLabel,successes,hourly(successes,elapsed))
+    add(failureLabel,failures,hourly(failures,elapsed))
+    if attempts>successes+failures then add("Unconfirmed",attempts-successes-failures,"—") end
+    add("Success rate",rate(successes,failures),"")
   end
   add("Recovery","Count","Per hour",true)
-  recovery("First Aid attempts",attempts)
-  recovery("Successful treatments",successes)
-  recovery("Failed treatments",failures)
-  if attempts>successes+failures then add("Unconfirmed",attempts-successes-failures,"—") end
-  add("Success rate",rate(successes,failures),"")
-  recovery("Other heals received",stats.restored or 0)
+  outcomes("aid",detailSeconds,"First Aid attempts","Successful treatments","Failed treatments")
+  add("Other heals received",stats.restored or 0,hourly(stats.restored or 0,detailSeconds))
+  add("Self Lay Hands","Count","Per hour",true)
+  outcomes("hands",healSeconds,"Lay Hands attempts","Lay Hands successes","Lay Hands failures")
+
+  add("Self healing","First Aid","Lay Hands",true)
+  add("Wounds mended",stats.aidWounds or 0,stats.handsWounds or 0)
+  add("Capped at full HP",stats.aidCapped or 0,stats.handsCapped or 0)
+  add("Capped HP gained",measuredValue(stats.aidCappedHP,stats.aidCapped),
+    measuredValue(stats.handsCappedHP,stats.handsCapped))
+
+  local function estimates(prefix)
+    local minimum=stats[prefix.."Min"] or 0
+    local samples=minimum>0 and stats[prefix.."Samples"] or 0
+    local total=stats[prefix.."Total"] or 0
+    local measured=samples+(stats[prefix.."Capped"] or 0)
+    local gained=total+(stats[prefix.."CappedHP"] or 0)
+    return {samples=samples,min=measuredValue(minimum,samples),avg=average(total,samples),
+      max=measuredValue(stats[prefix.."Max"],samples),total=measuredValue(gained,measured),
+      hourly=measuredValue(hourly(gained,healSeconds),measured)}
+  end
+  local aid,hands=estimates("aid"),estimates("hands")
+  add("Est. total HP",aid.total,hands.total)
+  add("Est. HP/hour",aid.hourly,hands.hourly)
+  add("Clean gains only","First Aid","Lay Hands",true)
+  add("Isolated samples",aid.samples,hands.samples)
+  add("Est. min HP",aid.min,hands.min)
+  add("Est. avg HP",aid.avg,hands.avg)
+  add("Est. max HP",aid.max,hands.max)
+
   if (stats.doneAmounts or 0)>0 or (stats.receivedAmounts or 0)>0 then
     add("Healing","Done","Received",true)
     add("Reported HP",measuredValue(stats.healingDone,stats.doneAmounts),
@@ -216,6 +306,7 @@ local function rows(data,page,p,stats)
     result[#result+1]={a,b,c,heading}
   end
   if page=="shopping" then shoppingRows(p,data.shopping,add); return result end
+  if page=="hunting" then huntingRows(data.hunt or {},add,p.width<440); return result end
   if practicePage(page) then practiceRows(page,stats,p.scope,add); return result end
   if page=="ready" then
     if data.skills_known then
@@ -291,7 +382,7 @@ function panel.attach(View,helpers)
         return fn()
       end)
     end
-    for _,key in ipairs({"title","note"}) do
+    for _,key in ipairs({"title","note","huntTime"}) do
       p[key]=label("DGHUD.Character."..key,p.box,"background:transparent;color:"..t.text..";",g)
     end
     for _,key in ipairs(tabs) do
@@ -315,6 +406,20 @@ function panel.attach(View,helpers)
       end)
     end
     if p.restart.setToolTip then p.restart:setToolTip("Restart Combat and Skills together. Session and Lifetime totals stay.") end
+    local function huntAction(command)
+      if view.character_page~="hunting" then return end
+      if command=="reset" and p.confirm~="hunt" then
+        p.confirm="hunt"
+        p.warning="Click again to clear hunt time and totals. Hunting stays "..(p.huntRunning and "ON." or "OFF.")
+      else
+        p.confirm,p.warning=nil,nil
+        local ok,err=view.options_action_callback("hunt",command)
+        if not ok then p.warning=err or "Could not update the hunt." end
+      end
+      view:renderCharacterInsights()
+    end
+    button("huntToggle",function() huntAction(p.huntRunning and "off" or "on") end)
+    button("huntReset",function() huntAction("reset") end)
     for _,key in ipairs(actions) do
       button(key,function()
         if view.character_page~="shopping" then return end
@@ -347,6 +452,7 @@ function panel.attach(View,helpers)
       end)
     end
     button("history",function()
+      if view.character_page=="hunting" then return end
       local ok,err=view.options_action_callback("character_history",not p.enabled)
       p.warning=not ok and err or nil
       view:renderCharacterInsights(true)
@@ -366,19 +472,31 @@ function panel.attach(View,helpers)
     local page=self.character_page
     local shopping=page=="shopping"
     local shop=shopping and data.shopping
+    local hunting=page=="hunting"
+    local hunt=hunting and (data.hunt or {})
     local practice=practicePage(page)
     local stats=practice and data.practice and data.practice[p.scope]
     local lines=rows(data,page,p,stats)
-    if p.confirm and p.confirm~="history" and p.confirm~=p.receipt then p.confirm,p.warning=nil,nil end
+    if shopping and p.confirm and p.confirm~="history" and p.confirm~=p.receipt then p.confirm,p.warning=nil,nil end
+    if p.confirm=="hunt" and (not hunting or p.huntName~=data.name or p.huntRunning~=(hunt.running==true)) then
+      p.confirm,p.warning=nil,nil
+    end
     local w=p.width
-    local font=w<540 and 11 or 13
-    local width=w-46
+    local font=(w<540 or p.compact) and 11 or 13
+    local width=w-48 -- leave room for a vertical scrollbar
     local first=math.floor(width*.50)
     local last=math.floor((width-first)/2)
     p.enabled=data.enabled
-    local note=p.warning or (shop and shop.error) or data.error
+    local note=p.warning or (shop and shop.error) or (not hunting and data.error)
+    local details=""
     if not note then
-      if practice then
+      if hunting then
+        if data.active==false then note="Enter the world to start a hunt."
+        else
+          note="One hunt per character session. No history."
+          details="<br>Practice and lifetime totals stay separate.<br>OFF pauses and keeps totals. ON resumes."
+        end
+      elseif practice then
         if data.active==false then note="Enter the world to start tracking."
         elseif p.scope=="interval" and data.practice and data.practice.waiting then note="Waiting for SKILLS…"
         elseif data.enabled==false then note="Turn History on for lifetime totals."
@@ -397,7 +515,7 @@ function panel.attach(View,helpers)
     end
     put(p.title,"<b>"..safe(data.name or "Character").." · Insights</b>",font+2)
     local elapsed=stats and ("Elapsed "..duration(math.floor(stats.seconds or 0)).."<br>") or ""
-    put(p.note,elapsed..safe(note),font)
+    put(p.note,elapsed..safe(note)..details,font)
     local function button(key,title,selected)
       local item=p[key]
       local style="background:"..(selected and "#264638" or "#141f19")..";color:"..(selected and t.jade or t.text)..";border:1px solid "..(selected and t.jade or t.border)..";border-radius:4px;"
@@ -411,6 +529,13 @@ function panel.attach(View,helpers)
     button("shopping",w<440 and "SHOP" or "SHOPPING",shopping)
     button("combat","COMBAT",page=="combat")
     button("skills","SKILLS",page=="skills")
+    button("hunting","HUNTING",hunting)
+    if hunting then
+      p.huntName,p.huntRunning=data.name,hunt.running==true
+      button("huntToggle",p.huntRunning and "HUNT ON" or "HUNT OFF",p.huntRunning)
+      button("huntReset",p.confirm=="hunt" and "CONFIRM" or "RESET",p.confirm=="hunt")
+      put(p.huntTime,"<center>"..(w<400 and "" or "Elapsed ")..duration(math.floor(hunt.seconds or 0)).."</center>",font)
+    end
     if practice then
       button("session","Session",p.scope=="session")
       button("lifetime","Lifetime",p.scope=="lifetime")
@@ -419,9 +544,22 @@ function panel.attach(View,helpers)
     end
     if force or p.layoutPage~=page then
       p.layoutPage=page
-      local step=p.compact and 26 or 31
-      local top=p.controlsTop+(shopping and 2 or practice and 1 or 0)*step+3
+      local step=p.controlStep
+      local top=p.controlsTop+(shopping and 2 or (practice or hunting) and 1 or 0)*step+3
       place(p.list,12,top,w-24,math.max(28,p.height-top-p.footer))
+      local footerTop=p.height-p.footer
+      if hunting then
+        local size=math.min(134,math.floor((w-24)*.28))
+        place(p.huntToggle,12,p.controlsTop,size,step-3)
+        place(p.huntTime,16+size,p.controlsTop,w-32-2*size,step-3)
+        place(p.huntReset,w-12-size,p.controlsTop,size,step-3)
+        p.history:hide()
+        place(p.note,12,footerTop+2,w-24,p.footer-4)
+      else
+        for _,key in ipairs(huntControls) do p[key]:hide() end
+        place(p.note,12,footerTop+3,w-153,p.footer-8)
+        place(p.history,w-132,footerTop+math.floor((p.footer-32)/2),120,32)
+      end
       local col=math.floor((w-36)/4)
       for i,key in ipairs(actions) do
         if shopping then place(p[key],12+((i-1)%4)*(col+4),p.controlsTop+math.floor((i-1)/4)*step,col,step-3)
@@ -447,18 +585,22 @@ function panel.attach(View,helpers)
       button("remember",p.remembered and "SAVE ON" or "SAVE OFF",p.remembered)
       button("forget","FORGET")
     end
-    button("history","HISTORY "..(data.enabled and "ON" or "OFF"),data.enabled)
+    if not hunting then button("history","HISTORY "..(data.enabled and "ON" or "OFF"),data.enabled) end
     for i,row in ipairs(lines) do
       if not p.cells[i] then p.cells[i]={} end
-      for j=1,3 do
+      -- Hunt explanations span the list. Live updates can replace them with totals.
+      local columns=hunting and row[2]==nil and 1 or 3
+      for j=1,columns do
         local item=p.cells[i][j]
         if not item then
           item=label("DGHUD.Character.Cell."..i.."."..j,p.list,nil,self.geyser)
           p.cells[i][j]=item
         end
-        if force or not item.insights_active then
-          place(item,j==1 and 0 or first+(j-2)*last,(i-1)*28,j==1 and first or last,27)
+        if force or not item.insights_active or item.insights_columns~=columns then
+          local cellWidth=columns==1 and width or j==1 and first or last
+          place(item,j==1 and 0 or first+(j-2)*last,(i-1)*28,cellWidth,27)
           item.insights_active=true
+          item.insights_columns=columns
         end
         local color=row[4] and t.accent or (j==2 and t.jade or t.text)
         local style="background:"..(row[4] and "#202d25" or (i%2==1 and "#121e19" or t.panel))..";color:"..color..";"
@@ -466,6 +608,10 @@ function panel.attach(View,helpers)
         local value=safe(row[j])
         put(item,j==1 and ("&nbsp;"..value) or ("<center>"..value.."</center>"),font)
         if item.setToolTip and item.insights_tip~=value then item:setToolTip(value); item.insights_tip=value end
+      end
+      for j=columns+1,#p.cells[i] do
+        local item=p.cells[i][j]
+        if item.insights_active then item:hide(); item.insights_active=false end
       end
     end
     for i=#lines+1,#p.cells do
@@ -486,32 +632,37 @@ function panel.attach(View,helpers)
     if not self.character_insights_visible then return end
     if not self.character_panel then create(self) end
     local p=self.character_panel
-    local pw,ph=math.min(580,w-12),math.min(512,h-12)
+    local pw,ph=math.min(680,w-12),math.min(512,h-12)
     p.width,p.height=pw,ph
     place(p.shade,0,0,w,h)
     place(p.box,math.floor((w-pw)/2),math.floor((h-ph)/2),pw,ph)
     place(p.bg,0,0,pw,ph)
     p.compact=ph<350
     local top,step=p.compact and 34 or 44,p.compact and 26 or 34
+    -- Keep two full rows visible even with both rows of shopping controls at 320x240.
+    if ph<260 then top,step=28,23 end
     place(p.title,14,4,pw-94,top-8)
     place(p.close,pw-76,4,64,math.min(28,top-8))
-    local columns=pw<540 and 3 or 6
-    local col=math.floor((pw-20)/columns)-4
-    local x=12
-    for i,key in ipairs(tabs) do
-      -- Give READY TO TRAIN the spare width from the two shortest captions.
-      local size=col
-      if columns==6 then
-        if key=="ready" then size=col+42
-        elseif key=="gains" or key=="skills" then size=col-21 end
+    local columns=pw<640 and 4 or #tabs
+    for start=1,#tabs,columns do
+      local count=math.min(columns,#tabs-start+1)
+      local col=math.floor((pw-20)/count)-4
+      local x=12
+      for i=start,start+count-1 do
+        local key,size=tabs[i],col
+        if columns==#tabs then
+          -- Give READY TO TRAIN the spare width from the two shortest captions.
+          if key=="ready" then size=col+42
+          elseif key=="gains" or key=="skills" then size=col-21 end
+        end
+        place(p[key],x,top,size,step-4)
+        x=x+size+4
       end
-      place(p[key],x,top+math.floor((i-1)/columns)*step,size,step-4)
-      x=i%columns==0 and 12 or x+size+4
+      top=top+step
     end
-    p.controlsTop=top+(#tabs/columns)*step+1
-    p.footer=p.compact and 49 or 67
-    place(p.note,12,ph-p.footer+3,pw-153,p.footer-8)
-    place(p.history,pw-132,ph-math.floor(p.footer/2)-16,120,32)
+    p.controlsTop=top+1
+    p.controlStep=p.compact and step or 31
+    p.footer=p.compact and 48 or 67
     self:renderCharacterInsights(true)
     if p.shade.raise then p.shade:raise() end
     -- Geyser.Container only groups geometry. Raising that name does not
@@ -521,7 +672,7 @@ function panel.attach(View,helpers)
     else
       local function lift(item) if item and item.raise then item:raise() end end
       lift(p.bg); lift(p.list); lift(p.title); lift(p.note)
-      for _,group in ipairs({tabs,actions,practiceActions}) do
+      for _,group in ipairs({tabs,actions,practiceActions,huntControls}) do
         for _,key in ipairs(group) do lift(p[key]) end
       end
       lift(p.history); lift(p.close)

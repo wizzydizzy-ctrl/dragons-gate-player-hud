@@ -1,0 +1,112 @@
+-- An HP change has no source tag. Keep a short, character-local observation
+-- window and accept a single gain only after an explicit self-heal result.
+local Estimate={}
+Estimate.__index=Estimate
+
+local MAX_AGE, RESULT_WAIT, SETTLE, QUIET = 10, 3, 2.5, 2
+function Estimate.new()
+  return setmetatable({},Estimate)
+end
+
+function Estimate:block(t)
+  self.pending=nil
+  self.blockedUntil=t+QUIET
+end
+
+-- Called from the HUD clock and before processing a new observation.
+-- A late packet cannot revive an expired or already consumed attempt.
+function Estimate:tick(t)
+  if not t or (self.last and t<self.last) then
+    self.pending,self.hp,self.at,self.blockedUntil,self.passive=nil,nil,nil,nil,nil
+  end
+  self.last=t
+  local p=self.pending
+  if not p then return end
+  if not p.success then
+    if t-p.start>RESULT_WAIT then self:block(t) end
+    return
+  end
+  if t-p.success<SETTLE then return end
+  self.pending=nil
+  if not p.gain then return end
+  local k=p.kind
+  if p.capped then return {[k.."Capped"]=1,[k.."CappedHP"]=p.gain} end
+  return {[k.."Samples"]=1,[k.."Total"]=p.gain,[k.."Min"]=p.gain,[k.."Max"]=p.gain}
+end
+
+-- Learn a possible passive-recovery rhythm from three equal, unprompted
+-- gains at similar intervals. Never assume a universal rate or subtract
+-- presumed regeneration from a heal. Discard suspect samples instead.
+local function passiveGain(self,t,amount)
+  local prev=self.passive
+  local gain={at=t,amount=amount}
+  if prev and prev.amount==amount then
+    local elapsed=t-prev.at
+    if elapsed>=10 and elapsed<=120 then
+      gain.interval=elapsed
+      if prev.interval and math.abs(elapsed-prev.interval)<=1.5 then
+        gain.period=(elapsed+prev.interval)/2
+      end
+    end
+  end
+  self.passive=gain
+end
+
+local function nearRecovery(self,t)
+  local g=self.passive
+  if not g or not g.period then return false end
+  -- Stop predicting after two cycles without fresh evidence.
+  local dt=t-g.at
+  return math.abs(dt-g.period)<=2 or math.abs(dt-2*g.period)<=2
+end
+
+-- Only called for an actual Char.Vitals event. Renders and repeated reads
+-- of Mudlet's GMCP table cannot refresh an old baseline.
+function Estimate:vitals(v,t)
+  local hp,cap
+  if type(v)=="table" then hp,cap=tonumber(v.hp),tonumber(v.hp_max) end
+  if not hp or not cap or hp<=0 or hp>cap or cap>999999 or hp%1~=0 or cap%1~=0 then
+    self.hp,self.at,self.passive=nil,nil,nil
+    self:block(t)
+    return
+  end
+  if self.hp and (cap~=self.cap or hp~=self.hp) then
+    local p=self.pending
+    if cap~=self.cap then self.passive=nil end
+    if p and cap==self.cap and hp>self.hp and not p.gain and not nearRecovery(self,t) then
+      p.gain,p.capped=hp-p.before,hp==cap
+    else
+      if not p and cap==self.cap and hp>self.hp and hp<cap
+          and (not self.blockedUntil or t>=self.blockedUntil) then
+        passiveGain(self,t,hp-self.hp)
+      end
+      -- Damage, another heal, a max-HP change, or an unpaired gain.
+      self:block(t)
+    end
+  end
+  self.hp,self.cap,self.at=hp,cap,t
+end
+
+function Estimate:observe(event,t,conflict)
+  if conflict or event.takenHits or event.takenAmounts or event.restored
+      or event.healingReceived or event.aidFailures or event.handsFailures then
+    self:block(t)
+    return
+  end
+  local start=event.aidAttempts and "aid" or event.handsAttempts and "hands"
+  if start then
+    if self.pending then self:block(t); return end
+    if self.hp and self.hp<self.cap and t-self.at<=MAX_AGE
+        and (not self.blockedUntil or t>=self.blockedUntil) then
+      self.pending={kind=start,start=t,before=self.hp}
+    end
+  end
+  local success=event.aidSuccess and "aid" or event.handsSuccess and "hands"
+  if success then
+    local p=self.pending
+    if p and p.kind==success and not p.success then p.success=t
+    else self:block(t) end
+  end
+end
+
+return Estimate
