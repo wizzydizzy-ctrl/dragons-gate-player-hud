@@ -6,10 +6,10 @@ local Settings={CURRENT_SCHEMA=1}
 -- Only these read-only game commands can be scheduled. Never use a saved
 -- string as a command or pass through extra keys from the preferences file.
 Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","time","info magick"}
-Settings.refreshIntervals={30,60,120,0}
+Settings.refreshIntervals={15,30,60,120,240,0}
 function Settings.refreshSeconds(value)
   for _,seconds in ipairs(Settings.refreshIntervals) do if value==seconds then return seconds end end
-  return 30
+  return 60
 end
 function Settings.refreshSections(value)
   local sections={}

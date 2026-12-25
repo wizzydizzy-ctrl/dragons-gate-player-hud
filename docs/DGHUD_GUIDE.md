@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.25** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.26** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.25
+## What's new in v0.4.26
+
+- **Choose how often the HUD refreshes.** Open **Options → Refresh Settings** and select **15s**, **30s**, **60s**, **120s**, **240s** or **Off**.
+- **New profiles refresh every 60 seconds.** Existing profiles keep their saved interval and individual report settings. Login and `dghud refresh` still check all ten reports, even with scheduled refreshes off.
+
+## Changes in v0.4.25
 
 - **Quieter TAC refreshes.** A player standing alone behind you no longer has their name printed on each automatic refresh when the room list misses them. They still appear in the Tactical panel. Typing `tac` yourself still shows the full report.
 - **More selective training.** `trainall` now skips Brawling and Dodging, even at zero uses. You can still train Brawling manually.
@@ -125,7 +130,7 @@ See [Character Insights](HUD_SCREEN_AND_CHARACTER_DATA.md#character-insights) an
 
 ## Previous changes in v0.4.10
 
-- **Quiet refresh** updates skills, tactical ranks, combat status, inventory, roundtime, character details, religion, prepared spells, game time and rune weaves at login, on `dghud refresh` and every 30 seconds in the world. Login still shows `who all`. Commands you type remain visible. Use `time` to sync the game clock.
+- **Quiet refresh** updates skills, tactical ranks, combat status, inventory, roundtime, character details, religion, prepared spells, game time and rune weaves at login, on `dghud refresh` and every 60 seconds by default while playing. Login still shows `who all`. Commands you type remain visible. Use `time` to sync the game clock.
 - **Spells** sits next to **Runes**. Use `info runespells` for prepared corridors and `info magick` for weave counts.
 - **Combat** moves below your character details. The right sidebar has more space for Inventory and the shared list. Enable **OPTIONS → MOVEMENT BUTTONS** to bring back the compass and GO buttons.
 - **Roll Insights** adds a fit breakdown and final pool fit. **Character Insights** shows training progress and session shopping totals.
@@ -391,7 +396,7 @@ INFO MAGICK
 
 DGHUD runs `WHO ALL` once after the login group to show the roster. Later refreshes and HUD reloads leave the roster alone. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
-Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
+Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
 
 Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 

@@ -964,7 +964,7 @@ local fullCount=#Settings.refreshCommands
 local serverTime="Server local time is: Thu Dec 24 18:03:59 2026 PST."
 local worldTime="Today is the 47th day of Rina in the year 362. The time is 20:07."
 local sessionTime="You have been adventuring for 2 hrs, 54 mins, 37 secs this session."
-local function quietRuntime(reload,format)
+local function quietRuntime(reload,format,display)
   local f=fake()
   if format then
     function f:replaceSkillOutput(rows) self.changedRows=rows;return true end
@@ -1014,7 +1014,8 @@ local function quietRuntime(reload,format)
   function f:login()
     self.connected=true; self:input("Welcome to Dragon's Gate, Tester Example!")
   end
-  local hud=runtime(nil,f)
+  -- Existing timing scenarios use a profile saved at 30s. Pass {} for a fresh profile.
+  local hud=runtime({display=display or {auto_refresh_seconds=30}},f)
   return hud,f
 end
 test("trainall receives trainer lines through Main and retires the reply timer on character exit",function()
@@ -1396,6 +1397,35 @@ local function periodicOnly(h,...)
   h.quiet_refresh:settingsChanged()
 end
 
+test("a fresh profile refreshes every 60 seconds and all interval choices reschedule from selection",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{})
+    eq(h:displayPreferences().auto_refresh_seconds,60)
+    f:login();groupReply(f)
+    h.view.refresh_page=true
+    eq(h:clockDisplay().auto_refresh,"Next 60s")
+    local function checkPeriod(seconds)
+      for cycle=1,2 do
+        local before=#f.quiet
+        f:advance(seconds-1);eq(#f.quiet,before)
+        f:advance(1);eq(#f.quiet,before+fullCount);groupReply(f)
+      end
+    end
+    checkPeriod(60)
+    for _,seconds in ipairs({15,30,60,120,240}) do
+      assert(f.options("auto_refresh",seconds))
+      eq(f.saved.auto_refresh_seconds,seconds)
+      checkPeriod(seconds)
+    end
+    assert(f.options("auto_refresh",0))
+    local before=#f.quiet
+    f:advance(480);eq(#f.quiet,before)
+    assert(h:refreshCharacterData());eq(#f.quiet,before+fullCount)
+    groupReply(f);assert(h:shutdown())
+  end)
+end)
+
 test("period changes restart the clock and off still permits full login, timeout and button reads",function()
   withRoot(function()
     local h,f=quietRuntime()
@@ -1408,10 +1438,10 @@ test("period changes restart the clock and off still permits full login, timeout
     assert(h:refreshCharacterData());groupReply(f);eq(#f.quiet,3*fullCount);eq(#f.sent,1)
     d.auto_refresh_seconds=60;periodicOnly(h);f:advance(60);eq(h.quiet_refresh.active,nil)
     eq(#f.quiet,3*fullCount);d.auto_refresh_sections=nil
-    for _,period in ipairs({60,120,30,1,"60"}) do
+    for _,period in ipairs({60,120,30,1,"30"}) do
       d.auto_refresh_seconds=period;h.quiet_refresh:settingsChanged()
       local n=#f.quiet
-      f:advance((period==60 and 60 or period==120 and 120 or 30)-1);eq(#f.quiet,n)
+      f:advance((period==30 and 30 or period==120 and 120 or 60)-1);eq(#f.quiet,n)
       f:advance(1);eq(#f.quiet,n+fullCount);groupReply(f)
     end
     f:advance(29);d.auto_refresh_seconds=120;h.quiet_refresh:settingsChanged()

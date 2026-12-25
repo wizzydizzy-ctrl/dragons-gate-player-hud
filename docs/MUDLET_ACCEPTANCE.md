@@ -1,4 +1,4 @@
-# DGHUD v0.4.25 manual acceptance checklist
+# DGHUD v0.4.26 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
@@ -44,7 +44,7 @@ With Character History off, replay successful manual `shop renew <rune>`, `shopr
 
 **Quiet character refresh**
 
-- Use a local send recorder and synthetic replies. Record sends at character login, on `dghud refresh` and every 30 seconds while a character is active in the game world. Confirm DGHUD sends `SKILLS`, `TAC`, `STATUS`, `INVENTORY`, `DELAY`, `INFO`, `INFO RELIGION`, `INFO RUNESPELLS`, `TIME` and `INFO MAGICK` together in that order, without waiting for replies.
+- Use a local send recorder and synthetic replies. Record sends at character login, on `dghud refresh` and every 60 seconds by default while a character is active in the game world. Select each interval (15, 30, 60, 120 and 240 seconds) and verify the countdown, repeat timing and saved choice after reopening the profile. With **OFF** selected, only login and manual refresh should trigger a full set of reports. Confirm DGHUD sends `SKILLS`, `TAC`, `STATUS`, `INVENTORY`, `DELAY`, `INFO`, `INFO RELIGION`, `INFO RUNESPELLS`, `TIME` and `INFO MAGICK` together in that order, without waiting for replies.
 - Verify one quiet `TIME` before `INFO MAGICK`. Check a 61st or 62nd day, a manual reply interrupted by combat and a malformed time. A bad reading should leave the last good clock running. Only login should show `WHO ALL` once after the group. Check that manual `time`, HUD reloads and subsequent refreshes leave the roster alone.
 - Simulate a conflicting read or automation across two checks. Verify both checks are skipped without stacking or catching up. Verify no timed refresh at menus or after disconnect.
 - Confirm recognized group replies update the panels quietly. Unrecognized lines and interleaved messages must remain visible, along with manual commands and their replies. Check `skill`, `skills`, `stat`, `status` and each command in the group.

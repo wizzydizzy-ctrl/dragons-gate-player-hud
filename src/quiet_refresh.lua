@@ -13,7 +13,7 @@ local ACTIVITY_GRACE=3
 local MANUAL_FRESH=5
 local function preferences(h)
   local d=h.settings and h.settings.display
-  if type(d)~="table" then return 30 end
+  if type(d)~="table" then return Settings.refreshSeconds() end
   return Settings.refreshSeconds(d.auto_refresh_seconds),
     type(d.auto_refresh_sections)=="table" and d.auto_refresh_sections or nil
 end

@@ -1985,9 +1985,10 @@ function View:layoutRefreshMenu(width,row,font)
     if button.raise then button:raise() end
   end
   show("back","‹ OPTIONS &nbsp; / &nbsp; AUTO REFRESH",0,0,width)
-  local slot=math.floor(width/4)
+  local count=#RefreshSettings.refreshIntervals
   for i,n in ipairs(RefreshSettings.refreshIntervals) do
-    show(n,n==0 and "OFF" or n.."s",row,(i-1)*slot,slot-2,n==seconds)
+    local left=math.floor((i-1)*width/count)
+    show(n,n==0 and "OFF" or n.."s",row,left,math.floor(i*width/count)-left-2,n==seconds)
   end
   local any=false
   for i,command in ipairs(RefreshSettings.refreshCommands) do

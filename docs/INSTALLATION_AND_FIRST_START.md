@@ -1,6 +1,6 @@
 # DGHUD Installation and First Start
 
-This guide covers DGHUD **v0.4.25** including the [quiet character refresh](#first-character-login).
+This guide covers DGHUD **v0.4.26** including the [quiet character refresh](#first-character-login).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -62,7 +62,7 @@ INFO MAGICK
 
 At login only, `WHO ALL` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
-DGHUD checks every 30 seconds by default. Use **Options → Refresh Settings** to select 60 or 120 seconds, turn off individual reports or disable background checks. Your login and manual refresh still check every report.
+DGHUD checks every 60 seconds by default. Under **Options → Refresh Settings**, choose 15, 30, 60, 120 or 240 seconds. You can turn off individual reports or select **OFF** to pause all scheduled checks. Your login and manual refresh still check every report.
 
 ## If a section remains blank
 

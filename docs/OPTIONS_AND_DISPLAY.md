@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.25** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.26** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -72,7 +72,7 @@ Background checks skip these notices. DGHUD hides extra `>` prompts it can match
 
 ## Refresh Settings
 
-Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
+Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
 
 Open this page in the world to see the countdown and the most recent automatic result. For example, **10/10 · 4s ago · Next 26s** means all ten requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
 

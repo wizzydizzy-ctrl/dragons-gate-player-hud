@@ -1618,7 +1618,7 @@ end)
 
 test("refresh settings stay reachable on small screens and show only saved choices",function()
   local view=chatView()
-  local config={auto_refresh_seconds=30,auto_refresh_sections=require("settings").refreshSections()}
+  local config={auto_refresh_seconds=60,auto_refresh_sections=require("settings").refreshSections()}
   local failed,calls=false,0
   view:setOptionsActionCallback(function(action,key)
     eq(action,"auto_refresh");calls=calls+1
@@ -1631,10 +1631,24 @@ test("refresh settings stay reachable on small screens and show only saved choic
   view.color_toggle.click()
   view.option_action_buttons.refresh_settings.click()
   local buttons=view.refresh_buttons
+  local choices={15,30,60,120,240,0}
+  local function selection(expected)
+    for _,n in ipairs(choices) do
+      eq(buttons[n].style:find("background:#172c21",1,true)~=nil,n==expected)
+    end
+  end
+  selection(60)
   for _,group in ipairs(view.option_groups) do eq(group.heading.visible,false) end
   eq(view.option_action_buttons.refresh_data.visible,false)
   for _,size in ipairs({{320,240},{780,530},{1600,900}}) do
     view:applyLayout(require("layout").compute(size[1],size[2]))
+    local edge=0
+    for _,n in ipairs(choices) do
+      local btn=buttons[n]
+      assert(btn.message:find(n==0 and "OFF" or n.."s",1,true))
+      assert(btn.x>=edge and btn.width>=40)
+      edge=btn.x+btn.width
+    end
     for _,btn in pairs(buttons) do
       eq(btn.visible,true);eq(btn.parent,view.options_scroll)
       assert(btn.x>=0 and btn.x+btn.width<=view.options_scroll.width)
@@ -1644,14 +1658,16 @@ test("refresh settings stay reachable on small screens and show only saved choic
   assert(buttons.time.message:find("Game Time",1,true))
   view:updateClock({auto_refresh="10/10 · 3s ago · Next 27s"})
   assert(buttons.hint.message:find("Next 27s",1,true))
-  buttons[120].click();eq(config.auto_refresh_seconds,120)
+  for _,seconds in ipairs({15,30,60,120,240}) do
+    buttons[seconds].click();eq(config.auto_refresh_seconds,seconds);selection(seconds)
+  end
   buttons.tac.click();eq(config.auto_refresh_sections.tac,false)
   assert(buttons.tac.message:find("OFF",1,true))
   failed=true;buttons.tac.click()
   assert(buttons.tac.message:find("OFF",1,true));assert(buttons.hint.message:find("Could not save",1,true))
-  failed=false;buttons[0].click();assert(buttons.hint.message:find("Paused",1,true))
+  failed=false;buttons[0].click();selection(0);assert(buttons.hint.message:find("Paused",1,true))
   buttons.back.click();eq(buttons.tac.visible,false);eq(view.option_action_buttons.refresh_data.visible,true)
-  buttons.tac.click();eq(calls,4)
+  buttons.tac.click();eq(calls,8)
   view.option_action_buttons.refresh_settings.click();assert(buttons.tac.message:find("OFF",1,true))
   view.color_menu_scrim.click();eq(buttons.back.visible,false)
   view.color_toggle.click();eq(view.option_action_buttons.refresh_data.visible,true)
