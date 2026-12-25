@@ -5,7 +5,7 @@ local ChatSize=require("chat_size")
 local Settings={CURRENT_SCHEMA=1}
 -- Only these read-only game commands can be scheduled. Never use a saved
 -- string as a command or pass through extra keys from the preferences file.
-Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","info magick"}
+Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","time","info magick"}
 Settings.refreshIntervals={30,60,120,0}
 function Settings.refreshSeconds(value)
   for _,seconds in ipairs(Settings.refreshIntervals) do if value==seconds then return seconds end end
@@ -15,6 +15,12 @@ function Settings.refreshSections(value)
   local sections={}
   for _,key in ipairs(Settings.refreshCommands) do
     sections[key]=type(value)~="table" or value[key]~=false
+  end
+  -- A profile that explicitly disabled every report should stay quiet
+  -- when upgrading from the nine-report layout.
+  if type(value)=="table" and value.time==nil then
+    for key,on in pairs(sections) do if key~="time" and on then return sections end end
+    sections.time=false
   end
   return sections
 end

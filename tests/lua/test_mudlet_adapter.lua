@@ -303,16 +303,16 @@ test("an unavailable system verifier cannot trap a map switch in minutes of Lua 
   if not ok then error(err,0) end
 end)
 
-test("refresh sends only the nine exact commands once each with local echo off",function()
+test("refresh sends only the ten exact commands once each with local echo off",function()
   local adapter=Adapter.new(); local sent={}
   local api={send=function(...) sent[#sent+1]={...}; return true end}
-  local commands={"skills","tac","status","inventory","delay","info","info religion","info runespells","info magick"}
+  local commands={"skills","tac","status","inventory","delay","info","info religion","info runespells","time","info magick"}
   for i,command in ipairs(commands) do
     assert(adapter:sendRefreshCommand(command,api))
     eq(#sent,i); eq(#sent[i],2); eq(sent[i][1],command); eq(sent[i][2],false)
     eq(adapter:sendRefreshCommand(command:upper(),api),nil)
   end
-  for _,bad in ipairs({"","skill","stat","time","info magic","info mag","info  religion"," delay","tac ",
+  for _,bad in ipairs({"","skill","stat","time now","time ","info magic","info mag","info  religion"," delay","tac ",
       "skills;delay","info\n","status\r","info\0magick",42,false,{}}) do
     local result,err=adapter:sendRefreshCommand(bad,api)
     eq(result,nil); eq(type(err),"string")

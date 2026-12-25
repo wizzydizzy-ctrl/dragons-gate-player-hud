@@ -1641,7 +1641,8 @@ test("refresh settings stay reachable on small screens and show only saved choic
       assert(btn.y>=0 and btn.y+btn.height<=view.options_scroll.content_height)
     end
   end
-  view:updateClock({auto_refresh="9/9 · 3s ago · Next 27s"})
+  assert(buttons.time.message:find("Game Time",1,true))
+  view:updateClock({auto_refresh="10/10 · 3s ago · Next 27s"})
   assert(buttons.hint.message:find("Next 27s",1,true))
   buttons[120].click();eq(config.auto_refresh_seconds,120)
   buttons.tac.click();eq(config.auto_refresh_sections.tac,false)

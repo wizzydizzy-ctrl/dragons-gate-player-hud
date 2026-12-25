@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.21. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.22. To check for an update without installing it, enter:
 
 ```text
 dghud check

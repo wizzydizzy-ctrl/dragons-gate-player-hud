@@ -8,7 +8,7 @@ Reports.__index = Reports
 
 local RELIGION, SPELLS, MAGICK = "info religion", "info runespells", "info magick"
 local order = {skill=1, tac=2, stat=3, inventory=4, delay=5, info=6,
-               [RELIGION]=7, [SPELLS]=8, [MAGICK]=9}
+               [RELIGION]=7, [SPELLS]=8, time=9, [MAGICK]=10}
 
 function Reports.new(character, players)
   local first = type(character) == "string" and character:match("^%s*(%S+)")
@@ -350,6 +350,14 @@ local function magick(self, s, indented)
   return true
 end
 
+local function timeRow(self,s)
+  if self.part~="session" and Parser.timeFooter(s) then
+    self.part="session"
+    return true
+  end
+  return false
+end
+
 -- Strong starts always take precedence over a previous section's continuation.
 -- No prompt, blank, or complete set of earlier commands is required.
 local function start(s)
@@ -371,6 +379,14 @@ local function start(s)
   if s == "You have prepared the following corridors..." or s == "You have prepared the following corridors." then
     return SPELLS, "title"
   end
+  if s:find("^Server local time is: ") or s:find("^Current time is: ") then
+    if s:match("is: %a%a%a %a%a%a %d%d? %d%d?:%d%d:%d%d %d%d%d%d %a+%.$")
+        or s:match("is: %a%a%a %a%a%a %d%d? %d%d?:%d%d:%d%d %d%d%d%d %(%a+%)%.$") then
+      return "time","server"
+    end
+  elseif (s:find("^Today is the ") or s:find("^It is now ")) and Parser.gameTimeLine(s) then
+    return "time","world"
+  end
   if Parser.runeHeader(s) then return MAGICK, "elements" end
 end
 
@@ -380,7 +396,7 @@ local function skill(_, s)
 end
 
 local rows = {
-  skill=skill, tac=roster,
+  skill=skill, tac=roster, time=timeRow,
   stat=status, inventory=inventory, info=info,
   [RELIGION]=religion, [SPELLS]=corridors, [MAGICK]=magick,
 }
@@ -388,7 +404,7 @@ local rows = {
 -- Optional end markers for periodic groups without an INFO MAGICK footer.
 -- A blank inside a roster, equipment list or corridor heading is not an end.
 function Reports:ended(blank)
-  return self.key == "delay" or self.part == "total" or self.part == "alignment"
+  return self.key == "delay" or self.part == "session" or self.part == "total" or self.part == "alignment"
     or (self.key == "info" and self.infoFooter)
     or (blank and (self.part == "empty" and self.key == SPELLS or self.hasRows))
 end

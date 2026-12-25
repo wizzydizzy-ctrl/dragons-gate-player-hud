@@ -959,7 +959,11 @@ test("manually queued skill, tac, info rune and info mag populate separate sideb
 end)
 
 -- Real event registration order with the silent adapter capability enabled.
-local refreshCommands="skills,tac,status,inventory,delay,info,info religion,info runespells,info magick"
+local refreshCommands="skills,tac,status,inventory,delay,info,info religion,info runespells,time,info magick"
+local fullCount=#Settings.refreshCommands
+local serverTime="Server local time is: Thu Dec 24 18:03:59 2026 PST."
+local worldTime="Today is the 47th day of Rina in the year 362. The time is 20:07."
+local sessionTime="You have been adventuring for 2 hrs, 54 mins, 37 secs this session."
 local function quietRuntime(reload,format)
   local f=fake()
   if format then
@@ -1058,13 +1062,14 @@ local quietLines={
   "You are a Devoted follower of Unknown.","","You have earned 40000 favors.","","You are Balanced within your Entropic alignment.","",
   "You have prepared the following corridors...","","Corridor   Name                 Name       Al #cast",
   "1          Force fist           (fist    )[N] 4","2          Warrior's agility    (or      )[N] 4","",
+  serverTime,"",worldTime,"",sessionTime,"",
   "You have the following elemental runes available to you...","",
   "   force       -  62 weaves remain   metal       -  59 weaves remain","",
   "You may use the following modifier runes upon them...","","None.","","You may use them with the following shapes...","",
   " armor       aura        burst       chant       fist        shield     "," strike     ","",
   "See INFO RUNESPELLS for memorized corridors."
 }
-test("quiet login and refresh batch all nine reads once and preserve unrelated lines",function()
+test("quiet login and refresh batch all ten reads once and preserve unrelated lines",function()
   for _,mode in ipairs({"plain","no blanks","prompts"}) do
     withRoot(function()
       local hud,f=quietRuntime()
@@ -1092,36 +1097,37 @@ test("quiet login and refresh batch all nine reads once and preserve unrelated l
       eq(s.combat.stance,"Aggressive"); eq(s.combat.or_rating,33); eq(#s.equipment.items,1)
       eq(#s.inventory.items,2); eq(s.vitals.roundtime,3); eq(s.character.physical.age,28)
       eq(s.character.favors,40000); eq(s.character.religion,"Devoted")
+      eq(s.clock.game_time,"8:07 PM");eq(s.clock.period,"Night")
       eq(#s.spells.items,2); eq(s.spells.items[2].alias,"or"); eq(#s.runes.items,2); eq(s.runes.items[1].remaining,59)
       eq(f:input(""),true); eq(f:input("You notice 19 adventurers."),false); eq(f:input("With a crash, everything it was carrying falls to the ground before you."),false)
       eq(f:input(">"),false); eq(#f.sent,1)
-      f:advance(29); eq(#f.quiet,9); f:advance(1); eq(#f.quiet,18)
+      f:advance(29); eq(#f.quiet,fullCount); f:advance(1); eq(#f.quiet,2*fullCount)
       for _,v in ipairs(quietLines) do
         if v=="You have 3 second(s) remaining!" then eq(f:input("You may act at any time!"),true)
         else f:input(v) end
       end
       eq(f.view.state.vitals.roundtime,0)
-      assert(hud:refreshCharacterData()); eq(#f.quiet,27)
+      assert(hud:refreshCharacterData()); eq(#f.quiet,3*fullCount)
       eq(table.concat(f.quiet,","),table.concat({refreshCommands,refreshCommands,refreshCommands},","))
-      eq(#f.sent,1); f:input("Dragon's Gate Menu"); f:advance(32); eq(#f.quiet,27)
+      eq(#f.sent,1); f:input("Dragon's Gate Menu"); f:advance(32); eq(#f.quiet,3*fullCount)
       assert(hud:shutdown())
     end)
   end
 end)
 test("quiet timer survives missing footer and skips work in progress, exit and disconnect",function()
   withRoot(function()
-    local hud,f=quietRuntime(true);eq(#f.quiet,9);eq(#f.sent,0)
+    local hud,f=quietRuntime(true);eq(#f.quiet,fullCount);eq(#f.sent,0)
     f:input("Skill Remain Level"); f:input("Swimming 12 2")
     f:advance(11);eq(hud.quiet_refresh.active,nil);eq(#f.sent,0)
     eq(f:input("Swimming 12 2"),false)
-    f:sendCommand("SKILL"); f:advance(19); eq(#f.quiet,9)
+    f:sendCommand("SKILL"); f:advance(19); eq(#f.quiet,fullCount)
     for _,v in ipairs({"Skill Remain Level","Swimming 12 2",">"}) do eq(f:input(v),false) end
     eq(f.view.state.skills.items[1].remain,12)
-    f:advance(30);eq(#f.quiet,18)
-    f:event("sysDisconnectionEvent"); f:advance(90); eq(#f.quiet,18)
+    f:advance(30);eq(#f.quiet,2*fullCount)
+    f:event("sysDisconnectionEvent"); f:advance(90); eq(#f.quiet,2*fullCount)
     eq(f:input("Skill Remain Level"),false)
-    f:login();eq(#f.quiet,27);eq(f.sent[#f.sent],"who all")
-    local late=f.tick;assert(hud:shutdown());late();eq(#f.quiet,27)
+    f:login();eq(#f.quiet,3*fullCount);eq(f.sent[#f.sent],"who all")
+    local late=f.tick;assert(hud:shutdown());late();eq(#f.quiet,3*fullCount)
   end)
 end)
 test("manual commands stay visible during quiet requests and full spellings update individually",function()
@@ -1171,19 +1177,19 @@ test("shoprenewmissing learns only confirmed rune maxima in one quiet check and 
     f:input(" war - 2 weaves remain");f:input(">")
     fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew force")
     f:input("The force rune has been renewed as requested.")
-    f:advance(1);eq(#f.quiet,9)
+    f:advance(1);eq(#f.quiet,fullCount)
     fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew metal")
-    f:advance(1);eq(#f.quiet,9)
+    f:advance(1);eq(#f.quiet,fullCount)
     fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew war")
     f:input("The war rune has been renewed as requested.")
-    f:advance(1);eq(#f.quiet,10);eq(f.quiet[10],"info magick")
+    f:advance(1);eq(#f.quiet,fullCount+1);eq(f.quiet[fullCount+1],"info magick")
     eq(f:input(runeHeader),true)
     eq(f:input(" force - 100 weaves remain   metal - 59 weaves remain"),true)
     eq(f:input(" war - 65 weaves remain"),true)
     eq(store.writes,0);eq(f:input(runeFooter),true)
     eq(store.writes,1);eq(store.values.force,100);eq(store.values.war,65);eq(store.values.metal,nil)
     eq(h.quiet_refresh.due,due)
-    f:advance(2);eq(#f.quiet,10)
+    f:advance(2);eq(#f.quiet,fullCount+1)
     h.rune_learning:reset()
     assert(h:runQuickAction("shoprenewmissing"))
     f:input(runeHeader);f:input(" force - 99 weaves remain   metal - 0 weaves remain")
@@ -1222,7 +1228,7 @@ test("a confirmed manual implant or renewal can use a visible self report withou
     eq(f:input(runeHeader),false)
     eq(f:input(" war - 65 weaves remain   force - 100 weaves remain"),false)
     f:input(">")
-    f:advance(2);eq(#f.quiet,9)
+    f:advance(2);eq(#f.quiet,fullCount)
     eq(store.writes,1);eq(store.values.force,100);eq(store.values.war,65)
     assert(h:shutdown())
   end)
@@ -1232,13 +1238,13 @@ test("a rejected, interrupted, incomplete or unsolicited renewal never teaches a
     local h,f,store=runeShop()
     f:input("The force rune has been renewed as requested.")
     f:sendCommand("shop renew war");f:input("You don't have enough money to renew that rune!")
-    f:advance(2);eq(#f.quiet,9)
+    f:advance(2);eq(#f.quiet,fullCount)
     f:sendCommand("shop renew force");f:input("The force rune has been renewed as requested.")
-    f:sendCommand("cast force");f:advance(2);eq(#f.quiet,9)
+    f:sendCommand("cast force");f:advance(2);eq(#f.quiet,fullCount)
     f:sendCommand("shop renew metal");f:input("The metal rune has been renewed as requested.")
-    f:advance(2);eq(#f.quiet,10)
+    f:advance(2);eq(#f.quiet,fullCount+1)
     f:input(runeHeader);f:input(" metal - 97 weaves remain")
-    f:advance(11);f:advance(1);eq(store.writes,0);eq(#f.quiet,10);eq(#f.sent,5)
+    f:advance(11);f:advance(1);eq(store.writes,0);eq(#f.quiet,fullCount+1);eq(#f.sent,5)
     assert(h:shutdown())
   end)
 end)
@@ -1249,7 +1255,7 @@ test("refresh announces only a fully read login or button response, never the ti
     eq(#f.reports,1); eq(f.reports[1].ok,true); eq(f.reports[1].deleted,true)
     eq(f:input("You notice 8 adventurers."),false);eq(f:input(">"),false)
     f:advance(30); groupReply(f);eq(#f.reports,1)
-    for i=1,9 do eq(f:input(i%2==0 and "> " or ">"),true) end
+    for i=1,fullCount do eq(f:input(i%2==0 and "> " or ">"),true) end
     eq(f:input(">"),false)
     assert(h:refreshCharacterData()); eq(#f.reports,1); groupReply(f)
     eq(#f.reports,2); eq(f.reports[2].ok,true)
@@ -1297,7 +1303,7 @@ test("practice restart quietly establishes a fresh baseline and keeps the curren
     f:input("You claw at the practice target!");f:input("The attack misses.")
     eq(data().session.misses,1)
     assert(f.options("practice_reset"));eq(data().interval.misses,0)
-    eq(data().session.misses,1);eq(#f.quiet,18);eq(data().waiting,true)
+    eq(data().session.misses,1);eq(#f.quiet,2*fullCount);eq(data().waiting,true)
     for _,s in ipairs(quietLines) do f:input((s:gsub("749","740"))) end
     eq(data().waiting,false);eq(data().session.uses.Biting,9);eq(data().interval.uses.Biting,0)
     f:advance(30);for _,s in ipairs(quietLines) do f:input((s:gsub("749","738"))) end
@@ -1321,7 +1327,7 @@ test("only real matching Char.Vitals events supply healing samples without extra
     eq(data().aidSamples,1);eq(data().aidTotal,9)
     aid();v.hp=140;f.gmcp.Char.Status.name="Other";f:event("gmcp.Char.Vitals");f:advance(3)
     eq(data().aidSamples,1);eq(data().aidTotal,9)
-    eq(#f.quiet,9);eq(#f.sent,1)
+    eq(#f.quiet,fullCount);eq(#f.sent,1)
     assert(h:shutdown())
   end)
 end)
@@ -1365,7 +1371,7 @@ test("hunt shortcuts and Options share one local tracker and send nothing to the
     assert(hunt("reset"));eq(data().running,false);eq(data().silver,0)
     assert(f.options("hunt","on"));eq(data().running,true)
     assert(hunt("off"));eq(data().running,false)
-    eq(#messages,3);eq(#f.quiet,9);eq(#f.sent,1)
+    eq(#messages,3);eq(#f.quiet,fullCount);eq(#f.sent,1)
     assert(h:shutdown())
   end)
 end)
@@ -1373,7 +1379,7 @@ end)
 local function quietBoundary(line)
   return line:find("^Standing in front") or line:find("^Body Armor") or line=="Items equipped:"
     or line:find("^You have 3 second") or line:find("^You are Tester") or line:find("^You are a Devoted")
-    or line:find("^You have prepared") or line:find("^You have the following elemental")
+    or line:find("^You have prepared") or line==serverTime or line:find("^You have the following elemental")
 end
 local quietPrompt="[9006] 299/299 hp, 100/100 ftg >"
 local function reloadedQuietRuntime()
@@ -1396,22 +1402,22 @@ test("period changes restart the clock and off still permits full login, timeout
     local d=h.settings.display
     d.auto_refresh_seconds=0;periodicOnly(h)
     f:login();eq(table.concat(f.quiet,","),refreshCommands);eq(table.concat(f.sent,","),"who all")
-    groupReply(f);f:advance(240);eq(#f.quiet,9)
-    assert(h:refreshCharacterData());eq(#f.quiet,18)
+    groupReply(f);f:advance(240);eq(#f.quiet,fullCount)
+    assert(h:refreshCharacterData());eq(#f.quiet,2*fullCount)
     f:advance(11);eq(h.quiet_refresh.active,nil);eq(f.reports[2].ok,false)
-    assert(h:refreshCharacterData());groupReply(f);eq(#f.quiet,27);eq(#f.sent,1)
+    assert(h:refreshCharacterData());groupReply(f);eq(#f.quiet,3*fullCount);eq(#f.sent,1)
     d.auto_refresh_seconds=60;periodicOnly(h);f:advance(60);eq(h.quiet_refresh.active,nil)
-    eq(#f.quiet,27);d.auto_refresh_sections=nil
+    eq(#f.quiet,3*fullCount);d.auto_refresh_sections=nil
     for _,period in ipairs({60,120,30,1,"60"}) do
       d.auto_refresh_seconds=period;h.quiet_refresh:settingsChanged()
       local n=#f.quiet
       f:advance((period==60 and 60 or period==120 and 120 or 30)-1);eq(#f.quiet,n)
-      f:advance(1);eq(#f.quiet,n+9);groupReply(f)
+      f:advance(1);eq(#f.quiet,n+fullCount);groupReply(f)
     end
     f:advance(29);d.auto_refresh_seconds=120;h.quiet_refresh:settingsChanged()
     f:advance(119);eq(h.quiet_refresh.active,nil);f:advance(1);assert(h.quiet_refresh.active)
     d.auto_refresh_seconds=0;h.quiet_refresh:settingsChanged();groupReply(f)
-    f:advance(240);eq(h.quiet_refresh.active,nil);eq(#f.quiet,81);h:shutdown()
+    f:advance(240);eq(h.quiet_refresh.active,nil);eq(#f.quiet,9*fullCount);h:shutdown()
   end)
 end)
 
@@ -1504,7 +1510,7 @@ test("combat and movement defer periodic reads without catch-up bursts or blocki
     f:sendCommand("attack troll");eq(f:input("The grumpy troll scratches at you!"),false)
     f:advance(1);eq(#f.quiet,1);eq(f:input("You may act at any time!"),true)
     f:advance(26);eq(#f.quiet,1);f:advance(1);eq(#f.quiet,2);f:input("You may act at any time!")
-    f:input("The troll attacks you!");assert(h:refreshCharacterData());eq(#f.quiet,11)
+    f:input("The troll attacks you!");assert(h:refreshCharacterData());eq(#f.quiet,fullCount+2)
     groupReply(f);eq(#f.sent,2);h:shutdown()
   end)
 end)
@@ -1525,13 +1531,13 @@ test("sustained combat keeps a 30-second rhythm and shows only confirmed counts 
         times[#times+1]=i;eq(table.concat(f.quiet,","),refreshCommands)
         eq(h:clockDisplay().auto_refresh,"Refreshing…")
         groupReply(f);f.quiet={}
-        assert(h:clockDisplay().auto_refresh:find("9/9",1,true),h:clockDisplay().auto_refresh)
+        assert(h:clockDisplay().auto_refresh:find("10/10",1,true),h:clockDisplay().auto_refresh)
       end
     end
     eq(table.concat(times,","),"33,63,93,123,150")
     eq(#f.reports,1);eq(#f.sent,1)
     f:advance(30);groupReply(f,function(line) return line:find("second(s)",1,true) end)
-    eq(h.quiet_refresh.lastAuto.result,"8/9")
+    eq(h.quiet_refresh.lastAuto.result,"9/10")
     f:advance(30);f:advance(11);eq(h.quiet_refresh.lastAuto.result,"Timeout")
     f.fail="tac";f:advance(19);eq(h.quiet_refresh.lastAuto.result,"Failed")
     h:onCharacterExit();eq(h.quiet_refresh.lastAuto,nil)
@@ -1547,9 +1553,9 @@ test("real work holds a due batch past the activity cap and releases only one gr
     f:advance(30);eq(h.quiet_refresh:status(),"Busy")
     f:advance(125);eq(#f.quiet,0)
     h.quick_actions.busy=old
-    f:advance(1);eq(#f.quiet,9);groupReply(f)
-    f:advance(29);eq(#f.quiet,9)
-    f:advance(1);eq(#f.quiet,18);groupReply(f);h:shutdown()
+    f:advance(1);eq(#f.quiet,fullCount);groupReply(f)
+    f:advance(29);eq(#f.quiet,fullCount)
+    f:advance(1);eq(#f.quiet,2*fullCount);groupReply(f);h:shutdown()
   end)
 end)
 
@@ -1574,10 +1580,10 @@ local function vitalsReply(f,intercept)
     end
     feed(line)
   end
-  eq(boundaries,8)
+  eq(boundaries,fullCount-1)
 end
 
-test("only a periodic nine-report reply hides one identical final vitals prompt",function()
+test("only a periodic ten-report reply hides one identical final vitals prompt",function()
   withRoot(function()
     local h,f=quietRuntime()
     f:login();vitalsReply(f);eq(f:input(quietPrompt),false)
@@ -1587,7 +1593,7 @@ test("only a periodic nine-report reply hides one identical final vitals prompt"
     eq(f:input(quietPrompt),true);eq(f:input(quietPrompt),false)
     f:advance(30);vitalsReply(f);eq(f:input(""),true)
     eq(f:input(quietPrompt),true);eq(f:input(">"),false)
-    eq(#f.reports,2);eq(#f.quiet,45);eq(table.concat(f.sent,","),"who all")
+    eq(#f.reports,2);eq(#f.quiet,5*fullCount);eq(table.concat(f.sent,","),"who all")
     assert(h:shutdown())
   end)
 end)
@@ -1611,7 +1617,7 @@ test("a periodic final prompt yields to changed vitals, other output, input or e
   end)
 end)
 
-test("periodic vitals cleanup needs an uninterrupted, validated group and eight matching separators",function()
+test("periodic vitals cleanup needs an uninterrupted, validated group and nine matching separators",function()
   withRoot(function()
     local h,f=reloadedQuietRuntime();groupReply(f)
     local function visibleFinal(intercept)
@@ -1624,7 +1630,7 @@ test("periodic vitals cleanup needs an uninterrupted, validated group and eight 
     visibleFinal(function(_,index) return index==3 end)
     visibleFinal(function(_,index) if index==3 then eq(f:input(">"),true);return true end end)
     visibleFinal(function(_,index)
-      if index==8 then eq(f:input("[9006] 298/299 hp, 100/100 ftg >"),false);return true end
+      if index==fullCount-1 then eq(f:input("[9006] 298/299 hp, 100/100 ftg >"),false);return true end
     end)
     visibleFinal(function(line,index)
       if line:find("Biting") then eq(f:input(quietPrompt),true) end
@@ -1673,14 +1679,14 @@ test("automatic group hides staff vitals separators, starred TAC, invisible INFO
         end
         quiet(line)
       end
-      eq(boundaries,8);eq(f:input(staff and prompt or ">look"),hideFinal)
+      eq(boundaries,fullCount-1);eq(f:input(staff and prompt or ">look"),hideFinal)
       eq(h.quiet_refresh.active,nil);eq(#f.view.state.runes.items,2)
       eq(f.view.state.character.physical.age,staff and 57 or 28)
       local groups=f.view.state.tactical.ranks[2].groups
       if staff then eq(groups[1].name,"Tester*") else eq(groups[2].count,2) end
     end
     reply(true,false);f:advance(30);reply(true,true);f:advance(30);reply(false,false)
-    eq(#f.quiet,27);eq(#f.sent,0);eq(#f.reports,0)
+    eq(#f.quiet,3*fullCount);eq(#f.sent,0);eq(#f.reports,0)
     assert(h:shutdown())
   end)
 end)
@@ -1713,7 +1719,7 @@ test("starred current rank with two syraat warriors confirms refresh and stays v
     assert(h:refreshCharacterData());reply()
     eq(#f.reports,1);eq(f.reports[1].ok,true)
     f:advance(30);reply()
-    eq(#f.reports,1);eq(#f.quiet,27);eq(#f.sent,0)
+    eq(#f.reports,1);eq(#f.quiet,3*fullCount);eq(#f.sent,0)
     f:sendCommand("tac")
     for _,line in ipairs({"Standing in this rank is:",roster,quietPrompt}) do eq(f:input(line),false) end
     assert(h:shutdown())
@@ -1746,7 +1752,7 @@ test("blight raven refresh confirms TAC and repeats silently every 30 seconds",f
       local sent=#f.quiet
       f:advance(1)
       if seconds%30==0 then
-        eq(#f.quiet,sent+9);eq(f.quiet[sent+2],"tac")
+        eq(#f.quiet,sent+fullCount);eq(f.quiet[sent+2],"tac")
         reply()
       else eq(#f.quiet,sent) end
     end
@@ -1822,7 +1828,7 @@ test("timer captures troll and cemetery rosters while manual TAC and combat stay
         eq(groups[3].name,"skeleton");eq(groups[4].name,"zombie")
       end
     end
-    eq(#f.quiet,27);eq(#f.sent,0)
+    eq(#f.quiet,3*fullCount);eq(#f.sent,0)
     f:advance(30)
     f:sendCommand("tac")
     for _,line in ipairs({"Standing in this rank is:",cave,">"}) do eq(f:input(line),false) end
@@ -1848,12 +1854,12 @@ test("refresh settings change scheduling only after a successful save and persis
     eq(f.options("auto_refresh",0),nil);eq(f.options("auto_refresh","tac"),nil)
     eq(h.settings.display.auto_refresh_sections.tac,false)
     f.failure=nil
-    f:advance(59);eq(#f.quiet,9);f:advance(1);eq(#f.quiet,17)
-    eq(f.quiet[10],"skills");eq(f.quiet[11],"status")
+    f:advance(59);eq(#f.quiet,fullCount);f:advance(1);eq(#f.quiet,2*fullCount-1)
+    eq(f.quiet[fullCount+1],"skills");eq(f.quiet[fullCount+2],"status")
     groupReply(f,function(line) return line:find("^Standing ") or line=="Tester" or line:find("^practice target") end)
     assert(f.options("auto_refresh",0))
-    f:advance(240);eq(#f.quiet,17)
-    assert(h:refreshCharacterData());eq(#f.quiet,26);eq(f.quiet[19],"tac");groupReply(f)
+    f:advance(240);eq(#f.quiet,2*fullCount-1)
+    assert(h:refreshCharacterData());eq(#f.quiet,3*fullCount-1);eq(f.quiet[2*fullCount+1],"tac");groupReply(f)
     assert(h:shutdown())
   end)
 end)
@@ -1950,7 +1956,7 @@ test("repeated quiet STATUS hides enchanted boots while movement and recovery re
       eq(f.view.state.equipment.items[1],item)
       eq(f:input(row),false) -- the same text outside a report stays visible
     end
-    eq(#f.quiet,45);eq(#f.sent,4)
+    eq(#f.quiet,5*fullCount);eq(#f.sent,4)
     assert(h:shutdown())
   end)
 end)
@@ -2001,7 +2007,7 @@ test("login, timed and button refreshes publish cure-all and clear an explicit e
     assert(h:refreshCharacterData());reply({"None."})
     eq(f.reports[2].ok,true);eq(#f.view.state.runes.items,0)
     eq(_G.DGHUD.runes.getRemaining("cure-all"),nil);eq(_G.DGHUD.runes.values.cure_all,nil)
-    eq(table.concat(f.sent,","),"who all");eq(#f.quiet,27)
+    eq(table.concat(f.sent,","),"who all");eq(#f.quiet,3*fullCount)
     assert(h:shutdown())
   end)
 end)
@@ -2100,7 +2106,7 @@ test("smart alerts wait until quiet rows finish, never send commands, and drop o
     f:event("gmcp.Char.Vitals");f:advance(1);eq(#notices,0)
     groupReply(f);f:advance(1);eq(#notices,2);eq(sounds,1)
     f:event("gmcp.Char.Vitals");f:advance(1);eq(#notices,2)
-    eq(#f.sent,1);eq(#f.quiet,9)
+    eq(#f.sent,1);eq(#f.quiet,fullCount)
     v.hp=90;f:event("gmcp.Char.Vitals");v.hp=10;f:event("gmcp.Char.Vitals")
     h:onCharacterExit();f:advance(1);eq(#notices,2)
     assert(h:shutdown())
@@ -2128,7 +2134,7 @@ test("Gains uses confirmed training between silent SKILLS reports without sendin
     f:advance(30);refresh(" Channeling                203    3")
     local s=hud:characterReport().session
     eq(s.attributes.Intelligence,1);eq(#s.raises,1);eq(s.raises[1].to,3)
-    eq(#f.sent,1);eq(#f.quiet,18)
+    eq(#f.sent,1);eq(#f.quiet,2*fullCount)
     assert(hud:shutdown())
   end)
 end)
@@ -2196,6 +2202,79 @@ test("manual magic reports use the same character pins as the sidebar and quiet 
     eq(f.view.state.spells.items[1].casts,2)
     f:advance(30);groupReply(f)
     eq(display.runes,nil);eq(display.spells,nil);eq(f.changedRows,nil)
-    eq(#f.quiet,18);h:shutdown()
+    eq(#f.quiet,2*fullCount);h:shutdown()
+  end)
+end)
+
+test("refresh clock reads game time through combat and manual TIME remains visible with or without a prompt",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login();groupReply(f)
+    eq(h:clockDisplay().game_time,"8:07 PM")
+    eq(h.collector.snapshot.time.day,47)
+    eq(h.collector.snapshot.time.month_name,"Rina")
+    periodicOnly(h,"time");f.quiet={}
+    f:advance(29);eq(#f.quiet,0);f:advance(1);eq(#f.quiet,1);eq(f.quiet[1],"time")
+    eq(f:input(serverTime),true)
+    eq(f:input('Friend says, "The time is 9:36."'),false)
+    eq(f:input("The grumpy troll scratches at you!"),false)
+    eq(f:input("Today is the 62nd day of Majus in the year 362. The time is 5:32."),true)
+    eq(f:input("You have been adventuring for 1 sec this session."),true)
+    eq(h:clockDisplay().game_time,"5:32 AM");eq(h.collector.snapshot.time.day,62)
+    eq(h.quiet_refresh.lastAuto.result,"1/1")
+    eq(f:input(">"),true);eq(f:input(">"),false)
+    f:advance(30);eq(f.quiet[2],"time");f:sendCommand("TIME")
+    for _,line in ipairs({serverTime,"",worldTime,"",sessionTime}) do eq(f:input(line),false) end
+    eq(h:clockDisplay().game_time,"8:07 PM")
+    eq(f:input("Target is the 1st skeleton."),false)
+    eq(f:input(">"),false);eq(h.collector.active,nil);eq(h.collector.prompt_nudge,nil)
+    f:advance(11);eq(table.concat(f.sent,","),"who all,TIME")
+    eq(#f.reports,1)
+    h:shutdown()
+  end)
+end)
+
+test("time section accepts historical server clocks and never uses real time for bad replies",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login()
+    groupReply(f,function(s) return s==worldTime end)
+    eq(f.reports[1].ok,false);assert(f.reports[1].message:find("TIME",1,true))
+    eq(h:clockDisplay().game_time,"—");eq(#f.view.state.runes.items,2)
+    assert(h:refreshCharacterData());groupReply(f)
+    eq(f.reports[2].ok,true);eq(h:clockDisplay().game_time,"8:07 PM")
+    periodicOnly(h,"time");f:advance(30)
+    for _,line in ipairs({"Current time is: Wed Sep  2 00:40:30 2026 EST.",
+        "It is now 3:22 am on the 4th day of the 8th month in the year 362.",
+        "You have been adventuring for 14 secs this session.",">"}) do eq(f:input(line),true) end
+    eq(h:clockDisplay().game_time,"3:22 AM")
+    f:advance(30)
+    eq(f:input("Server local time is: Mon Sep 14 01:13:51 2026 (pacific)."),true)
+    eq(f:input("Today is the 59th day of Majus in the year 362. The time is 30:86."),false)
+    eq(f:input(sessionTime),true)
+    eq(h.quiet_refresh.lastAuto.result,"0/1")
+    eq(h:clockDisplay().game_time,"3:23 AM")
+    eq(f:input("You have been adventuring for 1 sec this session."),false)
+    h:shutdown()
+  end)
+end)
+
+test("Game Time switch affects only periodic checks and respects existing all-disabled profiles",function()
+  withRoot(function()
+    local off={}
+    for _,cmd in ipairs(Settings.refreshCommands) do if cmd~="time" then off[cmd]=false end end
+    eq(Settings.refreshSections(off).time,false)
+    off.skills=true;eq(Settings.refreshSections(off).time,true)
+    local h,f=quietRuntime()
+    f:login();groupReply(f);f.quiet={}
+    assert(f.options("auto_refresh","time"));eq(f.saved.auto_refresh_sections.time,false)
+    f:advance(30);eq(#f.quiet,fullCount-1)
+    for _,command in ipairs(f.quiet) do assert(command~="time") end
+    groupReply(f,function(s) return s==serverTime or s==worldTime or s==sessionTime end)
+    eq(h:clockDisplay().game_time,"8:08 PM")
+    f.quiet={};assert(h:refreshCharacterData());eq(table.concat(f.quiet,","),refreshCommands)
+    groupReply(f);eq(h:clockDisplay().game_time,"8:07 PM")
+    eq(table.concat(f.sent,","),"who all")
+    h:shutdown()
   end)
 end)

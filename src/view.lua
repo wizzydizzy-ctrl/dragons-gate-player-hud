@@ -1941,7 +1941,7 @@ end
 -- small screens. Every selection is saved before the button changes state.
 local refreshLabels={skills="Skills",tac="Tactical",status="Combat status",inventory="Inventory",
   delay="Roundtime",info="Character",["info religion"]="Religion",
-  ["info runespells"]="Prepared spells",["info magick"]="Rune weaves"}
+  ["info runespells"]="Prepared spells",time="Game Time",["info magick"]="Rune weaves"}
 function View:createRefreshMenu()
   self.refresh_buttons={}
   local function control(key)

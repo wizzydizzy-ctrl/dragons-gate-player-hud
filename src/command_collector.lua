@@ -375,7 +375,13 @@ function Collector:onLine(value)
       if next(delta) then self.onChange(self.snapshot,"stat",delta) end
     end
   end
-  if self.parser.isComplete(self.active.command,self.active.lines) then self:finish(self.active.lines)
+  -- In combat the session-duration line can be followed directly by more
+  -- action. Finish a manual TIME locally without sending a blank command.
+  if self.active.command=="time" and not self.active.startup and self.parser.timeFooter(plain) then
+    local lines=self.active.lines
+    lines[#lines+1]=">"
+    self:finish(lines)
+  elseif self.parser.isComplete(self.active.command,self.active.lines) then self:finish(self.active.lines)
   elseif self.active.command=="time" and #self.active.lines>1 and self.parser.isPrompt(value) then
     -- A natural terminal prompt ends TIME even if a future server format cannot
     -- be parsed. Never stall startup or manufacture another prompt with Enter.

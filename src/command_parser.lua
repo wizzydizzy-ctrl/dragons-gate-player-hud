@@ -487,21 +487,41 @@ function Parser.validateActionResponse(command,lines,tableBoundary)
   return true,nil,vetted
 end
 
+-- The game date is authoritative. Never substitute the server's wall clock.
+function Parser.gameTimeLine(line)
+  local day,monthName,year,hour,minute=line:match("^Today is the (%d%d?)%a* day of (%a+) in the year (%d+)%. The time is (%d%d?):(%d%d)%.$")
+  if hour then
+    local month=GAME_MONTHS[monthName:lower()]
+    if month and tonumber(hour)<24 and tonumber(minute)<60 and tonumber(day)>=1 then
+      -- The server has returned the 61st and 62nd in some months.
+      return {hour=tonumber(hour),minute=tonumber(minute),day=tonumber(day),month=month,month_name=monthName,year=tonumber(year),days_per_month=math.max(60,tonumber(day)),months_per_year=6}
+    end
+    return
+  end
+  local meridiem,oldDay,oldMonth,oldYear
+  hour,minute,meridiem,oldDay,oldMonth,oldYear=line:match("^It is now (%d%d?):(%d%d) ([ap]m) on the (%d+)%a* day of the (%d+)%a* month in the year (%d+)%.$")
+  if hour and tonumber(hour)>=1 and tonumber(hour)<=12 and tonumber(minute)<60 then
+    hour=tonumber(hour)%12+(meridiem=="pm" and 12 or 0)
+    return {hour=hour,minute=tonumber(minute),day=tonumber(oldDay),month=tonumber(oldMonth),year=tonumber(oldYear)}
+  end
+end
+
+function Parser.timeFooter(line)
+  local text=line:match("^You have been adventuring for (.+) this session%.$")
+  if not text then return false end
+  for _,unit in ipairs({"day","hr","min","sec"}) do
+    local part="^%d+ "..unit.."s?"
+    if text:match(part.."$") then return true end
+    text=text:gsub(part..", ","")
+  end
+  return false
+end
+
 function Parser.parseTime(lines)
   if not hasPrompt(lines) then return nil,"incomplete time response" end
   for _,raw in ipairs(lines or {}) do
-    local line=clean(raw)
-    local day,monthName,year,hour,minute=line:match("^Today is the (%d+)%a* day of ([%a]+) in the year (%d+)%. The time is (%d+):(%d+)%.%s*$")
-    if hour then
-      local month=GAME_MONTHS[monthName:lower()]
-      if month then return {hour=tonumber(hour),minute=tonumber(minute),day=tonumber(day),month=month,month_name=monthName,year=tonumber(year),days_per_month=60,months_per_year=6} end
-    end
-    local meridiem,oldDay,oldMonth,oldYear
-    hour,minute,meridiem,oldDay,oldMonth,oldYear=line:match("^It is now (%d+):(%d+) ([ap]m) on the (%d+)%a* day of the (%d+)%a* month in the year (%d+)%.$")
-    if hour then
-      hour=tonumber(hour); if meridiem=="am" and hour==12 then hour=0 elseif meridiem=="pm" and hour<12 then hour=hour+12 end
-      return {hour=hour,minute=tonumber(minute),day=tonumber(oldDay),month=tonumber(oldMonth),year=tonumber(oldYear)}
-    end
+    local result=Parser.gameTimeLine(trim(raw):gsub("^\7",""):gsub(" +"," "))
+    if result then return result end
   end
   return nil,"unrecognized time response"
 end

@@ -947,7 +947,14 @@ function Main:reportLayoutStatus()
   end
   return status
 end
-function Main:onClockSync(value) local ok,err=self.clock:sync(value,self.adapter:epoch()); if not ok then return nil,err end; self:refreshClock(); return true end
+function Main:onClockSync(value)
+  local ok,err=self.clock:sync(value,self.adapter:epoch())
+  if not ok then return nil,err end
+  -- A grouped refresh repaints the clock with the rest of the batch. Avoid
+  -- re-entering the scheduler while its other reports are still being applied.
+  if not (self.quiet_refresh and self.quiet_refresh.applying) then self:refreshClock() end
+  return true
+end
 function Main:scheduleClockTick()
   if self.clock_timer then return true end
   local starter=self.adapter.startClockTimer

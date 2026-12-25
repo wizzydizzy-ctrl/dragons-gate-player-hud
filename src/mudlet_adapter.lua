@@ -1654,7 +1654,7 @@ function Adapter:reportQuickAction(message)
 end
 local refreshCommands={
   skills=true,tac=true,status=true,inventory=true,delay=true,info=true,
-  ["info religion"]=true,["info runespells"]=true,["info magick"]=true,
+  ["info religion"]=true,["info runespells"]=true,time=true,["info magick"]=true,
 }
 function Adapter:sendRefreshCommand(command,api)
   if type(command)~="string" or not refreshCommands[command] then return nil,"Invalid character refresh command" end

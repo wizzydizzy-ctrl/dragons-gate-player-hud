@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.21** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.22** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.21
+## What's new in v0.4.22
+
+- **Game Time now syncs automatically.** DGHUD checks the game clock at login, on a full refresh and during scheduled refreshes. This fixes a blank clock after login or a HUD reload.
+- **Choose when to sync.** Under **Options → Refresh Settings**, turn **Game Time** off to skip scheduled time checks. Login and full refreshes still check all ten reports.
+- **Keep playing during a refresh.** The HUD hides its own time replies. Typing `time` yourself still shows the full answer, and the clock can update during combat without sending an extra Enter.
+
+## Changes in v0.4.21
 
 - **Pin your favorites.** Open **Options → Pinned Lists** to choose skills, runes and prepared spells for each character. The sidebar updates immediately. Pinned entries appear first the next time you run `skills`, `info magick` or `info runespells`.
 - **Renew only depleted runes.** `shoprenewmissing` checks your current weaves and renews any rune below its known maximum. The HUD learns each limit after a confirmed renewal or implant and a fresh count. It skips unknown limits.
@@ -107,7 +113,7 @@ See [Character Insights](HUD_SCREEN_AND_CHARACTER_DATA.md#character-insights) an
 
 ## Previous changes in v0.4.10
 
-- **Quiet refresh** updates skills, tactical ranks, combat status, inventory, roundtime, character details, religion, prepared spells and rune weaves at login, on `dghud refresh` and every 30 seconds in the world. Login still shows `who all`. Commands you type remain visible. Use `time` to sync the game clock.
+- **Quiet refresh** updates skills, tactical ranks, combat status, inventory, roundtime, character details, religion, prepared spells, game time and rune weaves at login, on `dghud refresh` and every 30 seconds in the world. Login still shows `who all`. Commands you type remain visible. Use `time` to sync the game clock.
 - **Spells** sits next to **Runes**. Use `info runespells` for prepared corridors and `info magick` for weave counts.
 - **Combat** moves below your character details. The right sidebar has more space for Inventory and the shared list. Enable **OPTIONS → MOVEMENT BUTTONS** to bring back the compass and GO buttons.
 - **Roll Insights** adds a fit breakdown and final pool fit. **Character Insights** shows training progress and session shopping totals.
@@ -356,7 +362,7 @@ Under **OPTIONS → Skills & Runes**, each [quick command](COMMAND_REFERENCE.md#
 
 ## What happens after character login
 
-DGHUD combines GMCP data with replies to nine commands. At character login and whenever you run `dghud refresh`, it sends all nine together in this order.
+DGHUD combines GMCP data with replies to ten commands. At character login and whenever you run `dghud refresh`, it sends all ten together in this order.
 
 ```text
 SKILLS
@@ -367,12 +373,13 @@ DELAY
 INFO
 INFO RELIGION
 INFO RUNESPELLS
+TIME
 INFO MAGICK
 ```
 
-DGHUD runs `WHO ALL` once after the login group to show the roster. Later refreshes and HUD reloads leave the roster alone. The group omits `TIME`, so enter `time` manually to sync the game clock.
+DGHUD runs `WHO ALL` once after the login group to show the roster. Later refreshes and HUD reloads leave the roster alone. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
-Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all nine reports.
+Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
 
 Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 

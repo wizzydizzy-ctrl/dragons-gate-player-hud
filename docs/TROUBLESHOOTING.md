@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.21** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.22** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -55,7 +55,7 @@ Run `dghud refresh` once. To see a single report, type its command manually. You
 | Prepared spells, shortcuts and cast counts | `info runespells` |
 | Elemental rune weaves | `info magick` |
 
-For the game clock, enter `time` separately. The refresh group omits `TIME`.
+The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
 DGHUD generally keeps the previous valid value when a response is incomplete. Rune requests intentionally clear the old rune variables and list first, then repopulate them when the elemental table ends or the final prompt arrives. Renewal shortcuts still require a complete, validated response before sending commands.
 
@@ -126,13 +126,13 @@ Version 0.4.12 raises the panel, its tabs and its list above the dimmed backgrou
 
 ## The character refresh seems delayed
 
-After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all ten replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
 For automatic checks, open **OPTIONS → Refresh Settings**. The counter shows how many requested reports updated. A countdown shows the next scheduled check. **Busy** means a walk, a quick command or another request is still in progress. Once it finishes, the HUD can resume without sending a backlog.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 
-DGHUD sends the [nine commands](DGHUD_GUIDE.md#what-happens-after-character-login) together at character login and on `dghud refresh`. It hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Only at login does `who all` show the roster once after the group.
+DGHUD sends the [ten commands](DGHUD_GUIDE.md#what-happens-after-character-login) together at character login and on `dghud refresh`. It hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Only at login does `who all` show the roster once after the group.
 
 Check **Options → Refresh Settings**. Choose an interval and make sure the report you need is on. Movement, combat or another request can postpone a background check. Try `dghud refresh` for a full update.
 
@@ -168,7 +168,7 @@ Lying, falling unconscious, or passing out is represented under the sitting/not-
 
 ## Game time is wrong
 
-Enter:
+Check **Options → Refresh Settings → Game Time**. Login and `dghud refresh` always request the time, even when scheduled updates are off. If the clock is blank or seems wrong, request a visible reading with
 
 ```text
 time

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.21 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.22 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -260,7 +260,7 @@ See the [Autoroller Guide](AUTOROLLER.md) before changing hard-stop or automatic
 
 ## Normal game commands DGHUD reads
 
-Character login and `dghud refresh` request all nine reports. **Options → Refresh Settings** lets you choose which reports run in the background every 30, 60 or 120 seconds. Choose **OFF** to disable scheduled checks. The full command order follows.
+Character login and `dghud refresh` request all ten reports. **Options → Refresh Settings** lets you choose which reports run in the background every 30, 60 or 120 seconds. Choose **OFF** to disable scheduled checks. The full command order follows.
 
 ```text
 skills
@@ -271,10 +271,11 @@ delay
 info
 info religion
 info runespells
+time
 info magick
 ```
 
-DGHUD skips a timed check if another read or automation conflicts. Checks never stack. At login only, `who all` follows the group and shows the roster once. Type `time` separately to sync the game clock.
+DGHUD skips a timed check if another read or automation conflicts. Checks never stack. At login only, `who all` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
 DGHUD hides only recognized refresh replies. Unrecognized or interleaved output and manual results stay visible. You can type `skill` or `skills`, `stat` or `status`, and `inv` or `inventory`. The shorter `info mag` and `info magic` still show elemental weaves, and `info rune` shows prepared spells. See [skill filters](#skills-commands) for targeted skill commands.
 

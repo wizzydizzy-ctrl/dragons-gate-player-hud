@@ -18,7 +18,7 @@ local function preferences(h)
     type(d.auto_refresh_sections)=="table" and d.auto_refresh_sections or nil
 end
 local aliases={skill="skill",skills="skill",tac="tac",tactics="tac",tactical="tac",
-  stat="stat",status="stat",inventory="inventory",inv="inventory",i="inventory",delay="delay"}
+  stat="stat",status="stat",inventory="inventory",inv="inventory",i="inventory",delay="delay",time="time"}
 local function report(command)
   local verb,subject=command:match("^(%S+)%s*(%S*)")
   if verb~="info" then return aliases[verb] end
@@ -164,7 +164,7 @@ function Quiet:request(login,manual,periodic,verifyRunes)
   local batch={reader=reader,rows={},visible={},expires=clock+DEADLINE,
     commands=commands,wanted=wanted,final=report(commands[#commands]),
     room=h.tactical.room,count=0,announce=login or manual,seen={},prompts=0,
-    trackVitals=periodic}
+    periodic=periodic,trackVitals=periodic}
   if wanted["info magick"] and h.rune_learning then batch.runeCheck=h.rune_learning:take() end
   if verifyRunes and not batch.runeCheck then return false end
   self.active=batch
@@ -180,7 +180,7 @@ function Quiet:request(login,manual,periodic,verifyRunes)
       break
     end
   end
-  -- Queue WHO behind the nine reads, once on a real welcome only. It uses
+  -- Queue WHO behind the full group, once on a real welcome only. It uses
   -- the normal visible send and has no section in the quiet report reader.
   if login and h.character_entry_started then
     batch.who=true
@@ -234,7 +234,7 @@ function Quiet:finish(batch,complete)
   for _,command in ipairs(batch.commands) do
     local key=report(command)
     local valid=key=="delay" and batch.delay
-    if key~="delay" and (complete or key~=batch.last) then
+    if key~="delay" and (complete or key~=batch.last or key=="time") then
       -- Never use a previous snapshot as proof of a fresh reply.
       local ok,result=pcall(publish,self.hud,batch,key,batch.rows[key])
       valid=ok and result
@@ -252,7 +252,7 @@ function Quiet:finish(batch,complete)
       and batch.expectPrompt and batch.prompts==1 then
     self.tail.vitals=batch.vitals
   end
-  if batch.trackVitals then
+  if batch.periodic then
     local count=#batch.commands
     local result="Failed"
     if rendered and updated then
