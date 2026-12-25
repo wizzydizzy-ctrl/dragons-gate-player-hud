@@ -253,3 +253,18 @@ test("wheel hover follows the new hitbox in both maps and other camera changes c
   _G.getMudletHomeDir,_G.setBackgroundImage,io.open,os.remove,_G.lfs=home,image,open,remove,fs
   assert(ok,err)
 end)
+
+test("a pan followed immediately by a double click cannot activate a previous room",function()
+  local e,v,img=fixture()
+  local hit={x=145,y=70,button="LeftButton"}
+  e.selected=2
+  img.setClickCallbackValue(hit)
+  img.setMoveCallbackValue({x=149,y=70,buttons={"LeftButton"}})
+  img.setReleaseCallbackValue(hit)
+  img.setDoubleClickCallbackValue(hit);eq(v.request,nil)
+  img.setClickCallbackValue(hit);img.setReleaseCallbackValue(hit)
+  v.pendingFrame={}
+  img.setDoubleClickCallbackValue(hit);eq(v.request,"preview 2\n")
+  v.pendingFrame=nil
+  img.setDoubleClickCallbackValue(hit);eq(v.request,"walk 2\n")
+end)

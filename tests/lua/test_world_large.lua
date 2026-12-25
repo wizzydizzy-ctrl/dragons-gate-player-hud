@@ -759,3 +759,50 @@ test("Label searches browse the requested floor without choosing a walk destinat
     e.area=nil; e.icon=nil; e.search.Action("#20"); eq(#e.items,1); eq(e.items[1].id,20)
   end)
 end)
+
+test("Large Map overlay keeps a held drag across its title edge and drops a stale grip",function()
+  fixture(function(h)
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    local x,y=e.x,e.y
+    e.header.ClickCallback(pointer(500,100))
+    e.header.OnLeave()
+    e.header.MoveCallback({globalX=544,globalY=132,x=46,y=34,buttons={"LeftButton"}})
+    eq(e.x,x+44);eq(e.y,y+32)
+    e.header.MoveCallback({globalX=510,globalY=108,x=-32,y=-22,buttons={}})
+    eq(e.grip,nil);eq(e.x,x+44);eq(e.y,y+32);eq(#v.requests,0)
+  end)
+end)
+
+test("floating header uses the actual frame origin on a second monitor and ignores other buttons",function()
+  floating(function(h,ui)
+    local v=ui:open()
+    local e=v.embed
+    local saved=getWindowGeometry
+    _G.getWindowGeometry=function() return -1350,108,820,640 end
+    e.header.ClickCallback(pointer(-1100,155))
+    _G.getWindowGeometry=saved
+    e.header.MoveCallback({globalX=-1060,globalY=145,x=100,y=28,buttons={"LeftButton"}})
+    eq(ui.x,-1310);eq(ui.y,98)
+    e.header.MoveCallback({globalX=-800,globalY=175,x=140,y=15,buttons={"RightButton"}})
+    eq(ui.x,-1310);eq(ui.y,98)
+    eq(#v.requests,0)
+    e.close.ClickCallback()
+  end)
+end)
+
+test("dragging the maximized overlay restores and moves it without interrupting the drag",function()
+  fixture(function(h)
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    e.header.DoubleClickCallback()
+    e.header.ClickCallback(pointer(300,200))
+    e.header.MoveCallback(pointer(301,201));eq(e.maximized,true)
+    e.header.MoveCallback(pointer(327,214));eq(e.maximized,false)
+    eq(e.x,27);eq(e.y,14);eq(v.frame.width,e.width)
+    h.event()
+    e.header.MoveCallback(pointer(347,228));eq(e.x,47);eq(e.y,28)
+    e.header.ReleaseCallback()
+    eq(e.grip,nil);eq(#v.requests,0)
+  end)
+end)

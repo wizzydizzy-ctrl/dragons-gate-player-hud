@@ -83,6 +83,7 @@ end
 function Window:close()
   if not self.ready then return end
   self.ready=false
+  Canvas.cancelFrame(self)
   self.preview=nil
   local key=slot(self)
   -- A replacement may already own the same labels.

@@ -373,6 +373,10 @@ local function grip(self,label,dx,dy,cursor)
     -- Absolute pointer coordinates keep working when the grip moves underneath
     -- the mouse and allow negative monitor coordinates.
     start={x=e.globalX,y=e.globalY,w=w,h=h}
+    if dx==0 and dy==0 and type(getWindowGeometry)=="function" then
+      local left,top=getWindowGeometry(self.popout.name)
+      if type(left)=="number" and type(top)=="number" then start.left,start.top=left,top end
+    end
   end)
   local function drag(e)
     if not start or not active(self) or not e or not e.globalX or not e.globalY then return end
@@ -381,8 +385,7 @@ local function grip(self,label,dx,dy,cursor)
     start.moved=true
     self.restoreSize=nil
     if dx==0 and dy==0 then
-      -- Use the mouse's offset within the header to locate the frame even
-      -- after a native title-bar drag. Move by the current local delta.
+      -- Older clients may not expose the native frame origin.
       if not start.left then
         start.left=e.globalX-(e.x or 0)-inset-5
         start.top=e.globalY-(e.y or 0)-inset-5-20
@@ -393,7 +396,7 @@ local function grip(self,label,dx,dy,cursor)
     end
   end
   label:setMoveCallback(function(e)
-    if e and e.buttons and #e.buttons==0 then start=nil end
+    if not Embed.dragHeld(e) then start=nil end
     drag(e)
   end)
   label:setReleaseCallback(function(e) drag(e); start=nil end)
@@ -542,7 +545,6 @@ function Large:resize()
   local v=active(self)
   if not v then return end
   local w,h=self.width,self.height
-  self.grip=nil
   local fits,why=self:fit()
   if not fits then
     -- Close an overlay that cannot fit its toolbar. Ignore minimized windows.
@@ -564,7 +566,7 @@ function Large:bind()
       local drag=self.drag
       self.drag=nil
       local v=active(self)
-      if drag and not drag.moved and v and Embed.leftButton(e) then
+      if drag and not drag.moved and v and drag.frame==v.frame and Embed.leftButton(e) then
         self.selected=self:hit(e)
         v:send({op="preview",destination=self.selected})
         self:display()
@@ -576,19 +578,35 @@ function Large:bind()
     bindFloating(self)
   else
     self.header:setClickCallback(function(e)
-      if e and not self.maximized and (not e.button or e.button=="LeftButton") then self.grip={x=e.x,y=e.y} end
+      self.grip=nil
+      if e and Embed.leftButton(e) and active(self) then
+        self.grip={x=e.x,y=e.y,gx=e.globalX,gy=e.globalY,x0=self.x,y0=self.y}
+      end
     end)
     self.header:setMoveCallback(function(e)
-      if not self.grip or not active(self) then return end
-      self.left=clamp(self.x+e.x-self.grip.x,self.screenW-self.w)
-      self.top=clamp(self.y+e.y-self.grip.y,self.screenH-self.h)
+      local g=self.grip
+      if not g or not active(self) then return end
+      if not Embed.dragHeld(e,g.left) then self.grip=nil; return end
+      local x=g.gx and e.globalX and g.x0+e.globalX-g.gx or self.x+e.x-g.x
+      local y=g.gy and e.globalY and g.y0+e.globalY-g.gy or self.y+e.y-g.y
+      if self.maximized then
+        if math.abs(x)+math.abs(y)<=3 then return end
+        -- Restore on a deliberate title drag, preserving the grab point.
+        -- Keep single and double clicks on the header free of movement.
+        self.maximized=false
+        self.left,self.top=x,y
+        self:resize()
+        return
+      end
+      self.left,self.top=clamp(x,self.screenW-self.w),clamp(y,self.screenH-self.h)
+      if self.x==self.left and self.y==self.top then return end
       self.x,self.y=self.left,self.top
       self.draggingHeader=true
       self:layout(self)
       self.draggingHeader=nil
     end)
     self.header:setReleaseCallback(function() self.grip=nil end)
-    self.header:setOnLeave(function() self.grip=nil end)
+    self.header:setOnLeave(function() if self.grip then self.grip.left=true end end)
     self.header:setDoubleClickCallback(function(e)
       if not Embed.leftButton(e) then return end
       self.grip=nil

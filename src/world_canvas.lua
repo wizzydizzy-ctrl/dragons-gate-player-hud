@@ -25,7 +25,16 @@ local function chooseArea(v,area)
   return best
 end
 
+-- Keep a single pending frame per view. Apply every gesture to the camera
+-- immediately, but let a synchronous move, resize or recenter draw it first.
+function Canvas.cancelFrame(v)
+  local pending=v.pendingFrame
+  v.pendingFrame=nil
+  if pending and pending.timer then pcall(v.hud.adapter.cancelTimer,v.hud.adapter,pending.timer) end
+end
+
 local function paint(v,pointer)
+  Canvas.cancelFrame(v)
   local f,e=v.camera,v.embed
   if f.width<1 or f.height<1 then return nil,"Map is too small." end
   local svg=v.drawing:render(v.snapshot,f,v.highlights)
@@ -54,11 +63,33 @@ local function paint(v,pointer)
   return true
 end
 
+local function gesture(v,m,pointer)
+  local adapter=v.hud.adapter
+  if not m.gesture or not adapter or not adapter.schedule then return paint(v,pointer) end
+  if v.pendingFrame then v.pendingFrame.pointer=pointer; return true end
+  local pending={pointer=pointer}
+  v.pendingFrame=pending
+  local ok,timer=pcall(adapter.schedule,adapter,1/30,function()
+    if v.pendingFrame~=pending then return end
+    v.pendingFrame=nil
+    if v.hud.started and v:isRunning() then v:send({op="redraw",pointer=pending.pointer}) end
+  end)
+  if not ok or not timer then v.pendingFrame=nil; return paint(v,pointer) end
+  pending.timer=timer
+  return true
+end
+
 local function update(v,m)
   local f,hl,op=v.camera,v.highlights,m.op
+  if op=="redraw" then return paint(v,m.pointer) end
   if op=="in" or op=="out" then
-    f.scale=math.min(100,math.max(4,f.scale*(op=="in" and 1.25 or .8)))
-    return paint(v,m)
+    local scale=math.min(100,math.max(4,f.scale*(op=="in" and 1.25 or .8)^(m.steps or 1)))
+    if scale==f.scale then
+      if v.pendingFrame then v.pendingFrame.pointer=m end
+      return true
+    end
+    f.scale=scale
+    return gesture(v,m,m)
   elseif op=="size" then
     v.embed.hover=nil
     f.width,f.height=math.floor(m.width),math.floor(m.height)
@@ -66,6 +97,7 @@ local function update(v,m)
     v.embed.hover=nil
     f.x,f.y=f.x-(m.dx or 0)/f.scale,f.y+(m.dy or 0)/f.scale
     v.follow=false
+    return gesture(v,m)
   elseif op=="area" then
     local here=not v.readOnly and v.known[v.current]
     local home=here and here.area==m.area

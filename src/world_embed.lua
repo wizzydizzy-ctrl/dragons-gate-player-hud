@@ -182,6 +182,15 @@ function Embed:hit(e)
   end
 end
 
+-- MouseMove.button is usually NoButton. The held buttons are a separate
+-- list. After a leave, only continue a drag if the primary button is down.
+function Embed.dragHeld(e,left)
+  if not e then return false end
+  if type(e.buttons)~="table" then return not left end
+  for _,button in ipairs(e.buttons) do if button=="LeftButton" then return true end end
+  return false
+end
+
 -- Older Geyser callbacks can omit the event or its button field.
 function Embed.leftButton(e)
   return not e or not e.button or e.button=="LeftButton"
@@ -194,29 +203,41 @@ function Embed:bind()
     if e and Embed.leftButton(e) then
       local v=active(self)
       local walking=v and not self.readOnly and not v.readOnly and self.hud.walker:active()
+      if not v or type(e.x)~="number" or type(e.y)~="number" then return end
+      self.dragged=false
       local here=walking and v.current and self:hit(e)==v.current
-      self.drag={x=e.x,y=e.y,walking=walking,stop=here and v.current}
+      self.drag={x=e.x,y=e.y,walking=walking,stop=here and v.current,frame=v.frame}
     end
   end)
   image:setMoveCallback(function(e)
     local v=active(self)
-    if not v or not e then return end
+    if not v or not e or type(e.x)~="number" or type(e.y)~="number" then return end
+    if self.drag and not Embed.dragHeld(e,self.drag.left) then self.drag=nil end
     if self.drag then
       local dx,dy=e.x-self.drag.x,e.y-self.drag.y
-      if math.abs(dx)+math.abs(dy)>2 or self.drag.moved then
+      if (dx~=0 or dy~=0) and (math.abs(dx)+math.abs(dy)>2 or self.drag.moved) then
+        self.dragged=true
         self.drag={x=e.x,y=e.y,moved=true}
-        v:send({op="pan",dx=dx,dy=dy})
+        v:send({op="pan",dx=dx,dy=dy,gesture=true})
       end
     else
+      if v.pendingFrame and v.pendingFrame.pointer then v.pendingFrame.pointer=e end
       local id=self:hit(e)
       if id~=self.hover then self.hover=id; self:display() end
     end
   end)
-  image:setOnLeave(function() self.drag=nil;self.hover=nil;self:display() end)
+  image:setOnLeave(function()
+    local v=active(self)
+    if not v then return end
+    if self.drag then self.drag.left,self.drag.moved=true,true end
+    if v.pendingFrame then v.pendingFrame.pointer=nil end
+    self.hover=nil
+    self:display()
+  end)
   image:setReleaseCallback(function(e)
     local drag,v=self.drag,active(self)
     self.drag=nil
-    if not drag or drag.moved or not v or not Embed.leftButton(e) then return end
+    if not drag or drag.moved or not v or not Embed.leftButton(e) or drag.frame~=v.frame then return end
     local id=self:hit(e)
     if self.hud.walker:active() or drag.walking then
       -- Require press and release on the same current room. A delayed
@@ -231,19 +252,24 @@ function Embed:bind()
     else v.preview=nil; v:send({op="preview",destination=id});self:display() end
   end)
   image:setDoubleClickCallback(function(e)
-    local v=active(self)
+    local v,drag=active(self),self.drag
     self.drag=nil
-    if not Embed.leftButton(e) then return end
+    if not v or self.dragged or v.pendingFrame or not Embed.leftButton(e)
+        or (drag and (drag.moved or drag.walking)) then return end
     local id=self:hit(e)
-    if v and id and id==self.selected and id~=v.current and self.action~="detour" then v:receive("walk "..id.."\n") end
+    if id and id==self.selected and id~=v.current and self.action~="detour" then v:receive("walk "..id.."\n") end
   end)
   image:setWheelCallback(function(e)
     local v=active(self)
-    local delta=e and (e.angleDeltaY or 0) or 0
+    local delta=tonumber(e and e.angleDeltaY) or 0
     local horizontal=tonumber(e and e.angleDeltaX) or 0
     if v and math.abs(horizontal)>math.abs(delta) then
-      v:send({op="pan",dx=horizontal/3,dy=0})
-    elseif v and delta~=0 then v:send({op=delta>0 and "in" or "out",x=e.x,y=e.y}) end
+      v:send({op="pan",dx=horizontal/3,dy=0,gesture=true})
+    elseif v and delta~=0 then
+      -- One mouse-wheel notch is 120 units. Trackpads send many small
+      -- fractions of a notch, including while scrolling slows to a stop.
+      v:send({op=delta>0 and "in" or "out",x=e.x,y=e.y,gesture=true,steps=math.min(1,math.abs(delta)/120)})
+    end
   end)
   self.caption:setClickCallback(function(e)
     local v=active(self)

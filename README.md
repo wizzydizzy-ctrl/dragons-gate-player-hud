@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.22** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.24** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,14 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.22
+## Latest changes — v0.4.24
+
+- **Smoother map zoom.** Scroll up or down with two fingers on a trackpad to zoom in small steps. Scroll sideways to pan. The embedded map and Large Map skip unnecessary redraws at the zoom limits.
+- **Keep dragging across the edge.** The map follows the pointer while you hold the button and stops when you let go. Quick drags are less likely to cause a pause.
+- **Move the Large Map more easily.** Drag the green title to restore and move a maximized map inside Mudlet. The separate window now uses its actual position on supported clients, including on a second monitor.
+- **Safer room double-clicks.** Finishing a drag or waiting for a redraw won’t accidentally activate a previously selected room.
+
+## Previous changes — v0.4.22
 
 - **Game Time now syncs automatically.** DGHUD checks the game clock at login, on a full refresh and during scheduled refreshes. This fixes a blank clock after login or a HUD reload.
 - **Choose when to sync.** Under **Options → Refresh Settings**, turn **Game Time** off to skip scheduled time checks. Login and full refreshes still check all ten reports.

@@ -228,3 +228,100 @@ test("scheduled mini draws, selects, resizes, and exposes the native map when di
     eq(h.world_mini,nil);eq(image.visible,false);eq(h.large_map_view_id,large)
   end)
 end)
+
+-- Simulate a busy UI thread. The map should keep only the newest pending
+-- frame, even when the input rate is much higher than the drawing rate.
+local function frameTimers(h)
+  local timers={}
+  function h.adapter:schedule(delay,fn)
+    assert(delay>0 and delay<0.05)
+    timers[fn]=true
+    return fn
+  end
+  function h.adapter:cancelTimer(fn) timers[fn]=nil end
+  return function()
+    local fn=assert(next(timers))
+    eq(next(timers,fn),nil)
+    timers[fn]=nil
+    fn()
+  end,timers
+end
+
+test("both map sizes combine fine trackpad motion into one notch without jumping to a limit",function()
+  fixture(function(h,v)
+    local flush,timers=frameTimers(h)
+    local mini=assert(Window.open(h,1,surface(h,false)))
+    for _,view in ipairs({v,mini}) do
+      local img,scale,n=view.embed.image,view.frame.scale,#h.images
+      for i=1,120 do img.WheelCallback({x=120,y=90,angleDeltaY=1}) end
+      eq(#h.images,n)
+      flush()
+      eq(#h.images,n+1); assert(math.abs(view.frame.scale-scale*1.25)<1e-8)
+      eq(view.embed.hover,1)
+      for i=1,10 do img.WheelCallback({angleDeltaY=-12}) end
+      flush(); assert(math.abs(view.frame.scale-scale)<1e-8)
+      for i=1,60 do img.WheelCallback({angleDeltaY=-120}) end
+      flush(); eq(view.frame.scale,4)
+      img.WheelCallback({angleDeltaY=-120}); eq(next(timers),nil)
+      for i=1,60 do img.WheelCallback({angleDeltaY=120}) end
+      flush(); eq(view.frame.scale,100)
+      img.WheelCallback({angleDeltaY=120}); eq(next(timers),nil)
+      eq(view.frame.z,0); eq(view.follow,true)
+    end
+  end)
+end)
+
+test("map drags survive leaving the image and stop on a missed button release",function()
+  fixture(function(h,v)
+    local flush=frameTimers(h)
+    for _,view in ipairs({v,assert(Window.open(h,1,surface(h,false)))}) do
+      local img=view.embed.image
+      local start,scale=view.frame.x,view.frame.scale
+      img.ClickCallback({x=20,y=10,button="LeftButton"})
+      img.OnLeave()
+      for x=19,-40,-1 do img.MoveCallback({x=x,y=10,button="NoButton",buttons={"LeftButton"}}) end
+      img.ReleaseCallback({x=-40,y=10,button="LeftButton"})
+      flush()
+      assert(math.abs(view.frame.x-start-60/scale)<1e-8)
+      eq(view.follow,false);eq(view.embed.selected,nil)
+      img.ClickCallback({x=20,y=10}); img.OnLeave()
+      img.MoveCallback({x=110,y=45,buttons={}}); eq(view.embed.drag,nil)
+      img.MoveCallback({x=20,y=20,buttons={"LeftButton"}})
+      eq(view.pendingFrame,nil);eq(#h.walks,0)
+    end
+  end)
+end)
+
+test("pending gestures never repaint over a recenter, resize, room update, replacement or close",function()
+  fixture(function(h,v,e)
+    local _,timers=frameTimers(h)
+    local function queue()
+      e.image.WheelCallback({angleDeltaX=120})
+      return assert(next(timers))
+    end
+    local function retired(fn)
+      eq(next(timers),nil);local n=#h.images;fn();eq(#h.images,n)
+    end
+    local cb=queue();assert(v:send({op="center"}));retired(cb);eq(v.frame.x,1)
+    cb=queue();assert(v:send({op="size",width=310,height=170}));retired(cb);eq(v.frame.width,310)
+    cb=queue();assert(v:move(2));retired(cb);eq(v.current,2)
+    cb=queue();v:close();retired(cb)
+    v=assert(Window.open(h,1,surface(h,true))); e=v.embed
+    cb=queue()
+    local replacement=assert(Window.open(h,1,surface(h,true)))
+    timers[cb]=nil;retired(cb);eq(h.large_map_view_id,replacement);eq(#h.walks,0)
+  end)
+end)
+
+test("timer failures fall back to a direct redraw and delayed paint errors retire only that surface",function()
+  fixture(function(h,v,e)
+    function h.adapter:schedule() error("timer unavailable") end
+    e.image.WheelCallback({angleDeltaY=120})
+    eq(v.frame.scale,25);eq(v.pendingFrame,nil)
+    local flush=frameTimers(h)
+    local mini=assert(Window.open(h,1,surface(h,false)))
+    e.image.WheelCallback({angleDeltaY=-120}); h.failPaint=true
+    flush()
+    eq(v.ready,false);eq(mini.ready,true);eq(#h.walks,0)
+  end)
+end)

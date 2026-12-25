@@ -1,6 +1,8 @@
-# DGHUD v0.4.22 manual acceptance checklist
+# DGHUD v0.4.24 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.24, use a disposable offline profile and intercept all movement commands. On both DGHUD maps, drag beyond an edge and check that releasing stops the pan. Scroll vertically with two fingers, reverse direction and check the zoom limits. Check horizontal scrolling, recentering and resizing mid-gesture. Drag the green title after maximizing the in-window Large Map. Move the pop-out window between monitors. Closing and reopening during a scroll must leave only the new map active. Confirm that dragging sends no movement commands.
 
 For v0.4.21, pin one skill, rune and prepared spell. Verify their order in the sidebar and in the next manual reports. Switch characters and check that the two sets of pins stay separate. Verify the Since Reset timer advances and returns to zero on Restart. Replay continuous attacks and check the countdown in Refresh Settings and the number of confirmed reports.
 
