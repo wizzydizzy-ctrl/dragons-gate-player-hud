@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.20 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.21 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -61,15 +61,18 @@ See [Shopping and rune renewals](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-r
 
 ## Rune renewal and training shortcuts
 
-These shortcuts start **ON**. Change each independently under **OPTIONS → Skills & Runes**, then click **Save**. They work independently of **SKILL FILTERS**.
+The four shortcuts each default **ON**. Set them independently under **OPTIONS → Skills & Runes → Quick Commands**, then click **Save**. **SKILL FILTERS** does not affect these shortcuts.
 
 | Command | What it does |
 | --- | --- |
 | `shoprenew` | Request fresh `info magick`, then send `shop renew <rune>` for each rune with **fewer than 20** weaves. A rune at exactly 20 is not renewed. |
 | `shoprenewall` | Request fresh `info magick`, then renew every rune in that response. |
-| `trainall` | Request fresh `skill`, then send `train raise <skill number>` for each known skill with **0 uses**. |
+| `shoprenewmissing` | Request fresh `info magick`, then queue only runes **strictly below** their learned maximum. Skip runes with unknown limits. Use `shoprenewstop` to cancel. |
+| `trainall` | Request fresh `skill`, then send `train raise <skill number>` for each known skill with **0 uses**, except **Dodging**. |
 | `shoprenewstop` | Stop the current renewal or training queue. |
 | `trainallstop` | Also stop the current renewal or training queue. |
+
+The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a renewal through `shop renew <rune>`, `shoprenew` or `shoprenewall`. When the HUD matches a success reply to your request, it checks `info magick` once after the batch. It saves each maximum by profile, character, class and rune, even with **Character History** off. There is no default cap. Wait for the updated count before casting.
 
 Go to a suitable shop or trainer first. These commands perform real game actions and may spend currency or training resources; they do not move you there or bypass requirements. Commands are sent one at a time, **one second apart**. Only one queue runs at a time. If character information is still refreshing, wait and try again.
 

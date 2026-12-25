@@ -134,6 +134,9 @@ function Smart:pin(characterKey,name)
   local data=self:snapshot()
   data.pins=copy(self.data.pins)
   local names=self:pins(character)
+  if SkillSort.skillId(name)==SkillSort.DODGING and not names[name] then
+    return nil,"Dodging cannot be trained yet and stays last."
+  end
   if names[name] then names[name]=nil else names[name]=true end
   data.pins[character]=next(names) and names or nil
   return save(self,data)
@@ -155,6 +158,7 @@ end
 local function announce(self,key,label,names)
   if #names==0 then return end
   table.sort(names)
+  if key=="ready" then names=SkillSort.prioritize(names) end
   local text=table.concat(names,", ",1,math.min(#names,3))
   if #names>3 then text=text.." and "..(#names-3).." more" end
   notify(self,key,label.." "..text..".")

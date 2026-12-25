@@ -1493,7 +1493,7 @@ test("color options menu exposes current and future feature toggles",function()
   view:setColorOptions({enabled=true,notice=true,room=true,exits=false,currency=true,races=true,classes=true,portal=true,attack=true,damage=true,danger=true,recovery=true,upkeep=true,spell=true,discovery=true,illumination=true})
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(view.color_menu_visible,true); eq(view.color_menu.visible,true); eq(view.color_menu_scrim.visible,true)
-  eq(#view.option_action_order,20); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
+  eq(#view.option_action_order,21); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
   for _,key in ipairs(view.color_option_order) do eq(view.color_option_buttons[key].visible,true) end
   eq(view.color_option_buttons.room.message:find("ROOM TITLES",1,true)~=nil,true)
   eq(view.color_option_buttons.exits.message:find("OFF",1,true)~=nil,true)
@@ -1523,6 +1523,99 @@ test("movement buttons are opt-in and the menu reflects the saved choice",functi
   eq(calls,2); eq(button.option_text,"MOVEMENT BUTTONS: OFF")
 end)
 
+test("pinned lists use the displayed character and refresh saved rows on all tabs",function()
+  local view=chatView()
+  local data={owner="profile:a",character="A <B>",skills={{name="Dodging",disabled=true},{name="Aim"},
+    {name="Blade",pinned=true},{name="Armor",pinned=true}},runes={{name="Fire & Ice"}},spells={{name="Portal"}}}
+  local calls={}
+  view:setOptionsActionCallback(function(action,kind,payload)
+    calls[#calls+1]={action,kind,payload}
+    if action=="list_pins" then return data end
+    for _,row in ipairs(data[kind]) do
+      if row.name==payload.name then row.pinned=not row.pinned; return true end
+    end
+  end)
+  view:applyLayout(require("layout").compute(800,600))
+  view.color_toggle.click(); eq(#calls,0)
+  local open=view.option_action_buttons.list_pins
+  eq(open.option_text,"PINNED LISTS…"); open.click()
+  local b=view.pin_buttons
+  eq(#calls,1); eq(calls[1][1],"list_pins"); eq(calls[1][2],nil)
+  eq(open.visible,false); eq(view.refresh_buttons.back.visible,false)
+  for _,group in ipairs(view.option_groups) do eq(group.heading.visible,false) end
+  assert(b.title.message:find("A &lt;B&gt;",1,true))
+  assert(b[1].message:find("Pinned · Blade",1,true)); assert(b[2].message:find("Pinned · Armor",1,true))
+  assert(b[3].message:find("Pin · Aim",1,true)); assert(b[4].message:find("Unavailable · Dodging",1,true))
+  eq(data.skills[1].name,"Dodging"); b[4].click(); eq(#calls,1)
+  local stale=b[3].click
+  assert(b[3].click()); eq(calls[2][1],"toggle_pin"); eq(calls[2][2],"skills")
+  eq(calls[2][3].owner,"profile:a"); eq(calls[2][3].name,"Aim"); eq(calls[3][1],"list_pins")
+  assert(b[1].message:find("Pinned · Aim",1,true)); assert(b.hint.message:find("Saved",1,true))
+  stale(); eq(#calls,3)
+  assert(b[1].click()); assert(b[3].message:find("Pin · Aim",1,true))
+  b.runes.click(); eq(b[2].visible,false); assert(b[1].message:find("Fire &amp; Ice",1,true))
+  assert(b[1].click()); eq(calls[#calls-1][2],"runes"); eq(calls[#calls-1][3].name,"Fire & Ice")
+  b.spells.click(); assert(b[1].click()); eq(calls[#calls-1][2],"spells"); eq(calls[#calls-1][3].name,"Portal")
+  local count=#calls
+  b.back.click(); eq(b.title.visible,false); eq(open.visible,true); eq(view.option_groups[1].heading.visible,true)
+  b[1].click(); eq(#calls,count)
+  open.click(); eq(view.pin_page.kind,"skills"); b.close.click(); eq(view.color_menu_visible,false)
+  eq(view.pin_page,nil); eq(b[1].visible,false)
+end)
+
+test("pinned lists explain missing data and keep failed saves retryable",function()
+  local view=chatView()
+  local data,writes=nil,0
+  view:setOptionsActionCallback(function(action)
+    if action=="list_pins" then return data,not data and "Cannot load <pins>" or nil end
+    writes=writes+1
+    if writes==1 then return nil,"Save failed & retry" end
+    error("storage unavailable")
+  end)
+  view:applyLayout(require("layout").compute(800,600))
+  view.color_toggle.click(); view.option_action_buttons.list_pins.click()
+  local b=view.pin_buttons
+  assert(b.hint.message:find("Cannot load &lt;pins&gt;",1,true)); eq(b[1].visible,false)
+  data={skills={{name="Focus"}}}
+  b.skills.click(); assert(b.hint.message:find("Enter the world",1,true))
+  b[1].click(); eq(writes,0)
+  data={owner="active"}
+  for tab,command in pairs({skills="skill",runes="info magick",spells="info runespells"}) do
+    b[tab].click(); eq(b[1].visible,false); assert(b.hint.message:find("Run "..command,1,true))
+  end
+  data.skills={{name="Focus"}}
+  b.skills.click(); eq(b[1].click(),nil); assert(b.hint.message:find("Save failed &amp; retry",1,true))
+  assert(b[1].message:find("Pin · Focus",1,true))
+  b[1].click(); eq(writes,2); assert(b.hint.message:find("Could not save",1,true))
+  view.color_menu_scrim.click(); b[1].click(); eq(writes,2); eq(view.pin_page,nil)
+end)
+
+test("pinned lists paginate and wrap in the options scroll box without reads on resize",function()
+  local view=chatView()
+  local data={owner="a",skills={{name=string.rep("Long",22)}}}
+  for i=2,10 do data.skills[i]={name="Skill "..i} end
+  local calls=0
+  view:setOptionsActionCallback(function() calls=calls+1; return data end)
+  view:applyLayout(require("layout").compute(320,240))
+  view.color_toggle.click(); view.option_action_buttons.list_pins.click()
+  local b=view.pin_buttons
+  for _,size in ipairs({{1600,900},{320,240},{220,120}}) do
+    view:applyLayout(require("layout").compute(size[1],size[2]))
+    for _,button in pairs(b) do
+      eq(button.parent,view.options_scroll); eq(button.visible,true)
+      assert(button.x>=0 and button.x+button.width<=view.options_scroll.width)
+      assert(button.y>=0 and button.y+button.height<=view.options_scroll.content_height)
+    end
+    assert(b[1].message:find("<br>",1,true)); assert(b[2].y>=b[1].y+b[1].height)
+  end
+  assert(view.options_scroll.content_height>view.options_scroll.height)
+  local stale=b[1].click
+  b.next.click(); stale(); eq(b[3].visible,false); assert(b[1].message:find("Skill 9",1,true))
+  b.previous.click(); eq(b[8].visible,true); eq(calls,1)
+  local row=b[1]; b[1]=nil; eq(View.validateReusable(view,view.settings),nil); b[1]=row
+  assert(view:prepareForReuse(view.settings)); eq(view.pin_page,nil); eq(b.back.visible,false)
+end)
+
 test("refresh settings stay reachable on small screens and show only saved choices",function()
   local view=chatView()
   local config={auto_refresh_seconds=30,auto_refresh_sections=require("settings").refreshSections()}
@@ -1538,6 +1631,7 @@ test("refresh settings stay reachable on small screens and show only saved choic
   view.color_toggle.click()
   view.option_action_buttons.refresh_settings.click()
   local buttons=view.refresh_buttons
+  for _,group in ipairs(view.option_groups) do eq(group.heading.visible,false) end
   eq(view.option_action_buttons.refresh_data.visible,false)
   for _,size in ipairs({{320,240},{780,530},{1600,900}}) do
     view:applyLayout(require("layout").compute(size[1],size[2]))
@@ -1547,6 +1641,8 @@ test("refresh settings stay reachable on small screens and show only saved choic
       assert(btn.y>=0 and btn.y+btn.height<=view.options_scroll.content_height)
     end
   end
+  view:updateClock({auto_refresh="9/9 · 3s ago · Next 27s"})
+  assert(buttons.hint.message:find("Next 27s",1,true))
   buttons[120].click();eq(config.auto_refresh_seconds,120)
   buttons.tac.click();eq(config.auto_refresh_sections.tac,false)
   assert(buttons.tac.message:find("OFF",1,true))
@@ -1564,7 +1660,7 @@ test("main input alignment defaults off immediately after automatic main wrap",f
   local view=chatView(); local button=view.option_action_buttons.align_main_input
   eq(view.main_input_aligned,false); eq(button.option_text,"ALIGN INPUT: OFF")
   eq(button.tooltip,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."); eq(button.parent,view.options_scroll)
-  eq(table.concat(view.option_action_order,","),"command_help,character_insights,refresh_data,refresh_settings,auto_update,base_ui_toggle,text_size,combine_skills_runes,auto_main_wrap,align_main_input,visibility_status,main_skills,skill_settings,chat_settings,keybindings_settings,color_settings,movement_buttons,map_settings,roller_settings,support")
+  eq(table.concat(view.option_action_order,","),"character_insights,refresh_data,refresh_settings,roller_settings,skill_settings,list_pins,main_skills,combine_skills_runes,text_size,color_settings,chat_settings,visibility_status,auto_main_wrap,align_main_input,base_ui_toggle,keybindings_settings,movement_buttons,map_settings,command_help,auto_update,support")
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(button.visible,true); assert(button.message:find("ALIGN INPUT: OFF",1,true))
   local wrap=view.option_action_buttons.auto_main_wrap
@@ -2108,11 +2204,19 @@ test("open options menu remains flush left through responsive resizing",function
     eq(view.color_menu_visible,true); eq(view.color_menu.x,0)
     eq(view.color_menu.x>=0,true); eq(view.color_menu.y+view.color_menu.height<=size[2],true)
     local bottom=0
-    for _,key in ipairs(view.option_action_order) do
-      local button=view.option_action_buttons[key]
-      eq(button.parent,view.options_scroll); eq(button.visible,true)
-      eq(button.x>=0,true); eq(button.x+button.width<=view.options_scroll.width,true)
-      eq(button.y,bottom); eq(button.height>=30,true); bottom=button.y+button.height
+    local headings={"CHARACTER","SKILLS &amp; LISTS","DISPLAY &amp; CHAT","MAPS &amp; CONTROLS","HELP &amp; UPDATES"}
+    eq(#view.option_groups,#headings)
+    for i,group in ipairs(view.option_groups) do
+      local heading=group.heading
+      eq(heading.parent,view.options_scroll); eq(heading.visible,true)
+      assert(heading.message:find(headings[i],1,true))
+      eq(heading.y,bottom); bottom=bottom+heading.height
+      for _,key in ipairs(group) do
+        local button=view.option_action_buttons[key]
+        eq(button.parent,view.options_scroll); eq(button.visible,true)
+        eq(button.x>=0,true); eq(button.x+button.width<=view.options_scroll.width,true)
+        eq(button.y,bottom); eq(button.height>=30,true); bottom=button.y+button.height
+      end
     end
     eq(view.options_scroll.content_height,bottom)
     if size[2]<=120 then eq(view.options_scroll.content_height>view.options_scroll.height,true) end
@@ -3045,12 +3149,14 @@ test("Skills and Runes option and help expose renew train and cancellation comma
   local entries={}; for _,entry in ipairs(View.defaultHelpEntries()) do entries[entry.command]=entry.description end
   assert(entries.shoprenew:find("fewer than 20",1,true)); assert(entries.shoprenew:find("including 0",1,true))
   assert(entries.shoprenewall:find("all possessed runes",1,true))
+  assert(entries.shoprenewmissing:find("below a known maximum",1,true))
+  assert(entries.trainall:find("except Dodging",1,true))
   assert(entries.trainall:find("0 uses",1,true)); assert(entries.trainall:find("train raise <authoritative skill ID>",1,true))
   assert(entries.shoprenewstop:find("Cancel",1,true)); assert(entries.shoprenewstop:find("shoprenewall",1,true))
   assert(entries.trainallstop:find("Cancel",1,true)); assert(entries.trainallstop:find("trainall",1,true))
   local copied; view:setCopyTextCallback(function(text) copied=text; return true end)
   view:showHelp(); assert(view.help_copy.click())
-  for _,command in ipairs({"shoprenew","shoprenewall","trainall","shoprenewstop","trainallstop"}) do
+  for _,command in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall","shoprenewstop","trainallstop"}) do
     assert(view.help_content.message:find("<b>"..command.."</b>",1,true))
     assert(copied:find(command.." — "..entries[command],1,true))
   end
@@ -5297,7 +5403,7 @@ end)
 
 local function skillSettingsFixture(mainEnabled,filterEnabled)
   local SkillSort=require("skill_sort")
-  return {main_skills=mainEnabled~=false,skill_filter=filterEnabled~=false,shoprenew=true,shoprenewall=true,trainall=true,
+  return {main_skills=mainEnabled~=false,skill_filter=filterEnabled~=false,shoprenew=true,shoprenewall=true,shoprenewmissing=true,trainall=true,
     main_skill_sort=SkillSort.normalize(),sidebar_skill_sort=SkillSort.normalize()}
 end
 local function skillSettingsView(display)
@@ -5544,6 +5650,38 @@ test("sidebar sort supports ready category number and independent secondary dire
     eq(skillRows(view):match("^%s*(.-)%s+%d"),case[5])
   end
 end)
+test("shoprenewmissing fits Geyser pixel constraints and keeps its own state across resizes",function()
+  local view=chatView(9)
+  view:applyLayout(require("layout").compute(1200,800))
+  local legacy=skillSettingsFixture(); legacy.shoprenewmissing=nil; legacy.shoprenewall=false
+  assert(view:showSkillSettings(legacy))
+  local toggle=view.skill_settings_shoprenewmissing
+  local help=view.skill_settings_quick_help
+  for _,item in ipairs({toggle,help}) do
+    function item:resize(w,h)
+      self.pixels,self.rows=w,h
+      self.width,self.height=w.."px",h.."px"
+    end
+    function item:get_width() return self.pixels end
+  end
+  eq(view:skillSettingsValues().shoprenewmissing,true)
+  for _,width in ipairs({240,320,1200}) do
+    assert(view:layoutSkillSettings({window_width=width,window_height=260,body_font=15}))
+    local y=view.skill_settings_trainall.y
+    for _,state in ipairs({"OFF","ON"}) do
+      assert(toggle.click())
+      eq(view:skillSettingsValues().shoprenewall,false)
+      eq(view.skill_settings_trainall.y,y)
+      local caption=toggle.message:gsub("<br>"," "):gsub("<[^>]+>","")
+      eq(caption,"SHOPRENEWMISSING: "..state)
+      for _,item in ipairs({toggle,help}) do
+        local w,h=item:getSizeHint()
+        assert(w<=item:get_width() and h<=item.rows,item.name.." clips at "..width)
+      end
+    end
+  end
+  view:delete()
+end)
 test("Skills Settings remains bounded readable and scrollable on narrow and short windows",function()
   local view=skillSettingsView(); view:showSkillSettings(skillSettingsFixture())
   local panel=view.skill_settings_panel; local content=view.skill_settings_content
@@ -5606,6 +5744,9 @@ test("Skills Settings explains all grouped filters without covering tabs at smal
     assert(hint.message:find("skill Rath",1,true),"missing native staff command example")
     assert(hint.message:find("OFF",1,true),"missing filter OFF explanation")
     assert(view.skill_settings_filter.message:find("SKILL FILTERS: ON",1,true))
+    local all,missing=view.skill_settings_shoprenewall,view.skill_settings_shoprenewmissing
+    eq(missing.y,all.y+all.height+6); eq(missing.width,all.width)
+    eq(view.skill_settings_trainall.y,missing.y+missing.height+6)
     eq(view.skill_settings_filter.y,view.skill_settings_trainall.y+view.skill_settings_trainall.height+6)
     eq(view.skill_settings_filter.width,view.skill_settings_content.content_width)
     assert(hint.y>=view.skill_settings_filter.y+view.skill_settings_filter.height,"filter toggle overlaps skill hint")
@@ -6085,7 +6226,7 @@ test("combine Options control follows controller state including a successfully 
   local view=combinedSkillsRunesView(); view:applyLayout(require("layout").compute(1920,1080))
   local button=view.option_action_buttons.combine_skills_runes; local calls=0
   local index
-  for i,key in ipairs(view.option_action_order) do if key=="text_size" then index=i end end
+  for i,key in ipairs(view.option_action_order) do if key=="main_skills" then index=i end end
   eq(view.option_action_order[index+1],"combine_skills_runes")
   view:setOptionsActionCallback(function(action)
     calls=calls+1; eq(action,"combine_skills_runes")
@@ -7061,4 +7202,18 @@ test("Gains shows ties before scrolling and fits the sample key at 320x240 with 
     for _,cell in ipairs(row) do if cell.insights_active then fits(cell) end end
   end
   v:delete()
+end)
+
+test("sidebar applies skill pins and leaves even a formerly pinned high-level Dodging last",function()
+  local view=skillSettingsView()
+  local state={skills={items={{name="Dodging",level=9,remain=0},{name="Biting",level=5,remain=40},{name="Hiding",level=1,remain=4}}}}
+  view.last_state=state;view:renderSkills(state)
+  local function before(a,b)
+    local rows=skillRows(view)
+    assert(rows:find(a,1,true)<rows:find(b,1,true))
+  end
+  before("Biting","Hiding");before("Hiding","Dodging")
+  state.skill_pins={hiding=true,dodging=true};view:renderSkills(state)
+  before("Hiding","Biting");before("Biting","Dodging")
+  eq(state.skills.items[1].name,"Dodging")
 end)

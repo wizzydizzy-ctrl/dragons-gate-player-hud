@@ -364,7 +364,7 @@ test("main skills only formats possessed rows after completion and keeps raw obs
   eq(f.cursor,12); eq(f.column,3); eq(next(f.timers),nil); d:shutdown()
 end)
 
-test("main skills sorting matches parser and leaves header blank rows combat and prompt in their slots",function()
+test("main skills sorting puts Dodging last and leaves header blank rows combat and prompt in their slots",function()
   local f,d=fakeSkills()
   f:feed("Skill Remain Level",20)
   f:feed(" Sharp Weapons       400 4",21)
@@ -375,9 +375,9 @@ test("main skills sorting matches parser and leaves header blank rows combat and
   f:feed(" Brawling       0 5",26)
   f:feed("[0] 10/10 hp, 8/8 ftg >",27); f:runTimer(d.timer)
   eq(f.lines[21],"     1  Brawling     5     0")
-  eq(f.lines[23],"     9  Dodging      4    50")
-  eq(f.lines[25],"    42  First Aid    4    50")
-  eq(f.lines[26],"     2  Sharps       4   400")
+  eq(f.lines[23],"    42  First Aid    4    50")
+  eq(f.lines[25],"     2  Sharps       4   400")
+  eq(f.lines[26],"     9  Dodging      4    50")
   eq(f.lines[20],"Number  Skill      LVL  USES"); eq(f.lines[22],"An enemy strikes you for 12 damage.")
   eq(f.lines[24],""); eq(f.lines[27],"[0] 10/10 hp, 8/8 ftg >"); d:shutdown()
 end)
@@ -527,8 +527,8 @@ test("main skills bottom to top replacement survives wrapped row insertion witho
   end
   f:runTimer(d.timer); eq(table.concat(order,","),"4,2,1")
   eq(f.lines[1],"Number  Skill    LVL  USES")
-  eq(f.lines[3],"     9  Dodging    5    50")
-  eq(f.lines[5],"Interleaved combat."); eq(f.lines[6],"     2  Sharps     4   400")
+  eq(f.lines[3],"     2  Sharps     4   400")
+  eq(f.lines[5],"Interleaved combat."); eq(f.lines[6],"     9  Dodging    5    50")
   eq(f.lines[8],">"); eq(f.lines[0],">skill"); d:shutdown()
 end)
 
@@ -559,7 +559,7 @@ test("main skills nonempty blank terminated tables finish next tick without a pr
   eq(f.replacements,0); eq(#d.pending,26); eq(f.timers[d.timer].delay,0)
   f:advance(0); eq(f.replacements,26); eq(#f.lastRows,26)
   eq(f.lines[26],""); eq(f.lines[27],"   "); eq(f.lines[28],"An enemy strikes you for 12 damage.")
-  for row=1,25 do eq(tonumber(f.lines[row]:match("^%s*(%d+)%s")),26-row) end
+  for row=1,25 do eq(tonumber(f.lines[row]:match("^%s*(%d+)%s")),row==25 and 9 or row>=17 and 25-row or 26-row) end
   eq(d.response,nil); eq(d.pending,nil); eq(next(f.timers),nil)
   f:advance(4); f:feed(">l",29); f:feed("A room description.",30); f:feed(">",31)
   eq(f.replacements,26); eq(f.lines[29],">l"); eq(f.lines[30],"A room description."); d:shutdown()
@@ -573,8 +573,8 @@ test("main skills a row after an internal blank cancels the boundary and retains
   local watchdog=d.timer; late(); eq(d.timer,watchdog); eq(f.replacements,0)
   f:advance(0.1); eq(f.replacements,0); eq(#d.response.rows,2)
   f:feed("",6); f:advance(0)
-  eq(f.replacements,3); eq(f.lines[2],"     9  Dodging    5    50")
-  eq(f.lines[5],"     2  Sharps     4   400"); eq(f.lines[3],""); eq(f.lines[4],"Interleaved combat.")
+  eq(f.replacements,3); eq(f.lines[2],"     2  Sharps     4   400")
+  eq(f.lines[5],"     9  Dodging    5    50"); eq(f.lines[3],""); eq(f.lines[4],"Interleaved combat.")
   eq(next(f.timers),nil); d:shutdown()
 end)
 
@@ -1915,4 +1915,16 @@ test("skill semantic requests send only skill and keep the full sidebar collecto
       end
     end
   end
+end)
+
+test("main skills pins sort ahead of higher levels without adding absent skills",function()
+  local f,d=fakeSkills()
+  d.pinProvider=function() return {["sharp weapons"]=true,clawing=true} end
+  f:feed("Skill Remain Level",1)
+  f:feed(" Dodging       0 6",2)
+  f:feed(" Brawling      0 5",3)
+  f:feed(" Sharp Weapons      400 4",4)
+  f:feed(">",5);f:runTimer(d.timer)
+  assert(f.lines[2]:find("Sharps"));assert(f.lines[3]:find("Brawling"))
+  assert(f.lines[4]:find("Dodging"));eq(f.lines[5],">");d:shutdown()
 end)

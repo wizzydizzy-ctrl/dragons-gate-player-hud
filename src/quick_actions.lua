@@ -3,8 +3,11 @@
 local QuickActions={}; QuickActions.__index=QuickActions
 local SkillSort=require("skill_sort")
 local Runes=require("rune_variables")
-local REQUESTS={shoprenew="info magick",shoprenewall="info magick",trainall="skill"}
+local REQUESTS={shoprenew="info magick",shoprenewall="info magick",shoprenewmissing="info magick",trainall="skill"}
 local RENEW_PREFIX="shop renew "
+-- Dodging is listed with zero uses even though trainers cannot raise it.
+-- Keep its ID and display intact for skill reports and manual commands.
+local DODGING=SkillSort.DODGING
 local TRAIN_REPLY_WAIT=3 -- seconds after the last send, never a retry
 local MAX_ITEMS,MAX_SKILL_NAME=256,2048
 local MAX_INTEGER=9007199254740991
@@ -52,7 +55,7 @@ local function runeName(value)
   if not Runes.validName(value) then return nil end
   return value:lower()
 end
-local function queueFor(name,result)
+local function queueFor(name,result,limits)
   -- Completeness/freshness are guaranteed by Collector:request's successful
   -- callback, not by retained snapshots. Explicit negative markers fail closed.
   if not plain(result) or result.complete==false or result.confirmed==false
@@ -68,7 +71,8 @@ local function queueFor(name,result)
     if key>highest then highest=key end
   end
   if count~=highest then return nil,"incomplete item list" end
-  local entries,selected={},{}
+  if name~="trainall" and not Runes.snapshot(result.items) then return nil,"invalid rune list" end
+  local entries,selected,unknown={},{},{}
   for index=1,count do
     local item=result.items[index]
     if not plain(item) then return nil,"invalid response item" end
@@ -87,7 +91,7 @@ local function queueFor(name,result)
         end
         if not previous then
           entries[id]={remain=item.remain,level=item.level}
-          if item.remain==0 then selected[#selected+1]=id end
+          if item.remain==0 and id~=DODGING then selected[#selected+1]=id end
         end
       end
     else
@@ -98,7 +102,13 @@ local function queueFor(name,result)
       end
       if entries[rune]==nil then
         entries[rune]=item.remaining
-        if name=="shoprenewall" or item.remaining<20 then selected[#selected+1]=rune end
+        local maximum=limits and limits[rune]
+        if name=="shoprenewmissing" and (not integer(maximum) or maximum<1 or maximum>999999) then
+          unknown[#unknown+1]=rune
+        elseif name=="shoprenewall" or (name=="shoprenew" and item.remaining<20)
+            or (name=="shoprenewmissing" and item.remaining<maximum) then
+          selected[#selected+1]=rune
+        end
       end
     end
   end
@@ -108,7 +118,7 @@ local function queueFor(name,result)
     queue[index]=name=="trainall" and ("train raise "..string.format("%.0f",value))
       or (RENEW_PREFIX..value)
   end
-  return queue
+  return queue,nil,unknown
 end
 
 -- adapter:schedule(seconds,callback) -> timer or nil,error
@@ -143,6 +153,16 @@ function QuickActions:_enabled(operation)
   if enabled~=true then
     return nil,operation.name.." is OFF. Enable it in OPTIONS → Skills & Runes, then Save."
   end
+  if operation.name=="shoprenewmissing" then
+    local loaded,limits,owner=pcall(self.options.runeLimits)
+    if not loaded or not plain(limits) or type(owner)~="string" or owner=="" then
+      return nil,"Cannot check saved rune maximums. Check your character and class, then try again."
+    end
+    if operation.owner and owner~=operation.owner then
+      return nil,"shoprenewmissing stopped because your character or class changed."
+    end
+    operation.owner,operation.limits=owner,limits
+  end
   return true
 end
 local function trainingSummary(t)
@@ -175,7 +195,7 @@ function QuickActions:cancel(reason)
 end
 function QuickActions:endVisit(refused)
   local operation=self.current
-  if not operation or (operation.name~="shoprenew" and operation.name~="shoprenewall") then return false end
+  if not operation or REQUESTS[operation.name]~="info magick" then return false end
   local reason=refused and "the merchant refused a renewal" or "the shop visit ended"
   return self:_stop(operation.name.." stopped because "..reason..". No further requests will be sent.")
 end
@@ -217,7 +237,7 @@ function QuickActions:onOutgoing(command)
   -- A confirmed renewal queue is independent of subsequent reports. Keep
   -- the initial capture and trainall interruptible. Explicit stops, shop
   -- refusals, room changes and disconnects still invalidate the timers.
-  if operation.queue and (operation.name=="shoprenew" or operation.name=="shoprenewall") then
+  if operation.queue and REQUESTS[operation.name]=="info magick" then
     -- A manual renewal replaces only the same pending request. Never pay
     -- twice just because the player renewed a queued rune ahead of us.
     local rune=type(command)=="string" and command:lower():match("^%s*shop%s+renew%s+(.-)%s*$")
@@ -278,7 +298,9 @@ function QuickActions:onLine(raw)
       -- The rank limit also appears at the bottom of TRAIN LIST.
       or (trainer and line:match("^We can only train through rank %d+ in any skill we offer here%.$"))
       or (line=="You cannot do that while in combat!" and t.sent-t.success-t.refused==1) then
-    if t.denied then return end
+    -- Outside a training hall each request gets its own standalone refusal,
+    -- with no trainer introduction to separate delayed replies.
+    if t.denied and line~="There is no training hall here!" then return end
     t.denied=true
     position=t.sent
     t.refused=t.refused+1
@@ -359,11 +381,19 @@ function QuickActions:_accept(operation)
   if not self:_live(operation) then return nil,operation.error or "Shortcut stopped." end
   operation.queue=operation.response_queue; operation.index=1
   local count=#operation.queue
+  local skipped=operation.unknown
+  if skipped and #skipped>0 then
+    local names=table.concat(skipped,", ",1,math.min(5,#skipped))
+    if #skipped>5 then names=names.." and "..(#skipped-5).." more" end
+    self:_notify("Unknown maximum. Skipped "..names..". Use shop renew <rune> once to teach the HUD.")
+    if not self:_live(operation) then return end
+  end
   if count==0 then
     self.current=nil
     self:_notify(operation.name..(operation.name=="trainall"
-      and ": No known skills are ready to train."
+      and ": No eligible skills are ready to train. Dodging is skipped."
       or operation.name=="shoprenew" and ": No runes have fewer than 20 weaves remaining."
+      or operation.name=="shoprenewmissing" and ": No runes are below a known maximum."
       or ": No runes are available to renew."))
     return true
   end
@@ -377,7 +407,7 @@ end
 function QuickActions:start(name)
   if self.closed then return nil,"Shortcuts are unavailable because the HUD has closed." end
   if type(name)~="string" or not REQUESTS[name] then
-    return nil,"Unknown shortcut. Use shoprenew, shoprenewall or trainall."
+    return nil,"Unknown shortcut. Use shoprenew, shoprenewall, shoprenewmissing or trainall."
   end
   if self:busy() or self.sending then return nil,BUSY end
   self.generation=self.generation+1
@@ -394,11 +424,16 @@ function QuickActions:start(name)
     operation.response_seen=true
     if err~=nil then operation.response_error=tostring(err)
     else
+      -- This same fresh report can verify a just-finished shop transaction.
+      if name=="shoprenewmissing" then
+        local valid,reason=self:_enabled(operation)
+        if not valid then return self:_fail(operation,reason,"setting") end
+      end
       -- Snapshot only validated commands at callback time. Later mutations of a
       -- parsed table cannot change the queued actions.
-      local ok,queue,validationErr=pcall(queueFor,name,result)
+      local ok,queue,validationErr,unknown=pcall(queueFor,name,result,operation.limits)
       if not ok then operation.response_error="invalid response"
-      else operation.response_queue=queue; operation.response_error=validationErr end
+      else operation.response_queue=queue; operation.response_error=validationErr; operation.unknown=unknown end
     end
     if operation.request_accepted then self:_accept(operation) end
   end

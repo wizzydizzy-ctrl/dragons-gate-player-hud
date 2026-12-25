@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.20 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.21 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -100,7 +100,7 @@ The first reading establishes a baseline. Repeated refreshes of the same conditi
 Open **Options → Character Insights** and choose **Combat** or **Skills**. The shortcuts are `dghud insights combat` and `dghud insights skills`.
 
 - **Session** starts when you enter the world. **Lifetime** includes prior sessions for this character while History was on. These counters start with v0.4.11, so hours played before the update won't dilute the rates.
-- **Restart** starts a new timed interval for both tabs and selects **Since Reset**. It leaves Session, Lifetime, and the game’s own skill progress intact. Restart again to compare another practice period. Disconnecting ends the interval.
+- **Restart** starts a new timed interval for both tabs and selects **Since Reset**. The clock beside **Since Reset** shows hours, minutes and seconds. It measures the same time used for **Uses/hour**. It leaves Session, Lifetime, and the game’s own skill progress intact. Restart again to compare another practice period. Disconnecting ends the interval.
 - **Combat** separates attacks you made from attacks against you. Hit rate uses confirmed hits and misses. Fumbles appear separately. The HUD only averages damage when the game reports a number. A dash means there is no measurement yet.
 - **Skills** shows the number of uses recorded for each skill and the rate per hour. A drop in remaining uses at the same level counts once. A new level starts a fresh baseline. Once a skill reaches zero, the HUD can no longer measure more uses from that counter.
 
@@ -186,6 +186,8 @@ Each visit begins with a confirmed purchase, sale or renewal. Leaving the room, 
 ### Rune checks
 
 A completed send queue tells you how many renewal requests went out. Check the Shopping page for **Confirmed**, **Refused** and **Unanswered**. The HUD waits for an actual renewal reply and matches the rune by name when available. It leaves ambiguous replies unanswered. Check your weaves before deciding to try again. Silence never triggers another renewal.
+
+The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a renewal through `shop renew <rune>`, `shoprenew` or `shoprenewall`. When the HUD matches a success reply to your request, it checks `info magick` once after the batch. It saves each maximum by profile, character, class and rune, even with **Character History** off. There is no default cap. Wait for the updated count before casting.
 
 A recognized refusal stops the remaining automatic renewals. Leaving a known room or clicking **End Visit** also stops pending renewal commands. Use `shoprenewstop` to cancel manually. A request already sent may still cost money.
 
@@ -312,13 +314,17 @@ Below the list, DGHUD shows:
 
 Items and total carried weight come from `inventory`. Both **Items equipped** and **Items carried** are retained, including the current unnumbered player output and numbered staff output. Equipped items show their reported location, such as **right hand**, **body armor**, or **shield arm**; identical names in different sections remain separate items. The Equipment readiness card still shows only weapon/shield readiness. Money comes from GMCP Vitals; the Carry figures use GMCP Vitals when available, with INFO values as a fallback. Gold, silver, and Carry remain your character's totals regardless of the selected Inventory tab. In very short panels, the section buttons and totals may be inside the scrollable area: scroll to the top to switch sections and below the items to find the totals.
 
+## Pin skills, runes and spells
+
+Choose [OPTIONS → Pinned Lists](OPTIONS_AND_DISPLAY.md#pinned-lists) to put favorites first in the sidebar and in your next main display report. Each character has a separate list for skills, elemental runes and prepared spells. Reordering leaves the underlying report and quick commands unchanged. Dodging always appears last in HUD skill lists.
+
 ## Runes
 
 Click **Runes** below Inventory. A tab can receive updates even while another list is visible.
 
 Long rune names such as **Translocation** expand the scrollable content to fit the full name and weave count. In narrow windows, use the horizontal scrollbar rather than shrinking the text.
 
-`info magick` fills the Runes list. You can still type `info mag` or `info magic` manually. The display has **Runes** and **Weaves Remain** columns: names on the left, all counts right-aligned in one column. DGHUD retains every elemental rune and sorts the list by the fewest weaves remaining first, then by name. The list scrolls when it is longer than the visible space.
+`info magick` fills the Runes list. You can still type `info mag` or `info magic` manually. The display has **Runes** and **Weaves Remain** columns: names on the left, all counts right-aligned in one column. DGHUD retains every elemental rune and shows pinned runes first, sorting each group by fewest weaves remaining and then by name. The list scrolls when it is longer than the visible space.
 
 This puts the runes closest to needing renewal at the top.
 
@@ -326,7 +332,9 @@ The counts refresh as soon as a recognized modifier, shape, or corridor section 
 
 Each new rune request clears the old exported values before saving the complete fresh list. Scripts can read `DGHUD.runes.values.disruption`, `DGHUD.runes.remaining.disruption`, or `DGHUD.runes.getRemaining("disruption")`. Simple rune names also become individual Lua variables, such as `disruption = 3`, unless that name belongs to an existing unrelated global. Multiword names use underscores in the direct variables. For Cure-all, use `DGHUD.runes.values.cure_all` or `DGHUD.runes.getRemaining("cure-all")`. Missing/unknown values are `nil`, not zero. The existing `items`, `by_name`, `get`, and `all` rune APIs remain supported. Rune values clear on disconnect/character exit and must be refreshed for the next character.
 
-Use `shoprenew` to renew only runes below 20 weaves, or `shoprenewall` for every rune. Both request fresh `info magick` before renewing. `trainall` likewise requests fresh skills and raises known zero-use skills by their game numbers. Commands run one second apart and can spend game resources. Turn each shortcut off or on in **OPTIONS → Skills & Runes → Quick Commands**, then **Save**. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+All three renewal shortcuts request fresh `info magick`. Use `shoprenew` for runes below 20 weaves, `shoprenewall` for every rune or `shoprenewmissing` for runes below a [known maximum](#rune-checks). It skips runes with unknown limits.
+
+`trainall` checks fresh skills and raises known zero-use skills by game ID, skipping **Dodging**. Requests run one second apart and can spend game resources. Each shortcut defaults **ON** independently under **OPTIONS → Skills & Runes → Quick Commands**. Click **Save** to keep changes. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 
 ## Spells
 

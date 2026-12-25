@@ -31,6 +31,7 @@ function Progress.report(data,saved)
       if a.count==b.count then return a.name<b.name end
       return a.count>b.count
     end)
+    group.skills=SkillSort.prioritize(group.skills)
     for _,skill in ipairs(group.skills) do skill.recommended=skill.count==best end
   end
   return {scope=saved and "Lifetime" or "Session",groups=groups}

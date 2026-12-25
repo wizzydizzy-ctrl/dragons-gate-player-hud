@@ -100,10 +100,11 @@ end)
 
 test("quick command snapshots default ON and preserve independent explicit OFF values",function()
   local legacy=assert(Adapter.displaySettingsSnapshot({side_text_scale=1}))
-  for _,key in ipairs({"shoprenew","shoprenewall","trainall"}) do
+  local quick={"shoprenew","shoprenewall","shoprenewmissing","trainall"}
+  for _,key in ipairs(quick) do
     eq(legacy[key],true)
     local config={side_text_scale=1,[key]=false}; local snapshot=assert(Adapter.displaySettingsSnapshot(config))
-    eq(snapshot[key],false)
+    for _,other in ipairs(quick) do eq(snapshot[other],other~=key) end
     for _,invalid in ipairs({"false",0,1,{},function() end}) do
       config[key]=invalid; eq(Adapter.displaySettingsSnapshot(config),nil)
     end
@@ -149,7 +150,7 @@ test("combined settings serialize privately per profile and retain saved choices
     lfs={mkdir=function(base) eq(base,home.."/DGHUDData"); return true end}
     getMudletHomeDir=function() return home end
     loadfile=function(name) if not files[name] then return nil,"missing" end; return loadstring(files[name]) end
-    local config={side_text_scale=.9,combine_skills_runes=false,skills_runes_tab="runes",auto_wrap=false,align_input=true,main_skills=false,skill_filter=false,shoprenew=false,shoprenewall=true,trainall=false}
+    local config={side_text_scale=.9,combine_skills_runes=false,skills_runes_tab="runes",auto_wrap=false,align_input=true,main_skills=false,skill_filter=false,shoprenew=false,shoprenewall=true,shoprenewmissing=false,trainall=false}
     for _,seconds in ipairs({30,60,120,0}) do
       config.auto_refresh_seconds=seconds
       config.auto_refresh_sections={tac=false,["info runespells"]=false}
@@ -169,29 +170,33 @@ test("combined settings serialize privately per profile and retain saved choices
         local loaded=assert(Adapter.loadDisplaySettings()); eq(loaded.combine_skills_runes,enabled); eq(loaded.skills_runes_tab,tab); eq(loaded.movement_buttons,enabled)
         eq(loaded.auto_refresh_seconds,0);eq(loaded.auto_refresh_sections.tac,false)
         eq(loaded.auto_wrap,false); eq(loaded.align_input,true); eq(loaded.main_skills,false); eq(loaded.skill_filter,false)
-        eq(loaded.shoprenew,false); eq(loaded.shoprenewall,true); eq(loaded.trainall,false)
+        eq(loaded.shoprenew,false); eq(loaded.shoprenewall,true); eq(loaded.shoprenewmissing,false); eq(loaded.trainall,false)
         local resolved=Settings.resolve(require("defaults"),{schema=1,display=loaded,update={auto_apply=true}})
         eq(resolved.display.skills_runes_tab,tab); eq(resolved.display.combine_skills_runes,enabled); eq(resolved.update.auto_apply,true)
       end
     end
     config.combine_skills_runes=false; config.skills_runes_tab="runes"; assert(Adapter.new():saveDisplaySettings(config))
     local first=files[destination()]
+    config.shoprenewmissing=true
     home="/combined-settings-profile-b"; config.combine_skills_runes=true; config.skills_runes_tab="skills"; assert(Adapter.new():saveDisplaySettings(config))
     eq(assert(Adapter.loadDisplaySettings()).skills_runes_tab,"skills")
+    eq(assert(Adapter.loadDisplaySettings()).shoprenewmissing,true)
     home="/combined-settings-profile-a"; eq(files[destination()],first); eq(assert(Adapter.loadDisplaySettings()).skills_runes_tab,"runes")
     for _,stage in ipairs({"open","write","close","backup","replace"}) do
       failure=stage; local result=Adapter.new():saveDisplaySettings(config); eq(result,nil); eq(files[destination()],first)
       local loaded=assert(Adapter.loadDisplaySettings()); eq(loaded.combine_skills_runes,false); eq(loaded.skills_runes_tab,"runes")
-      eq(loaded.shoprenew,false); eq(loaded.shoprenewall,true); eq(loaded.trainall,false)
+      eq(loaded.shoprenew,false); eq(loaded.shoprenewall,true); eq(loaded.shoprenewmissing,false); eq(loaded.trainall,false)
     end
     failure=nil; local before=writes
     config.skills_runes_tab="runes; error('injection')"; eq(Adapter.new():saveDisplaySettings(config),nil); eq(writes,before); eq(files[destination()],first)
     config.skills_runes_tab="skills"; config.combine_skills_runes="false"; eq(Adapter.new():saveDisplaySettings(config),nil); eq(writes,before)
     files[destination()]="return {side_text_scale=.9,auto_wrap=false,align_input=true,main_skills=false,skill_filter=false,combine_skills_runes='invalid',skills_runes_tab='INVALID'}"
     local legacy=assert(Adapter.loadDisplaySettings())
-    eq(legacy.shoprenew,true); eq(legacy.shoprenewall,true); eq(legacy.trainall,true)
+    eq(legacy.shoprenew,true); eq(legacy.shoprenewall,true); eq(legacy.shoprenewmissing,true); eq(legacy.trainall,true)
     eq(legacy.combine_skills_runes,true); eq(legacy.skills_runes_tab,"skills"); eq(legacy.auto_wrap,false); eq(legacy.align_input,true); eq(legacy.main_skills,false); eq(legacy.skill_filter,false)
-    files[destination()]="return {side_text_scale=1,auto_wrap=false}"
+    files[destination()]="return {side_text_scale=1,auto_wrap=false,shoprenew=false,shoprenewall=false,trainall=false}"
+    local prior=assert(Adapter.loadDisplaySettings())
+    eq(prior.shoprenew,false); eq(prior.shoprenewall,false); eq(prior.shoprenewmissing,true); eq(prior.trainall,false)
     eq(assert(Adapter.loadDisplaySettings()).combine_skills_runes,true); eq(assert(Adapter.loadDisplaySettings()).skills_runes_tab,"skills")
   end,debug.traceback)
   io=previous.io; os=previous.os; lfs=previous.lfs; getMudletHomeDir=previous.getMudletHomeDir; loadfile=previous.loadfile

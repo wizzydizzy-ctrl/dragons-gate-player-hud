@@ -156,7 +156,9 @@ function Display:finish()
     sources[row.skill]=row.source_line
     if query==nil or Display.matchesFilter(row.skill.name,query,row.skill.remain) then items[#items+1]=row.skill end
   end
-  if self.enabled then items=SkillSort.sorted(items,self.sort) end
+  local pins=self.pinProvider and self.pinProvider()
+  if self.enabled then items=SkillSort.sorted(items,self.sort,pins)
+  else items=SkillSort.prioritize(items,pins) end
   local widths=self.enabled and columnWidths(items) or nil
   local heading=response.header.source_line
   if #items==0 then heading="No skills match: "..query
@@ -234,6 +236,10 @@ function Display:start()
   end
   local ok,id=pcall(self.adapter.addSkillDisplayTrigger,self.adapter,function(value,number)
     if self.quiet and self.quiet.row==value then return end
+    if self.magic then
+      local ok=pcall(self.magic.onLine,self.magic,value,number)
+      if not ok then self.magic:cancel() end
+    end
     local handled=pcall(self.onLine,self,value,number); if not handled then self:cancel() end
   end)
   if not ok or not id then return nil,"skill display trigger registration failed" end
@@ -251,6 +257,7 @@ function Display:start()
   return true
 end
 function Display:shutdown()
+  if self.magic then self.magic:cancel() end
   self.started=false; self:cancel()
   if self.trigger then pcall(self.adapter.killTrigger,self.adapter,self.trigger); self.trigger=nil end
   for _,id in ipairs(self.events) do pcall(self.adapter.killEvent,self.adapter,id) end

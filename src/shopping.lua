@@ -151,6 +151,7 @@ function Shopping:requested(rune)
   local name=key(rune)
   if not name:match("^[a-z][a-z' %-]*$") or #name>80 then name="" end
   local item={name=name,result="Unanswered",time=self.clock()}
+  if self.runeLearning then item.context=self.runeLearning:context() end
   push(b.pending,item,256)
   push(b.results,item,256)
   s.last=self.clock()
@@ -184,7 +185,7 @@ local function settle(s,event,now)
     b.refused=b.refused+1; item.result="Refused"
   end
   s.last=now
-  return item.name
+  return item.name,item.context
 end
 
 local function samePrice(a,b)
@@ -199,9 +200,10 @@ function Shopping:onEvent(event)
   local name=clean(event.name,128)
   if kind=="refusal" and not event.renewal then return end
   if kind=="refusal" or kind=="renew" then
-    local matched=settle(s,event,now)
+    local matched,context=settle(s,event,now)
     if kind=="refusal" then return "refusal" end
     if not matched then return end
+    if self.runeLearning then self.runeLearning:confirmed(matched,context) end
     if name=="" then name=matched end
   elseif kind~="buy" and kind~="sell" then return end
   if name=="" then name=kind=="renew" and "Rune" or "Item" end

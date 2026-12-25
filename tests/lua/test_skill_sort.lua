@@ -224,8 +224,8 @@ test("skill sort default is level descending uses ascending then canonical alpha
   local c={name="Brawling",level=5,remain=0}
   local d={name="Dodging",level=4,remain=50}
   local items={a,b,c,d}
-  sequence(SkillSort.sorted(items),{c,d,b,a})
-  sequence(SkillSort.sorted(items,{primary="invalid",direction=false}),{c,d,b,a})
+  sequence(SkillSort.sorted(items),{c,b,a,d})
+  sequence(SkillSort.sorted(items,{primary="invalid",direction=false}),{c,b,a,d})
   sequence(items,{a,b,c,d})
 end)
 
@@ -234,7 +234,7 @@ test("skill sort secondary directions are independent and none uses alphabetical
   local b={name="Brawling",level=2,remain=4}
   local c={name="Dodging",level=1,remain=1}
   local items={a,b,c}
-  sequence(SkillSort.sorted(items,{primary="level",direction="asc",secondary="uses",secondary_direction="desc"}),{c,b,a})
+  sequence(SkillSort.sorted(items,{primary="level",direction="asc",secondary="uses",secondary_direction="desc"}),{b,a,c})
   sequence(SkillSort.sorted(items,{primary="level",direction="desc",secondary="uses",secondary_direction="desc"}),{b,a,c})
   sequence(SkillSort.sorted(items,{primary="level",secondary="none",secondary_direction="desc"}),{b,a,c})
 end)
@@ -293,7 +293,7 @@ test("skill sort tolerates missing and nonfinite numeric fields without unstable
   local b={name="Dodging",level="2",remain="3"}
   local c={name="Swimming",level=false,remain={}}
   local d={name="Future Art",level=-math.huge}
-  sequence(SkillSort.sorted({c,d,b,a}),{b,a,d,c})
+  sequence(SkillSort.sorted({c,d,b,a}),{a,d,c,b})
   local empty={}; local sorted=SkillSort.sorted(empty); assert(sorted~=empty); eq(#sorted,0)
   eq(#SkillSort.sorted(nil),0); eq(#SkillSort.sorted(false),0)
 end)
@@ -377,3 +377,19 @@ for _,primary in ipairs(keys) do
     end
   end
 end
+
+test("skill priorities preserve the sort inside each group and always put Dodging last",function()
+  local a,b,c,d={name="Sharps"},{name="Swimming"},{name="*Dodging"},{name="Brawling"}
+  local source={b,c,d,a}
+  local pins={["sharp weapons"]=true,dodging=true,clawing=true}
+  for _,key in ipairs({"level","uses","name","number","ready","category"}) do
+    for _,direction in ipairs({"asc","desc"}) do
+      local config={primary=key,direction=direction}
+      local order=SkillSort.sorted({d,b},config)
+      sequence(SkillSort.sorted(source,config,pins),{a,order[1],order[2],c})
+    end
+  end
+  sequence(source,{b,c,d,a})
+  sequence(SkillSort.prioritize({"Dodge","Biting","Sharp Weapons"},pins),{"Sharp Weapons","Biting","Dodge"})
+  sequence(SkillSort.prioritize({"Sharps","Biting","Dodging"},pins,true),{"Dodging","Sharps","Biting"})
+end)

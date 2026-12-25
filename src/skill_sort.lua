@@ -49,7 +49,7 @@ local function cleanName(value)
 end
 local ids={}; for id,value in ipairs(catalog) do ids[cleanName(value)]=id end
 -- Legacy full names and labels keep their original game IDs after renames.
-local aliases={sharps=2,blunts=3,piercing=4,thrown=5,missiles=6,
+local aliases={dodge=9,sharps=2,blunts=3,piercing=4,thrown=5,missiles=6,
   ["pole weapons"]=4,poles=4,["throw weapons"]=5,throws=5,["shield parry"]=7}
 local combatIds={
   [1]=true,[2]=true,[3]=true,[4]=true,[5]=true,[6]=true,[7]=true,[8]=true,[9]=true,[10]=true,[11]=true,[12]=true,
@@ -69,6 +69,24 @@ function SkillSort.combatCategory(skill)
   local value=type(skill)=="table" and skill.name or skill
   return combatIds[SkillSort.skillId(value)] and "combat" or "utility"
 end
+-- Apply priorities to display copies only. Keep the existing order inside
+-- each group, including ties, and never insert a missing skill into a list.
+SkillSort.DODGING=ids.dodging
+function SkillSort.prioritize(items,pins,magic)
+  local first,rest,last={},{},{}
+  for _,item in ipairs(items) do
+    local name=type(item)=="table" and item.name or item
+    local id=not magic and SkillSort.skillId(name)
+    local key=id and catalog[id] or name
+    local group=rest
+    if id==SkillSort.DODGING then group=last
+    elseif pins and type(key)=="string" and pins[key:lower()] then group=first end
+    group[#group+1]=item
+  end
+  for _,item in ipairs(rest) do first[#first+1]=item end
+  for _,item in ipairs(last) do first[#first+1]=item end
+  return first
+end
 local function numeric(value)
   local number=(type(value)=="number" or type(value)=="string") and tonumber(value) or nil
   if not number or number~=number or number==math.huge or number==-math.huge then return 0 end
@@ -86,7 +104,7 @@ local function compare(a,b,key,direction)
   if direction=="desc" then before=not before end
   return before and -1 or 1
 end
-function SkillSort.sorted(items,config)
+function SkillSort.sorted(items,config,pins)
   local preferences=SkillSort.normalize(config)
   local decorated={}
   for index,item in ipairs(type(items)=="table" and items or {}) do
@@ -107,6 +125,6 @@ function SkillSort.sorted(items,config)
     return order<0
   end)
   local result={}; for index,entry in ipairs(decorated) do result[index]=entry.item end
-  return result
+  return SkillSort.prioritize(result,pins)
 end
 return SkillSort

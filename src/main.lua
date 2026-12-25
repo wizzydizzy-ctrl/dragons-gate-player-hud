@@ -514,7 +514,8 @@ function Main:clockDisplay()
   if type(self.adapter.localTime)=="function" then local ok,value=pcall(self.adapter.localTime,self.adapter); if ok then real=value end end
   if not real then real=os.date("%I:%M:%S %p"):gsub("^0","") end
   local game=self.clock and self.clock:current(self.adapter:epoch())
-  return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—"}
+  local status=self.view and self.view.refresh_page and self.quiet_refresh and self.quiet_refresh:status()
+  return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—",auto_refresh=status}
 end
 -- Defer printing until after the trigger has finished hiding its own row.
 -- The normal HUD clock drains one small batch without starting more timers.
@@ -532,6 +533,7 @@ end
 function Main:refreshClock()
   self:flushSmartAlerts()
   if self.quiet_refresh then self.quiet_refresh:tick() end
+  if self.rune_learning then pcall(self.rune_learning.tick,self.rune_learning) end
   if self.spells then self.spells:tick() end
   if self.tactical then self.tactical:tick() end
   if self.shopping then self.shopping:tick() end
@@ -572,6 +574,12 @@ function Main:refresh()
   self.last_state=normalized
   if signature~=self.layout_vitals_signature then self:applyResponsiveLayout(normalized) end
   normalized.spells=self.spells and self.spells:status() or {items={},known=false}
+  local pins=self.list_pins and self.list_pins:get()
+  if pins then
+    normalized.skill_pins=pins.skills
+    if next(pins.runes) then normalized.runes.items=SkillSort.prioritize(normalized.runes.items,pins.runes,true) end
+    if next(pins.spells) then normalized.spells.items=SkillSort.prioritize(normalized.spells.items,pins.spells,true) end
+  end
   normalized.tactical=self.tactical and self.tactical:status() or nil
   self.view:update(normalized); if self.chat then self.chat:syncCharacter() end
   self:syncMapSpecialLines()
@@ -599,7 +607,7 @@ function Main:displayPreferences(overrides)
   local result={side_text_scale=tonumber(display.side_text_scale) or 1,
     auto_wrap=self:mainConsoleAutoWrapEnabled(),align_input=self:mainInputAligned(),
     main_skills=self:mainSkillsEnabled(),skill_filter=self:skillFilterEnabled(),visibility_status=display.visibility_status~=false,
-    shoprenew=self:quickActionEnabled("shoprenew"),shoprenewall=self:quickActionEnabled("shoprenewall"),trainall=self:quickActionEnabled("trainall"),
+    shoprenew=self:quickActionEnabled("shoprenew"),shoprenewall=self:quickActionEnabled("shoprenewall"),shoprenewmissing=self:quickActionEnabled("shoprenewmissing"),trainall=self:quickActionEnabled("trainall"),
     movement_buttons=display.movement_buttons==true,
     auto_refresh_seconds=Settings.refreshSeconds(display.auto_refresh_seconds),
     auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections),
@@ -633,7 +641,7 @@ function Main:changeAutoRefresh(key)
 end
 function Main:skillSettings()
   local display=self:displayPreferences()
-  return {main_skills=display.main_skills,skill_filter=display.skill_filter,shoprenew=display.shoprenew,shoprenewall=display.shoprenewall,trainall=display.trainall,main_skill_sort=display.main_skill_sort,sidebar_skill_sort=display.sidebar_skill_sort}
+  return {main_skills=display.main_skills,skill_filter=display.skill_filter,shoprenew=display.shoprenew,shoprenewall=display.shoprenewall,shoprenewmissing=display.shoprenewmissing,trainall=display.trainall,main_skill_sort=display.main_skill_sort,sidebar_skill_sort=display.sidebar_skill_sort}
 end
 function Main:quickActionEnabled(name)
   return not (type(self.settings.display)=="table" and self.settings.display[name]==false)
@@ -700,7 +708,7 @@ function Main:setSkillSettings(config)
   local filterEnabled=config.skill_filter
   if filterEnabled==nil then filterEnabled=self:skillFilterEnabled() end
   local candidate=self:displayPreferences({main_skills=config.main_skills,skill_filter=filterEnabled,main_skill_sort=mainSort,sidebar_skill_sort=sidebarSort})
-  for _,key in ipairs({"shoprenew","shoprenewall","trainall"}) do
+  for _,key in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall"}) do
     if config[key]~=nil then
       if type(config[key])~="boolean" then return nil,"Choose ON or OFF for "..key.."." end
       candidate[key]=config[key]
@@ -995,6 +1003,7 @@ local function startInsights(hud,name)
       if hud.adapter.reportQuickAction then hud.adapter:reportQuickAction(message) end
     end)
     local data=hud.adapter:getGMCP()
+    hud.shopping.runeLearning=hud.rune_learning
     local identity=data and data.Char and data.Char.Status and data.Char.Status.name
     if type(identity)=="string" and identity:lower()==first:lower() then
       local room=data.Room and data.Room.Info
@@ -1007,6 +1016,7 @@ local function startInsights(hud,name)
 end
 
 function Main:onShopLine(line)
+  if self.rune_learning then self.rune_learning:implantReceipt(line) end
   local result
   if self.shopping then
     local gold,silver
@@ -1084,6 +1094,7 @@ function Main:characterReport()
       end
     end
     table.sort(result.ready_now,function(a,b) return a.name<b.name end)
+    result.ready_now=SkillSort.prioritize(result.ready_now)
   end
   return result
 end
@@ -1128,7 +1139,10 @@ function Main:onCharacterEntry(name)
   return ok,err
 end
 function Main:onCharacterExit(reason)
+  if self.list_pins then self.list_pins:reset() end
+  if self.skill_display and self.skill_display.magic then self.skill_display.magic:cancel() end
   if self.quiet_refresh then self.quiet_refresh:reset() end
+  if self.rune_learning then self.rune_learning:reset() end
   if self.shopping then self.shopping:close(); self.shopping=nil end
   self.runes_read_at=nil
   if self.insights then self.insights:stop() end
@@ -2114,6 +2128,7 @@ function Main:start()
     return self.adapter:epoch()
   end})
   self.insight_handoff=nil
+  self.list_pins=require("list_pins").new(self)
   local selfIdentity=function()
     local data=self.adapter:getGMCP(); local status=data and data.Char and data.Char.Status
     if type(status)=="table" and type(status.name)=="string" and status.name~="" then
@@ -2210,7 +2225,16 @@ function Main:start()
     if action=="character_insights" then return self:characterReport() end
     if action=="stat_import" then return self.insights:statImport(key) end
     if action=="hunt" then return self.insights:controlHunt(key) end
-    if action=="pin_skill" then return self.insights:pin(key) end
+    if action=="list_pins" then return self.list_pins:report() end
+    if action=="toggle_pin" or action=="pin_skill" then
+      local ok,err
+      if action=="pin_skill" then
+        ok,err=self.insights:pin(key)
+        if ok then self.list_pins:reset() end
+      else ok,err=self.list_pins:toggle(key,wanted) end
+      if ok then self:refresh() end
+      return ok,err
+    end
     if action=="alert_mode" then return self.insights.smart:cycle(key) end
     if action=="alert_threshold" then return self.insights.smart:threshold(key) end
     if action=="practice_reset" then
@@ -2403,13 +2427,19 @@ function Main:start()
   self.collector.selfProvider=selfIdentity
   self.collector.native_skill_arguments=not self:skillFilterEnabled()
   self.rune_variables=RuneVariables.new(rawget(_G,"DGHUD"))
-  self.collector.onCaptureBegin=function(command)
+  self.rune_learning=require("rune_learning").new(self)
+  self.collector.onCaptureBegin=function(command,active)
     if command=="info magick" and self.rune_variables then
+      local check=active and not active.batch and self.rune_learning:take()
+      if check then
+        active.onValidated=function(result) self.rune_learning:observe(check,result) end
+      end
       self.runes_read_at=nil; self.rune_variables:clear(); self.collector.snapshot.runes={items={}}; self:refresh()
     end
   end
   self.quick_actions=QuickActions.new(self.adapter,self.collector,{
     enabled=function(name) return self:quickActionEnabled(name) end,
+    runeLimits=function() return self.rune_learning:limits() end,
     notify=function(message) if self.adapter.reportQuickAction then self.adapter:reportQuickAction(message) end end,
   })
   self.quick_actions.onRenewSent=function(rune)
@@ -2419,6 +2449,13 @@ function Main:start()
   local collectorOk,collectorErr=self.collector:start(); if not collectorOk then error(collectorErr,0) end
   self.skill_display=SkillDisplay.new(self.adapter,self:mainSkillsEnabled(),self.settings.package_name,self:skillSettings().main_skill_sort)
   self.skill_display.quiet=self.quiet_refresh
+  self.skill_display.pinProvider=function()
+    local pins=self.list_pins:get()
+    return pins and pins.skills
+  end
+  self.skill_display.magic=require("pinned_magic_display").new(self.adapter,function()
+    return self.list_pins:get()
+  end)
   local skillsCalled,skillsOk=pcall(self.skill_display.start,self.skill_display)
   if not skillsCalled or not skillsOk then
     self.skill_display:shutdown(); self.skill_display=nil
@@ -2451,6 +2488,7 @@ function Main:start()
   end) end
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysExitEvent",function()
     if self.quiet_refresh then self.quiet_refresh:reset() end
+    if self.rune_learning then self.rune_learning:reset() end
     if self.shopping then self.shopping:close(); self.shopping=nil end
     if self.insights then self.insights:stop() end
   end)
@@ -2516,6 +2554,10 @@ function Main:start()
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
     if self.quiet_refresh and self.quiet_refresh:owned(command) then return end
     self.tactical:onOutgoing(command)
+    self.rune_learning:outgoing(command)
+    if self.skill_display and self.skill_display.magic then
+      self.skill_display.magic:onOutgoing(command)
+    end
     if self.insight_identity then self.insights:onOutgoing(command) end
     if self.skill_display and not self.skills_filter_sending and type(command)=="string"
         and command:lower():match("^%s*skills?%s*$") then self.skill_display:cancel() end
@@ -2551,7 +2593,7 @@ function Main:start()
   local function aliasArgument(value) if type(value)=="table" then return value[2] end; return value or (type(_G.matches)=="table" and _G.matches[2]) end
   local commands={function() if self.updater then self.updater:check() end end,function() if self.updater then self.updater:update() end end,function() self:reload() end,function() if self.adapter.openSettings then self.adapter:openSettings() end end,function() if self.adapter.requestPurge then self.adapter:requestPurge() end end,function() return self:reportChatStatus() end,function(value) return self:walkTo(aliasArgument(value)) end,function() return self.walker:stop("requested") end,function() local room=self.automapper:currentRoom(); if not room then return nil,"current room is unavailable" end; return self.map:center(room) end}
   for i,pattern in ipairs(Events.aliases) do self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias(pattern,commands[i]) end
-  for _,name in ipairs({"shoprenew","shoprenewall","trainall"}) do
+  for _,name in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall"}) do
     local action=name
     self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^(?i:"..action..")$",function()
       local ok,err=self:runQuickAction(action)
@@ -2763,6 +2805,7 @@ function Main:restoreMainInputAlignment()
 end
 function Main:shutdown()
   if self.quiet_refresh then self.quiet_refresh:reset(); self.quiet_refresh=nil end
+  if self.rune_learning then self.rune_learning:reset(); self.rune_learning=nil end
   if self.shopping then
     if self.insight_handoff or self.update_handoff or self.insights.transferring then self.shopping:checkpoint()
     else self.shopping:close() end

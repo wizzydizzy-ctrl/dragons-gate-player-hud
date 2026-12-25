@@ -1,9 +1,9 @@
 local Settings=require("settings")
 local SkillSettingsView=require("skill_settings_view")
-local quickKeys={"shoprenew","shoprenewall","trainall"}
+local quickKeys={"shoprenew","shoprenewall","shoprenewmissing","trainall"}
 local function copy(value) return type(value)=="table" and Settings.merge({},value) or value end
 local function snapshot(overrides)
-  return Settings.merge({main_skills=true,skill_filter=true,shoprenew=true,shoprenewall=true,trainall=true,
+  return Settings.merge({main_skills=true,skill_filter=true,shoprenew=true,shoprenewall=true,shoprenewmissing=true,trainall=true,
     main_skill_sort={primary="uses",direction="asc",secondary="name",secondary_direction="desc"},
     sidebar_skill_sort={primary="category",direction="desc",secondary="number",secondary_direction="asc"}},overrides)
 end
@@ -49,7 +49,7 @@ local function labelValid(widget)
 end
 
 test("Skills and Runes quick toggles show legacy ON and independent explicit OFF snapshots",function()
-  for _,initial in ipairs({{},snapshot({shoprenew=false,trainall=false}),snapshot({shoprenewall=false})}) do
+  for _,initial in ipairs({{},snapshot({shoprenew=false,trainall=false}),snapshot({shoprenewall=false}),snapshot({shoprenewmissing=false})}) do
     withView(initial,function(view)
       assert(view:showSkillSettings(initial)); eq(view.skill_settings_dirty,false)
       assert(view.skill_settings_title.text:find("SKILLS &amp; RUNES SETTINGS",1,true))
@@ -62,7 +62,10 @@ test("Skills and Runes quick toggles show legacy ON and independent explicit OFF
       end
       assert(view.skill_settings_quick_help.text:find("fewer than 20 weaves",1,true))
       assert(view.skill_settings_quick_help.text:find("renew all runes",1,true))
+      assert(view.skill_settings_quick_help.text:find("shoprenewmissing",1,true))
+      assert(view.skill_settings_quick_help.text:find("below max",1,true))
       assert(view.skill_settings_quick_help.text:find("0-use skills",1,true))
+      assert(view.skill_settings_quick_help.text:find("skips Dodging",1,true))
       assert(view.skill_settings_quick_help.text:find("1 command/sec",1,true))
       assert(view.skill_settings_quick_help.text:find("shoprenewstop",1,true))
       assert(view.skill_settings_quick_help.text:find("trainallstop",1,true))
@@ -111,13 +114,13 @@ test("quick draft save passes independent booleans and sorts through a copied pe
       return copy(persisted)
     end
     assert(view:showSkillSettings())
-    view.skill_settings_shoprenew.click(); view.skill_settings_trainall.click()
+    view.skill_settings_shoprenew.click(); view.skill_settings_shoprenewmissing.click(); view.skill_settings_trainall.click()
     view.skill_settings_filter.click(); view.skill_settings_format.click()
     view.skill_settings_primary_buttons.ready.click()
     view.skill_settings_tabs.main.click(); view.skill_settings_secondary_direction_buttons.asc.click()
     eq(writes,0); eq(persisted,nil)
     local saved=assert(view.skill_settings_save.click()); eq(writes,1)
-    eq(saved.shoprenew,false); eq(saved.shoprenewall,true); eq(saved.trainall,false)
+    eq(saved.shoprenew,false); eq(saved.shoprenewall,true); eq(saved.shoprenewmissing,false); eq(saved.trainall,false)
     eq(saved.main_skills,false); eq(saved.skill_filter,false)
     eq(saved.sidebar_skill_sort.primary,"ready"); eq(saved.main_skill_sort.secondary_direction,"asc")
     for _,key in ipairs(quickKeys) do eq(view.settings.display[key],persisted[key]) end
@@ -129,12 +132,13 @@ test("quick draft save passes independent booleans and sorts through a copied pe
     eq(view.settings.display.shoprenew,false); eq(view.settings.display.main_skill_sort.primary,"uses")
     assert(view:showSkillSettings()); eq(view:skillSettingsValues().trainall,false)
     eq(view:skillSettingsValues().shoprenew,false); eq(view:skillSettingsValues().shoprenewall,true)
+    eq(view:skillSettingsValues().shoprenewmissing,false)
   end)
 end)
 
 test("quick Reset defaults remain draft until Save and Cancel keeps saved OFF values",function()
-  withView(snapshot({shoprenew=false,shoprenewall=false,trainall=false}),function(view)
-    local active=snapshot({shoprenew=false,shoprenewall=false,trainall=false}); local writes=0
+  withView(snapshot({shoprenew=false,shoprenewall=false,shoprenewmissing=false,trainall=false}),function(view)
+    local active=snapshot({shoprenew=false,shoprenewall=false,shoprenewmissing=false,trainall=false}); local writes=0
     view.options_action_callback=function(action,draft)
       if action=="skill_settings" then return active end
       writes=writes+1; active=copy(draft); return copy(active)
@@ -152,15 +156,15 @@ end)
 test("quick preference propagation refreshes clean drafts while preserving every dirty edit",function()
   withView(snapshot(),function(view)
     assert(view:showSkillSettings(snapshot()))
-    local updated=snapshot({shoprenew=false,trainall=false,main_skills=false,skill_filter=false})
+    local updated=snapshot({shoprenew=false,shoprenewmissing=false,trainall=false,main_skills=false,skill_filter=false})
     assert(view:setSkillSortPreferences(updated))
     for _,key in ipairs(quickKeys) do eq(view:skillSettingsValues()[key],updated[key]) end
     view.skill_settings_shoprenewall.click(); view.skill_settings_primary_buttons.ready.click()
     local draft=view.skill_settings_draft
-    local nextSnapshot=snapshot({shoprenew=false,shoprenewall=true,trainall=true})
+    local nextSnapshot=snapshot({shoprenew=false,shoprenewall=true,shoprenewmissing=true,trainall=true})
     view.last_state={skills={items={}}}
     assert(view:setSkillSortPreferences(nextSnapshot)); eq(view.skill_renders,1)
-    eq(view.skill_settings_draft,draft); eq(draft.shoprenew,false); eq(draft.shoprenewall,false); eq(draft.trainall,false)
+    eq(view.skill_settings_draft,draft); eq(draft.shoprenew,false); eq(draft.shoprenewall,false); eq(draft.shoprenewmissing,false); eq(draft.trainall,false)
     eq(draft.sidebar_skill_sort.primary,"ready"); eq(draft.main_skills,false); eq(draft.skill_filter,false)
     for _,key in ipairs(quickKeys) do eq(view.settings.display[key],nextSnapshot[key]) end
     nextSnapshot.sidebar_skill_sort.primary="name"; eq(view.settings.display.sidebar_skill_sort.primary,"category")
@@ -173,7 +177,7 @@ test("quick failed and throwing Saves retain the edited draft and reject reentra
     view.options_action_callback=function(action,payload)
       if action=="skill_settings" then return active end
       writes=writes+1
-      view:setSkillSortPreferences(snapshot({shoprenew=false,shoprenewall=false,trainall=false,main_skills=false}))
+      view:setSkillSortPreferences(snapshot({shoprenew=false,shoprenewall=false,shoprenewmissing=false,trainall=false,main_skills=false}))
       for _,key in ipairs(quickKeys) do eq(view["skill_settings_"..key].click(),nil) end
       payload.shoprenew=true; payload.main_skill_sort.primary="number"
       if throws then error("disk <crash>") end
@@ -218,7 +222,7 @@ test("quick Save validates returned boolean fields before applying a queued snap
         assert(view:showSkillSettings(snapshot())); view["skill_settings_"..key].click()
         local draft=view.skill_settings_draft
         view.options_action_callback=function(_,payload)
-          view:setSkillSortPreferences(snapshot({shoprenew=false,shoprenewall=false,trainall=false}))
+          view:setSkillSortPreferences(snapshot({shoprenew=false,shoprenewall=false,shoprenewmissing=false,trainall=false}))
           payload[key]=invalid.value; return payload
         end
         local saved,err=view.skill_settings_save.click(); eq(saved,nil); assert(err:find(key,1,true))
@@ -235,12 +239,12 @@ test("quick Save applies the successful returned snapshot independently of draft
     assert(view:showSkillSettings(snapshot())); view.skill_settings_shoprenew.click()
     view.options_action_callback=function(_,payload)
       eq(payload.shoprenew,false)
-      view:setSkillSortPreferences(snapshot({shoprenew=false,shoprenewall=false,trainall=false}))
-      return snapshot({shoprenew=true,shoprenewall=false,trainall=true})
+      view:setSkillSortPreferences(snapshot({shoprenew=false,shoprenewall=false,shoprenewmissing=false,trainall=false}))
+      return snapshot({shoprenew=true,shoprenewall=false,shoprenewmissing=false,trainall=true})
     end
     local saved=assert(view.skill_settings_save.click())
     eq(saved.shoprenew,true); eq(view.settings.display.shoprenew,true)
-    eq(view.settings.display.shoprenewall,false); eq(view.settings.display.trainall,true)
+    eq(view.settings.display.shoprenewall,false); eq(view.settings.display.shoprenewmissing,false); eq(view.settings.display.trainall,true)
     eq(view.skill_settings_visible,false)
   end)
 end)
@@ -282,7 +286,7 @@ end)
 test("quick controls participate in reuse validation and require the correct parent and callbacks",function()
   withView(snapshot(),function(view)
     assert(SkillSettingsView.validate(view,widgetValid,labelValid))
-    for _,key in ipairs({"quick_help","shoprenew","shoprenewall","trainall"}) do
+    for _,key in ipairs({"quick_help","shoprenew","shoprenewall","shoprenewmissing","trainall"}) do
       local name="skill_settings_"..key; local widget=view[name]
       view[name]=nil
       local valid,err=SkillSettingsView.validate(view,widgetValid,labelValid)

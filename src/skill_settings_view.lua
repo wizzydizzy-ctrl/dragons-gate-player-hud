@@ -6,21 +6,48 @@ function SkillSettingsView.attach(View,helpers)
 local skillSortKeys={"level","uses","name","number","ready","category"}
 local skillSortLabels={level="Level",uses="Remaining uses",name="Name",number="Skill number",ready="Training readiness<br>(0 uses)",category="Category<br>Combat / Utility",none="None"}
 local skillSortDirections={asc="Ascending",desc="Descending"}
-local quickCommandKeys={"shoprenew","shoprenewall","trainall"}
-local skillBooleanKeys={"main_skills","skill_filter","shoprenew","shoprenewall","trainall"}
-local quickCommandHelp="<b>QUICK COMMANDS</b><br>shoprenew: renew runes with fewer than 20 weaves.<br>shoprenewall: renew all runes. trainall: train only 0-use skills.<br>Checks fresh data first; sends 1 command/sec.<br>Be at a shop or trainer. These commands may spend game resources.<br>Stop renewal: shoprenewstop. Stop training: trainallstop."
+local quickCommandKeys={"shoprenew","shoprenewall","shoprenewmissing","trainall"}
+local skillBooleanKeys={"main_skills","skill_filter","shoprenew","shoprenewall","shoprenewmissing","trainall"}
+local quickCommandHelp={
+  "shoprenew · renew runes with fewer than 20 weaves.",
+  "shoprenewall · renew all runes.",
+  "shoprenewmissing · renew runes below max weaves.",
+  "trainall · trains 0-use skills and skips Dodging.",
+  "Checks fresh data first. Sends 1 command/sec.",
+  "Use at a shop or trainer. May spend game resources.",
+  "Stop with shoprenewstop or trainallstop."
+}
+local function quickHelp(columns)
+  local lines={"<b>QUICK COMMANDS</b>"}
+  for _,message in ipairs(quickCommandHelp) do
+    local line=message
+    while #line>columns do
+      local cut=line:sub(1,columns+1):match("^.*() ")
+      if not cut then break end
+      lines[#lines+1]=line:sub(1,cut-1)
+      line=line:sub(cut+1)
+    end
+    lines[#lines+1]=line
+  end
+  return table.concat(lines,"<br>"),#lines
+end
+local function splitQuickButton(key,inner,font)
+  -- Reserve the wider OFF state so clicking never moves the next switch.
+  return (#key+5)*font*.8+12>inner
+end
 local skillFilterExamples="SKILL FILTERS ON: skill bite, weapons, combat, utility and train filter your skills.<br>OFF: skill with any argument goes to the game unchanged. Staff can use skill Rath.<br>Save applies this profile-wide choice; updates keep it. Formatting and sorting are separate.<br>Main order changes on your next skill command; sidebar order changes when you save.<br>skill combat: all combat skills, including 0 uses.<br>skill utility: all utility skills, including 0 uses.<br>skill train: only 0-use skills (green). Displays only; does not train.<br>Zero-use rows stay green in every group.<br>The sidebar keeps all skills. Enabled filters work with custom colors and formatting OFF.<br>skill weapons and name prefixes also work when filters are ON."
 local skillSortHelp="Training readiness: ascending puts 0 uses first; descending puts other skills first.<br>Category: ascending puts Combat first; descending puts Utility first.<br>Save applies both tabs; Cancel discards this draft."
 local function skillSettingsSnapshot(display)
   display=type(display)=="table" and display or {}
   return {main_skills=display.main_skills~=false,skill_filter=display.skill_filter~=false,
-    shoprenew=display.shoprenew~=false,shoprenewall=display.shoprenewall~=false,trainall=display.trainall~=false,
+    shoprenew=display.shoprenew~=false,shoprenewall=display.shoprenewall~=false,
+    shoprenewmissing=display.shoprenewmissing~=false,trainall=display.trainall~=false,
     main_skill_sort=viewCopy(SkillSort.normalize(display.main_skill_sort)),
     sidebar_skill_sort=viewCopy(SkillSort.normalize(display.sidebar_skill_sort))}
 end
 function View:skillSettingsWidgets()
   local widgets={}
-  for _,name in ipairs({"overlay","panel","bg","title","content","text","quick_help","shoprenew","shoprenewall","trainall","format","filter","preset","primary_caption","direction_caption","secondary_caption","secondary_direction_caption","summary","status","reset","cancel","save"}) do
+  for _,name in ipairs({"overlay","panel","bg","title","content","text","quick_help","shoprenew","shoprenewall","shoprenewmissing","trainall","format","filter","preset","primary_caption","direction_caption","secondary_caption","secondary_direction_caption","summary","status","reset","cancel","save"}) do
     widgets[#widgets+1]=self["skill_settings_"..name]
   end
   for _,group in ipairs({"tabs","primary_buttons","secondary_buttons","direction_buttons","secondary_direction_buttons"}) do
@@ -35,7 +62,7 @@ function View:createSkillSettings()
   self.skill_settings_bg=label("DGHUD.SkillSettings.Background",self.skill_settings_panel,"background:"..t.panel..";border:2px solid "..t.accent..";border-radius:8px;")
   self.skill_settings_title=label("DGHUD.SkillSettings.Title",self.skill_settings_panel)
   self.skill_settings_content=Geyser.ScrollBox:new({name="DGHUD.SkillSettings.Content",x=12,y=44,width=616,height=664},self.skill_settings_panel)
-  for _,name in ipairs({"text","quick_help","shoprenew","shoprenewall","trainall","format","filter","preset","primary_caption","direction_caption","secondary_caption","secondary_direction_caption","summary","status","reset","cancel","save"}) do
+  for _,name in ipairs({"text","quick_help","shoprenew","shoprenewall","shoprenewmissing","trainall","format","filter","preset","primary_caption","direction_caption","secondary_caption","secondary_direction_caption","summary","status","reset","cancel","save"}) do
     self["skill_settings_"..name]=label("DGHUD.SkillSettings."..name,self.skill_settings_content)
   end
   self.skill_settings_tabs={}
@@ -198,9 +225,10 @@ function View:renderSkillSettings()
   local title=self.skill_settings_title_lines==3 and "SKILLS &amp;<br>RUNES<br>SETTINGS"
     or self.skill_settings_title_lines==2 and "SKILLS &amp; RUNES<br>SETTINGS" or "SKILLS &amp; RUNES SETTINGS"
   self.skill_settings_title:echo(View.withFont("<b>"..title.."</b>",font+3))
-  text(self.skill_settings_quick_help,quickCommandHelp)
+  text(self.skill_settings_quick_help,self.skill_settings_quick_text or quickHelp(80))
   for _,key in ipairs(quickCommandKeys) do
-    button(self["skill_settings_"..key],key:upper()..": "..(self.skill_settings_draft[key] and "ON" or "OFF"),self.skill_settings_draft[key])
+    local separator=splitQuickButton(key,self.skill_settings_content.content_width or 220,font) and ":<br>" or ": "
+    button(self["skill_settings_"..key],key:upper()..separator..(self.skill_settings_draft[key] and "ON" or "OFF"),self.skill_settings_draft[key])
   end
   text(self.skill_settings_text,skillFilterExamples)
   button(self.skill_settings_filter,"SKILL FILTERS: "..(self.skill_settings_draft.skill_filter and "ON" or "OFF"),self.skill_settings_draft.skill_filter)
@@ -255,8 +283,12 @@ function View:layoutSkillSettings(layout)
     end
     full(widget,hintRows*(font+6))
   end
-  hint(self.skill_settings_quick_help,quickCommandHelp)
-  for _,key in ipairs(quickCommandKeys) do full(self["skill_settings_"..key],row) end
+  local help,lines=quickHelp(hintColumns)
+  self.skill_settings_quick_text=help
+  full(self.skill_settings_quick_help,lines*(font+6))
+  for _,key in ipairs(quickCommandKeys) do
+    full(self["skill_settings_"..key],splitQuickButton(key,inner,font) and row+font or row)
+  end
   full(self.skill_settings_filter,row)
   hint(self.skill_settings_text,skillFilterExamples)
   local tabw=(inner-gap)/2
@@ -292,13 +324,13 @@ end
 function SkillSettingsView.validate(candidate,widgetValid,labelValid)
   local panel=candidate.skill_settings_panel
   local content=candidate.skill_settings_content
-  for _,name in ipairs({"panel","content","overlay","bg","title","text","quick_help","shoprenew","shoprenewall","trainall","format","filter","preset","primary_caption","direction_caption","secondary_caption","secondary_direction_caption","summary","status","reset","cancel","save"}) do
+  for _,name in ipairs({"panel","content","overlay","bg","title","text","quick_help","shoprenew","shoprenewall","shoprenewmissing","trainall","format","filter","preset","primary_caption","direction_caption","secondary_caption","secondary_direction_caption","summary","status","reset","cancel","save"}) do
     local widget=candidate["skill_settings_"..name]
     local valid=(name=="panel" or name=="content") and widgetValid or labelValid
     if not valid(widget) then return nil,"preserved HUD view is missing skill_settings_"..name end
     local parent=(name=="panel" or name=="overlay") and candidate.root or (name=="bg" or name=="title" or name=="content") and panel or content
     if widget.container~=parent then return nil,"preserved HUD skill settings parent is invalid" end
-    if ({overlay=true,shoprenew=true,shoprenewall=true,trainall=true,format=true,filter=true,preset=true,reset=true,cancel=true,save=true})[name] and type(widget.setClickCallback)~="function" then return nil,"preserved HUD skill settings button is incomplete" end
+    if ({overlay=true,shoprenew=true,shoprenewall=true,shoprenewmissing=true,trainall=true,format=true,filter=true,preset=true,reset=true,cancel=true,save=true})[name] and type(widget.setClickCallback)~="function" then return nil,"preserved HUD skill settings button is incomplete" end
   end
   for _,group in ipairs({"tabs","primary_buttons","secondary_buttons","direction_buttons","secondary_direction_buttons"}) do
     local buttons=candidate["skill_settings_"..group]

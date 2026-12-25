@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.20** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.21** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -59,7 +59,11 @@ For the game clock, enter `time` separately. The refresh group omits `TIME`.
 
 DGHUD generally keeps the previous valid value when a response is incomplete. Rune requests intentionally clear the old rune variables and list first, then repopulate them when the elemental table ends or the final prompt arrives. Renewal shortcuts still require a complete, validated response before sending commands.
 
-If `shoprenewall` rejects normal modifier or shape output, update to v0.3.100 or newer and try again after login refresh finishes. If `trainall` trains positive-use skills, disable any older personal alias for the same command in Mudlet's Aliases editor. DGHUD's shortcut trains only zero-use skills and cannot stop a separate alias's timers.
+If `shoprenewmissing` skips a rune, it may be full or its maximum may be unknown for this profile, character and class. To teach the HUD, renew the rune normally and wait for the [post-renewal check](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts). There is no default cap.
+
+If `shoprenewall` rejects normal modifier or shape output, update to v0.3.100 or newer and try again after login refresh finishes.
+
+`trainall` skips **Dodging** even at zero uses. If it trains Dodging or positive-use skills, disable any older personal alias for the same command in Mudlet's Aliases editor. DGHUD's shortcut trains only zero-use skills and cannot stop a separate alias's timers.
 
 Skills are an exception: a complete skill table ending in blank lines is saved on the next UI tick, without waiting for another prompt. Commands still depend on the game sending the response; DGHUD cannot show fresh results before they arrive.
 
@@ -123,6 +127,8 @@ Version 0.4.12 raises the panel, its tabs and its list above the dimmed backgrou
 ## The character refresh seems delayed
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all nine replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+
+For automatic checks, open **OPTIONS → Refresh Settings**. The counter shows how many requested reports updated. A countdown shows the next scheduled check. **Busy** means a walk, a quick command or another request is still in progress. Once it finishes, the HUD can resume without sending a backlog.
 
 Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with eight matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
 

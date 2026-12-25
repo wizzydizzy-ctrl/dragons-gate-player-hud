@@ -1,10 +1,10 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.20** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.21** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-The **OPTIONS** button is at the far left of the header. The current DGHUD version is shown beside it. Click **OPTIONS** to open a short menu of sections.
+The **OPTIONS** button is at the far left of the header. The current DGHUD version is shown beside it. The menu groups related controls under **Character**, **Skills & lists**, **Display & chat**, **Maps & controls**, and **Help & updates**.
 
 ## Character Insights
 
@@ -74,7 +74,9 @@ Background checks skip these notices. DGHUD hides extra `>` prompts it can match
 
 Under **Options → Refresh Settings**, choose **30s** (default), **60s**, **120s** or **OFF**. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all nine reports.
 
-Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
+Open this page in the world to see the countdown and the most recent automatic result. For example, **9/9 · 4s ago · Next 26s** means all nine requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
+
+Movement and combat can delay a scheduled check by up to three seconds. A walk, a quick command or a pending reply can hold it longer. DGHUD skips a report you requested in the last five seconds. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 
 The **Roundtime** switch controls scheduled `delay` requests. A separate check can still reconcile an action delay after combat.
 
@@ -118,6 +120,16 @@ The setting is saved and survives updates.
 
 **OPTIONS → MOVEMENT BUTTONS** starts **OFF**. Turn it on for the compass and the four travel buttons below the map. This choice stays with your profile. It leaves keyboard movement, keypad bindings and map controls alone. If space is tight, enlarge your pane to show the controls.
 
+## Pinned Lists
+
+1. Open **OPTIONS → Pinned Lists** under **Skills & lists**. Check the character name at the top.
+2. Choose **Skills**, **Runes** or **Spells**. Click **Pin** beside an entry. Click **Pinned** to undo it. Use **Prev** and **Next** for longer lists.
+3. The sidebar changes immediately. Run `skills`, `info magick` or `info runespells` to see the new order in the main display. If a list is empty, run its command and select that tab again.
+
+Pins save separately for each character in this profile. Skill pins are shared with **Training Assistant**. Your chosen sort still applies within each group. **Dodging** stays last until it can be trained. A filter such as `skill combat` still shows only matching skills. With **Main Skills** off, an unfiltered skills report keeps the game's original layout and order.
+
+Magic pins move the matching entries first and preserve their counts, spell numbers and aliases. DGHUD leaves an incomplete or ambiguous report alone. Pins never change which skills or runes a quick command selects or the order it sends them in.
+
 ## Combined Skills / Runes
 
 **OPTIONS → COMBINED SKILLS / RUNES** starts **ON**. Inventory and the shared **Skills / Runes / Spells / Tactical** card split the right sidebar evenly. **Skills** opens initially. Choose a tab to see its last report without sending a command.
@@ -132,9 +144,11 @@ Turn **AUTO MAIN WRAP: OFF** when you want to control Mudlet's main-window wrap 
 
 ## Skill Settings
 
-Open **OPTIONS → SKILLS & RUNES** for skill display/filter/sort choices and the **Quick Commands** switches. `shoprenew`, `shoprenewall`, and `trainall` each default **ON** and can be turned off independently. **Save** keeps your choices across restarts and updates; **Cancel** discards this draft. Disabling a running shortcut stops its remaining queue only after Save.
+Open **OPTIONS → SKILLS & RUNES** for skill display/filter/sort choices and the **Quick Commands** switches. `shoprenew`, `shoprenewall`, `shoprenewmissing` and `trainall` each default **ON** and can be turned off independently. **Save** keeps your choices across restarts and updates; **Cancel** discards this draft. Disabling a running shortcut stops its remaining queue only after Save.
 
-The renewal shortcuts request fresh `info magick`: `shoprenew` renews runes below 20 weaves; `shoprenewall` renews them all. `trainall` checks fresh skills and sends `train raise <game ID>` for zero-use skills. Each sends one command per second. Be at the appropriate shop/trainer, with the required currency/resources. `shoprenewstop` or `trainallstop` stops the active queue. [Full command details](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+Each renewal shortcut requests fresh `info magick`. `shoprenew` renews runes below 20 weaves, `shoprenewall` renews every rune and `shoprenewmissing` renews only runes below a known maximum. Renew normally to teach the HUD each maximum. `trainall` checks fresh skills and sends `train raise <game ID>` for zero-use skills except **Dodging**.
+
+At a shop or trainer, requests run one per second and can spend game resources. Use `shoprenewstop` or `trainallstop` to cancel. [Full command details](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 
 **SKILL FILTERS: ON/OFF** is a control in **OPTIONS → Skills & Runes**. It defaults **ON** when no choice is saved (the boolean `display.skill_filter`). ON enables the HUD's group and name-prefix searches. Turn it **OFF** and click **Save** to send native staff commands such as `skill Rath` to the game.
 
@@ -157,7 +171,7 @@ With **SKILL FILTERS ON**, enter `skill` or `skill all` for the full list. To na
 - `skill s` — all your skills beginning with S.
 - `skill ste` — Stealth, plus any future skill beginning with Ste.
 
-Matching ignores case and accepts full names or shortened display names. `weapons`, `combat`, `utility`, and `train` are exact group names; other arguments are literal name prefixes, not regular expressions. Longer prefixes narrow the result. No matches produces a clear message instead of a blank list. Each command requests fresh data and saves every skill to the right-hand list, even though the main output is filtered. Your sorting, columns, and skill colors still apply when formatting is on; with formatting off, all filters still narrow the raw game output while preserving its row format and order. The filter applies to one response only. If character data or a previous filtered list is still loading, wait for it to finish and try again.
+Matching ignores case and accepts full names or shortened display names. `weapons`, `combat`, `utility`, and `train` are exact group names; other arguments are literal name prefixes, not regular expressions. Longer prefixes narrow the result. No matches produces a clear message instead of a blank list. Each command requests fresh data and saves every skill to the right-hand list, even though the main output is filtered. Your sorting, columns, and skill colors still apply when formatting is on; with formatting off, all filters still narrow the raw game output while keeping the original row format and applying pin priority. The filter applies to one response only. If character data or a previous filtered list is still loading, wait for it to finish and try again.
 
 Combat and utility membership uses skill category regardless of remaining uses; train membership uses zero remaining uses. Customizing or disabling colors does not change membership. Zero-use combat and utility rows appear in their category group and in `skill train`; `skill weapons` and name-prefix filters still include their matching zero-use skills.
 

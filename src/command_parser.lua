@@ -395,6 +395,8 @@ function Parser.parseRunes(lines,tableBoundary)
   -- optional flag is for an immediate sidebar preview, never a spending queue.
   if not complete and not (tableBoundary==true and header and tail) then return nil,"incomplete rune response" end
   if not header then return nil,"unrecognized rune response" end
+  -- Reject aliases that would collide in the HUD before any preview or action.
+  if not Runes.snapshot(result.items) then return nil,"invalid or ambiguous rune list" end
   table.sort(result.items,function(a,b) if a.remaining~=b.remaining then return a.remaining<b.remaining end; return a.name:lower()<b.name:lower() end)
   return result
 end

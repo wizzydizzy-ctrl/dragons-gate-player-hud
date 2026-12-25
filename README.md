@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.20** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.21** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,16 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.20
+## Latest changes — v0.4.21
+
+- **Pin your favorites.** Open **Options → Pinned Lists** to choose skills, runes and prepared spells for each character. The sidebar updates immediately. Pinned entries appear first the next time you run `skills`, `info magick` or `info runespells`.
+- **Renew only depleted runes.** `shoprenewmissing` checks your current weaves and renews any rune below its known maximum. The HUD learns each limit after a confirmed renewal or implant and a fresh count. It skips unknown limits.
+- **Track your practice time.** Combat and Skills Insights show an elapsed timer beside **Since Reset**. **Restart** resets the timer and hourly rates together.
+- **Keep Dodging out of training.** Dodging stays at the bottom of HUD skill lists and `trainall` skips it.
+- **Check the next refresh.** **Options → Refresh Settings** shows how many reports updated and when the next check is due. Repeated attacks and movement can delay a scheduled check by up to three seconds. Active walks, quick commands and pending replies can take longer.
+- **Find settings faster.** Options now groups related controls under Character, Skills & Lists, Display & Chat, Maps & Controls, and Help & Updates.
+
+## Previous changes — v0.4.20
 
 - **Choose your refresh schedule.** In **Options → Refresh Settings**, pick 30, 60 or 120 seconds, or turn scheduled checks off. Toggle each report separately. Login and `dghud refresh` still check everything.
 - **Less clutter during play.** Background checks wait briefly during combat and movement, and skip reports you just requested. Fixed stray equipment names, drug timers with no seconds, character details after death and extra delay output. Commands you type stay visible.
@@ -74,6 +83,9 @@ dghud update
 ## Previous changes — v0.4.16
 
 - **Runes** now refresh correctly when your list includes `cure-all`. A complete `INFO MAGICK` report showing no runes clears old counts. An incomplete report keeps your last confirmed counts.
+- **[Pinned Lists](docs/OPTIONS_AND_DISPLAY.md#pinned-lists)** lets each character keep favorite skills, runes and prepared spells at the top of the sidebar and the next main display report. Dodging stays last.
+- **Character Insights → Skills** shows elapsed time beside **Since Reset**. Use **Restart** to start measuring uses per hour again.
+- **Options → Refresh Settings** shows the last automatic report count and the next check. Combat and movement can delay a check by up to three seconds. Other active operations can take longer.
 - **Quiet refresh** keeps more TAC names and equipment descriptions, including enchanted boots, out of the main window. You can still type `tac` or `status` to see the full report.
 
 ## Previous changes — v0.4.15
@@ -349,6 +361,16 @@ See [outgoing CONTACT and combined LINK settings](docs/CHATBOX.md#outgoing-conta
 The right sidebar splits evenly between **Inventory** and a shared **Skills / Runes / Spells / Tactical** card. **OPTIONS → COMBINED SKILLS / RUNES** lets you give Skills a separate card. Smaller panes can use compact tabs. See [the sidebar guide](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
 Use `info magick` for rune weaves and `info runespells` for prepared spells, shortcuts and cast counts. Switching tabs sends no commands.
+
+### Quick commands
+
+Under **OPTIONS → Skills & Runes**, each [quick command](docs/COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts) has its own switch, **ON** by default.
+
+The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a renewal through `shop renew <rune>`, `shoprenew` or `shoprenewall`. When the HUD matches a success reply to your request, it checks `info magick` once after the batch. It saves each maximum by profile, character, class and rune, even with **Character History** off. There is no default cap. Wait for the updated count before casting.
+
+`shoprenewmissing` requests fresh `info magick` and queues only runes below their learned maximum, one per second. It skips runes with unknown limits. Use `shoprenewstop` to cancel.
+
+`trainall` trains known skills with zero uses left and skips **Dodging**.
 
 ### Comparing results
 

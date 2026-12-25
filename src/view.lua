@@ -466,8 +466,9 @@ local help_entries={
   {command="info runespells",description="Update the Spells tab with prepared corridors, shortcuts and cast counts."},
   {command="shoprenew",description="Renew runes with fewer than 20 weaves remaining (including 0)."},
   {command="shoprenewall",description="Renew all possessed runes, regardless of weaves remaining."},
-  {command="trainall",description="Train skills with 0 uses remaining using train raise <authoritative skill ID> for each skill."},
-  {command="shoprenewstop",description="Cancel the current shoprenew or shoprenewall command sequence."},
+  {command="shoprenewmissing",description="Renew only runes below a known maximum. Renew once at a shop to learn each maximum."},
+  {command="trainall",description="Train skills with 0 uses remaining using train raise <authoritative skill ID> for each skill except Dodging."},
+  {command="shoprenewstop",description="Cancel shoprenew, shoprenewall or shoprenewmissing."},
   {command="trainallstop",description="Cancel the current trainall command sequence."},
   {command="dghud colors [on|off|toggle|status]",description="Control all optional DGHUD output colors."},
   {command="dghud colors <feature> on|off|toggle|status",description="Toggle room, exits, currency, races, classes, travel, combat, spell, discovery, or illumination highlights."},
@@ -633,32 +634,46 @@ function View.new(settings)
     local key,text=option[1],option[2]; local button=label("DGHUD.ColorSettings."..key,self.color_settings_content)
     button:setClickCallback(function() return self:selectColorOption(key) end); button.option_text=text; self.color_option_buttons[key]=button
   end
-  self.option_action_order={"command_help","refresh_data","auto_update","base_ui_toggle","text_size","auto_main_wrap","align_main_input","main_skills","chat_settings","keybindings_settings","color_settings","map_settings","roller_settings","support"}
+  self.option_groups={
+    {title="Character","character_insights","refresh_data","refresh_settings","roller_settings"},
+    {title="Skills & lists","skill_settings","list_pins","main_skills","combine_skills_runes"},
+    {title="Display & chat","text_size","color_settings","chat_settings","visibility_status","auto_main_wrap","align_main_input","base_ui_toggle"},
+    {title="Maps & controls","keybindings_settings","movement_buttons","map_settings"},
+    {title="Help & updates","command_help","auto_update","support"},
+  }
   local actionLabels={command_help="HELP & COMMANDS…",refresh_data="REFRESH CHARACTER DATA",auto_update="AUTOMATIC UPDATES: OFF",base_ui_toggle="MUDLET UI: UNAVAILABLE",text_size="HUD TEXT: NORMAL",auto_main_wrap="AUTO MAIN WRAP: ON",align_main_input="ALIGN INPUT: OFF",chat_settings="CHAT SETTINGS…",keybindings_settings="KEYBINDINGS…",color_settings="COLOR SETTINGS…",map_settings="MAP SETTINGS…",roller_settings="AUTOROLLER…",support="SUPPORT…"}
   if self.settings.world_map then
-    table.insert(self.option_action_order,#self.option_action_order,"world_picker")
-    table.insert(self.option_action_order,#self.option_action_order,"large_map")
+    local maps=self.option_groups[4]
+    maps[#maps+1]="world_picker"
+    maps[#maps+1]="large_map"
     actionLabels.world_picker="CHANGE MAP…"
     actionLabels.large_map="LARGE MAP…"
   end
   actionLabels.main_skills="MAIN SKILLS: ON"
   actionLabels.visibility_status="HIDDEN / VISIBLE: ON"
-  table.insert(self.option_action_order,8,"visibility_status")
   actionLabels.skill_settings="SKILLS & RUNES…"
+  actionLabels.list_pins="PINNED LISTS…"
   actionLabels.combine_skills_runes="COMBINED SKILLS / RUNES: ON"
-  for index,key in ipairs(self.option_action_order) do if key=="text_size" then table.insert(self.option_action_order,index+1,"combine_skills_runes"); break end end
   actionLabels.movement_buttons="MOVEMENT BUTTONS: OFF"
-  for index,key in ipairs(self.option_action_order) do
-    if key=="map_settings" then table.insert(self.option_action_order,index,"movement_buttons"); break end
-  end
   actionLabels.character_insights="CHARACTER INSIGHTS"
-  table.insert(self.option_action_order,2,"character_insights")
-  for index,key in ipairs(self.option_action_order) do if key=="main_skills" then table.insert(self.option_action_order,index+1,"skill_settings"); break end end
-  table.insert(self.option_action_order,4,"refresh_settings")
   actionLabels.refresh_settings="REFRESH SETTINGS…"
   self:createRefreshMenu()
-  self.option_action_buttons={}
-  for _,key in ipairs(self.option_action_order) do local button=label("DGHUD.Header.Options."..key,self.options_scroll); button.option_text=actionLabels[key]; button:setClickCallback(function() return self:selectOptionsAction(key) end); self.option_action_buttons[key]=button end
+  self:createPinMenu()
+  self.option_action_order,self.option_action_buttons={},{}
+  for i,group in ipairs(self.option_groups) do
+    group.heading=label("DGHUD.Header.Options.Group"..i,self.options_scroll,
+      "background:#20332a;color:"..t.jade..";font-weight:700;border-bottom:1px solid "..t.border..";")
+    group.heading:hide()
+    for _,key in ipairs(group) do
+      local button=label("DGHUD.Header.Options."..key,self.options_scroll)
+      button.option_text=actionLabels[key]
+      button:setClickCallback(function()
+        if not self.refresh_page and not self.pin_page then return self:selectOptionsAction(key) end
+      end)
+      self.option_action_order[#self.option_action_order+1]=key
+      self.option_action_buttons[key]=button
+    end
+  end
   self:setMainSkillsEnabled(not (self.settings.display and self.settings.display.main_skills==false))
   self:setVisibilityDisplay(not (self.settings.display and self.settings.display.visibility_status==false))
   self:setMovementButtons(self.settings.display and self.settings.display.movement_buttons==true)
@@ -1980,33 +1995,219 @@ function View:layoutRefreshMenu(width,row,font)
     any=any or on
     show(command,refreshLabels[command].." &nbsp; "..(on and "ON" or "OFF"),(i+2)*row,0,width,on)
   end
+  self.refresh_hint_font=seconds>0 and any and math.min(font,11) or nil
   local hint=(seconds==0 or not any) and "Paused · Manual refresh still works" or "Login and manual refresh check all"
   show("hint",self.refresh_save_error and "Could not save. Try again." or hint,2*row,0,width)
 end
 
+-- Menu widths are layout pixels. Geyser's raw widget widths can be strings.
+local function menuText(value,width,font)
+  local text=tostring(value or ""):gsub("%c"," ")
+  local limit=math.max(4,math.floor((width-12)/(font*.67)))
+  local lines={}
+  while #text>limit do
+    local cut=text:sub(1,limit+1):match("^.*() ")
+    if cut then
+      lines[#lines+1]=safeText(text:sub(1,cut-1))
+    else
+      cut=limit
+      while cut>0 and text:sub(cut+1,cut+1):match("[\128-\191]") do cut=cut-1 end
+      if cut==0 then break end
+      lines[#lines+1]=safeText(text:sub(1,cut))
+    end
+    text=text:sub(cut+1)
+  end
+  lines[#lines+1]=safeText(text)
+  return table.concat(lines,"<br>"),#lines
+end
+
+local pinKinds={"skills","runes","spells"}
+local pinHints={skills="skill",runes="info magick",spells="info runespells"}
+local pinPageSize=8
+local pinControls={"back","close","title","skills","runes","spells","hint","previous","count","next"}
+function View:createPinMenu()
+  self.pin_buttons={}
+  local function control(key)
+    local button=label("DGHUD.Header.Pins."..key,self.options_scroll)
+    self.pin_buttons[key]=button
+    button:hide()
+  end
+  for _,key in ipairs(pinControls) do control(key) end
+  for i=1,pinPageSize do control(i) end
+end
+
+-- Only an explicit open, tab choice or save reads pins. Relayouts are passive.
+function View:showPinMenu(kind,notice,failed,previous)
+  if self.disposed or not self.root or not self.color_menu_visible or not self.layout then return end
+  local ok,data,err=pcall(self.options_action_callback,"list_pins")
+  local page={kind=kind,rows={},number=1}
+  self.pin_page=page
+  if not ok or type(data)~="table" then
+    page.error=ok and err or "Could not load pins. Select a tab to retry."
+  else
+    page.character=data.character
+    page.owner=type(data.owner)=="string" and data.owner~="" and data.owner or nil
+    if previous and previous.owner==page.owner then
+      page.number=previous.number
+      page.notice,page.error=notice,failed
+    end
+    -- Preserve the supplied order within each group, without editing the snapshot.
+    local groups={{},{},{}}
+    for _,row in ipairs(data[kind] or {}) do
+      local disabled=row.disabled or (kind=="skills" and row.name=="Dodging")
+      local group=groups[disabled and 3 or row.pinned and 1 or 2]
+      group[#group+1]={name=row.name,pinned=row.pinned,disabled=disabled}
+    end
+    for _,group in ipairs(groups) do
+      for _,row in ipairs(group) do page.rows[#page.rows+1]=row end
+    end
+    if not page.owner then page.error=err or "Enter the world, then select a tab to load your character." end
+  end
+  page.pages=math.max(1,math.ceil(#page.rows/pinPageSize))
+  page.number=math.min(page.number,page.pages)
+  self:bindPinMenu()
+  return self:layoutColorMenu(self.layout)
+end
+
+function View:bindPinMenu()
+  local page=self.pin_page
+  local number=page.number
+  local function bind(key,callback)
+    self.pin_buttons[key]:setClickCallback(function()
+      if self.disposed or not self.root or not self.color_menu_visible or self.pin_page~=page
+          or page.number~=number or page.saving then return end
+      return callback()
+    end)
+  end
+  bind("back",function() self.pin_page=nil; return self:layoutColorMenu(self.layout) end)
+  bind("close",function() return self:setColorMenuVisible(false) end)
+  for _,kind in ipairs(pinKinds) do bind(kind,function() return self:showPinMenu(kind) end) end
+  for _,key in ipairs({"previous","next"}) do
+    bind(key,function()
+      local target=number+(key=="next" and 1 or -1)
+      if target<1 or target>page.pages then return end
+      page.number,page.notice=target,nil
+      self:bindPinMenu()
+      return self:layoutColorMenu(self.layout)
+    end)
+  end
+  for i=1,pinPageSize do
+    local row=page.rows[(number-1)*pinPageSize+i]
+    bind(i,function()
+      if not row or row.disabled or not page.owner then return end
+      page.saving=true
+      local ok,saved,err=pcall(self.options_action_callback,"toggle_pin",page.kind,{owner=page.owner,name=row.name})
+      if self.pin_page~=page then return end
+      if ok and saved==true then
+        self:showPinMenu(page.kind,"Saved · "..row.name,nil,page)
+        return true
+      end
+      local message=ok and err or "Could not save. Try again."
+      self:showPinMenu(page.kind,nil,message,page)
+      return nil,message
+    end)
+  end
+end
+
+function View:layoutPinMenu(width,row,font,raised)
+  local page,t=self.pin_page,self.settings.theme
+  local y=0
+  local function show(key,text,x,w,style)
+    local button=self.pin_buttons[key]
+    local active=style=="active"
+    local ink=style=="disabled" and t.muted or style=="error" and t.hp or active and t.jade or style=="title" and t.accent or t.text
+    local html,lines=menuText(text,w,font)
+    local height=math.max(row,lines*(font+4)+8)
+    button:setStyleSheet("background:"..(active and "#193427" or "#101814")..";color:"..ink..
+      ";border:1px solid "..(active and t.jade or t.border)..";border-radius:4px;")
+    button:echo(View.withFont("<center>"..(active and "<b>"..html.."</b>" or html).."</center>",font))
+    place(button,x,y,w,height-2)
+    raised[#raised+1]=button
+    return height
+  end
+  local half=math.floor(width/2)
+  y=y+math.max(show("back","‹ OPTIONS",0,half-1),show("close","CLOSE",half+1,half-1))
+  local title="PINNED LISTS"
+  if page.character and page.character~="" then title=title.." · "..page.character end
+  y=y+show("title",title,0,width,"title")
+  local slot=math.floor(width/3)
+  local h=0
+  for i,kind in ipairs(pinKinds) do
+    h=math.max(h,show(kind,kind:gsub("^%l",string.upper),(i-1)*slot,slot-2,kind==page.kind and "active"))
+  end
+  y=y+h
+  local hint=page.error or page.notice or "Click to pin or unpin. Changes save immediately."
+  if not page.error and #page.rows==0 then
+    hint="No "..page.kind.." yet. Run "..pinHints[page.kind]..", then select this tab again."
+  end
+  y=y+show("hint",hint,0,width,page.error and "error" or nil)
+  if page.pages>1 then
+    y=y+math.max(show("previous","Prev",0,slot-2,page.number==1 and "disabled"),
+      show("count",page.number.." / "..page.pages,slot,slot-2,"title"),
+      show("next","Next",2*slot,slot-2,page.number==page.pages and "disabled"))
+  end
+  for i=1,pinPageSize do
+    local item=page.rows[(page.number-1)*pinPageSize+i]
+    if not item then break end
+    local disabled=item.disabled or not page.owner
+    local prefix=disabled and "Unavailable" or item.pinned and "Pinned" or "Pin"
+    y=y+show(i,prefix.." · "..item.name,0,width,disabled and "disabled" or item.pinned and "active")
+  end
+  return y
+end
+
+
 function View:layoutColorMenu(layout)
   for _,button in pairs(self.refresh_buttons) do button:hide() end
-  if not self.color_menu_visible then
-    self.color_menu_scrim:hide(); self.color_menu:hide(); self.color_menu_bg:hide(); self.options_scroll:hide(); for _,button in pairs(self.option_action_buttons or {}) do button:hide() end; return true
-  end
-  local width=math.max(1,tonumber(layout.window_width) or 1200); local height=math.max(1,tonumber(layout.window_height) or 800)
-  local all={}; for _,key in ipairs(self.option_action_order or {}) do all[#all+1]={kind="action",key=key} end
-  local anchor=self.options_anchor or {}; local anchorY=tonumber(anchor.y) or 0; local anchorHeight=tonumber(anchor.height) or 0
-  if self.refresh_page then
+  for _,button in pairs(self.pin_buttons) do button:hide() end
+  if not self.color_menu_visible or self.refresh_page or self.pin_page then
+    for _,group in ipairs(self.option_groups) do group.heading:hide() end
     for _,button in pairs(self.option_action_buttons) do button:hide() end
-    all={}
   end
-  local columns=1; local rows=self.refresh_page and (#RefreshSettings.refreshCommands+3) or #all
-  local menuWidth=math.min(self.refresh_page and 316 or 250,math.max(1,width-8)); local rowHeight=math.max(30,(layout.color_toggle_font or 11)+16); local y=anchorY+anchorHeight+4; local availableHeight=math.max(1,height-y-4); local menuHeight=math.min(availableHeight,rowHeight*rows+8)
-  local x=0
-  place(self.color_menu_scrim,0,0,"100%","100%"); place(self.color_menu,x,y,menuWidth,menuHeight); place(self.color_menu_bg,0,0,"100%","100%"); place(self.options_scroll,4,4,menuWidth-8,math.max(1,menuHeight-8))
-  local columnWidth=(menuWidth-8)/columns; self.options_scroll.content_height=rowHeight*rows
-  for index,item in ipairs(all) do local column=0; local row=index-1; local button=self.option_action_buttons[item.key]; place(button,column*columnWidth,row*rowHeight,columnWidth,rowHeight) end
-  self:renderColorOptions()
-  local raised={self.color_menu_scrim,self.color_menu,self.color_menu_bg,self.options_scroll}; for _,item in ipairs(all) do raised[#raised+1]=self.option_action_buttons[item.key] end; raised[#raised+1]=self.color_toggle; View.raiseCards(raised)
-  if self.refresh_page then
-    self:layoutRefreshMenu(math.max(1,menuWidth-28),rowHeight,math.min(13,layout.color_toggle_font or 11))
+  if not self.color_menu_visible then
+    self.color_menu_scrim:hide(); self.color_menu:hide(); self.color_menu_bg:hide(); self.options_scroll:hide()
+    return true
   end
+  local width=tonumber(layout.window_width) or 1200
+  local height=tonumber(layout.window_height) or 800
+  local anchor=self.options_anchor or {}
+  local y=(tonumber(anchor.y) or 0)+(tonumber(anchor.height) or 0)+4
+  local menuWidth=math.min(self.pin_page and 340 or self.refresh_page and 316 or 304,math.max(1,width-8))
+  local inner=math.max(12,menuWidth-28) -- reserve space for the vertical scrollbar
+  local row=math.max(30,(layout.color_toggle_font or 11)+16)
+  local font=math.min(13,layout.color_toggle_font or 11)
+  local total=0
+  local raised={self.color_menu_scrim,self.color_menu,self.color_menu_bg,self.options_scroll}
+  if self.pin_page then
+    total=self:layoutPinMenu(inner,row,font,raised)
+  elseif self.refresh_page then
+    total=row*(#RefreshSettings.refreshCommands+3)
+  else
+    self.option_inner=inner
+    self:renderColorOptions()
+    local function add(button,h)
+      place(button,0,total,inner,h)
+      raised[#raised+1]=button
+      total=total+h
+    end
+    for _,group in ipairs(self.option_groups) do
+      group.heading:echo(View.withFont("<b>&nbsp; "..esc(group.title:upper()).."</b>",font))
+      add(group.heading,font+10)
+      for _,key in ipairs(group) do
+        local button=self.option_action_buttons[key]
+        add(button,math.max(row,button.option_lines*(font+4)+8))
+      end
+    end
+  end
+  local menuHeight=math.min(math.max(1,height-y-4),total+8)
+  place(self.color_menu_scrim,0,0,"100%","100%")
+  place(self.color_menu,0,y,menuWidth,menuHeight)
+  place(self.color_menu_bg,0,0,"100%","100%")
+  place(self.options_scroll,4,4,math.max(1,menuWidth-8),math.max(1,menuHeight-8))
+  self.options_scroll.content_height=total
+  raised[#raised+1]=self.color_toggle
+  View.raiseCards(raised)
+  if self.refresh_page then self:layoutRefreshMenu(inner,row,font) end
   return true
 end
 local colorPalette={"#FFFFFF","#C0C0C0","#808080","#000000","#FF6860","#FFA34D","#FFD966","#79D98B","#56CFD2","#74A9FF","#B69CFF","#F29CCC"}
@@ -3588,8 +3789,12 @@ function View:setMapSettingsCallback(callback) self.map_settings_callback=type(c
 function View:setMapSettingsActionCallback(callback) self.map_settings_action_callback=type(callback)=="function" and callback or nil; return true end
 function View:selectOptionsAction(action)
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
+  if action=="list_pins" then
+    if self.refresh_page or self.pin_page then return end
+    return self:showPinMenu("skills")
+  end
   if action=="refresh_settings" then
-    if not self.color_menu_visible then return end
+    if not self.color_menu_visible or self.pin_page then return end
     self.refresh_page=true; self.refresh_save_error=false
     return self:layoutColorMenu(self.layout)
   end
@@ -3716,6 +3921,7 @@ function View:setMapLibraryFilter(scope) if scope~="all" and scope~="full_map" a
 function View:selectedMapLibraryEntry() return self.map_library_selected and self.map_library_visible_catalog[self.map_library_selected] or nil end
 function View:setMapLibraryImportPending(value,combine) self.map_library_import_pending=value==true; self.map_library_combine_pending=self.map_library_import_pending and combine==true; if self.layout then self:layoutMapLibrary(self.layout) end; return true end
 function View:setColorMenuVisible(visible)
+  self.pin_page=nil
   self.refresh_page=false; self.refresh_save_error=false
   self.color_menu_visible=visible==true
   if self.color_menu_visible then self:hideSkillSettings(); self:hideCharacterInsights() end
@@ -3731,7 +3937,13 @@ function View:renderColorOptions()
     button:setStyleSheet("background:"..(enabled and "#17231c" or "#111512")..";border:1px solid "..(enabled and "#385044" or t.border)..";border-radius:4px;color:"..color..";font-weight:700;")
     button:echo(View.withFont("<center>"..button.option_text.." &nbsp; <b>"..(enabled and "ON" or "OFF").."</b></center>",font))
   end
-  for _,button in pairs(self.option_action_buttons or {}) do button:setStyleSheet("background:#151d18;border:1px solid "..t.border..";border-radius:4px;color:"..t.accent..";font-weight:700;"); button:echo(View.withFont("<center>"..esc(button.option_text).."</center>",font)) end
+  local menuFont=math.min(13,font)
+  for _,button in pairs(self.option_action_buttons or {}) do
+    local text,lines=menuText(button.option_text,self.option_inner or 276,menuFont)
+    button.option_lines=lines
+    button:setStyleSheet("background:#151d18;border:1px solid "..t.border..";border-radius:4px;color:"..t.accent..";font-weight:700;")
+    button:echo(View.withFont("<center>"..text.."</center>",menuFont))
+  end
   return true
 end
 function View:showRollerSettings(config)
@@ -3975,7 +4187,7 @@ function View:renderSkills(s)
   -- Keep the State array and its records owned by the runtime.
   local source=(s.skills or {}).items or {}; local copy={}
   for index,skill in ipairs(source) do copy[index]=viewCopy(skill) end
-  local items=SkillSort.sorted(copy,config)
+  local items=SkillSort.sorted(copy,config,s.skill_pins)
   local nameWidth=self.skill_name_width or 22; local signature={tostring(nameWidth),config.primary,config.direction,config.secondary,config.secondary_direction}
   for _,skill in ipairs(items) do signature[#signature+1]=tostring(skill.name or "").."\31"..tostring(skill.level or "").."\31"..tostring(skill.remain or "") end
   signature=table.concat(signature,"\30"); if signature==self.skills_signature then return end; self.skills_signature=signature
@@ -4101,6 +4313,10 @@ function View:update(s)
   if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
 end
 function View:updateClock(clock)
+  if self.refresh_page and self.color_menu_visible and self.refresh_hint_font and not self.refresh_save_error
+      and clock and clock.auto_refresh then
+    self.refresh_buttons.hint:echo(View.withFont("<center><b>"..esc(clock.auto_refresh).."</b></center>",self.refresh_hint_font))
+  end
   local layout=self.layout or {mode="wide",body_font=16,heading_font=20}; local t=self.settings.theme
   self.clock_header:echo(View.clockContent(layout,t,clock))
   if self.runes_age and self.last_state and self.runes_age~=runeReadAge(self.last_state) then self:renderRunes(self.last_state) end
@@ -4147,6 +4363,18 @@ function View.validateReusable(candidate,settings)
   local expectedSettings=type(settings)=="table" and settings.view_settings_contract or nil
   if type(expected)~="string" or #expected~=64 or candidate.view_contract~=expected then return nil,"preserved HUD view contract does not match" end
   if type(expectedSettings)~="string" or #expectedSettings~=64 or candidate.view_settings_contract~=expectedSettings then return nil,"preserved HUD settings contract does not match" end
+  if type(candidate.option_groups)~="table" or #candidate.option_groups~=5 then return nil,"Missing options groups" end
+  for _,group in ipairs(candidate.option_groups) do
+    if not reusableLabel(group.heading) then return nil,"Missing options heading" end
+  end
+  if not reusableLabel(candidate.option_action_buttons and candidate.option_action_buttons.list_pins)
+      or type(candidate.pin_buttons)~="table" then return nil,"Missing pinned lists" end
+  for _,key in ipairs(pinControls) do
+    if not reusableLabel(candidate.pin_buttons[key]) then return nil,"Missing pin control" end
+  end
+  for i=1,pinPageSize do
+    if not reusableLabel(candidate.pin_buttons[i]) then return nil,"Missing pin row" end
+  end
   if not reusableLabel(candidate.option_action_buttons and candidate.option_action_buttons.refresh_settings)
       or type(candidate.refresh_buttons)~="table" then return nil,"Missing refresh settings" end
   for _,group in ipairs({{"back","hint"},RefreshSettings.refreshIntervals,RefreshSettings.refreshCommands}) do

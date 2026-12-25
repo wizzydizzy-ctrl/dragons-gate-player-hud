@@ -344,9 +344,10 @@ local function trainingRows(training,p,add)
   add("Skill · level","Uses left","Pin",true)
   for i=first,last do
     local skill=list[i]
-    local row=add(skill.name.." · "..(skill.level or "—"),skill.remain or "—",skill.pinned and "Unpin" or "Pin")
-    row.buttons={[3]={action="pin_skill",key=skill.name,on=skill.pinned,
-      tip=(skill.pinned and "Unpin " or "Pin ")..skill.name}}
+    local disabled=not skill.pinned and SkillSort.skillId(skill.name)==SkillSort.DODGING
+    local row=add(skill.name.." · "..(skill.level or "—"),skill.remain or "—",disabled and "—" or (skill.pinned and "Unpin" or "Pin"))
+    if not disabled then row.buttons={[3]={action="pin_skill",key=skill.name,on=skill.pinned,
+      tip=(skill.pinned and "Unpin " or "Pin ")..skill.name}} end
     local rate=skill.rate and string.format("%.1f/hr",skill.rate) or "—"
     add("Pace · ETA",rate,eta(skill))
   end
@@ -479,7 +480,7 @@ local function practiceRows(page,stats,scope,add,recent)
   if page=="skills" then
     local uses=stats.uses or {}
     add("Skill","Uses","Uses/hour",true)
-    local names=rankedNames(uses)
+    local names=SkillSort.prioritize(rankedNames(uses))
     for _,name in ipairs(names) do add(name,uses[name],hourly(uses[name])) end
     if #names==0 then add("No skills recorded") end
     return
@@ -703,6 +704,7 @@ local function rows(data,page,p,stats)
       for key in pairs(a) do names[#names+1]=key end
       if saved then for key in pairs(b) do if a[key]==nil then names[#names+1]=key end end end
       table.sort(names)
+      if def[2]~="attributes" then names=SkillSort.prioritize(names) end
       add(def[1],"Session","Lifetime",true)
       for _,key in ipairs(names) do
         line(key,key,a,b)
@@ -1037,7 +1039,12 @@ function panel.attach(View,helpers)
       else note="Lifetime includes this session. Counts start when tracking begins." end
     end
     put(p.title,"<b>"..safe(data.name or "Character").." · Insights</b>",font+2)
-    local elapsed=stats and ("Elapsed "..duration(math.floor(stats.seconds or 0)).."<br>") or ""
+    -- The reset clock belongs to the interval even when another scope is
+    -- selected. Read the same seconds as Uses/hour on the existing HUD tick.
+    local interval=practice and data.active~=false and data.practice and data.practice.interval
+    local seconds=interval and math.floor(interval.seconds or 0)
+    local timer=seconds and string.format("%02d:%02d:%02d",math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60)
+    local elapsed=stats and not (timer and p.scope=="interval") and ("Elapsed "..duration(math.floor(stats.seconds or 0)).."<br>") or ""
     local footer=elapsed..safe(note)
     if confidenceHint then
       local recommendation="Most raises per stat, including ties."
@@ -1067,12 +1074,12 @@ function panel.attach(View,helpers)
       p.note:setToolTip(safe(note))
       p.note.insights_tip=note
     end
-    local function button(key,title,selected,disabled)
+    local function button(key,title,selected,disabled,size)
       local item=p[key]
       local style=buttonStyle(t,selected,disabled)
       if selected then title="<u>"..title.."</u>" end
       if item.insights_style~=style then item:setStyleSheet(style); item.insights_style=style end
-      put(item,"<center><b>"..title.."</b></center>",w>=640 and math.min(font,12) or font)
+      put(item,"<center><b>"..title.."</b></center>",size or (w>=640 and math.min(font,12) or font))
     end
     button("close","CLOSE")
     button("summary","SUMMARY",page=="summary")
@@ -1129,10 +1136,11 @@ function panel.attach(View,helpers)
       put(p.pageCount,"<center>"..(saved and p.savedCount==0 and "History" or count).."</center>",font)
     end
     if practice then
-      button("session","Session",p.scope=="session")
-      button("lifetime","Lifetime",p.scope=="lifetime")
-      button("interval","Since Reset",p.scope=="interval")
-      button("restart","Restart")
+      local size=w<352 and 10 or math.min(font,12)
+      button("session","Session",p.scope=="session",false,size)
+      button("lifetime","Lifetime",p.scope=="lifetime",false,size)
+      button("interval",timer and "Since Reset "..timer or "Since Reset",p.scope=="interval",false,size)
+      button("restart","Restart",false,false,size)
     end
     if force or p.layoutPage~=page or p.layoutDetail~=p.subview or p.importMode~=mode then
       p.layoutPage,p.layoutDetail,p.importMode=page,p.subview,mode
@@ -1172,8 +1180,9 @@ function panel.attach(View,helpers)
         elseif mode=="apply" then strip({"importCancel","importApply"}) end
       elseif page=="skills" then strip({"skillUses","training"}) end
       if practice then
-        local col=math.floor((w-36)/4)
-        strip(practiceActions,{col-6,col-6,col+18,col-6})
+        local span=w-36
+        local col=math.floor((span-math.max(w<352 and 122 or 154,span*.31))/3)
+        strip(practiceActions,{col,col,span-3*col,col})
       end
       if saved or training then strip({"prevPage","pageCount","nextPage"}) end
       for _,group in ipairs({actions,practiceActions,huntControls,detailControls}) do

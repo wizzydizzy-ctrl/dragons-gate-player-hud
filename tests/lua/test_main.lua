@@ -64,14 +64,14 @@ end
 
 test("every quick alias registers exactly once and reload retires its old runtime",function()
   local hud,f=runtime(); local owned={}
-  for _,name in ipairs({"shoprenew","shoprenewall","trainall","shoprenewstop","trainallstop"}) do
+  for _,name in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall","shoprenewstop","trainallstop"}) do
     local count=0
     for id,entry in pairs(f.aliases) do if entry.pattern=="^(?i:"..name..")$" then count=count+1; owned[#owned+1]=id end end
     eq(count,1)
   end
   assert(hud:reload())
   for _,id in ipairs(owned) do eq(f.aliases[id],nil) end
-  for _,name in ipairs({"shoprenew","shoprenewall","trainall","shoprenewstop","trainallstop"}) do
+  for _,name in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall","shoprenewstop","trainallstop"}) do
     local count=0; for _,entry in pairs(f.aliases) do if entry.pattern=="^(?i:"..name..")$" then count=count+1 end end; eq(count,1)
   end
   assert(hud:shutdown()); eq(next(f.aliases),nil)
@@ -960,8 +960,11 @@ end)
 
 -- Real event registration order with the silent adapter capability enabled.
 local refreshCommands="skills,tac,status,inventory,delay,info,info religion,info runespells,info magick"
-local function quietRuntime(reload)
+local function quietRuntime(reload,format)
   local f=fake()
+  if format then
+    function f:replaceSkillOutput(rows) self.changedRows=rows;return true end
+  end
   f.clock=200; f.quiet={}; f.hidden={}; f.visible={}; f.reports={}
   function f:reportRefreshResult(ok,message)
     self.reports[#self.reports+1]={ok=ok,message=message,deleted=self.deleted}
@@ -1018,7 +1021,7 @@ test("trainall receives trainer lines through Main and retires the reply timer o
     function f:reportQuickAction(message) notes[#notes+1]=message end
     local function sendQueue()
       assert(hud:runQuickAction("trainall"))
-      for _,line in ipairs({"Skill Remain Level","*Dodging 0 1","*Channeling 0 2",">"}) do f:input(line) end
+      for _,line in ipairs({"Skill Remain Level","*Dodging 0 1","*Shield Use 0 1","*Channeling 0 2",">"}) do f:input(line) end
       for i=1,2 do
         local id=hud.quick_actions.current.timer.id
         local fn=f.timers[id]; f.timers[id]=nil; fn()
@@ -1026,6 +1029,7 @@ test("trainall receives trainer lines through Main and retires the reply timer o
       end
     end
     sendQueue()
+    eq(table.concat(f.sent,","),"skill,train raise 7,train raise 41")
     f:input("There you are given advanced instruction in the Channeling skill until your return.")
     eq(notes[3],"trainall finished. 2 sent, 1 successful, 1 refused, 0 unanswered.")
     sendQueue()
@@ -1144,6 +1148,100 @@ end)
 local function groupReply(f,skip)
   for _,line in ipairs(quietLines) do if not skip or not skip(line) then f:input(line) end end
 end
+local function runeShop()
+  local h,f=quietRuntime()
+  f.gmcp={Char={Status={name="Tester",class="RuneMage"},Vitals={hp=10,hp_max=10}}}
+  f:login();groupReply(f)
+  local store={writes=0,values={}}
+  function store:load(name,class)
+    eq(name,"tester");eq(class,"runemage");return self.values
+  end
+  function store:save(name,class,values)
+    eq(name,"tester");eq(class,"runemage");self.writes=self.writes+1;self.values=values;return true
+  end
+  h.rune_learning.store=store
+  return h,f,store
+end
+test("shoprenewmissing learns only confirmed rune maxima in one quiet check and spends only on a fresh deficit",function()
+  withRoot(function()
+    local h,f,store=runeShop()
+    local due=h.quiet_refresh.due
+    assert(h:runQuickAction("shoprenewall"))
+    f:input(runeHeader);f:input(" force - 1 weave remain   metal - 59 weaves remain")
+    f:input(" war - 2 weaves remain");f:input(">")
+    fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew force")
+    f:input("The force rune has been renewed as requested.")
+    f:advance(1);eq(#f.quiet,9)
+    fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew metal")
+    f:advance(1);eq(#f.quiet,9)
+    fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew war")
+    f:input("The war rune has been renewed as requested.")
+    f:advance(1);eq(#f.quiet,10);eq(f.quiet[10],"info magick")
+    eq(f:input(runeHeader),true)
+    eq(f:input(" force - 100 weaves remain   metal - 59 weaves remain"),true)
+    eq(f:input(" war - 65 weaves remain"),true)
+    eq(store.writes,0);eq(f:input(runeFooter),true)
+    eq(store.writes,1);eq(store.values.force,100);eq(store.values.war,65);eq(store.values.metal,nil)
+    eq(h.quiet_refresh.due,due)
+    f:advance(2);eq(#f.quiet,10)
+    h.rune_learning:reset()
+    assert(h:runQuickAction("shoprenewmissing"))
+    f:input(runeHeader);f:input(" force - 99 weaves remain   metal - 0 weaves remain")
+    f:input(" war - 65 weaves remain");f:input(">")
+    fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew force");eq(h.quick_actions:busy(),false)
+    assert(h:shutdown())
+  end)
+end)
+test("shoprenewmissing never pays again after a failed maximum update or ambiguous report",function()
+  withRoot(function()
+    local h,f,store=runeShop()
+    store.values={force=100,["cure-all"]=100}
+    function store:save() return nil,"disk full" end
+    f:sendCommand("shop renew force");f:input("The force rune has been renewed as requested.")
+    assert(h:runQuickAction("shoprenewmissing"))
+    f:input(runeHeader);f:input(" force - 65 weaves remain");f:input(">")
+    eq(h.quick_actions:busy(),false)
+    assert(h:runQuickAction("shoprenewmissing"))
+    f:input(runeHeader);f:input(" force - 65 weaves remain");f:input(">")
+    eq(h.quick_actions:busy(),false)
+    assert(h:runQuickAction("shoprenewmissing"))
+    f:input(runeHeader);f:input(" cure-all - 1 weave remain   cure all - 1 weave remain")
+    f:input(modifierHeading);f:input(runeFooter);f:input(">")
+    eq(h.quick_actions:busy(),false);eq(#f.sent,5)
+    assert(h:shutdown())
+  end)
+end)
+test("a confirmed manual implant or renewal can use a visible self report without duplicate checks",function()
+  withRoot(function()
+    local h,f,store=runeShop()
+    f:sendCommand("shop implant war")
+    f:input("The war rune has been implanted as requested.")
+    f:sendCommand("shop renew force")
+    f:input("The force rune has been renewed as requested.")
+    f:sendCommand("info magick")
+    eq(f:input(runeHeader),false)
+    eq(f:input(" war - 65 weaves remain   force - 100 weaves remain"),false)
+    f:input(">")
+    f:advance(2);eq(#f.quiet,9)
+    eq(store.writes,1);eq(store.values.force,100);eq(store.values.war,65)
+    assert(h:shutdown())
+  end)
+end)
+test("a rejected, interrupted, incomplete or unsolicited renewal never teaches a cap or retries a purchase",function()
+  withRoot(function()
+    local h,f,store=runeShop()
+    f:input("The force rune has been renewed as requested.")
+    f:sendCommand("shop renew war");f:input("You don't have enough money to renew that rune!")
+    f:advance(2);eq(#f.quiet,9)
+    f:sendCommand("shop renew force");f:input("The force rune has been renewed as requested.")
+    f:sendCommand("cast force");f:advance(2);eq(#f.quiet,9)
+    f:sendCommand("shop renew metal");f:input("The metal rune has been renewed as requested.")
+    f:advance(2);eq(#f.quiet,10)
+    f:input(runeHeader);f:input(" metal - 97 weaves remain")
+    f:advance(11);f:advance(1);eq(store.writes,0);eq(#f.quiet,10);eq(#f.sent,5)
+    assert(h:shutdown())
+  end)
+end)
 test("refresh announces only a fully read login or button response, never the timer",function()
   withRoot(function()
     local h,f=quietRuntime()
@@ -1383,14 +1481,14 @@ test("a manual command arriving after a short group's last row still wins the di
   end)
 end)
 
-test("recent actions avoid prompt collisions and aimed attacks postpone only periodic reads",function()
+test("recent actions protect prompts and aimed attacks can only defer to a fixed deadline",function()
   withRoot(function()
     local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"delay");f.quiet={}
     f:advance(29);f:sendCommand("open pouch");f:advance(0.5)
     eq(#f.quiet,0)
     f:sendCommand("turn wight");f:advance(0.5);eq(#f.quiet,0)
-    f:input("The 2nd lesser wight claws at you!");f:advance(9);eq(#f.quiet,0)
-    f:input("You try to bite the dark hound!");f:advance(9);eq(#f.quiet,0)
+    f:input("The 2nd lesser wight claws at you!");f:advance(1);eq(#f.quiet,0)
+    f:input("You try to bite the dark hound!");f:advance(1);eq(#f.quiet,0)
     f:input("Someone waves at you!");f:advance(1);eq(#f.quiet,1)
     eq(f:input("\7You have 8 second(s) remaining!"),true)
     eq(f:input(">"),true);eq(f:input(">"),false)
@@ -1403,12 +1501,64 @@ test("combat and movement defer periodic reads without catch-up bursts or blocki
     local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"delay");f.quiet={}
     f:advance(29);f:sendCommand("north");f:advance(1);eq(#f.quiet,0)
     f.gmcp.Room={Info={num=102}};f:event("gmcp.Room.Info");f:advance(2);eq(#f.quiet,0)
-    f:sendCommand("attack troll");f:advance(9);eq(#f.quiet,0)
-    eq(f:input("The grumpy troll scratches at you!"),false);f:advance(9);eq(#f.quiet,0)
+    f:sendCommand("attack troll");eq(f:input("The grumpy troll scratches at you!"),false)
     f:advance(1);eq(#f.quiet,1);eq(f:input("You may act at any time!"),true)
-    f:advance(29);eq(#f.quiet,1);f:advance(1);eq(#f.quiet,2);f:input("You may act at any time!")
+    f:advance(26);eq(#f.quiet,1);f:advance(1);eq(#f.quiet,2);f:input("You may act at any time!")
     f:input("The troll attacks you!");assert(h:refreshCharacterData());eq(#f.quiet,11)
     groupReply(f);eq(#f.sent,2);h:shutdown()
+  end)
+end)
+
+test("sustained combat keeps a 30-second rhythm and shows only confirmed counts on the refresh page",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={}}}
+    f:login();groupReply(f);f.quiet={}
+    h.view.refresh_page=true
+    eq(h:clockDisplay().auto_refresh,"Next 30s")
+    local times={}
+    for i=1,150 do
+      if i%5==0 and i<=120 then eq(f:input("The grumpy troll scratches at you!"),false) end
+      f:advance(1)
+      if i==30 then eq(h:clockDisplay().auto_refresh,"Brief pause") end
+      if #f.quiet>0 then
+        times[#times+1]=i;eq(table.concat(f.quiet,","),refreshCommands)
+        eq(h:clockDisplay().auto_refresh,"Refreshing…")
+        groupReply(f);f.quiet={}
+        assert(h:clockDisplay().auto_refresh:find("9/9",1,true),h:clockDisplay().auto_refresh)
+      end
+    end
+    eq(table.concat(times,","),"33,63,93,123,150")
+    eq(#f.reports,1);eq(#f.sent,1)
+    f:advance(30);groupReply(f,function(line) return line:find("second(s)",1,true) end)
+    eq(h.quiet_refresh.lastAuto.result,"8/9")
+    f:advance(30);f:advance(11);eq(h.quiet_refresh.lastAuto.result,"Timeout")
+    f.fail="tac";f:advance(19);eq(h.quiet_refresh.lastAuto.result,"Failed")
+    h:onCharacterExit();eq(h.quiet_refresh.lastAuto,nil)
+    h:shutdown()
+  end)
+end)
+
+test("real work holds a due batch past the activity cap and releases only one group",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);f.quiet={}
+    local old=h.quick_actions.busy
+    function h.quick_actions:busy() return true end
+    f:advance(30);eq(h.quiet_refresh:status(),"Busy")
+    f:advance(125);eq(#f.quiet,0)
+    h.quick_actions.busy=old
+    f:advance(1);eq(#f.quiet,9);groupReply(f)
+    f:advance(29);eq(#f.quiet,9)
+    f:advance(1);eq(#f.quiet,18);groupReply(f);h:shutdown()
+  end)
+end)
+
+test("an early manual request does not cost a whole later interval",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"skills");f.quiet={}
+    f:advance(1);f:sendCommand("skills")
+    f:input("Skill Remain Level");f:input("Biting 24 5");f:input(">")
+    f:advance(29);eq(table.concat(f.quiet,","),"skills");h:shutdown()
   end)
 end)
 
@@ -1980,5 +2130,72 @@ test("Gains uses confirmed training between silent SKILLS reports without sendin
     eq(s.attributes.Intelligence,1);eq(#s.raises,1);eq(s.raises[1].to,3)
     eq(#f.sent,1);eq(#f.quiet,18)
     assert(hud:shutdown())
+  end)
+end)
+
+test("list pins update sidebar data in place without sending or touching collected skills or runes",function()
+  withRoot(function()
+    local h,f=runeShop()
+    local smart=h.insights.smart
+    local pinned={}
+    function smart:pins(owner) eq(owner,"tester");return pinned end
+    function smart:pin(owner,name) eq(owner,"tester");pinned[name]=not pinned[name] or nil;return true end
+    local store={runes={},spells={}}
+    function store:load(owner) eq(owner,"tester");return {runes=self.runes,spells=self.spells} end
+    function store:toggle(owner,kind,name)
+      eq(owner,"tester");self[kind][name:lower()]=true;return true
+    end
+    h.list_pins.store=store;h.list_pins:reset()
+    local quiet,sent=#f.quiet,#f.sent
+    local report=assert(f.options("list_pins"))
+    eq(report.owner,"tester");eq(#report.skills,2)
+    eq(#report.runes,2);eq(#report.spells,2)
+    eq(f.view.state.runes.items[1].name:lower(),"metal")
+    local function add(kind,label)
+      for _,row in ipairs(report[kind]) do
+        if row.name:lower()==label then
+          return assert(f.options("toggle_pin",kind,{owner=report.owner,name=row.name}))
+        end
+      end
+      error("Missing "..label)
+    end
+    add("runes","force");add("spells","warrior's agility")
+    eq(f.view.state.runes.items[1].remaining,62)
+    eq(f.view.state.spells.items[1].alias,"or")
+    eq(h.collector.snapshot.runes.items[1].remaining,59)
+    eq(h.spells.items[1].alias,"fist")
+    add("skills","biting");eq(f.view.state.skill_pins.biting,true)
+    assert(f.options("pin_skill","Biting"));eq(f.view.state.skill_pins.biting,nil)
+    eq(#f.quiet,quiet);eq(#f.sent,sent)
+    h:onCharacterExit();eq(f.options("list_pins"),nil)
+    h:shutdown()
+  end)
+end)
+
+test("manual magic reports use the same character pins as the sidebar and quiet reports never rewrite the main display",function()
+  withRoot(function()
+    local h,f=quietRuntime(false,true)
+    f.gmcp={Char={Status={name="Tester",class="RuneMage"},Vitals={hp=10,hp_max=10}}}
+    h.list_pins.store={load=function() return {runes={metal=true},spells={["warrior's agility"]=true}} end}
+    f:login();groupReply(f)
+    local display=assert(h.skill_display.magic)
+    eq(display.runes,nil);eq(display.spells,nil);eq(f.changedRows,nil)
+    local function check(kind,command,lines)
+      f:sendCommand(command)
+      for _,line in ipairs(lines) do eq(f:input(line),false) end
+      local timer=assert(display[kind].timer)
+      local run=assert(f.timers[timer]);f.timers[timer]=nil;run()
+      local rows=assert(f.changedRows);f.changedRows=nil
+      return rows
+    end
+    local m=check("runes","info magick",{runeHeader,""," force - 6 weaves remain   metal - 99 weaves remain","","You may use the following modifier runes upon them...","None.",runeFooter,">"})
+    eq(m[1].display_text," metal - 99 weaves remain   force - 6 weaves remain")
+    eq(f.view.state.runes.items[1].remaining,99)
+    local s=check("spells","info runespells",{"You have prepared the following corridors...","","Corridor   Name                 Name       Al #cast","1 Force fist (fist)[N] 4","2 Warrior's agility (or)[N] 2","",">"})
+    eq(s[1].display_text,"2 Warrior's agility (or)[N] 2")
+    eq(f.view.state.spells.items[1].casts,2)
+    f:advance(30);groupReply(f)
+    eq(display.runes,nil);eq(display.spells,nil);eq(f.changedRows,nil)
+    eq(#f.quiet,18);h:shutdown()
   end)
 end)

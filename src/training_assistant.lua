@@ -1,5 +1,6 @@
 -- A fifteen-minute rolling sample, independent of lifetime and session totals.
 -- Anchor on a confirmed list, not on the age of the saved skill.
+local SkillSort=require("skill_sort")
 local Training={}
 local WINDOW,GAP=900,100
 function Training.observe(run,current)
@@ -35,6 +36,6 @@ function Training.snapshot(run,pins)
     if a.pinned~=b.pinned then return a.pinned end
     return a.name<b.name
   end)
-  return {rows=rows}
+  return {rows=SkillSort.prioritize(rows)}
 end
 return Training

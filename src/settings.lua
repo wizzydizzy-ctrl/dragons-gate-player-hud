@@ -85,7 +85,7 @@ function Settings.resolve(defaults,input)
   if type(resolved.chat)=="table" and type(resolved.chat.tab_order)=="table" then resolved.chat.tab_order=Channels.tabOrder(resolved.chat.tab_order) end
   resolved.display=type(resolved.display)=="table" and resolved.display or {}
   if type(resolved.display.visibility_status)~="boolean" then resolved.display.visibility_status=true end
-  for _,key in ipairs({"shoprenew","shoprenewall","trainall"}) do
+  for _,key in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall"}) do
     if type(resolved.display[key])~="boolean" then resolved.display[key]=true end
   end
   resolved.display.movement_buttons=resolved.display.movement_buttons==true

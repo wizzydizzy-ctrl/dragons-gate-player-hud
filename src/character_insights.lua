@@ -305,7 +305,7 @@ function Insights:onSkills(items)
   end
   table.sort(changes,function(a,b) return a.name<b.name end)
   run.skillBaseline=run.skillBaseline or current
-  run.skillChanges=changes
+  run.skillChanges=SkillSort.prioritize(changes)
 end
 
 function Insights:controlHunt(action)
@@ -363,6 +363,7 @@ function Insights:snapshot()
     end
     for name in pairs(run.readyAlerts or {}) do alerts[#alerts+1]=name end
     table.sort(alerts)
+    alerts=SkillSort.prioritize(alerts)
     for i,row in ipairs(run.skillChanges or {}) do
       changes[i]={name=row.name,from=row.from,to=row.to,used=row.used,left=row.left}
     end

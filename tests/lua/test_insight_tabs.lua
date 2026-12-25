@@ -869,3 +869,20 @@ test("Compare ranks hourly kills or net across saved starts without changing liv
   eq(text(p.cells[1][1]),"No saved hunts yet.");eq(p.cells[2][1].visible,false)
   p.huntCurrent.click();eq(p.huntNet.visible,false);eq(p.huntToggle.visible,true)
 end)
+
+test("Skills and Combat share an elapsed Since Reset clock and keep Dodging last",function()
+  local v,p,data=fixture("skills")
+  p.interval.click()
+  eq(text(p.interval),"Since Reset 00:01:00")
+  checkRow(p,"First Aid","1","60.0")
+  data.practice.interval.seconds=120
+  data.practice.interval.uses.Dodging=20
+  v:renderCharacterInsights()
+  eq(text(p.interval),"Since Reset 00:02:00")
+  eq(checkRow(p,"First Aid","1","30.0"),2)
+  eq(checkRow(p,"Dodging","20","600.0"),3)
+  p.combat.click();eq(text(p.interval),"Since Reset 00:02:00")
+  data.practice.interval.seconds=360061
+  v:renderCharacterInsights();eq(text(p.interval),"Since Reset 100:01:01")
+  p.restart.click();eq(text(p.interval),"Since Reset 00:00:00")
+end)

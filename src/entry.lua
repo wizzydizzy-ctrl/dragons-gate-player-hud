@@ -82,6 +82,8 @@ moduleNames[#moduleNames+1]="roll_context"; moduleNames[#moduleNames+1]="roll_hi
 for _,name in ipairs({'tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping'}) do moduleNames[#moduleNames+1]=name end
 moduleNames[#moduleNames+1]="roll_insights"; moduleNames[#moduleNames+1]="roll_insights_view"
 moduleNames[#moduleNames+1]="quick_actions"; moduleNames[#moduleNames+1]="rune_variables"
+moduleNames[#moduleNames+1]="rune_limits"; moduleNames[#moduleNames+1]="rune_learning"
+moduleNames[#moduleNames+1]="magic_pins"; moduleNames[#moduleNames+1]="list_pins"; moduleNames[#moduleNames+1]="pinned_magic_display"
 moduleNames[#moduleNames+1]="chat_channels"
 moduleNames[#moduleNames+1]="chat_outgoing"; moduleNames[#moduleNames+1]="visibility_tracker"
 moduleNames[#moduleNames+1]="chat_size"

@@ -662,7 +662,7 @@ test("cleanup reconciliation requires a valid fresh current room after mutation"
 end)
 
 test("reload and shutdown remove hunt, cleanup and transfer aliases",function()
-  local f=fake(); local hud=Main.new(f,{layout={}}); assert(hud:start()); local before=f:count(f.aliases); eq(before,#Events.aliases+37)
+  local f=fake(); local hud=Main.new(f,{layout={}}); assert(hud:start()); local before=f:count(f.aliases); eq(before,#Events.aliases+38)
   assert(aliasCallback(f,"^dghud shop(?: (.*))?$"))
   local function huntId()
     local found
@@ -3020,8 +3020,8 @@ test("main skills formatter and collector independently retain right sidebar ski
   eq(hud.last_state.skills.items[2].remain,400); eq(f.replacedSkills,nil)
   local timer=hud.skill_display.timer; local callback=f.timers[timer]; f.timers[timer]=nil; callback()
   eq(#f.replacedSkills,3); eq(f.replacedSkills[1].line_number,1)
-  eq(f.replacedSkills[2].line_number,2); eq(f.replacedSkills[2].display_text,"     9  Dodging    5    50")
-  eq(f.replacedSkills[3].line_number,4); eq(f.replacedSkills[3].display_text,"     2  Sharps     4   400")
+  eq(f.replacedSkills[2].line_number,2); eq(f.replacedSkills[2].display_text,"     2  Sharps     4   400")
+  eq(f.replacedSkills[3].line_number,4); eq(f.replacedSkills[3].display_text,"     9  Dodging    5    50")
   eq(f.replacedSkills[2].style_id,"skill_combat"); eq(f.replacedSkills[3].style_id,"skill_combat")
   eq(hud.last_state.skills.items[2].name,"Sharp Weapons"); hud:shutdown()
 end)
@@ -3130,7 +3130,7 @@ end
 
 test("skill prefix alias uses scoped case insensitive capture and owns exactly one registration across reload",function()
   withSkillPrefix(true,function(f,hud)
-    eq(f:count(f.aliases),#Events.aliases+37)
+    eq(f:count(f.aliases),#Events.aliases+38)
     local callback=assert(aliasCallback(f,skillPrefixPattern))
     eq(aliasCallback(f,"^skill$"),nil); eq(aliasCallback(f,"^(?i:skill)$"),nil)
     local seen={}; hud.requestSkills=function(_,query) seen[#seen+1]=query; return true end
@@ -3139,8 +3139,8 @@ test("skill prefix alias uses scoped case insensitive capture and owns exactly o
     _G.matches={"sKiLl Sh","Sh"}; local ok,err=pcall(callback); _G.matches=previous; assert(ok,err)
     eq(#seen,3); for _,query in ipairs(seen) do eq(query,"Sh") end
     local owned; for id,alias in pairs(f.aliases) do if alias.pattern==skillPrefixPattern then owned=id end end
-    assert(hud:start()); eq(f:count(f.aliases),#Events.aliases+37)
-    assert(hud:reload()); eq(f.killed[owned],true); eq(f:count(f.aliases),#Events.aliases+37)
+    assert(hud:start()); eq(f:count(f.aliases),#Events.aliases+38)
+    assert(hud:reload()); eq(f.killed[owned],true); eq(f:count(f.aliases),#Events.aliases+38)
     local count=0; for _,alias in pairs(f.aliases) do if alias.pattern==skillPrefixPattern then count=count+1 end end; eq(count,1)
   end)
 end)

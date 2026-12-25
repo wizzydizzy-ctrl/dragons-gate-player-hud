@@ -1400,7 +1400,7 @@ function Adapter.displaySettingsSnapshot(config)
   if skillsRunesTab==nil then skillsRunesTab="skills" elseif skillsRunesTab~="skills" and skillsRunesTab~="runes" and skillsRunesTab~="spells" and skillsRunesTab~="tactical" then return nil,"Choose Skills, Runes, Spells or Tactical" end
   local sorts={}
   local quick={}
-  for _,key in ipairs({"shoprenew","shoprenewall","trainall"}) do
+  for _,key in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall"}) do
     local enabled=config[key]
     if enabled==nil then enabled=true elseif type(enabled)~="boolean" then return nil,key.." must be ON or OFF" end
     quick[key]=enabled
@@ -1412,7 +1412,7 @@ function Adapter.displaySettingsSnapshot(config)
     sorts[key]=value
   end
   return {side_text_scale=scale,auto_wrap=autoWrap,align_input=alignInput,main_skills=mainSkills,skill_filter=skillFilter,visibility_status=visibilityStatus,
-    shoprenew=quick.shoprenew,shoprenewall=quick.shoprenewall,trainall=quick.trainall,
+    shoprenew=quick.shoprenew,shoprenewall=quick.shoprenewall,shoprenewmissing=quick.shoprenewmissing,trainall=quick.trainall,
     movement_buttons=movementButtons,combine_skills_runes=combineSkillsRunes,skills_runes_tab=skillsRunesTab,
     auto_refresh_seconds=seconds,auto_refresh_sections=sections,
     main_skill_sort=sorts.main_skill_sort,sidebar_skill_sort=sorts.sidebar_skill_sort}
@@ -1430,7 +1430,7 @@ function Adapter:saveDisplaySettings(config)
   for _,key in ipairs(RefreshSettings.refreshCommands) do
     sections[#sections+1]=string.format("[%q]=%s",key,tostring(snapshot.auto_refresh_sections[key]))
   end
-  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, trainall=%s, movement_buttons=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s, auto_refresh_seconds=%d, auto_refresh_sections={%s} }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.trainall),tostring(snapshot.movement_buttons),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort),snapshot.auto_refresh_seconds,table.concat(sections,","))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
+  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, shoprenewmissing=%s, trainall=%s, movement_buttons=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s, auto_refresh_seconds=%d, auto_refresh_sections={%s} }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.shoprenewmissing),tostring(snapshot.trainall),tostring(snapshot.movement_buttons),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort),snapshot.auto_refresh_seconds,table.concat(sections,","))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
   local closed,closeErr=file:close(); if closed==nil then os.remove(temp); return nil,closeErr end
   local backup=destination..".bak"; os.remove(backup); local existing=io.open(destination,"rb"); if existing then existing:close(); local moved,moveErr=os.rename(destination,backup); if not moved then os.remove(temp); return nil,moveErr end end
   local ok,renameErr=os.rename(temp,destination); if not ok then os.rename(backup,destination); return nil,renameErr end; os.remove(backup); return true

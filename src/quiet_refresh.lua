@@ -9,6 +9,8 @@ local Quiet={}; Quiet.__index=Quiet
 local Settings=require("settings")
 local COMMANDS=Settings.refreshCommands
 local DEADLINE=10
+local ACTIVITY_GRACE=3
+local MANUAL_FRESH=5
 local function preferences(h)
   local d=h.settings and h.settings.display
   if type(d)~="table" then return 30 end
@@ -36,8 +38,26 @@ function Quiet:reset()
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
   self.prompt=nil; self.notice=nil; self.rowKey=nil
   self.recent={}; self.deferUntil=nil
+  self.lastAuto=nil; self.waiting=nil
+end
+-- A short status for the open Refresh Settings panel. A send is never
+-- treated as proof that the server supplied a usable result.
+function Quiet:status()
+  local clock=now(self)
+  if self.active then return "Refreshing…" end
+  if not self.hud.character_entry_started or not self.due then return "Waiting for character" end
+  local current=self.lastAuto
+  local last=""
+  if current then
+    local age=math.max(0,math.floor(clock-current.at))
+    local when=age<60 and age.."s" or math.floor(age/60).."m"
+    last=current.result.." · "..when.." ago · "
+  end
+  if self.waiting then return last..self.waiting end
+  return last.."Next "..math.max(0,math.ceil(self.due-clock)).."s"
 end
 function Quiet:settingsChanged()
+  self.waiting=nil
   local period=preferences(self.hud)
   if not self.loginPending then self.due=period>0 and now(self)+period or nil end
 end
@@ -102,30 +122,38 @@ local function notify(self,ok,message)
   end
 end
 
-function Quiet:request(login,manual,periodic)
+function Quiet:request(login,manual,periodic,verifyRunes)
   local h=self.hud
   if not h.character_entry_started or not h.started then return false end
   local clock=now(self)
   local period,sections=preferences(h)
   login=login or self.loginPending
   periodic=periodic and not (login or manual)
-  if periodic and period==0 then self.due=nil; return false end
+  if periodic and period==0 then self.due=nil; self.waiting=nil; return false end
+  -- Keep the original deadline. Moving it on every action lets repeated
+  -- attacks postpone the entire group for the duration of a hunt.
+  local scheduled=periodic and self.due or clock
   if self:busy() then
-    if login then self.loginPending=true end
-    if login or periodic then self.due=clock+1 end
+    if login then self.loginPending=true; self.due=clock+1 end
+    if periodic then self.waiting="Busy" end
     return false
   end
-  if periodic and self.deferUntil and clock<self.deferUntil then
-    self.due=self.deferUntil
+  if periodic and self.deferUntil and clock<self.deferUntil and clock<scheduled+ACTIVITY_GRACE then
+    self.waiting="Brief pause"
     return false
   end
-  self.loginPending=nil; self.tail=nil
-  self.due=period>0 and clock+period or nil
+  self.loginPending=nil; self.tail=nil; self.waiting=nil
+  -- Small delays do not shift the cadence. After a long hold, start a
+  -- fresh interval and never issue a burst to make up missed checks.
+  if not verifyRunes then
+    local anchor=clock-scheduled<=ACTIVITY_GRACE and scheduled or clock
+    self.due=period>0 and anchor+period or nil
+  end
   local commands,wanted={},{}
-  for _,command in ipairs(COMMANDS) do
+  for _,command in ipairs(verifyRunes and {"info magick"} or COMMANDS) do
     local key=report(command)
     local last=self.recent[key]
-    if not periodic or ((not sections or sections[command]~=false) and (not last or clock-last>=period)) then
+    if not periodic or ((not sections or sections[command]~=false) and (not last or clock-last>=MANUAL_FRESH)) then
       commands[#commands+1]=command
       wanted[key]=true
     end
@@ -137,6 +165,8 @@ function Quiet:request(login,manual,periodic)
     commands=commands,wanted=wanted,final=report(commands[#commands]),
     room=h.tactical.room,count=0,announce=login or manual,seen={},prompts=0,
     trackVitals=periodic}
+  if wanted["info magick"] and h.rune_learning then batch.runeCheck=h.rune_learning:take() end
+  if verifyRunes and not batch.runeCheck then return false end
   self.active=batch
   h.collector.refreshed=true
   for _,command in ipairs(commands) do
@@ -158,6 +188,7 @@ function Quiet:request(login,manual,periodic)
     batch.who=nil
   end
   if batch.error then
+    if periodic then self.lastAuto={at=clock,result="Failed"} end
     if login then notify(self,false,batch.error) end
     return nil,batch.error
   end
@@ -207,6 +238,9 @@ function Quiet:finish(batch,complete)
       -- Never use a previous snapshot as proof of a fresh reply.
       local ok,result=pcall(publish,self.hud,batch,key,batch.rows[key])
       valid=ok and result
+      if key=="info magick" and valid and complete and not batch.interrupted and batch.runeCheck then
+        pcall(self.hud.rune_learning.observe,self.hud.rune_learning,batch.runeCheck,result)
+      end
     end
     if not valid then missing[#missing+1]=command:upper() end
   end
@@ -217,6 +251,14 @@ function Quiet:finish(batch,complete)
       and batch.trackVitals and not batch.preservePrompts
       and batch.expectPrompt and batch.prompts==1 then
     self.tail.vitals=batch.vitals
+  end
+  if batch.trackVitals then
+    local count=#batch.commands
+    local result="Failed"
+    if rendered and updated then
+      result=complete and ((count-#missing).."/"..count) or "Timeout"
+    end
+    self.lastAuto={at=now(self),result=result}
   end
   if not batch.announce then return end
   local message

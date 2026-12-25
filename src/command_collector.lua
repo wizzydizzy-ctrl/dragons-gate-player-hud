@@ -111,7 +111,7 @@ function Collector:begin(command,startup,batch)
   if self.active then return false end
   self.active={command=command,lines={},startup=startup==true,batch=batch==true,timeout_stage="initial"}
   local active=self.active
-  if self.onCaptureBegin then self.onCaptureBegin(command) end
+  if self.onCaptureBegin then self.onCaptureBegin(command,active) end
   if startup and command==SPELLS then
     self.spells:onOutgoing(SPELLS)
     active.spellReply=self.spells.pending
@@ -198,7 +198,7 @@ function Collector:parseSection(active,lines,tableBoundary)
   if active.info_quarantine then
     lines=nil; requestError=active.info_quarantine
   end
-  if lines and active.onComplete and (active.command=="skill" or active.command=="info magick") then
+  if lines and (active.onComplete or active.onValidated) and (active.command=="skill" or active.command=="info magick") then
     local called,valid,err,vetted=pcall(self.parser.validateActionResponse,active.command,lines)
     if called and valid then lines=vetted or lines
     else lines=nil; requestError=called and err or "The game response could not be confirmed. Try again; no actions were sent." end
@@ -234,6 +234,7 @@ function Collector:parseSection(active,lines,tableBoundary)
       end
       self.snapshot[spec.snapshot]=result
       if spec.snapshot~="runes" or not active.runes_published then self.onChange(self.snapshot,spec.snapshot,parsed) end
+      if active.onValidated and self.snapshot[spec.snapshot]==parsed then pcall(active.onValidated,parsed) end
       completed=parsed
     end
   end
