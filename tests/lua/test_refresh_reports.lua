@@ -176,6 +176,40 @@ test("TAC checks the active character and keeps wrapped speech out of the roster
   feed(Reports.new("O'Rin Example"), "tac", {current, "O'Rin, unlisted hunter"})
 end)
 
+test("quiet TAC accepts a lone rear player after our rank without a complete room list", function()
+  local rear = "Standing behind you at 1 UDs, is:"
+  for _,name in ipairs({"Lira", "Jo-Anne*", "O'Rin", "MaRin"}) do
+    local r = Reports.new("Tester Example", {{name="Other"}})
+    check(r, name)
+    feed(r, "tac", {current, "Tester, skeleton, skeleton", rear, name})
+    check(r, name)
+    check(r, "Body Armor: 2%.", "stat")
+    check(r, name)
+  end
+  local r = Reports.new("Tester Example")
+  feed(r, "tac", {current, "Tester*", rear, "Lira", "Standing behind you at 2 UDs, is:", "Kira"})
+  check(r, "Lira")
+end)
+
+test("a lone rear player needs an uninterrupted TAC rank and a matching character", function()
+  local rear = "Standing behind you at 1 UDs, is:"
+  for _,boundary in ipairs({">", "[9] 100/120 hp, 8/80 ftg >", "", ">look", "[The Hidden Valley]"}) do
+    local r = Reports.new("Tester")
+    feed(r, "tac", {current, "Tester, skeleton", rear})
+    r:line(boundary)
+    check(r, "Lira")
+  end
+  local r = Reports.new("Tester")
+  check(r, rear, "tac")
+  check(r, "Lira")
+  feed(r, "tac", {current, "Other, skeleton", rear})
+  check(r, "Lira")
+  for _,line in ipairs({"Someone", "Unknown", "Look", "Thanks", "TAC", 'Lira says, "Hello!"', "The skeleton advances towards Lira."}) do
+    feed(r, "tac", {current, "Tester", rear})
+    check(r, line)
+  end
+end)
+
 test("an unfinished TAC rank cannot claim unfamiliar text past a boundary", function()
   for _,boundary in ipairs({">", "[9] 100/120 hp, 8/80 ftg >", "", ">look", "[The Hidden Valley]"}) do
     local r = Reports.new()

@@ -219,14 +219,22 @@ test("two delayed no-hall replies account for both eligible skills and never a s
   f:advance(2);q:onLine("There is no training hall here!");q:onLine("There is no training hall here!")
   eq(f.notices[3],"trainall finished. 2 sent, 0 successful, 2 refused, 0 unanswered.")
 end)
-test("trainall skips Dodging even at zero uses and counts only eligible skills",function()
+test("trainall leaves Brawling out even when it is the only ready skill",function()
+  local q,f,c=fixture()
+  assert(q:start("trainall"))
+  c:reply(skills({"Brawling",0,1}))
+  f:advance(5)
+  eq(f:actions(),""); eq(q:busy(),false); eq(f:pending(),0)
+  assert(f.notices[#f.notices]:find("Brawling",1,true))
+end)
+test("trainall skips Brawling and Dodging even at zero uses and counts only eligible skills",function()
   local q,f,c=fixture()
   assert(q:start("trainall"))
   c:reply(skills({"*Dodging",0,1},{"Dodge",0,1},{"First Aid",3,2}))
   f:advance(5); eq(f:actions(),""); eq(q:busy(),false); eq(f:pending(),0)
   assert(f.notices[#f.notices]:find("Dodging",1,true))
   assert(q:start("trainall"))
-  c:reply(skills({"Quickdraw",0,5},{"DODGING",0,1},{"Focus Force",0,2}))
+  c:reply(skills({"Quickdraw",0,5},{"*BRAWLING",0,2},{"DODGING",0,1},{"Focus Force",0,2}))
   f:advance(5)
   eq(f:actions(),"train raise 8,train raise 10")
   assert(f.notices[#f.notices]:find("2 sent",1,true))
@@ -237,7 +245,7 @@ test("quick actions train ready skills by authoritative IDs in numeric order",fu
   c:reply(skills({"Shield Use",0,4},{"Future Skill",0,1},{"Biting",0,2},
     {"Brawling",0,10},{"Dodging",1,2},{"Swimming",0,3}))
   f:advance(4)
-  eq(f:actions(),"train raise 1,train raise 7,train raise 23,train raise 46")
+  eq(f:actions(),"train raise 7,train raise 23,train raise 46")
   for index=2,#f.sent do eq(f.sent[index].at,index-1) end
   f:advance(3)
   eq(q:busy(),false)
@@ -373,7 +381,7 @@ end)
 test("quick actions accept valid empty and no eligible responses without action timers",function()
   for _,case in ipairs({
     {"shoprenew",runes()},{"shoprenewall",runes()},{"trainall",skills()},
-    {"shoprenew",runes({"Force",20})},{"trainall",skills({"Brawling",1,1})},
+    {"shoprenew",runes({"Force",20})},{"trainall",skills({"Sharp Weapons",1,1})},
     {"trainall",skills({"Unknown",0,1})},
   }) do
     local q,f,c=fixture(); assert(q:start(case[1])); c:reply(case[2])
@@ -519,9 +527,9 @@ test("quick actions recheck disabled settings at response and timer boundaries",
   local q,f,c=fixture(); assert(q:start("shoprenew")); f.enabled.shoprenew=false
   c:reply(runes({"Force",0})); eq(q:busy(),false); eq(f:pending(),0)
   q,f,c=fixture(); assert(q:start("trainall"))
-  c:reply(skills({"Brawling",0,1},{"Biting",0,2})); f:advance(1)
+  c:reply(skills({"Sharp Weapons",0,1},{"Biting",0,2})); f:advance(1)
   f.enabled.trainall=false; f:advance(1)
-  eq(f:actions(),"train raise 1"); eq(q:busy(),false)
+  eq(f:actions(),"train raise 2"); eq(q:busy(),false)
 end)
 test("quick actions fail closed if options.enabled throws",function()
   local q,f,c=fixture()
@@ -568,11 +576,11 @@ end)
 test("quick actions stale timers and duplicate timer delivery cannot advance new work",function()
   local q,f,c=fixture(); assert(q:start("shoprenew")); c:reply(runes({"Force",0},{"Healing",0}))
   local old=f.history[1].callback; assert(q:cancel("disconnected")); assert(q:start("trainall"))
-  c:reply(skills({"Brawling",0,1},{"Biting",0,1})); local current=f.history[2].callback
+  c:reply(skills({"Sharp Weapons",0,1},{"Biting",0,1})); local current=f.history[2].callback
   old(); eq(f:actions(),""); eq(f:pending(),1)
-  f:advance(1); eq(f:actions(),"train raise 1"); eq(f:pending(),1)
-  current(); old(); eq(f:actions(),"train raise 1"); eq(f:pending(),1)
-  f:advance(1); eq(f:actions(),"train raise 1,train raise 46"); f:advance(3); eq(q:busy(),false)
+  f:advance(1); eq(f:actions(),"train raise 2"); eq(f:pending(),1)
+  current(); old(); eq(f:actions(),"train raise 2"); eq(f:pending(),1)
+  f:advance(1); eq(f:actions(),"train raise 2,train raise 46"); f:advance(3); eq(q:busy(),false)
 end)
 test("quick actions repeated collector callbacks cannot replace or duplicate the queue",function()
   local q,f,c=fixture(); assert(q:start("shoprenew")); local done=c.callbacks[1]
@@ -584,7 +592,7 @@ test("quick actions shutdown is permanent idempotent and invalidates pending cal
   local q,f,c=fixture(); assert(q:start("shoprenew")); local done=c.callbacks[1]
   assert(q:shutdown()); assert(q:shutdown()); done(runes({"Force",0}))
   eq(q:start("shoprenew"),nil); eq(q:busy(),false); eq(f:pending(),0); eq(#f.sent,1)
-  q,f,c=fixture(); assert(q:start("trainall")); c:reply(skills({"Brawling",0,1}))
+  q,f,c=fixture(); assert(q:start("trainall")); c:reply(skills({"Sharp Weapons",0,1}))
   local stale=f.history[1].callback; assert(q:shutdown()); stale(); eq(f:actions(),"")
 end)
 test("quick actions synchronous successful responses wait for confirmation and timer delay",function()
@@ -815,7 +823,7 @@ test("quick actions explain why an empty queue or user interruption stopped work
   local q,f,c=fixture(); assert(q:start("shoprenew")); c:reply(runes({"Force",20}))
   eq(f.notices[2],"shoprenew: No runes have fewer than 20 weaves remaining.")
   q,f,c=fixture(); assert(q:start("trainall")); c:reply(skills({"Unknown",0,1}))
-  eq(f.notices[2],"trainall: No eligible skills are ready to train. Dodging is skipped.")
+  eq(f.notices[2],"trainall: No eligible skills are ready to train. Brawling and Dodging are skipped.")
   q,f,c=fixture(); assert(q:start("shoprenew")); q:onOutgoing("look")
   eq(f.notices[2],"shoprenew stopped because you sent another command.")
 end)

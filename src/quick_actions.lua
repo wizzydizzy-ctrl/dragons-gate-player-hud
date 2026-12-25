@@ -5,9 +5,8 @@ local SkillSort=require("skill_sort")
 local Runes=require("rune_variables")
 local REQUESTS={shoprenew="info magick",shoprenewall="info magick",shoprenewmissing="info magick",trainall="skill"}
 local RENEW_PREFIX="shop renew "
--- Dodging is listed with zero uses even though trainers cannot raise it.
--- Keep its ID and display intact for skill reports and manual commands.
-local DODGING=SkillSort.DODGING
+-- These exclusions apply only to automatic training.
+local TRAINALL_SKIP={[SkillSort.skillId("Brawling")]=true,[SkillSort.DODGING]=true}
 local TRAIN_REPLY_WAIT=3 -- seconds after the last send, never a retry
 local MAX_ITEMS,MAX_SKILL_NAME=256,2048
 local MAX_INTEGER=9007199254740991
@@ -91,7 +90,7 @@ local function queueFor(name,result,limits)
         end
         if not previous then
           entries[id]={remain=item.remain,level=item.level}
-          if item.remain==0 and id~=DODGING then selected[#selected+1]=id end
+          if item.remain==0 and not TRAINALL_SKIP[id] then selected[#selected+1]=id end
         end
       end
     else
@@ -391,7 +390,7 @@ function QuickActions:_accept(operation)
   if count==0 then
     self.current=nil
     self:_notify(operation.name..(operation.name=="trainall"
-      and ": No eligible skills are ready to train. Dodging is skipped."
+      and ": No eligible skills are ready to train. Brawling and Dodging are skipped."
       or operation.name=="shoprenew" and ": No runes have fewer than 20 weaves remaining."
       or operation.name=="shoprenewmissing" and ": No runes are below a known maximum."
       or ": No runes are available to renew."))

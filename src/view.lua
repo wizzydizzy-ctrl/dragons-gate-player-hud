@@ -467,7 +467,7 @@ local help_entries={
   {command="shoprenew",description="Renew runes with fewer than 20 weaves remaining (including 0)."},
   {command="shoprenewall",description="Renew all possessed runes, regardless of weaves remaining."},
   {command="shoprenewmissing",description="Renew only runes below a known maximum. Renew once at a shop to learn each maximum."},
-  {command="trainall",description="Train skills with 0 uses remaining using train raise <authoritative skill ID> for each skill except Dodging."},
+  {command="trainall",description="Train skills with 0 uses remaining using train raise <authoritative skill ID> for each skill except Brawling and Dodging."},
   {command="shoprenewstop",description="Cancel shoprenew, shoprenewall or shoprenewmissing."},
   {command="trainallstop",description="Cancel the current trainall command sequence."},
   {command="dghud colors [on|off|toggle|status]",description="Control all optional DGHUD output colors."},

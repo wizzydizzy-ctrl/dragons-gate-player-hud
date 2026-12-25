@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.24** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.25** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.24
+## Latest changes — v0.4.25
+
+- **Quieter TAC refreshes.** A player standing alone behind you no longer has their name printed on each automatic refresh when the room list misses them. They still appear in the Tactical panel. Typing `tac` yourself still shows the full report.
+- **More selective training.** `trainall` now skips Brawling and Dodging, even at zero uses. You can still train Brawling manually.
+
+## Previous changes — v0.4.24
 
 - **Smoother map zoom.** Scroll up or down with two fingers on a trackpad to zoom in small steps. Scroll sideways to pan. The embedded map and Large Map skip unnecessary redraws at the zoom limits.
 - **Keep dragging across the edge.** The map follows the pointer while you hold the button and stops when you let go. Quick drags are less likely to cause a pause.
@@ -383,7 +388,7 @@ The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a 
 
 `shoprenewmissing` requests fresh `info magick` and queues only runes below their learned maximum, one per second. It skips runes with unknown limits. Use `shoprenewstop` to cancel.
 
-`trainall` trains known skills with zero uses left and skips **Dodging**.
+`trainall` trains known skills with zero uses left and skips **Brawling** and **Dodging**.
 
 ### Comparing results
 

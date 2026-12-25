@@ -3151,7 +3151,7 @@ test("Skills and Runes option and help expose renew train and cancellation comma
   assert(entries.shoprenew:find("fewer than 20",1,true)); assert(entries.shoprenew:find("including 0",1,true))
   assert(entries.shoprenewall:find("all possessed runes",1,true))
   assert(entries.shoprenewmissing:find("below a known maximum",1,true))
-  assert(entries.trainall:find("except Dodging",1,true))
+  assert(entries.trainall:find("except Brawling and Dodging",1,true))
   assert(entries.trainall:find("0 uses",1,true)); assert(entries.trainall:find("train raise <authoritative skill ID>",1,true))
   assert(entries.shoprenewstop:find("Cancel",1,true)); assert(entries.shoprenewstop:find("shoprenewall",1,true))
   assert(entries.trainallstop:find("Cancel",1,true)); assert(entries.trainallstop:find("trainall",1,true))

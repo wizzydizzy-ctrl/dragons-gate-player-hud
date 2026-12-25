@@ -41,6 +41,7 @@ local commands = words([[skill skills tac stat status inv inventory delay info r
 local speech = words([[hello hey hi thanks sorry yes no please help i we he she you they me my your it
   is am are was were have has do does can could will would should just now here there says asks tells
   attacks hits misses swings stands arrives leaves]])
+local placeholders = words("someone something somebody nobody none unknown")
 local creatures = words("target guard hound statue torturer wolf rat orc ork goblin")
 -- Additional full labels seen in TAC. Do not treat any phrase ending in
 -- "presence" or "wight" as a creature.
@@ -82,7 +83,7 @@ end
 
 function Reports:rankBoundary()
   if self.key ~= "tac" then return end
-  self.inRank, self.quoted = nil, nil
+  self.inRank, self.quoted, self.ownRank = nil, nil, nil
   if self.wrap then self.wrap, self.part = nil, "rankEnd" end
 end
 
@@ -114,9 +115,12 @@ local function roster(self, s, _, padded)
     local player = playerName(name)
     local confirmed = player and (player == self.player or self.present[player])
     if player and (not self.player or player == self.player or player == "You") then anchored = true end
+    -- Room.Players can omit someone who arrived after us. A completed
+    -- roster containing us also anchors a lone name under a rear heading.
+    local solo = self.ownRank and player and not placeholders[player:lower()]
     if self.wrap and first then
       if name ~= self.wrap then return false end
-    elseif not occupant(name, (list or current) and player, confirmed) and not (name == tail and wrap) then
+    elseif not occupant(name, (list or current or solo) and player, confirmed) and not (name == tail and wrap) then
       if not infer or not npcLabel(name) then return false end
       inferred = true
     end
@@ -125,6 +129,7 @@ local function roster(self, s, _, padded)
     first = false
   end
   if first or (inferred and not anchored) then return false end
+  if current then self.ownRank = self.inRank and self.player and anchored end
   self.wrap = wrap
   self.part = (wrap or names:sub(-1) == ",") and "roster" or "rankEnd"
   return true
@@ -432,6 +437,7 @@ function Reports:line(raw, wanted)
       if wanted then self.foreign = true end
       return nil, false
     end
+    if self.ownRank and (self.part ~= "rankEnd" or not s:match("^Standing behind you ")) then self.ownRank = nil end
     self.foreign, self.hasRows = nil, nil
     self.key, self.part, self.wrap, self.columns = key, part, wrap, nil
     self.inRank, self.quoted, self.itemList = key == "tac", nil, nil

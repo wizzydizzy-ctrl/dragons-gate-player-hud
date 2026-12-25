@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.24** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.25** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -63,7 +63,7 @@ If `shoprenewmissing` skips a rune, it may be full or its maximum may be unknown
 
 If `shoprenewall` rejects normal modifier or shape output, update to v0.3.100 or newer and try again after login refresh finishes.
 
-`trainall` skips **Dodging** even at zero uses. If it trains Dodging or positive-use skills, disable any older personal alias for the same command in Mudlet's Aliases editor. DGHUD's shortcut trains only zero-use skills and cannot stop a separate alias's timers.
+`trainall` skips **Brawling** and **Dodging** even at zero uses. If it trains either skill or a skill with uses left, disable any older personal alias for the same command in Mudlet's Aliases editor. DGHUD's shortcut trains only zero-use skills and cannot stop a separate alias's timers.
 
 Skills are an exception: a complete skill table ending in blank lines is saved on the next UI tick, without waiting for another prompt. Commands still depend on the game sending the response; DGHUD cannot show fresh results before they arrive.
 

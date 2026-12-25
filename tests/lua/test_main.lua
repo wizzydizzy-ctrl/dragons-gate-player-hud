@@ -1763,6 +1763,37 @@ test("blight raven refresh confirms TAC and repeats silently every 30 seconds",f
   end)
 end)
 
+test("periodic TAC hides a lone rear player missing from Room.Players and keeps typed tac visible",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    local rear="Standing behind you at 1 UDs, is:"
+    local row="Tester, skeleton, skeleton, skeleton, skeleton"
+    for i=1,2 do
+      f:advance(30)
+      groupReply(f,function(line)
+        if line=="Tester" then
+          eq(f:input(row),true)
+          eq(f:input(rear),true)
+          eq(f:input("Lira"),true)
+          eq(f:input("The skeleton advances towards Lira."),false)
+          eq(f:input('Lira says, "Hello!"'),false)
+          return true
+        end
+        return line:find("^Standing in front") or line:find("^practice target")
+      end)
+      local ranks=f.view.state.tactical.ranks
+      eq(#ranks,2);eq(ranks[1].groups[2].count,4)
+      eq(ranks[2].offset,-1);eq(ranks[2].groups[1].name,"Lira")
+      eq(f:input("Lira"),false)
+    end
+    f:advance(30)
+    f:sendCommand("tac")
+    for _,line in ipairs({"Standing in this rank is:",row,rear,"Lira",">"}) do eq(f:input(line),false) end
+    assert(h:shutdown())
+  end)
+end)
+
 test("unknown TAC creatures populate ranks without hiding chat or overlapping manual commands",function()
   withRoot(function()
     local h,f=reloadedQuietRuntime()

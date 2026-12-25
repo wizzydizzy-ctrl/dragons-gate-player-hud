@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.24 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.25 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -334,7 +334,7 @@ Each new rune request clears the old exported values before saving the complete 
 
 All three renewal shortcuts request fresh `info magick`. Use `shoprenew` for runes below 20 weaves, `shoprenewall` for every rune or `shoprenewmissing` for runes below a [known maximum](#rune-checks). It skips runes with unknown limits.
 
-`trainall` checks fresh skills and raises known zero-use skills by game ID, skipping **Dodging**. Requests run one second apart and can spend game resources. Each shortcut defaults **ON** independently under **OPTIONS → Skills & Runes → Quick Commands**. Click **Save** to keep changes. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+`trainall` checks fresh skills and raises known zero-use skills by game ID, skipping **Brawling** and **Dodging**. Requests run one second apart and can spend game resources. Each shortcut defaults **ON** independently under **OPTIONS → Skills & Runes → Quick Commands**. Click **Save** to keep changes. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 
 ## Spells
 

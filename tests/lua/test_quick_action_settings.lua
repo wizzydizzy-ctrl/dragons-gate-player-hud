@@ -65,7 +65,7 @@ test("Skills and Runes quick toggles show legacy ON and independent explicit OFF
       assert(view.skill_settings_quick_help.text:find("shoprenewmissing",1,true))
       assert(view.skill_settings_quick_help.text:find("below max",1,true))
       assert(view.skill_settings_quick_help.text:find("0-use skills",1,true))
-      assert(view.skill_settings_quick_help.text:find("skips Dodging",1,true))
+      assert(view.skill_settings_quick_help.text:find("skips Brawling and Dodging",1,true))
       assert(view.skill_settings_quick_help.text:find("1 command/sec",1,true))
       assert(view.skill_settings_quick_help.text:find("shoprenewstop",1,true))
       assert(view.skill_settings_quick_help.text:find("trainallstop",1,true))

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.24 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.25 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -68,7 +68,7 @@ The four shortcuts each default **ON**. Set them independently under **OPTIONS â
 | `shoprenew` | Request fresh `info magick`, then send `shop renew <rune>` for each rune with **fewer than 20** weaves. A rune at exactly 20 is not renewed. |
 | `shoprenewall` | Request fresh `info magick`, then renew every rune in that response. |
 | `shoprenewmissing` | Request fresh `info magick`, then queue only runes **strictly below** their learned maximum. Skip runes with unknown limits. Use `shoprenewstop` to cancel. |
-| `trainall` | Request fresh `skill`, then send `train raise <skill number>` for each known skill with **0 uses**, except **Dodging**. |
+| `trainall` | Request fresh `skill`, then send `train raise <skill number>` for each known skill with **0 uses**, except **Brawling** and **Dodging**. |
 | `shoprenewstop` | Stop the current renewal or training queue. |
 | `trainallstop` | Also stop the current renewal or training queue. |
 
