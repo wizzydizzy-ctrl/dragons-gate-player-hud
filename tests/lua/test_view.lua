@@ -4122,6 +4122,45 @@ test("inventory repair displays the server pickup, room and ready controls on wi
   eq(card.body.visible,false);eq(card.order,nil);eq(view.repair_cards[2].body.visible,false)
 end)
 
+test("inventory repair stays above its background through cached room updates, resizes and tab switches",function()
+  local view=chatView(7,24)
+  local state=inventoryTabsState(1,1)
+  state.inventory.repairs={
+    {name="copper armor",room=1633,shop="The Hammer and Anvil",due=1798400195,ready=false},
+    {name="wooden shield",room=10539,shop="Academy Pawn",due=1798400180,ready=true},
+  }
+  view:applyLayout(require("layout").compute(1920,1080,nil,nil,state.vitals))
+  view:update(state)
+  assertInventorySectionControls(view).repair.click()
+  -- Mudlet raises an individual label in the native scrollbox. Geyser
+  -- containment positions children but does not raise them with the label.
+  local z=0
+  local function raise(widget) z=z+1;widget.layer=z end
+  local background=view.inventory_content
+  local a,b=view.repair_cards[1],view.repair_cards[2]
+  for _,widget in ipairs({background,a.body,a.button,b.body,b.button}) do
+    widget.raise=raise;widget:raise()
+  end
+  local function check()
+    assert(a.body.visible and a.body.layer>background.layer,"background covers pending repair")
+    assert(b.body.visible and b.body.layer>background.layer,"background covers ready repair")
+    assert(b.button.visible and b.button.layer>background.layer,"background covers pickup button")
+    eq(a.button.visible,false)
+  end
+  local signature=view.inventory_signature
+  view:update(state);eq(view.inventory_signature,signature);check()
+  for _,size in ipairs({{800,261},{320,500},{1920,1080}}) do
+    view:applyLayout(require("layout").compute(size[1],size[2],nil,nil,state.vitals));check()
+    state.room.num=1234;view:update(state);check()
+    assertInventorySectionControls(view).carried.click()
+    view:update(state)
+    eq(a.body.visible,false);eq(b.body.visible,false);eq(b.button.visible,false)
+    assertInventorySectionControls(view).repair.click();check()
+  end
+  table.remove(state.inventory.repairs,2);view:update(state)
+  assert(a.body.layer>background.layer);eq(b.body.visible,false);eq(b.button.visible,false)
+end)
+
 test("inventory sections retain source rows order duplicates locations and legacy carried items",function()
   local view=chatView(); local state=inventoryTabsState(0,0)
   local items={

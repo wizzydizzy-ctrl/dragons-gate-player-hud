@@ -439,6 +439,17 @@ function View:positionInventoryTabs()
       else button:hide() end
     end
   end
+  -- Geyser positions the repair labels relative to inventory_content,
+  -- but Mudlet draws them as siblings in the same scrollbox. Layout raises
+  -- the opaque background even when the inventory render is a cache hit.
+  if visible and self.inventory_active=="repair" then
+    for _,card in ipairs(self.repair_cards or {}) do
+      if card.order then
+        card.body:raise(false)
+        if card.order.ready then card.button:raise(false) end
+      end
+    end
+  end
 end
 function View:resizeInventoryContent(rows,minimumHeight)
   local layout=self.layout; local offset=self.inventory_scroll_header_height or 0

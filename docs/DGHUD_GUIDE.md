@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.27** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.28** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.27
+## What's new in v0.4.28
+
+- **Inventory → Repair** keeps pickup reminders and the **Mark picked up** button visible when you move, refresh your inventory, resize the window or switch tabs.
+- **Existing reminders are preserved.** If a repair disappeared from view, reopen the Repair tab after updating. You don't need to submit the item again.
+
+## Changes in v0.4.27
 
 - **Inventory → Damaged** groups damaged and broken gear from both Equipped and Carried. Each complete inventory refresh clears items you no longer have or have repaired.
 - **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Times use the server’s Pacific clock. Reminders stay with your character across logins. After you collect an item, click **Mark picked up** to clear its reminder.
