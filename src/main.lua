@@ -537,6 +537,7 @@ function Main:refreshClock()
   if self.spells then self.spells:tick() end
   if self.tactical then self.tactical:tick() end
   if self.shopping then self.shopping:tick() end
+  if self.repairs and self.repairs:tick() then self:refresh() end
   if self.insights and self.character_entry_started then
     local now=os.time()
     self.insights:tickHealing()
@@ -568,6 +569,10 @@ function Main:refresh()
   if self.needs then normalized.needs=self.needs:status() end
   if self.visibility then normalized.visibility=self.visibility:status() end
   if self.roundtime_display~=nil then normalized.vitals.roundtime=self.roundtime_display end; normalized.clock=self:clockDisplay()
+  if self.repairs then
+    normalized.inventory.repairs=self.repairs.orders
+    normalized.inventory.repairs_unsaved=self.repairs.unsaved
+  end
   normalized.runes_read_at=self.runes_read_at
   if not Main.syncRunesApi(normalized) then normalized.runes={items={}} end
   local signature=(normalized.vitals.psi.visible and "1" or "0")..(normalized.vitals.web.visible and "1" or "0")
@@ -1003,6 +1008,10 @@ local function startInsights(hud,name)
   end
   local first=type(name)=="string" and name:match("^%s*(%S+)")
   if not first then return end
+  if hud.repairs then
+    hud.repairs:start(first)
+    if #hud.repairs.orders>0 then hud:refresh() end
+  end
   hud.insights:start(first)
   if not hud.insights:snapshot().active then return end
   if not hud.shopping or not hud.shopping:live() then
@@ -1146,6 +1155,8 @@ function Main:onCharacterEntry(name)
   return ok,err
 end
 function Main:onCharacterExit(reason)
+  if self.repairs then self.repairs:reset() end
+  if self.collector then self.collector.snapshot.inventory=nil end
   if self.list_pins then self.list_pins:reset() end
   if self.skill_display and self.skill_display.magic then self.skill_display.magic:cancel() end
   if self.quiet_refresh then self.quiet_refresh:reset() end
@@ -1172,6 +1183,7 @@ function Main:onCharacterExit(reason)
   if self.roundtime then self.roundtime:reset() end
   if self.roundtime_timer then self.adapter:cancelTimer(self.roundtime_timer); self.roundtime_timer=nil end
   self.roundtime_display=0
+  if self.started and self.view and self.last_state then self:refresh() end
   return true
 end
 function Main:startChat()
@@ -2136,6 +2148,8 @@ function Main:start()
   end})
   self.insight_handoff=nil
   self.list_pins=require("list_pins").new(self)
+  self.server_time=require("server_time").new(self.adapter)
+  self.repairs=require("repairs").new(self.adapter,nil,self.server_time)
   local selfIdentity=function()
     local data=self.adapter:getGMCP(); local status=data and data.Char and data.Char.Status
     if type(status)=="table" and type(status.name)=="string" and status.name~="" then
@@ -2210,6 +2224,10 @@ function Main:start()
     if action=="skill_settings_save" then return self:setSkillSettings(key) end
     if action=="send_debug" then return self.failure_reports:submitReport(nil,function(result,sendErr) local message=sendErr and ("Could not send report: "..tostring(sendErr)) or ("Report sent anonymously. Reference: "..tostring(result.report_id or result.number or "received")); if self.view.setSupportStatus then self.view:setSupportStatus(message) end; self:reportMapTransfer(message,sendErr~=nil) end) end
     if action=="map_settings" then local config={}; for key,value in pairs(self.settings.mapper or {}) do config[key]=value end; local current=self.automapper and self.automapper:currentRoom(); local scope=current and self.map:currentTransferScope(current); if scope then config.current_area_name=scope.area_name; config.current_subarea_name=scope.subarea_name end; return config end
+    if action=="repair_collected" then
+      if self.repairs:collected(key) then return self:refresh() end
+      return false
+    end
     if action=="refresh_data" then return self:refreshCharacterData() end
     if action=="auto_refresh" then return self:changeAutoRefresh(key) end
     if action=="chat_clear_visible" then return self:clearVisibleChat() end
@@ -2766,12 +2784,17 @@ function Main:start()
     if line and tostring(line):gsub("\27%[[0-?]*[ -/]*[@-~]",""):match("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>") then
       self.outgoing_session_confirmed=true
     end
+    -- Anchor the real clock when TIME arrives, before quiet rows are
+    -- skipped. A slow or interrupted batch must not shift a pickup time.
+    if self.server_time:sync(line) and self.repairs:tick(true) then self:refresh() end
     if self.quiet_refresh and self.quiet_refresh.row==line then return end
     pcall(self.posture.onLine,self.posture,line,not (self.collector and self.collector.active and self.collector.active.command=="info"))
     pcall(self.tactical.onLine,self.tactical,line)
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
     if self.quick_actions and self.quick_actions:busy() then pcall(self.quick_actions.onLine,self.quick_actions,line) end
     pcall(self.onShopLine,self,line)
+    local checked,accepted=pcall(self.repairs.onLine,self.repairs,line)
+    if checked and accepted then self:refresh() end
     local observed,changed=pcall(self.assign.observe,self.assign,line)
     if observed and changed and self.view.setAssignNotice then pcall(self.view.setAssignNotice,self.view,self.assign:notice()) end
     local collectingInfo=self.collector and self.collector.active and self.collector.active.command=="info"

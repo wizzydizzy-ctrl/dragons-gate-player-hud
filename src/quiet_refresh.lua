@@ -87,9 +87,19 @@ function Quiet:onOutgoing(command)
   if self.prompt or (key and self.rowKey==key) then self.row=nil; self.prompt=nil end
   local batch=self.active
   if batch then
-    -- No command IDs. Once the player sends anything, preserve all prompts.
     if not (batch.who and command=="who all") then
-      batch.preservePrompts=true
+      if batch.periodic and not key then
+        -- An action can be queued behind the whole quiet group. Discard
+        -- earlier separators, but let newly recognized hidden reports
+        -- account for their own bare prompts. Vitals stay public.
+        batch.gameplay=true
+        batch.prompts=0
+        batch.expectPrompt=nil
+        batch.trackVitals=nil
+      else
+        -- A competing report could be either reply. Keep its prompts too.
+        batch.preservePrompts=true
+      end
       batch.public=true
       batch.reader:rankBoundary()
     end
@@ -298,7 +308,7 @@ function Quiet:onLine(value)
   local batch=self.active
   local owner=batch or self.tail
   local clock=owner and now(self)
-  local vitals=batch and batch.expectPrompt and Parser.isRefreshVitalsPrompt(value)
+  local vitals=batch and not batch.gameplay and batch.expectPrompt and Parser.isRefreshVitalsPrompt(value)
   if vitals and batch.vitals and value~=batch.vitals then
     batch.preservePrompts=true
   elseif not batch and owner and owner.vitals==value and owner.clock==clock then
@@ -346,6 +356,9 @@ function Quiet:onLine(value)
   if not key then
     if not blank then
       batch.expectPrompt=nil; batch.trackVitals=nil
+      -- A visible result after an action owns its prompt. Resume only
+      -- when the next distinct background report is recognized.
+      if batch.gameplay then batch.prompts=0 end
       if batch.last then batch.public=true end
     end
     if batch.reader.foreign then batch.interrupted=true; batch.preservePrompts=true end

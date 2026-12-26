@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.26'
+EXPECTED_VERSION='0.4.27'
 class BuildTest(unittest.TestCase):
     def run_lua(self, source, cwd):
         completed=subprocess.run(['lua','-'],input=source,text=True,cwd=cwd,capture_output=True)
@@ -101,7 +101,7 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(manifest['view_schema'],5)
             self.assertRegex(manifest['view_contract'],r'^[0-9a-f]{64}$')
             expected_contract=hashlib.sha256()
-            for filename in ('view.lua','roll_insights_view.lua','character_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
+            for filename in ('view.lua','inventory_care_view.lua','roll_insights_view.lua','character_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
                 payload=(ROOT/'src'/filename).read_bytes()
                 expected_contract.update(filename.encode('utf-8')+b'\0')
                 expected_contract.update(len(payload).to_bytes(8,'big'))
@@ -125,6 +125,8 @@ class BuildTest(unittest.TestCase):
                 self.assertIn('package.preload["layout"]',runtime)
                 self.assertIn('package.preload["chat_controller"]',runtime)
                 self.assertIn('package.preload["chat_size"]',runtime)
+                for module in ('repairs','server_time','inventory_care_view'):
+                    self.assertIn(f'package.preload["{module}"]',runtime)
                 self.assertIn('package.preload["wealth_display"]',runtime)
                 self.assertNotIn('&lt;/green&gt;',xml)
                 self.assertIn('[DGHUD Update]<reset> Installed version',runtime)

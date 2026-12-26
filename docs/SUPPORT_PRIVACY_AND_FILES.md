@@ -112,6 +112,7 @@ This directory may contain:
 | Location | Purpose |
 | --- | --- |
 | `character-history.pref` | Profile-wide Character Insights history preference. |
+| `repairs-<id>.tsv` | Local pickup reminders per character, including item name, pickup time, shop and room number. Use **Mark picked up** to clear a ready reminder. |
 | `character-<id>.tsv` | Character activity totals, visited room numbers, skill and stat gains, and the date, training skill and observed levels for up to 1,024 stat raises. |
 | `shopping-<id>.tsv` | Shopping totals and optional detailed receipts for one character. |
 | `chat/profile/` | Dated local chat history. |

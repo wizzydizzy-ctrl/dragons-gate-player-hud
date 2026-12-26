@@ -1155,6 +1155,65 @@ end)
 local function groupReply(f,skip)
   for _,line in ipairs(quietLines) do if not skip or not skip(line) then f:input(line) end end
 end
+test("inventory repair keeps the last good condition list until a completed empty report replaces it",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    f:login();groupReply(f)
+    f:sendCommand("inventory")
+    f:input("Items equipped:");f:input("  A damaged leather mail [1.1 lbs] (body armor)")
+    f:input("Items carried:");f:input("  A broken leather mail [1.1 lbs]")
+    f:input("Your inventory totals 2.2 lbs.");f:input(">")
+    local items=f.view.state.inventory.items
+    eq(#items,2);eq(items[1].name,"A damaged leather mail");eq(items[2].name,"A broken leather mail")
+    f:sendCommand("inventory");f:input("Items equipped:");f:input("Items carried:")
+    eq(f.view.state.inventory.items,items)
+    f:input("Your inventory totals 0.0 lbs.");f:input(">")
+    eq(#f.view.state.inventory.items,0)
+    assert(h:shutdown())
+  end)
+end)
+test("inventory quiet refresh clears missing gear, retains smithy orders and syncs server TIME immediately",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{})
+    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={hp=10,hp_max=10}},
+      Room={Info={num=1633,name="The Hammer and Anvil"}}}
+    local sample="Server local time is: Sat Dec 26 04:56:38 2026 PST."
+    f:login()
+    groupReply(f,function(line)
+      if line==serverTime then
+        eq(f:input(sample),true);eq(h.server_time:now(),1798289798);return true
+      elseif line:find("A wooden boomerang [",1,true) then
+        eq(f:input("  A damaged bone shield [1.1 lb] (shield arm)"),true);return true
+      elseif line:find("Some tin armor",1,true) then
+        eq(f:input("  A broken leather mail [22.0 lbs]"),true);return true
+      end
+    end)
+    local inv=f.view.state.inventory
+    eq(#inv.items,2);eq(inv.items[1].name,"A damaged bone shield");eq(inv.items[2].name,"A broken leather mail")
+    eq(f:input("The smithy accepts your 5gp+56sp and takes your leather mail to repair it.  Return in 13 hours to pick it up."),false)
+    local order=f.view.state.inventory.repairs[1]
+    eq(order.room,1633);eq(order.due,1798336598)
+    f.gmcp.Room.Info={num=10539,name="Academy Pawn"}
+    f:advance(60)
+    groupReply(f,function(line)
+      if line==serverTime then eq(f:input(sample:gsub("04:56:38","04:57:42")),true);return true end
+    end)
+    eq(h.server_time:now(),1798289862)
+    inv=f.view.state.inventory
+    eq(#inv.items,2);eq(inv.items[1].name,"A wooden boomerang");eq(inv.items[2].name,"Some tin armor")
+    eq(inv.repairs[1],order);eq(order.shop,"The Hammer and Anvil");eq(order.due,1798336598)
+    f:sendCommand("time");eq(f:input(sample:gsub("04:56:38","17:56:38")),false)
+    eq(f:input(worldTime),false);eq(f:input(sessionTime),false)
+    eq(order.ready,true)
+    local n=#f.sent
+    f.options("repair_collected",order)
+    eq(#f.view.state.inventory.repairs,0);eq(#f.sent,n)
+    h:onCharacterExit();eq(#f.view.state.inventory.items,0)
+    assert(h:shutdown())
+  end)
+end)
 local function runeShop()
   local h,f=quietRuntime()
   f.gmcp={Char={Status={name="Tester",class="RuneMage"},Vitals={hp=10,hp_max=10}}}
@@ -1396,6 +1455,71 @@ local function periodicOnly(h,...)
   h.settings.display.auto_refresh_sections=enabled
   h.quiet_refresh:settingsChanged()
 end
+
+test("periodic refresh overlapping gameplay hides only its own nine or ten separators",function()
+  for _,action in ipairs({"treat Tester","lay hands on Tester","look","ready torch"}) do
+    withRoot(function()
+      local h,f=reloadedQuietRuntime();groupReply(f)
+      f.quiet={}
+      local skipBags=action=="treat Tester"
+      if skipBags then
+        -- A recent visible inventory leaves nine commands for this cycle.
+        f:advance(29)
+        f:sendCommand("inventory")
+        for _,row in ipairs({"Items equipped:","Items carried:","  A broken copper armor [33.0 lbs]",
+          "You have 40 silver pieces and 7 gold pieces.","You are carrying a total net worth of 740 silver.",
+          "Your inventory totals 74.2 lbs.",">"}) do eq(f:input(row),false) end
+        f:advance(1)
+      else f:advance(30) end
+      eq(#f.quiet,skipBags and 9 or 10)
+      if action=="ready torch" then f:sendCommand("remove shield") end
+      f:sendCommand(action)
+      eq(f:input(">"..action),false)
+      local section,hidden,leaks=1,0,0
+      local function separator()
+        if f:input(">") then hidden=hidden+1 else leaks=leaks+1 end
+      end
+      for _,line in ipairs(quietLines) do
+        if quietBoundary(line) then
+          if section~=4 or not skipBags then separator() end
+          section=section+1
+        end
+        if section~=4 or not skipBags then f:input(line) end
+      end
+      separator()
+      eq(leaks,0);eq(hidden,#f.quiet)
+      eq(h.quiet_refresh.active,nil)
+      eq(h.quiet_refresh.lastAuto.result,skipBags and "9/9" or "10/10")
+      if skipBags then eq(f.view.state.inventory.items[1].name,"A broken copper armor") end
+      for _,line in ipairs({"You tend your wounds.","You feel a little better.","The slash across your torso is healed.",
+          "[7 sec. delay]",">","I don't see what you are referring to.","[Practice Yard]",">"}) do
+        eq(f:input(line),false)
+      end
+      assert(h:shutdown())
+    end)
+  end
+end)
+
+test("periodic refresh overlap protects command prompts, chat, health changes and manual reads",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);f:advance(30)
+    f:input("Skill Remain Level");f:input("Biting 42 5")
+    f:sendCommand("look")
+    eq(f:input(">"),false) -- the earlier report cannot hide a new prompt
+    eq(f:input("Standing in this rank is:"),true);eq(f:input("Tester"),true)
+    eq(f:input(quietPrompt),false);eq(f:input(">"),false)
+    eq(f:input("Body Armor: 4%."),true)
+    eq(f:input('Friend says, "Wait!"'),false);eq(f:input(">"),false)
+    eq(f:input("Items equipped:"),true);eq(f:input("Items carried:"),true)
+    eq(f:input("Your inventory totals 0.0 lbs."),true)
+    eq(f:input(">"),true);eq(f:input(">"),false)
+    eq(f:input("You have 3 second(s) remaining!"),true)
+    eq(f:input("Your torso takes 8 points of slash damage!"),false);eq(f:input(">"),false)
+    f:sendCommand("info magick")
+    for _,row in ipairs({runeHeader," force - 8 weaves remain",runeFooter,">"}) do eq(f:input(row),false) end
+    assert(h:shutdown())
+  end)
+end)
 
 test("a fresh profile refreshes every 60 seconds and all interval choices reschedule from selection",function()
   withRoot(function()

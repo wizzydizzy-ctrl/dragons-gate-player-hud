@@ -4056,7 +4056,7 @@ local function assertInventorySectionControls(view)
   local buttons=inHeader and view.inventory_tabs or view.inventory_scroll_tabs
   local hidden=inHeader and view.inventory_scroll_tabs or view.inventory_tabs
   local parent=inHeader and view.inventory_title or view.inventory_output
-  for _,key in ipairs({"equipped","carried"}) do
+  for _,key in ipairs({"equipped","carried","damaged","repair"}) do
     local button=buttons[key]
     eq(button.visible,true); eq(hidden[key].visible,false); eq(button.parent,parent)
     eq(button.x>=0,true); eq(button.width>0,true); eq(button.height>0,true)
@@ -4065,8 +4065,62 @@ local function assertInventorySectionControls(view)
     else eq(button.y+button.height<=view.inventory_content.y,true) end
   end
   eq(buttons.equipped.x+buttons.equipped.width<=buttons.carried.x,true)
+  eq(buttons.carried.x+buttons.carried.width<=buttons.damaged.x,true)
+  eq(buttons.damaged.x+buttons.damaged.width<=buttons.repair.x,true)
   return buttons
 end
+
+test("inventory damaged groups share the latest equipped and carried snapshot",function()
+  local view=chatView();local state=inventoryTabsState(0,0)
+  state.inventory.items={
+    {name="A damaged leather mail",section="equipped"},
+    {name="A broken simple wooden boomerang",section="carried"},
+    {name="A damaged simple wooden boomerang",section="carried"},
+    {name="A plain cotton shirt",section="equipped"},
+  }
+  view:applyLayout(require("layout").compute(1920,1080));view:update(state)
+  eq(assertInventorySectionControls(view).damaged.click(),"damaged")
+  local msg=view.inventory_content.message:gsub("<br>"," ")
+  assert(msg:find("Damaged:",1,true)<msg:find("Damaged Leather Mail",1,true))
+  assert(msg:find("Damaged Simple Wooden Boomerang",1,true)<msg:find("Broken:",1,true))
+  assert(msg:find("Broken Simple Wooden Boomerang",1,true));assert(not msg:find("shirt"))
+  state.inventory.items={state.inventory.items[2]};view:update(state)
+  assert(not view.inventory_content.message:find("Damaged Simple"))
+  assert(view.inventory_content.message:find("Broken Simple"))
+  state.inventory.items={};view:update(state)
+  eq(select(2,view.inventory_content.message:gsub("None","")),2)
+end)
+test("inventory repair displays the server pickup, room and ready controls on wide and short panels",function()
+  local view=chatView(7,24); local state=inventoryTabsState(2,3)
+  local selected
+  view:setOptionsActionCallback(function(action,item) eq(action,"repair_collected");selected=item end)
+  local ticket={name="leather mail",shop="The Hammer and Anvil",room=1633,due=1798336598,ready=false}
+  state.inventory.repairs={ticket,{name="iron shield",room=0,shop="",pending=true,due=12}}
+  for _,size in ipairs({{1920,1080},{800,261},{1280,720}}) do
+    view:applyLayout(require("layout").compute(size[1],size[2],nil,nil,state.vitals)); view:update(state)
+    eq(assertInventorySectionControls(view).repair.click(),"repair")
+    local a,b=view.repair_cards[1],view.repair_cards[2]
+    eq(a.body.visible,true);eq(a.button.visible,false);eq(b.button.visible,false)
+    local text=a.body.message:gsub("<br>"," "):gsub("<.->","")
+    assert(text:find("Leather Mail: Pickup after Sat Dec 26 17:56:38 2026 PST.",1,true),text)
+    assert(text:find("- Location: The Hammer and Anvil - 1633",1,true),text)
+    assert(b.body.message:gsub("<br>"," "):gsub("<.->",""):find("Waiting for TIME",1,true))
+    assert(a.body.width<=view.list_viewport_width);assert(a.body.y+a.body.height<=b.body.y)
+    assert(view.inventory_content.height>=b.body.y+b.body.height)
+    a.button.click();eq(selected,nil)
+  end
+  local card=view.repair_cards[1]
+  ticket.ready=true;view:update(state);eq(card.button.visible,true)
+  assert(card.button.y>=card.body.y+card.body.height)
+  assert(card.button.y+card.button.height<=view.repair_cards[2].body.y)
+  card.button.click();eq(selected,ticket);selected=nil
+  assertInventorySectionControls(view).carried.click();eq(card.body.visible,false);eq(card.button.visible,false)
+  card.button.click();eq(selected,nil)
+  assertInventorySectionControls(view).repair.click()
+  state.inventory.repairs={};view:update(state)
+  assert(view.inventory_content.message:find("No repairs recorded.",1,true))
+  eq(card.body.visible,false);eq(card.order,nil);eq(view.repair_cards[2].body.visible,false)
+end)
 
 test("inventory sections retain source rows order duplicates locations and legacy carried items",function()
   local view=chatView(); local state=inventoryTabsState(0,0)

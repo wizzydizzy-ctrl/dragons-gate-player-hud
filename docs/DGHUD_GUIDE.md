@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.26** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.27** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.26
+## What's new in v0.4.27
+
+- **Inventory → Damaged** groups damaged and broken gear from both Equipped and Carried. Each complete inventory refresh clears items you no longer have or have repaired.
+- **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Times use the server’s Pacific clock. Reminders stay with your character across logins. After you collect an item, click **Mark picked up** to clear its reminder.
+- **Quieter automatic refreshes** keep extra `>` prompts out of the way when you use commands such as `treat`, `lay hands` or `look`. Your action results remain visible.
+
+## Changes in v0.4.26
 
 - **Choose how often the HUD refreshes.** Open **Options → Refresh Settings** and select **15s**, **30s**, **60s**, **120s**, **240s** or **Off**.
 - **New profiles refresh every 60 seconds.** Existing profiles keep their saved interval and individual report settings. Login and `dghud refresh` still check all ten reports, even with scheduled refreshes off.
@@ -376,6 +382,10 @@ With **SKILL FILTERS ON**, filtering remains independent of custom or disabled c
 Use **OPTIONS → COMBINED SKILLS / RUNES** to give Skills a separate card. Short windows use compact tabs. See the [sidebar guide](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
 Under **OPTIONS → Skills & Runes**, each [quick command](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts) has its own switch, **ON** by default. Renew normally to teach the HUD each rune’s maximum. `shoprenewmissing` checks fresh `info magick` and renews only runes below a known maximum. Use `shoprenewstop` to cancel. `trainall` skips **Brawling** and **Dodging** even at zero uses.
+
+## Checking gear and repairs
+
+Open **Inventory → Damaged** to see damaged and broken items. **Inventory → Repair** shows the shop, room number and pickup time in server time. After you collect an item, click **Mark picked up**. [See a pickup example](HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair).
 
 ## What happens after character login
 

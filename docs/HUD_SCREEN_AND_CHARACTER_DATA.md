@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.26 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.27 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -29,7 +29,7 @@ Input alignment is independent of **AUTO MAIN WRAP**, which controls line wrappi
 
 ## Right sidebar
 
-**Inventory** occupies the top of the right sidebar. Switch between **Equipped** and **Carried** to review your items, money and carry totals. Below it, **Skills**, **Runes**, **Spells** and **Tactical** share a second card. The two cards share the full height evenly. **Skills** opens first unless you have saved another choice.
+**Inventory** occupies the top of the right sidebar. Use **Equipped**, **Carried**, **Damaged** and **Repair** to check your gear and pickup times. Money and carry totals remain visible. Below it, **Skills**, **Runes**, **Spells** and **Tactical** share a second card. The two cards share the full height evenly. **Skills** opens first unless you have saved another choice.
 
 Click a tab to see the latest captured list. Switching tabs sends no game commands. Use `skill`, `info magick`, `info runespells` or `tac` to update a specific list. Manual output stays visible in the main display.
 
@@ -304,7 +304,7 @@ Each character refresh includes `delay`. After a burst of printed delays, DGHUD 
 
 ## Inventory, money, and carrying capacity
 
-Inventory occupies the upper right card in the normal layout. It has **Equipped** and **Carried** tabs. Both lists are retained from the same inventory response; switching tabs immediately shows the saved list without sending another command. **Carried** is selected initially, and your selected tab stays selected during refreshes and window resizing. Long names and large inventories use horizontal and vertical scrollbars rather than shrinking the text indefinitely.
+Inventory occupies the upper right card in the normal layout. The **Equipped**, **Carried** and **Damaged** tabs use the latest complete inventory report. **Repair** tracks items left at shops. Switching tabs sends no game commands. **Carried** is selected initially, and your selected tab stays selected during refreshes and window resizing. Long names and large inventories use horizontal and vertical scrollbars rather than shrinking the text indefinitely.
 
 Below the list, DGHUD shows:
 
@@ -313,6 +313,21 @@ Below the list, DGHUD shows:
 - carry current / maximum / percentage.
 
 Items and total carried weight come from `inventory`. Both **Items equipped** and **Items carried** are retained, including the current unnumbered player output and numbered staff output. Equipped items show their reported location, such as **right hand**, **body armor**, or **shield arm**; identical names in different sections remain separate items. The Equipment readiness card still shows only weapon/shield readiness. Money comes from GMCP Vitals; the Carry figures use GMCP Vitals when available, with INFO values as a fallback. Gold, silver, and Carry remain your character's totals regardless of the selected Inventory tab. In very short panels, the section buttons and totals may be inside the scrollable area: scroll to the top to switch sections and below the items to find the totals.
+
+### Damaged and Repair
+
+**Damaged** groups worn and carried gear under **Damaged** and **Broken**. Two copies of the same item can appear in different groups. A complete automatic inventory refresh or a manual `inventory` replaces both lists. Items disappear when you no longer have them or they are back in good condition.
+
+**Repair** records an item once the smithy confirms taking it and gives a wait time. A price quote or refusal leaves the list unchanged. The first pickup due appears at the top. Each entry keeps the room name and number reported when you handed over the item.
+
+```text
+Leather Mail: Pickup after Sat Dec 26 17:56:38 2026 PST.
+- Location: The Hammer and Anvil - 1633
+```
+
+DGHUD uses the server's Pacific clock from `time` and counts real seconds between readings. In this example, a 13-hour repair started at 04:56:38 PST. If the tab says **Waiting for TIME**, type `time` or wait for a refresh that includes it. The wait starts at handoff. If the game did not provide a shop or room number, that part of the location is marked unknown.
+
+Repairs stay on this character's list across logins even while the item is absent from inventory. After collecting a ready item in the game, click **Mark picked up** to remove that reminder. The button only changes the local list. If storage is unavailable, new reminders last only for this session.
 
 ## Pin skills, runes and spells
 
@@ -394,7 +409,7 @@ The bars divide the main-display width according to how many are visible and may
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all ten replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
 
 At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells`, `time` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 

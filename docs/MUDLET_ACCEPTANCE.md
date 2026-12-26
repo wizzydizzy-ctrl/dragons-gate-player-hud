@@ -1,4 +1,4 @@
-# DGHUD v0.4.26 manual acceptance checklist
+# DGHUD v0.4.27 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
@@ -59,9 +59,10 @@ With Character History off, replay successful manual `shop renew <rune>`, `shopr
 
 Combined sidebar acceptance (repeat in both editions, only in disposable profiles):
 
-- With no saved choice, confirm **COMBINED SKILLS / RUNES ON**, **Skills** initially selected, and Combat on the left below identity, followed by the room panel with any visible equipment between them. Check Inventory on the right with its **Equipped** / **Carried** tabs and the combined **Skills** / **Runes** card.
+- With no saved choice, confirm **COMBINED SKILLS / RUNES ON**, **Skills** initially selected, and Combat on the left below identity, followed by the room panel with any visible equipment between them. Check Inventory on the right with its **Equipped** / **Carried** / **Damaged** / **Repair** tabs and the combined **Skills** / **Runes** card.
 - At each normal-layout size in checks 33–34, compare the two list cards' outer bounds: equal height and width, aligned left/right edges, and an even split of the available right sidebar space after the normal gaps. Record profile-pane dimensions and `dghud layout` output. Confirm complete visible rows, both tab bars, the Inventory footer, and scrollbar controls fit without overlap or clipping.
-- Exercise both Inventory tabs and all Skills / Runes / Spells / Tactical tabs with long names and enough fixture rows to scroll. Confirm unchanged fonts, column alignment, sorting, colors, and tab choices; vertical scrolling must reach every row and horizontal scrolling must reach every name/count/column. Switching tabs must show saved data and send no game command.
+- Replay a complete inventory with damaged and broken copies of the same item. Confirm an incomplete report preserves both and a completed report removes only the missing copy. Check that an accepted repair stays in **Repair** after moving rooms and reloading, and only the ready reminder selected with **Mark picked up** disappears. Verify the reminder uses Pacific server time on a computer set to another time zone.
+- Exercise all four Inventory tabs and all Skills / Runes / Spells / Tactical tabs with long names and enough fixture rows to scroll. Confirm unchanged fonts, column alignment, sorting, colors, and tab choices; vertical scrolling must reach every row and horizontal scrolling must reach every name/count/column. Switching tabs must show saved data and send no game command.
 - Update Skills, Runes, Spells and Tactical from local fixtures while each tab is hidden. Select Runes, reload/update, restart, and change characters; the layout choice and selected tab must persist per profile.
 - Reduce height until two equal-sized cards cannot safely fit complete rows, tabs, and the Inventory footer. Confirm the compact tab strip activates, with all five lists and Inventory sections reachable, without forced tiny fonts or clipping. Test narrow/compact widths too, then enlarge the pane and confirm equal card sizing and saved tab choices return.
 - Turn **COMBINED SKILLS / RUNES OFF**. Check Inventory at the top, Runes / Spells / Tactical in the middle and Skills at the bottom. Confirm that selection, scrollbars and saved settings survive resizing and reload.

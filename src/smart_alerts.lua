@@ -271,13 +271,7 @@ function Smart:runes(items)
   announce(self,"runes","Low rune weaves for",low)
 end
 
-local severity={slightly=true,lightly=true,moderately=true,heavily=true,badly=true,severely=true}
-local function damaged(name)
-  local text=name:lower():gsub("%s+"," "):gsub("^an? ",""):gsub("^some ",""):gsub("^pair of ","")
-  local modifier,rest=text:match("^(%a+) (.+)$")
-  if severity[modifier] then text=rest end
-  return text:match("^damaged (%a.*)$")
-end
+local Repairs=require("repairs")
 
 function Smart:equipment(items)
   -- An empty list has no source and can also mean an unreadable STAT section.
@@ -293,8 +287,8 @@ function Smart:equipment(items)
     if stat or row.section=="equipped" then
       local name=stat and row or row.name
       if type(name)~="string" or #name>160 or name:find("[%z\1-\31\127<>]") or not name:find("%a") then return end
-      local key=damaged(name)
-      if key and not current[key] then
+      local kind,_,key=Repairs.condition(name)
+      if kind=="damaged" and not current[key] then
         current[key]=true
         if previous and not previous[key] and not self.last.gear[key] then changes[#changes+1]=name end
       end

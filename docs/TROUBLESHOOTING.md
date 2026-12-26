@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.26** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.27** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -92,7 +92,7 @@ The fix refreshes hidden-row edits locally. You should not need to send Enter or
 - Use the vertical bar on the right for more rows.
 - Use the horizontal bar at the bottom for long names or hidden columns.
 - Try **OPTIONS → HUD TEXT: Small** if the window is narrow.
-- The existing **INV**, **RUN**, and **SKL** compact tabs are a fallback only when a short or narrow window needs them for readable space. At compact widths they appear above the chatbox. Inventory's Equipped / Carried sections remain available. If the window is exceptionally short, enlarge it vertically to restore the optional list strip; the game console is kept visible first.
+- The existing **INV**, **RUN**, and **SKL** compact tabs are a fallback only when a short or narrow window needs them for readable space. At compact widths they appear above the chatbox. Inventory's Equipped, Carried, Damaged and Repair sections remain available. If the window is exceptionally short, enlarge it vertically to restore the optional list strip; the game console is kept visible first.
 
 The lists retain all parsed rows even when only part of the list fits. In the combined layout, **OPTIONS → COMBINED SKILLS / RUNES OFF** restores separate Skills and Runes boxes without changing fonts, sorting, colors, column alignment, or scrollbars. The preference and selected combined-card tab are remembered per profile through updates, restarts, and character changes.
 
@@ -130,7 +130,7 @@ After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh com
 
 For automatic checks, open **OPTIONS → Refresh Settings**. The counter shows how many requested reports updated. A countdown shows the next scheduled check. **Busy** means a walk, a quick command or another request is still in progress. Once it finishes, the HUD can resume without sending a backlog.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you send a command during a refresh, you may see extra prompts so you can still follow your input.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
 
 DGHUD sends the [ten commands](DGHUD_GUIDE.md#what-happens-after-character-login) together at character login and on `dghud refresh`. It hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Only at login does `who all` show the roster once after the group.
 

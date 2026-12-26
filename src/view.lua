@@ -1,4 +1,5 @@
 local Navigation=require("navigation")
+local InventoryCare=require("inventory_care_view")
 local Layout=require("layout")
 local MapCatalog=require("map_catalog")
 local ColorStyles=require("color_styles")
@@ -392,9 +393,9 @@ SkillSettingsView.attach(View,{label=label,copy=viewCopy,safeText=safeText})
 require("character_insights_view").attach(View,{label=label,place=place,safeText=safeText})
 require("roll_insights_view").attach(View,{label=label,place=place,safeText=safeText})
 function View:ensureInventoryTabs()
-  self.inventory_active=self.inventory_active=="equipped" and "equipped" or "carried"
+  if not InventoryCare.tabs[self.inventory_active] then self.inventory_active="carried" end
   self.inventory_tabs=self.inventory_tabs or {}; self.inventory_scroll_tabs=self.inventory_scroll_tabs or {}
-  for _,key in ipairs({"equipped","carried"}) do
+  for _,key in ipairs(InventoryCare.keys) do
     for _,target in ipairs({{self.inventory_tabs,self.inventory_title,"Header"},{self.inventory_scroll_tabs,self.inventory_output,"Scroll"}}) do
       local button=target[1][key]
       if not button then button=label("DGHUD.Inventory."..target[3].."Tab."..key,target[2],nil,self.geyser); target[1][key]=button end
@@ -403,7 +404,7 @@ function View:ensureInventoryTabs()
   end
 end
 function View:selectInventorySection(section)
-  if section~="equipped" and section~="carried" then return nil end
+  if not InventoryCare.tabs[section] then return nil end
   self.inventory_active=section; self.inventory_signature=nil
   if self.layout then self:applyLayout(self.layout) end
   if self.last_state then self:renderInventory(self.last_state) end
@@ -414,24 +415,24 @@ function View:positionInventoryTabs()
   local visible=widgetVisible(self.inventory_output)
   local inHeader=visible and widgetVisible(self.inventory_title)
   local width=math.max(1,self.list_viewport_width or self.list_outer_width or 100)
-  local height=math.max(18,(layout.list_font or 11)+8); local gap=3; local buttonWidth=math.max(1,(width-gap)/2)
+  local height=math.max(18,(layout.list_font or 11)+8); local gap=2; local count=#InventoryCare.keys
+  local buttonWidth=math.max(1,math.floor((width-gap*(count-1))/count))
   -- On very short panes the section controls scroll with the items instead of
-  -- taking away the last full-height item row or hiding either section.
+  -- taking away the last full-height item row or hiding the section controls.
   self.inventory_scroll_header_height=visible and not inHeader and height+4 or 0
   local theme=self.settings.theme
   local overlayOpen=self.character_insights_visible or self.color_menu_visible or self.color_settings_visible or self.chat_settings_visible or self.keybindings_visible or self.skill_settings_visible or self.help_visible or self.feedback_visible or self.support_visible or self.roller_settings_visible or self.roller_result_alert_visible or self.latent_alert_visible or self.map_settings_visible or self.map_library_visible
-  for index,key in ipairs({"equipped","carried"}) do
+  for index,key in ipairs(InventoryCare.keys) do
     for _,target in ipairs({{self.inventory_tabs,inHeader},{self.inventory_scroll_tabs,visible and not inHeader}}) do
       local button=target[1][key]
       if target[2] then
         local selected=key==self.inventory_active
         place(button,(index-1)*(buttonWidth+gap),0,buttonWidth,height)
         button:setStyleSheet("background:"..(selected and "#193024" or "#111713")..";border:1px solid "..(selected and theme.jade or theme.border)..";border-radius:4px;color:"..(selected and theme.jade or theme.muted)..";font-weight:700;")
-        if button.setFontSize then button:setFontSize(layout.list_font) end
-        local text=key=="equipped" and "Equipped" or "Carried"
-        if buttonWidth<65 then text=key=="equipped" and "Equip" or "Carry" end
-        button:echo(View.withFont("<center><b>"..text.."</b></center>",layout.list_font))
-        if button.setToolTip then button:setToolTip(key=="equipped" and "Show saved equipped items" or "Show saved carried items") end
+        local text,font=InventoryCare.tab(key,buttonWidth,layout.list_font)
+        if button.setFontSize then button:setFontSize(font) end
+        button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
+        if button.setToolTip then button:setToolTip(InventoryCare.tabs[key][4]) end
         -- Header labels are native main-window siblings. A data refresh must
         -- not lift them above an open settings overlay.
         if not overlayOpen then button:raise() end
@@ -441,7 +442,7 @@ function View:positionInventoryTabs()
 end
 function View:resizeInventoryContent(rows,minimumHeight)
   local layout=self.layout; local offset=self.inventory_scroll_header_height or 0
-  local height=math.max(1,rows*layout.list_row_height)
+  local height=math.max(1,self.inventory_care_height or rows*layout.list_row_height)
   if self.inventory_footer_scrolling then
     -- Both labels stay in the same native scrollbox; resizing never reparents
     -- widgets. The footer follows the actual items, including an empty list.
@@ -1464,7 +1465,7 @@ function View:layoutCompactLists(layout,top)
   local card_x=6; local card_w=width-12; local list_x=card_x+rp; local list_w=math.max(1,card_w-rp*2)
   self.list_outer_width=list_w; self.list_viewport_width,self.list_resolved_scrollbar_width=listViewportWidth(active=="inventory" and self.inventory_output or active=="runes" and self.runes_output or self.skills_output,list_w,self.list_scrollbar_width)
   self.skills_content_width=math.max(self.list_viewport_width,29*self.list_character_width); self.runes_content_width=math.max(self.list_viewport_width,View.runesRequiredColumns(self.last_state and self.last_state.runes and self.last_state.runes.items)*self.list_character_width)
-  local inventoryItems=View.inventorySectionItems(self.last_state and self.last_state.inventory and self.last_state.inventory.items,self.inventory_active); self.inventory_content_width=math.max(self.list_viewport_width,View.inventoryRequiredColumns(inventoryItems)*self.list_character_width); self.list_content_width=self.skills_content_width
+  local inventoryItems=View.inventorySectionItems(self.last_state and self.last_state.inventory and self.last_state.inventory.items,self.inventory_active); self.inventory_content_width=math.max(self.list_viewport_width,(self.inventory_active=="damaged" or self.inventory_active=="repair") and 0 or View.inventoryRequiredColumns(inventoryItems)*self.list_character_width); self.list_content_width=self.skills_content_width
   self.inventory_horizontal_overflow=self.inventory_content_width>self.list_viewport_width; self.runes_horizontal_overflow=self.runes_content_width>self.list_viewport_width; self.skills_horizontal_overflow=self.skills_content_width>self.list_viewport_width
   self.skill_character_capacity=math.max(1,math.floor(self.skills_content_width/self.list_character_width)); self.skill_level_width=self.skill_character_capacity>=8 and 3 or 2; self.skill_use_width=self.skill_character_capacity>=8 and 4 or 3
   local fixedColumns=self.skill_level_width+self.skill_use_width; self.skill_column_gaps=math.min(2,math.max(0,self.skill_character_capacity-fixedColumns-1)); self.skill_name_width=math.min(20,math.max(1,self.skill_character_capacity-fixedColumns-self.skill_column_gaps))
@@ -1607,7 +1608,7 @@ function View:applyLayout(layout)
     self.skills_content_width=math.max(self.list_viewport_width,29*self.list_character_width)
     self.runes_content_width=math.max(self.list_viewport_width,View.runesRequiredColumns(self.last_state and self.last_state.runes and self.last_state.runes.items)*self.list_character_width)
     local inventoryItems=View.inventorySectionItems(self.last_state and self.last_state.inventory and self.last_state.inventory.items,self.inventory_active)
-    self.inventory_content_width=math.max(self.list_viewport_width,View.inventoryRequiredColumns(inventoryItems)*self.list_character_width)
+    self.inventory_content_width=math.max(self.list_viewport_width,(self.inventory_active=="damaged" or self.inventory_active=="repair") and 0 or View.inventoryRequiredColumns(inventoryItems)*self.list_character_width)
     self.list_content_width=self.skills_content_width
     self.inventory_horizontal_overflow=self.inventory_content_width>self.list_viewport_width
     self.runes_horizontal_overflow=self.runes_content_width>self.list_viewport_width
@@ -4134,11 +4135,16 @@ function View:renderInventory(s)
   local t=self.settings.theme; local layout=self.layout; if not layout then return end
   local inventory=s.inventory or {}; local v=s.vitals or {}; local carry=v.carry or {}; local signature={self.inventory_active or "carried",tostring(inventory.total_weight or ""),tostring(v.gold or 0),tostring(v.silver or 0),tostring(carry.current or ""),tostring(carry.maximum or ""),tostring(carry.percent or "")}
   for _,item in ipairs(inventory.items or {}) do signature[#signature+1]=tostring(item.name or "").."\31"..tostring(item.weight or "").."\31"..tostring(item.section or "").."\31"..tostring(item.location or "") end
+  InventoryCare.signature(self,inventory,signature)
   signature=table.concat(signature,"\30"); if signature==self.inventory_signature then return end; self.inventory_signature=signature
   self.inventory_title:echo("")
   self.inventory_sections={equipped=View.inventorySectionItems(inventory.items,"equipped"),carried=View.inventorySectionItems(inventory.items,"carried")}
-  local lines={}; for _,item in ipairs(self.inventory_sections[self.inventory_active or "carried"]) do lines[#lines+1]=View.inventoryItemContent(item,t) end
-  if #lines==0 then lines[1]="<span style='color:"..t.muted.."'>No "..(self.inventory_active or "carried").." items.</span>" end
+  local lines=InventoryCare.render(self,inventory,label,place,safeText)
+  if not lines then
+    lines={}
+    for _,item in ipairs(self.inventory_sections[self.inventory_active or "carried"]) do lines[#lines+1]=View.inventoryItemContent(item,t) end
+    if #lines==0 then lines[1]="<span style='color:"..t.muted.."'>No "..(self.inventory_active or "carried").." items.</span>" end
+  end
   self:renderInventoryFooter(v)
   self:positionInventoryTabs()
   self.inventory_content:echo("<div style='white-space:nowrap'>"..table.concat(lines,"<br>").."</div>"); self:resizeInventoryContent(#lines,widgetHeight(self.inventory_output,layout.list_row_height*5)); self.inventory_content:show()
@@ -4479,7 +4485,7 @@ function View.validateReusable(candidate,settings)
   for _,group in ipairs({{"inventory_tabs","inventory_title"},{"inventory_scroll_tabs","inventory_output"}}) do
     local buttons=candidate[group[1]]
     if type(buttons)~="table" then return nil,"preserved HUD inventory tabs are incomplete" end
-    for _,key in ipairs({"equipped","carried"}) do
+    for _,key in ipairs(InventoryCare.keys) do
       if not reusableLabel(buttons[key]) or buttons[key].container~=candidate[group[2]] then return nil,"preserved HUD inventory tabs are incomplete" end
     end
   end
