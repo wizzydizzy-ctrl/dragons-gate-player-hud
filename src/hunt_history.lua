@@ -4,7 +4,7 @@ local Storage=require("character_storage")
 local Hunt=require("hunt")
 local History={}
 History.__index=History
-local LIMIT,KEEP=4096,10
+local LIMIT,KEEP=96*1024,10
 local MAX_COUNT,MAX_MONEY=999999999999,9007199254740991
 local UNSAFE="Hunt history is unavailable. Check the profile data folder."
 local DAMAGED="Invalid hunt history. The existing file was preserved."
@@ -49,28 +49,75 @@ local function zeroIfMissing(n)
   return n
 end
 
+-- Version 3 adds only room IDs and confirmed numbers. Legacy hunts keep
+-- their original summary without inferring a distribution from their start.
+local fields={"room","kills","gross","spent","taken","dealt","aid","hands"}
+local function locations(source)
+  if source==nil then return {} end
+  if type(source)~="table" or getmetatable(source) or #source>Hunt.maxLocations+1 then return end
+  local result,last={},-1
+  for i,item in ipairs(source) do
+    if type(item)~="table" or getmetatable(item) then return end
+    local row={}
+    for _,k in ipairs(fields) do
+      local limit=k=="room" and 2147483647 or (k=="gross" or k=="spent") and MAX_MONEY or MAX_COUNT
+      if not integer(item[k],limit) then return end
+      row[k]=item[k]
+    end
+    if row.room<=last then return end
+    result[i],last=row,row.room
+  end
+  return result
+end
+local function encodeRooms(list)
+  local rows={}
+  for i,e in ipairs(list or {}) do
+    local values={}
+    for j,k in ipairs(fields) do values[j]=decimal(e[k]) end
+    rows[i]=table.concat(values,",")
+  end
+  return table.concat(rows,";")
+end
+local function decodeRooms(text)
+  local rows={}
+  for part in text:gmatch("[^;]+") do
+    local item,i={},0
+    for digits in part:gmatch("%d+") do
+      i=i+1
+      if not fields[i] then return end
+      item[fields[i]]=tonumber(digits)
+    end
+    rows[#rows+1]=item
+  end
+  return locations(rows)
+end
+
 local function summarize(snapshot,now)
   if type(snapshot)~="table" or getmetatable(snapshot)~=nil then return end
   local gold,silver=zeroIfMissing(snapshot.gold),zeroIfMissing(snapshot.silver)
   if not integer(gold,MAX_COUNT) or not integer(silver,MAX_MONEY) then return end
-  return entry(now,snapshot.seconds,snapshot.kills,gold*100+silver,zeroIfMissing(snapshot.spent),
+  local e=entry(now,snapshot.seconds,snapshot.kills,gold*100+silver,zeroIfMissing(snapshot.spent),
     zeroIfMissing(snapshot.sold),zeroIfMissing(snapshot.startRoom),snapshot.startName,snapshot.locationKind)
+  if not e then return end
+  e.locations=locations(snapshot.locations)
+  if e.locations then return e end
 end
 
 local function encode(data,version)
-  version=version or "2"
+  version=version or "3"
   local rows={table.concat({decimal(data.bestKills),decimal(data.rateKills),decimal(data.killSeconds),
     decimal(data.rateSilver),decimal(data.silverSeconds)},"\t")}
   for _,e in ipairs(data.entries) do
     rows[#rows+1]=table.concat({decimal(e.finished),decimal(e.seconds),decimal(e.kills),decimal(e.silver),
-      decimal(e.spent),decimal(e.sold),decimal(e.startRoom),e.startName,version=="2" and e.locationKind or nil},"\t")
+      decimal(e.spent),decimal(e.sold),decimal(e.startRoom),e.startName,version~="1" and e.locationKind or nil,
+      version=="3" and encodeRooms(e.locations) or nil},"\t")
   end
   local body=table.concat(rows,"\n").."\n"
   return "DGHUD-Hunt-"..version.."\t"..Storage.checksum(body).."\n"..body
 end
 
 local function decode(bytes)
-  local version,best,kills,ks,silver,ss,pos=bytes:match("^DGHUD%-Hunt%-([12])\t%x%x%x%x%x%x%x%x\n(%d+)\t(%d+)\t(%d+)\t(%d+)\t(%d+)\n()")
+  local version,best,kills,ks,silver,ss,pos=bytes:match("^DGHUD%-Hunt%-([123])\t%x%x%x%x%x%x%x%x\n(%d+)\t(%d+)\t(%d+)\t(%d+)\t(%d+)\n()")
   if not pos or bytes:sub(-1)~="\n" then return end
   local data=empty()
   data.bestKills,data.rateKills,data.killSeconds=tonumber(best),tonumber(kills),tonumber(ks)
@@ -81,9 +128,17 @@ local function decode(bytes)
     or (data.silverSeconds==0)~=(data.rateSilver==0) then return end
   local previous=MAX_COUNT
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
-    if #row>192 or #data.entries>=KEEP then return end
-    local kind
-    if version=="2" then
+    if #row>9000 or #data.entries>=KEEP then return end
+    local rooms,kind={}
+    if version=="3" then
+      local tail
+      row,tail=row:match("^(.*)\t([%d,;]*)$")
+      if not row then return end
+      rooms=decodeRooms(tail)
+      if not rooms then return end
+    end
+    if #row>192 then return end
+    if version~="1" then
       row,kind=row:match("^(.*)\t(%a+)$")
       if not row then return end
     end
@@ -95,6 +150,7 @@ local function decode(bytes)
     if not e or e.finished>previous or e.kills>data.bestKills
       or rate(e.kills,e.seconds)>rate(data.rateKills,data.killSeconds)
       or rate(e.silver,e.seconds)>rate(data.rateSilver,data.silverSeconds) then return end
+    e.locations=rooms
     previous=e.finished
     data.entries[#data.entries+1]=e
   end

@@ -265,3 +265,53 @@ test("location evidence survives pause and reload without promoting an unknown s
   eq(Hunt.new(h:snapshot()):snapshot().locationKind,"mixed")
   eq(Hunt.new({running=true,startRoom=4}):snapshot().locationKind,"start")
 end)
+
+test("location summaries stay separate across travel, reload, pause, reset and finishing",function()
+  local history,fs=fixture()
+  local hunt=Hunt.new();hunt:location(5,"Entry Hall");hunt:control("on")
+  hunt:line("you pick up 10 silver coins.",1,{damage=6,takenDamage=8,aidSuccess=1})
+  hunt:line(nil,2,nil,nil,"ork")
+  hunt:location(7,"Another room");hunt:transaction("buy",0,4)
+  hunt:line("you pick up 1 gold coin.",3,{handsSuccess=1})
+  hunt:transaction("sell",0,7)
+  hunt.seconds=90
+  local snap=hunt:snapshot()
+  eq(snap.locations[2].name,"Another room")
+  hunt=Hunt.new(snap);hunt:location(7,"Another room");hunt:control("off");hunt:transaction("sell",0,99)
+  local rows=assert(history:finish("alpha",hunt:snapshot(),100)).entries[1].locations
+  eq(#rows,2);eq(rows[1].room,5);eq(rows[1].kills,1);eq(rows[1].aid,1);eq(rows[1].dealt,6)
+  eq(rows[1].taken,8);eq(rows[1].gross,10);eq(rows[2].hands,1);eq(rows[2].gross,107);eq(rows[2].spent,4)
+  assert(not fs.files[fs.path]:find("Another room",1,true))
+  local loaded=assert(History.new({fs=fs}):load("alpha")).entries[1]
+  eq(loaded.locations[2].room,7);eq(loaded.locations[1].dealt,6);eq(loaded.locations[2].name,nil)
+  eq(loaded.net,113)
+  hunt:control("reset");eq(#hunt:snapshot().locations,0)
+end)
+
+test("hunt room summary bounds long travel and rejects repeated or malformed IDs",function()
+  local history,fs=fixture()
+  local h=Hunt.new();h:control("on");h.seconds=20
+  for i=1,68 do h:location(i,"Room");h:transaction("buy",0,1) end
+  local snap=h:snapshot();eq(#snap.locations,65);eq(snap.locations[1].room,0);eq(snap.locations[1].spent,4)
+  assert(history:finish("alpha",snap,120))
+  local before=fs.files[fs.path]
+  snap.locations[2].room=0;assert(not history:finish("alpha",snap,122))
+  snap.locations[2].room=-1;assert(not history:finish("alpha",snap,122));eq(fs.files[fs.path],before)
+end)
+
+test("v2 retains its original start and does not acquire invented room totals on upgrade",function()
+  local history,fs=fixture()
+  local body="3\t3\t60\t0\t0\n100\t60\t3\t0\t0\t0\t7\tRoad\tmixed\n"
+  local original="DGHUD-Hunt-2\t"..Storage.checksum(body).."\n"..body
+  fs.mkdir(fs.home.."/DGHUDData");fs.files[fs.path]=original
+  local h=assert(history:load("alpha"))
+  eq(fs.files[fs.path],original);eq(h.entries[1].locationKind,"mixed");eq(#h.entries[1].locations,0)
+  local hunt=Hunt.new()
+  hunt:location(7,"Road");hunt:control("on");hunt.seconds=30
+  hunt:transaction("buy",0,15,5)
+  assert(history:finish("alpha",hunt:snapshot(),101))
+  h=assert(history:load("alpha"))
+  eq(#h.entries,2);eq(#h.entries[2].locations,0);eq(h.entries[2].kills,3)
+  eq(h.entries[1].locations[1].room,5);eq(h.entries[1].locations[1].spent,15)
+  eq(h.entries[1].startRoom,7)
+end)

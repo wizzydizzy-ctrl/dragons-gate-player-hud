@@ -426,7 +426,7 @@ local function clocked(...)
   h.tactical=require("tactical").new(h)
   h.tactical.room=42
   local q=require("quiet_refresh").new(h)
-  h.tactical.onActivity=function(reason) q:activity(reason) end
+  h.tactical.onActivity=function(reason,firstRoom) q:activity(reason,firstRoom) end
   h.collector=require("command_collector").new(h,require("command_parser"),function(_,key,data)
     q:recordManual(key,data)
   end)
@@ -580,4 +580,30 @@ test("personal renewal hook merges 25 requests and one verification into two qui
   eq(h:advance(2),"info runespells")
   q:reset();h.settings.display.auto_refresh_seconds=0;q:afterRenewal()
   eq(h:advance(3),"")
+end)
+
+test("initial login Room.Info can precede TAC but never retargets an old roster",function()
+  for _,mode in ipairs({"first","afterTac","sentMove","roomChange"}) do
+    local h,q=clocked("tac")
+    h.tactical.room=nil
+    h.last_state={room={num=12}}
+    function h:sendCommand(command) eq(command,"who all") end
+    function h:reportRefreshResult(ok,message) self.success=ok; self.message=message end
+    assert(q:request(true))
+    if mode=="sentMove" then h.tactical:onOutgoing("north") end
+    if mode~="afterTac" then h.tactical:onRoom(42) end
+    h:reply(sections[1][2]); h:reply(sections[2][2])
+    if mode=="afterTac" then h.tactical:onRoom(42) end
+    if mode=="roomChange" then h.tactical:onRoom(43) end
+    for i=3,8 do h:reply(sections[i][2]) end
+    h:reply({"Today is the 47th day of Rina in the year 362. The time is 20:07.",
+      "You have been adventuring for 1 sec this session."})
+    h:reply(sections[9][2])
+    eq(q.active,nil)
+    if mode=="first" then
+      assert(h.success,h.message);eq(q:sectionAges().tac,"0s");eq(h.tactical.room,42)
+    else
+      eq(h.success,false);eq(h.tactical.ranks,nil);eq(q:sectionAges().tac,"—")
+    end
+  end
 end)

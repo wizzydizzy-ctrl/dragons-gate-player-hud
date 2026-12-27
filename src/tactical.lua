@@ -114,7 +114,7 @@ end
 function Tactical:onRoom(room)
   local id=tonumber(type(room)=="table" and room.num or room)
   if not id or id<=0 or id>=math.huge or id%1~=0 or id==self.room then return false end
-  if self.onActivity then self.onActivity("Movement") end
+  if self.onActivity then self.onActivity("Movement",self.room==nil and id or nil) end
   self.room=id
   -- A reload may have missed the first room event. Never carry a snapshot
   -- of an unknown room into the first confirmed room after such a reload.

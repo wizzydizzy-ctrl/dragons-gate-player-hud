@@ -1,7 +1,5 @@
 # DGHUD Color Highlighting Guide
 
-Applies to DGHUD **v0.4.0**.
-
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
 DGHUD can highlight selected game output while leaving ordinary room prose unchanged. Travel objects, other listed room objects, and the words `is here` / `are here` have separate styles. Important version notices also receive an “IMPORTANT - PLEASE READ” heading.
@@ -42,6 +40,20 @@ All highlight categories are enabled by default. Open **OPTIONS → COLOR SETTIN
 6. Choose **SWATCHES: TEXT** or **SWATCHES: HIGHLIGHT** to decide which color the swatches change. Turn Highlight on for a colored background, or off for text-only coloring.
 7. Set Bold, Underline, and the individual style's On/Off choice.
 8. Click **SAVE** to apply. **CANCEL** discards unsaved edits. **RESET** restores the original style in the preview; click Save to keep it.
+
+## Combat panel colors
+
+Open **OPTIONS → COLOR SETTINGS → TEXT STYLES → Combat**. Select a stance or posture, adjust its text or highlight, and click **SAVE**. The Combat panel updates immediately. Turn a style off to keep that value in plain bold text.
+
+| Stance | Default color |
+| --- | --- |
+| Defensive | Blue |
+| Careful | Cyan |
+| Normal | Lavender |
+| Aggressive | Orange |
+| Frenzied | Red |
+
+**Standing** is green and **Sitting** is yellow. **Unconscious** takes priority over both. The HUD waits for the game to confirm your posture and keeps the words visible alongside the colors.
 
 ## Prefer plain gray skill text?
 

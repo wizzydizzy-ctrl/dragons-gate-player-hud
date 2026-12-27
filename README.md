@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.29** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.30** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,16 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.29
+## Latest changes — v0.4.30
+
+- **Combat colors** make all five stances easier to spot. Standing is green and Sitting is yellow. Customize them under **Options → Color Settings → Text Styles → Combat**.
+- **Character Insights → Combat → Compare** lets you save up to ten practice runs per character and compare incoming damage, defenses and healing. Buckler blocks, parries and deflections now count toward shield defenses.
+- **Upkeep** shows how much fatigue each maintained spell costs. **Gear** shows observed changes in equipment condition and estimated time worn.
+- **Skills → Training Assistant** lets you set personal level goals with **+1** and marks them reached when your skill list confirms the new level.
+- **Hunting** shows kills, net silver, damage and successful treatments by room for new hunts. Older saves keep their totals.
+- **Login refresh** fixes a timing issue that could cause a false “Could not confirm TAC” message when the first room report arrived during login.
+
+## Previous changes — v0.4.29
 
 - **World Map** adds 49 rooms and corrects the placement of Emjedah’s shipyard, warehouse and sewers. Autowalk can continue after finding the overgrown path. Check the return route before taking a one-way passage.
 - **Map review** shows problem exits, unexplored branches and frequent destinations. Try `dghud map review`. Use `dghud map favorite` to save your current room and `dghud map favorite list` to see your favorites.

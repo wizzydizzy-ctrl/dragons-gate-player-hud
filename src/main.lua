@@ -2301,6 +2301,9 @@ function Main:start()
     end
     if action=="alert_mode" then return self.insights.smart:cycle(key) end
     if action=="alert_threshold" then return self.insights.smart:threshold(key) end
+    if action=="practice_save" or action=="goal_up" or action=="goal_down" then
+      return self.insights:practiceAction(action,key)
+    end
     if action=="practice_reset" then
       local ok,err=self.insights:restartPractice()
       if not ok then return nil,err end
@@ -2459,7 +2462,9 @@ function Main:start()
     if self.insight_identity and parsed then
       if key=="skills" then self.insights:onSkills(parsed.items)
       elseif key=="runes" then self.insights.smart:runes(parsed.items)
-      elseif key=="inventory" then self.insights.smart:equipment(parsed.items)
+      elseif key=="inventory" then
+        self.insights.smart:equipment(parsed.items)
+        self.insights:onInventory(parsed.items)
       elseif key=="stat" and parsed.equipment then self.insights.smart:equipment(parsed.equipment) end
     end
     if key=="runes" and self.rune_variables then
@@ -2488,7 +2493,7 @@ function Main:start()
     self.quiet_refresh=require("quiet_refresh").new(self)
     self.collector.quiet=self.quiet_refresh
     local quiet=self.quiet_refresh
-    self.tactical.onActivity=function(reason) quiet:activity(reason) end
+    self.tactical.onActivity=function(reason,firstRoom) quiet:activity(reason,firstRoom) end
   end
   self.collector.selfProvider=selfIdentity
   self.collector.native_skill_arguments=not self:skillFilterEnabled()

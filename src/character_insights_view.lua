@@ -290,6 +290,119 @@ local function paginate(p,count,size)
   return (p.pageNumber-1)*size+1,math.min(count,p.pageNumber*size)
 end
 
+local function action(name,key,tip,on)
+  return {action=name,key=key,tip=tip,on=on}
+end
+
+local function rate(hits,misses)
+  local attempts=hits+misses
+  return attempts>0 and string.format("%.1f%%",100*hits/attempts) or "—"
+end
+
+local function practiceExtras(data,p,add)
+  local book=data.records
+  if not book or p.scope=="lifetime" then return false end
+  local mode=p.extra
+  local current=book[p.scope]
+  if not current then return false end
+  local menu=add(mode=="compare" and "Back" or "Compare",mode=="cost" and "Back" or "Upkeep",mode=="wear" and "Back" or "Gear")
+  menu.buttons={}
+  for i,key in ipairs({"compare","cost","wear"}) do
+    menu.buttons[i]=action("practice_page",key,mode==key and "Back to combat" or
+      ({"Compare practice","Spell upkeep","Gear history"})[i],mode==key)
+  end
+  if not mode then return false end
+  if mode=="wear" then
+    add("Gear history · last 20 changes",nil,nil,true)
+    if #book.wear==0 then add("No changes observed yet.") end
+    for _,e in ipairs(book.wear) do
+      add(e.name.." · "..e.slot,nil,nil,true)
+      add(e.from.." → "..e.to.." · "..duration(e.seconds))
+      add(when({time=e.at}))
+    end
+    add("Estimated equipped time between inventory checks. Gaps over 5 minutes restart tracking.")
+    return true
+  end
+  if mode=="cost" then
+    local costs=book[p.scope.."Costs"] or {}
+    local names={}
+    for name in pairs(costs) do names[#names+1]=name end
+    table.sort(names,function(a,b)
+      if costs[a].cost~=costs[b].cost then return costs[a].cost>costs[b].cost end
+      return a<b
+    end)
+    add("Spell","Ticks","Fatigue",true)
+    for _,name in ipairs(names) do add(name,costs[name].ticks,costs[name].cost) end
+    add("Total fatigue",current.upkeep,"")
+    add("Only payments reported by the game count. A payment does not confirm how long a spell lasts.")
+    return true
+  end
+  local saved=book.saved
+  local i=math.min(p.sample or 1,math.max(#saved,1))
+  local prior=saved[i]
+  local controls=add("Save now",i>1 and "Newer" or "—",i<#saved and "Older" or "—")
+  controls.buttons={[1]=action("practice_save",p.scope,"Save a comparison without resetting")}
+  if i>1 then controls.buttons[2]=action("practice_pick",i-1,"Newer practice") end
+  if i<#saved then controls.buttons[3]=action("practice_pick",i+1,"Older practice") end
+  if prior then
+    add("Saved "..i.."/"..#saved.." · "..when({time=prior.at}).." · "..(prior.scope=="session" and "Session" or "Since reset"))
+  else add("Save a baseline, then restart practice to compare the next interval.") end
+  add("Practice",p.scope=="session" and "Session" or "Reset", "Saved",true)
+  local function compare(title,fn)
+    add(title,fn(current),prior and fn(prior) or "—")
+  end
+  local function swings(r) return r.takenHits+r.takenMisses+r.takenFumbles end
+  local function per100(r,value)
+    return swings(r)>0 and string.format("%.1f",100*value/swings(r)) or "—"
+  end
+  compare("Swings faced",swings)
+  compare("Damage / 100",function(r) return per100(r,r.takenDamage) end)
+  compare("Full blocks / 100",function(r) return per100(r,r.shieldFull) end)
+  compare("Partial / 100",function(r) return per100(r,r.shieldPartial) end)
+  compare("First Aid",function(r) return rate(r.aidSuccess,r.aidFailures) end)
+  compare("Aid attempts",function(r) return r.aidAttempts end)
+  compare("Lay Hands",function(r) return rate(r.handsSuccess,r.handsFailures) end)
+  compare("Lay Hands attempts",function(r) return r.handsAttempts end)
+  compare("Est. self HP gained",function(r) return r.healed end)
+  compare("Upkeep fatigue",function(r) return r.upkeep end)
+  local function gear(title,r)
+    add(title.." · "..duration(r.seconds),nil,nil,true)
+    add("Armor · "..r.armor)
+    add("Shield · "..r.shield)
+  end
+  gear("Current",current)
+  if prior then gear("Saved",prior) end
+  add("Defense rates use recorded incoming attempts. Healing rates use confirmed successes and failures.")
+  add(data.enabled and "Keeps your last 10 saves for this character." or "History is off. Comparisons last for this session.")
+  return true
+end
+
+local function locationRows(hunt,add,p)
+  local count=hunt.locations and #hunt.locations or 0
+  if count==0 then p.roomPage=nil; return end
+  -- Keep Mudlet's widget count bounded, independently of the saved hunt pager.
+  local size=6
+  local pages=math.ceil(count/size)
+  local key=hunt.finished or "current"
+  if p.roomHunt~=key then p.roomPage=nil; p.roomHunt=key end
+  local page=math.min(p.roomPage or 1,pages)
+  p.roomPage=page
+  add("Room breakdown · net silver where collected or spent",nil,nil,true)
+  if pages>1 then
+    local nav=add("Rooms "..page.."/"..pages,page>1 and "Prev" or "—",page<pages and "Next" or "—")
+    nav.buttons={}
+    if page>1 then nav.buttons[2]=action("room_page",page-1,"Previous rooms") end
+    if page<pages then nav.buttons[3]=action("room_page",page+1,"Next rooms") end
+  end
+  for i=(page-1)*size+1,math.min(page*size,count) do
+    local e=hunt.locations[i]
+    add(e.room==0 and "Other / unknown" or "Room "..e.room,"Kills","Net sp",true)
+    add(e.name or "Results",e.kills,e.gross-e.spent)
+    add("Damage · out / in",e.dealt,e.taken)
+    add("Heals · aid / hands",e.aid,e.hands)
+  end
+end
+
 local function historyRows(history,p,add)
   -- The saved report is newest first. Leave the source untouched.
   local entries=history and history.entries or {}
@@ -311,6 +424,7 @@ local function historyRows(history,p,add)
   add("Loot (sp)",hunt.silver or 0,perHour(hunt.silver or 0,seconds))
   add("Sold (sp)",hunt.sold or 0,perHour(hunt.sold or 0,seconds))
   add("Spent (sp)",hunt.spent or 0,perHour(hunt.spent or 0,seconds))
+  locationRows(hunt,add,p)
   add("Personal records","Total","Per hour",true)
   add("Most kills",history.bestKills or "—",history.bestRate and string.format("%.1f",history.bestRate) or "—")
   add("Best silver/hour","—",history.bestSilverRate and string.format("%.1f",history.bestSilverRate) or "—")
@@ -333,7 +447,7 @@ local function eta(skill)
   return string.format("~%dh %02dm",math.floor(m/60),m%60)
 end
 
-local function trainingRows(training,p,add)
+local function trainingRows(training,p,add,records)
   local list=training and training.rows or {}
   -- The report already orders pins first, including pins on later pages.
   local first,last=paginate(p,#list,5)
@@ -350,6 +464,15 @@ local function trainingRows(training,p,add)
       tip=(skill.pinned and "Unpin " or "Pin ")..skill.name}} end
     local rate=skill.rate and string.format("%.1f/hr",skill.rate) or "—"
     add("Pace · ETA",rate,eta(skill))
+    if records then
+      local goal=records.goals[skill.name]
+      local reached=goal and skill.level>=goal
+      local title=goal and ((reached and "Reached " or "Goal ")..goal) or "Level goal"
+      local lower=goal and (goal<=skill.level+1 and "Clear" or "−1")
+      local change=add(title,lower or "—","+1")
+      change.buttons={[3]=action("goal_up",skill.name,"Raise target level for "..skill.name)}
+      if lower then change.buttons[2]=action("goal_down",skill.name,"Lower or clear target level for "..skill.name) end
+    end
   end
 end
 
@@ -418,7 +541,7 @@ local function dashboardRows(d,p,add)
   end
 end
 
-local function huntingRows(hunt,add,narrow)
+local function huntingRows(hunt,add,narrow,p)
   local function metric(label,n)
     n=n or 0
     add(label,n,perHour(n,hunt.seconds or 0))
@@ -460,6 +583,7 @@ local function huntingRows(hunt,add,narrow)
     add("Destroyed practice targets don't count as kills.")
   end
 
+  locationRows(hunt,add,p)
   local targets=hunt.targets or {}
   -- Unidentified kills still count toward the hunt, but aren't a creature name.
   local names=rankedNames(targets,"other")
@@ -486,10 +610,6 @@ local function practiceRows(page,stats,scope,add,recent)
     return
   end
 
-  local function rate(hits,misses)
-    local attempts=hits+misses
-    return attempts>0 and string.format("%.1f%%",100*hits/attempts) or "—"
-  end
   local function average(total,count)
     return count>0 and string.format("%.1f",total/count) or "—"
   end
@@ -668,11 +788,12 @@ local function rows(data,page,p,stats)
   if p.subview=="bySkill" then bySkillRows(data.stat_progress,add,p.width<440); return result end
   if p.subview=="importLogs" then importRows(data,add); return result end
   if p.subview=="dashboard" then dashboardRows(data.dashboard,p,add); return result end
-  if p.subview=="training" then trainingRows(data.training,p,add); return result end
+  if p.subview=="training" then trainingRows(data.training,p,add,data.records); return result end
   if p.subview=="huntCompare" then comparisonRows(data.hunt_history,p,add); return result end
   if p.subview=="huntHistory" then historyRows(data.hunt_history,p,add); return result end
   if page=="shopping" then shoppingRows(p,data.shopping,add); return result end
-  if page=="hunting" then huntingRows(data.hunt or {},add,p.width<440); return result end
+  if page=="hunting" then huntingRows(data.hunt or {},add,p.width<440,p); return result end
+  if page=="combat" and practiceExtras(data,p,add) then return result end
   if practicePage(page) then practiceRows(page,stats,p.scope,add,data.recent_heals); return result end
   if page=="ready" then
     if data.skills_known then
@@ -753,11 +874,30 @@ function panel.attach(View,helpers)
       if view.disposed or not view.character_insights_visible or view.character_panel~=p
         or not item.insights_active or item.insights_action~=action then return false end
       local pin=action.action=="pin_skill"
-      if pin and (view.character_page~="skills" or p.subview~="training") then return false end
-      if not pin and view.character_page~="alerts" then return false end
+      local goal=action.action=="goal_up" or action.action=="goal_down"
+      if pin or goal then
+        if view.character_page~="skills" or p.subview~="training" then return false end
+      elseif action.action=="room_page" then
+        if view.character_page~="hunting" or (p.subview and p.subview~="huntHistory") then return false end
+        p.roomPage=action.key
+        return view:renderCharacterInsights()
+      elseif action.action:match("^practice_") then
+        if view.character_page~="combat" or p.scope=="lifetime" then return false end
+        if action.action=="practice_page" then
+          if p.extra==action.key then p.extra=nil else p.extra=action.key end
+          p.warning=nil
+          return view:renderCharacterInsights(true)
+        end
+        if p.extra~="compare" then return false end
+        if action.action=="practice_pick" then
+          p.sample=action.key
+          return view:renderCharacterInsights()
+        end
+      elseif view.character_page~="alerts" then return false end
       local ok,err=view.options_action_callback(action.action,action.key)
       p.warning=nil
       if not ok then p.warning=err or "Could not save the change."
+      elseif action.action=="practice_save" then p.sample=1
       elseif pin then p.pageNumber=1 end
       view:renderCharacterInsights()
     end)
@@ -966,7 +1106,10 @@ function panel.attach(View,helpers)
     end
     if p.character~=data.name then
       p.character,p.confirm,p.warning,p.pageNumber=data.name,nil,nil,1
+      p.extra,p.sample,p.roomPage=nil,1,nil
     end
+    if page~="combat" or p.scope=="lifetime" then p.extra=nil end
+    if page~="hunting" then p.roomPage=nil end
     local shopping=page=="shopping"
     local shop=shopping and data.shopping
     local hunting=page=="hunting"
@@ -1006,7 +1149,7 @@ function panel.attach(View,helpers)
     local first=math.floor(width*.50)
     local last=math.floor((width-first)/2)
     p.enabled=data.enabled
-    local note=p.warning or (shop and shop.error) or (history and data.active~=false and data.enabled~=false and history.error)
+    local note=p.warning or ((training or page=="combat") and data.records and data.records.error) or (shop and shop.error) or (history and data.active~=false and data.enabled~=false and history.error)
       or (training and data.training and data.training.error) or (page=="alerts" and data.alerts and data.alerts.error)
       or (dashboard and data.dashboard and data.dashboard.error)
       or ((showHistory or unavailable) and data.error)
@@ -1029,7 +1172,7 @@ function panel.attach(View,helpers)
       elseif page=="alerts" then
         note="Click a mode or limit to cycle it. Sound includes a visual alert."
       elseif training then
-        note="Pins appear first. ETA uses recent pace. A dash means more data is needed."
+        note=data.records and ("+1 sets a level goal. ETA is for the current level."..(data.enabled and "" or " Session only.")) or "Pins appear first. ETA uses recent pace. A dash means more data is needed."
       elseif dashboard then
         if data.active==false then note="Enter the world to start tracking."
         elseif data.enabled==false then note="Turn History on for daily and lifetime totals."
@@ -1343,7 +1486,10 @@ function panel.attach(View,helpers)
     self.character_page="summary"
     for _,key in ipairs(tabs) do if page==key then self.character_page=key end end
     local p=self.character_panel
-    if p then p.index,p.warning,p.confirm,p.subview,p.pageNumber=1,nil,nil,nil,1 end
+    if p then
+      p.index,p.warning,p.confirm,p.subview,p.pageNumber=1,nil,nil,nil,1
+      p.extra,p.sample,p.roomPage=nil,1,nil
+    end
     self:layoutCharacterInsights(self.layout)
     return true
   end

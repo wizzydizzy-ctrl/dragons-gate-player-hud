@@ -886,3 +886,63 @@ test("Skills and Combat share an elapsed Since Reset clock and keep Dodging last
   v:renderCharacterInsights();eq(text(p.interval),"Since Reset 100:01:01")
   p.restart.click();eq(text(p.interval),"Since Reset 00:00:00")
 end)
+
+test("combat menu opens comparisons, upkeep, gear and returns, with no lifetime or stale actions",function()
+  local v,p,d=fixture("combat")
+  local curr=Storage.practice()
+  curr.takenHits=3;curr.takenMisses=1;curr.takenDamage=12;curr.shieldFull=1
+  curr.healed=9;curr.upkeep=7;curr.armor="iron mail";curr.shield="buckler";curr.scope="session";curr.at=123
+  d.records={session=curr,sessionCosts={globe={ticks=2,cost=7}},saved={},wear={},goals={}}
+  local cb=v.options_action_callback
+  v.options_action_callback=function(a,key)
+    if a=="practice_save" then eq(key,"session");table.insert(d.records.saved,1,curr);return true end
+    return cb(a,key)
+  end
+  v:renderCharacterInsights()
+  local i=checkRow(p,"Compare","Upkeep","Gear")
+  p.cells[i][1].click()
+  checkRow(p,"Full blocks / 100","25.0","—")
+  local j=checkRow(p,"Save now","—","—")
+  local stale=p.cells[j][1].click;stale()
+  checkRow(p,"Damage / 100","300.0","300.0")
+  p.cells[i][2].click();checkRow(p,"globe","2","7")
+  stale();eq(#d.records.saved,1)
+  p.cells[i][3].click();checkRow(p,"Compare","Upkeep","Back")
+  p.cells[i][3].click();checkRow(p,"Hits","6","2")
+  p.lifetime.click();eq(p.extra,nil);eq(p.scope,"lifetime")
+end)
+
+test("training shows goals, reached levels and clear controls beside a skill",function()
+  local v,p,d=fixture("skills");d.training=skills(1)
+  d.records={goals={}}
+  local cb=v.options_action_callback
+  v.options_action_callback=function(a,key)
+    if a=="goal_up" or a=="goal_down" then
+      eq(key,"Skill 01");d.records.goals[key]=a=="goal_up" and 5 or nil;return true
+    end
+    return cb(a,key)
+  end
+  p.training.click()
+  local i=checkRow(p,"Level goal","—","+1")
+  p.cells[i][3].click();checkRow(p,"Goal 5","Clear","+1")
+  d.training.rows[1].level=5;v:renderCharacterInsights()
+  checkRow(p,"Reached 5","Clear","+1")
+  p.cells[i][2].click();checkRow(p,"Level goal","—","+1")
+end)
+
+test("long hunts page room results without replacing the saved hunt selector",function()
+  local v,p,d=fixture("hunting")
+  local h={seconds=90,kills=65,locations={}}
+  for i=1,65 do h.locations[i]={room=i,kills=1,dealt=10,taken=3,gross=6,spent=1,aid=1,hands=0} end
+  d.hunt=h;v:renderCharacterInsights(true)
+  local i=checkRow(p,"Rooms 1/11","—","Next")
+  checkRow(p,"Room 6","Kills","Net sp");checkRow(p,"Results","1","5")
+  p.cells[i][3].click();checkRow(p,"Room 7","Kills","Net sp")
+  local saved={seconds=90,finished=200,locations=h.locations,kills=65}
+  d.hunt_history={entries={saved,{seconds=30,finished=100,locations=h.locations}}}
+  p.huntHistory.click()
+  i=checkRow(p,"Rooms 1/11","—","Next")
+  p.cells[i][3].click();checkRow(p,"Rooms 2/11","Prev","Next");eq(p.pageNumber,1)
+  p.nextPage.click();eq(p.pageNumber,2);checkRow(p,"Rooms 1/11","—","Next")
+  assert(#p.cells<100)
+end)

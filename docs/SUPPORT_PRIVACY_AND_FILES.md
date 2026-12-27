@@ -85,7 +85,7 @@ See [Chatbox](CHATBOX.md).
 
 ## Character and shopping history
 
-Daily totals and records are part of character history. **Finish & save** writes the starting room name and number, finish time, duration, kills and silver totals to a separate local hunt file. **Hunting → Hunt history → Clear history** removes that character’s saved hunts and hunting records after confirmation. Alert choices and per-character skill pins are preferences in `DGHUDData/alerts.tsv`. These choices persist independently of the history switch. Individual before and after HP pairs stay in memory.
+Daily totals and records are part of character history. **Finish & save** writes the starting room name and number, finish time, duration, kills and silver totals to a separate local hunt file. New hunts also save room numbers and totals for kills, silver, damage and successful treatments in each room. **Hunting → Hunt history → Clear history** removes that character’s saved hunts and hunting records after confirmation. Alert choices and per-character skill pins are preferences in `DGHUDData/alerts.tsv`. These choices persist independently of the history switch. Individual before and after HP pairs stay in memory.
 
 Character Insights uses the character’s first name within the current profile. **History** starts on. Turn it off to keep new activity and totals in the current session only. Existing saved history stays on this device. Shopping details have their own **Save** switch for each character. With **Save** off, the shopping file can contain totals and the setting, without saved item names or shop locations. A matching first name after a reroll uses the same history.
 
@@ -114,6 +114,8 @@ This directory may contain:
 | `character-history.pref` | Profile-wide Character Insights history preference. |
 | `repairs-<id>.tsv` | Local pickup reminders per character, including item name, pickup time, shop and room number. Use **Mark picked up** to clear a ready reminder. |
 | `character-<id>.tsv` | Character activity totals, visited room numbers, skill and stat gains, and the date, training skill and observed levels for up to 1,024 stat raises. |
+| `practice-<id>.tsv` | Personal skill goals, the last ten saved practice comparisons and the last twenty observed gear changes, including equipment names and slots. |
+| `hunt-<id>.tsv` | Up to ten saved hunts per character and personal hunting records. |
 | `shopping-<id>.tsv` | Shopping totals and optional detailed receipts for one character. |
 | `chat/profile/` | Dated local chat history. |
 | `map-collections/` | Named local map collection snapshots and index data. |

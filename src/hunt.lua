@@ -1,9 +1,37 @@
--- One voluntary hunt per character session. Only totals, the starting room
+-- One voluntary hunt per character session. Only totals, bounded room results
 -- and known creature labels cross a HUD reload. Never use wallet changes.
 local Hunt={}
 Hunt.__index=Hunt
 local fields={"seconds","kills","inferred","practiceTargets","gold","silver","bagGold","bagSilver",
   "loot","hits","misses","takenDamage","deaths","rooms","aidSuccess","handsSuccess","spent","sold"}
+
+-- Assign events to the room where they were observed. Avoid allocating a
+-- row for every pass-through room or keeping any enemy names.
+Hunt.maxLocations=64
+local function locationRow(self,room)
+  local id=room or self.currentRoom or 0
+  if type(id)~="number" or id%1~=0 or id<0 or id>2147483647 then id=0 end
+  if not self.byRoom[id] then
+    if id~=0 and self.roomCount>=Hunt.maxLocations then id=0 end
+    if not self.byRoom[id] then
+      self.byRoom[id]={room=id,kills=0,gross=0,spent=0,taken=0,dealt=0,aid=0,hands=0}
+      if id~=0 then self.roomCount=self.roomCount+1 end
+    end
+  end
+  if id==self.currentRoom and self.currentName~="" then self.byRoom[id].name=self.currentName end
+  return self.byRoom[id]
+end
+
+local function copyLocations(self)
+  local list={}
+  for _,row in pairs(self.byRoom) do
+    local entry={}
+    for key,n in pairs(row) do entry[key]=n end
+    list[#list+1]=entry
+  end
+  table.sort(list,function(a,b) return a.room<b.room end)
+  return list
+end
 
 local function clearContext(self)
   self.pending,self.recent=nil,{}
@@ -44,19 +72,31 @@ local receiptFields={buy="spent",renew="spent",sell="sold"}
 local function amount(n)
   return type(n)=="number" and n>=0 and n<=999999999999 and n%1==0
 end
-function Hunt:transaction(kind,gold,silver)
+function Hunt:transaction(kind,gold,silver,room)
   local field=receiptFields[kind]
   if not self.running or not field or (gold==nil and silver==nil) then return end
   if gold==nil then gold=0 end
   if silver==nil then silver=0 end
   if not amount(gold) or not amount(silver) then return end
   local value=gold*100+silver
-  if value<=9007199254740991-self[field] then self[field]=self[field]+value end
+  if value>0 and value<=9007199254740991-self[field] then
+    self[field]=self[field]+value
+    local row=locationRow(self,room)
+    local column=field=="sold" and "gross" or "spent"
+    row[column]=row[column]+value
+  end
 end
 
 function Hunt.new(previous)
   local self=setmetatable({running=previous and previous.running or false,targets={}},Hunt)
   for _,k in ipairs(fields) do self[k]=previous and previous[k] or 0 end
+  self.byRoom,self.roomCount={},0
+  for _,prior in ipairs(previous and previous.locations or {}) do
+    local row={}
+    for key,n in pairs(prior) do row[key]=n end
+    self.byRoom[row.room]=row
+    if row.room~=0 then self.roomCount=self.roomCount+1 end
+  end
   self.startRoom=previous and previous.startRoom or 0
   self.startName=Hunt.roomName(previous and previous.startName)
   self.locationKind=previous and previous.locationKind
@@ -72,6 +112,7 @@ end
 function Hunt:snapshot()
   local data={running=self.running,targets={},startRoom=self.startRoom,startName=self.startName,locationKind=self.locationKind}
   for _,k in ipairs(fields) do data[k]=self[k] end
+  data.locations=copyLocations(self)
   data.net=data.gold*100+data.silver+data.sold-data.spent
   for name,n in pairs(self.targets) do data.targets[name]=n end
   return data
@@ -81,6 +122,7 @@ function Hunt:control(action)
   if action=="reset" then
     for _,k in ipairs(fields) do self[k]=0 end
     self.targets={}
+    self.byRoom,self.roomCount={},0
     self.startRoom,self.startName,self.locationKind=0,"",nil
   elseif action=="on" or action=="off" then
     if self.running==(action=="on") then return true end
@@ -117,6 +159,8 @@ local function coins(self,quantity,unit,bag)
     self[key]=self[key]+n
   end
   self[unit]=self[unit]+n
+  local row=locationRow(self)
+  row.gross=row.gross+n*(unit=="gold" and 100 or 1)
 end
 
 local function loot(self,line)
@@ -204,6 +248,8 @@ local function count(self,name,inferred)
   local label=endings[name] and name or "other"
   self.targets[label]=(self.targets[label] or 0)+1
   self.kills=self.kills+1
+  local row=locationRow(self)
+  row.kills=row.kills+1
   if inferred then self.inferred=self.inferred+1 end
 end
 
@@ -282,6 +328,13 @@ function Hunt:line(line,t,event,target,confirmed)
   if event then
     self.hits=self.hits+(event.hits or 0)
     self.misses=self.misses+(event.misses or 0)
+    if event.takenDamage or event.damage or event.aidSuccess or event.handsSuccess then
+      local row=locationRow(self)
+      row.taken=row.taken+(event.takenDamage or 0)
+      row.dealt=row.dealt+(event.damage or 0)
+      row.aid=row.aid+(event.aidSuccess or 0)
+      row.hands=row.hands+(event.handsSuccess or 0)
+    end
     self.takenDamage=self.takenDamage+(event.takenDamage or 0)
     self.aidSuccess=self.aidSuccess+(event.aidSuccess or 0)
     self.handsSuccess=self.handsSuccess+(event.handsSuccess or 0)

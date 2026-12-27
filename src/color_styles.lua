@@ -20,7 +20,7 @@ local function add(id, label, group, kind, name, feature, foreground)
     id=id, label=label, group=group, kind=kind, name=name, feature=feature,
     default={
       foreground=foreground, background=notice and "#501914" or false,
-      bold=notice, underline=notice, enabled=true,
+      bold=notice or feature=="combat", underline=notice, enabled=true,
     },
   }
   ordered[#ordered+1], byId[id] = entry, entry
@@ -81,6 +81,18 @@ addPalette(classColors, "class", "classes", "Classes")
 add("skill_ready", "Skills: zero uses / ready to train", "Skills", "skill_ready", nil, "skills", "#50D278")
 add("skill_combat", "Skills: combat", "Skills", "skill_combat", nil, "skills", "#64AAFF")
 add("skill_utility", "Skills: utility", "Skills", "skill_utility", nil, "skills", "#E6C850")
+
+-- The Combat card styles apply only to confirmed values in the HUD.
+local function combatStyle(id,label,color)
+  add(id,label,"Combat",id,nil,"combat",color)
+end
+combatStyle("stance_defensive","Defensive","#75AEFF")
+combatStyle("stance_careful","Careful","#61DDE8")
+combatStyle("stance_normal","Normal","#C8B5FF")
+combatStyle("stance_aggressive","Aggressive","#FFAA56")
+combatStyle("stance_frenzied","Frenzied","#FF7474")
+combatStyle("posture_standing","Standing","#62DF98")
+combatStyle("posture_sitting","Sitting","#FFDA60")
 
 local function entryFor(id)
   if type(id) ~= "string" or not byId[id] then return nil, "unknown style id" end

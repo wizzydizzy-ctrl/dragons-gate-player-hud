@@ -1,6 +1,8 @@
-# DGHUD v0.4.29 manual acceptance checklist
+# DGHUD v0.4.30 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.30, replay a login where the first room arrives before TAC. Confirm a successful refresh. Replay a move to a different room during the refresh and confirm the old roster stays out of Tactical. Check all five stance colors, confirmed sitting and standing, and a custom color after reopening. Under Character Insights, save a comparison and a level goal, check spell upkeep and gear changes, and page through more than six rooms in a hunt. Reopen the profile to verify saved records and switch characters to verify isolation.
 
 For v0.4.25, replay a scheduled TAC refresh with the active character in the current rank and one player in the rank behind them. Omit that player from the room list. Verify the Tactical panel shows both ranks, the refresh stays quiet and a typed `tac` prints the report. Check that `trainall` skips Brawling and Dodging and queues other known skills at zero uses.
 

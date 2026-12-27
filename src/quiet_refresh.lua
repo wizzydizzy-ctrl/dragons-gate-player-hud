@@ -131,10 +131,15 @@ function Quiet:settingsChanged()
   local period=preferences(self.hud)
   if not self.loginPending then self.due=period>0 and now(self)+period or nil end
 end
-function Quiet:activity(reason)
+function Quiet:activity(reason,firstRoom)
   if reason=="Movement" then
     self.pending.tac=nil
-    if self.active then self.active.moved=true end
+    local batch=self.active
+    -- Welcome can precede the first Room.Info. Bind this login to that
+    -- room only before TAC starts. An actual move always retires the roster.
+    if batch and batch.login and firstRoom and not batch.moved and not batch.seen.tac then
+      batch.room=firstRoom
+    elseif batch then batch.moved=true end
   end
   local wait=reason=="Combat" and 10 or 3
   self.deferUntil=math.max(self.deferUntil or 0,now(self)+wait)
@@ -267,7 +272,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs)
   local reader=Reports.new(h.characterName and h:characterName(),current and current.players)
   local batch={reader=reader,rows={},visible={},received={},expires=clock+DEADLINE,
     commands=commands,wanted=wanted,final=report(commands[#commands]),
-    room=room(h),count=0,announce=login or manual,seen={},prompts=0,jobs=jobs,
+    room=room(h),login=login,count=0,announce=login or manual,seen={},prompts=0,jobs=jobs,
     periodic=periodic,trackVitals=periodic}
   if wanted["info magick"] and h.rune_learning then batch.runeCheck=h.rune_learning:take() end
   if verifyRunes and not batch.runeCheck then return false end

@@ -59,9 +59,9 @@ local function styleEquals(actual, expected)
   for key in pairs(styleFields) do eq(actual[key], expected[key]) end
 end
 
-test("style registry includes all 72 base named palette and skill entries with stable metadata", function()
+test("style registry includes all 79 base, palette, skill and combat entries with stable metadata", function()
   local entries, again, seen = Styles.entries(), Styles.entries(), {}
-  eq(#entries, 72)
+  eq(#entries, 79)
   for index, entry in ipairs(entries) do
     eq(seen[entry.id], nil); seen[entry.id] = entry
     eq(again[index].id, entry.id)
@@ -75,6 +75,8 @@ test("style registry includes all 72 base named palette and skill entries with s
       eq(entry.id, baseOrder[index]); eq(entry.kind, entry.id)
       eq(entry.feature, features[entry.id] or entry.id)
       rgbEquals(Styles.toRGB(entry.default.foreground), assert(baseColors[entry.id]))
+    elseif entry.group=="Combat" then
+      eq(entry.kind,entry.id); eq(entry.feature,"combat")
     elseif entry.group=="Skills" then
       eq(entry.kind,entry.id); eq(entry.feature,"skills")
     end
@@ -92,7 +94,7 @@ test("style registry includes all 72 base named palette and skill entries with s
     table.sort(names)
     for _, name in ipairs(names) do count = count+1; eq(entries[count].id, palette[2]..":"..name) end
   end
-  eq(count+3, #entries)
+  eq(count+3+7, #entries)
   for offset,id in ipairs({"skill_ready","skill_combat","skill_utility"}) do eq(entries[count+offset].id,id) end
   eq(seen.portal.label, "Travel objects / shops")
   eq(seen.portal.default.bold, false)
@@ -136,10 +138,10 @@ test("registry defaults match every existing parser segment kind and named palet
   end
 end)
 
-test("notice defaults preserve emphasis and every other entry starts without emphasis", function()
+test("notices retain emphasis and Combat values retain bold text", function()
   for _, entry in ipairs(Styles.entries()) do
     local notice = entry.id == "notice"
-    eq(entry.default.bold, notice); eq(entry.default.underline, notice)
+    eq(entry.default.bold, notice or entry.feature=="combat"); eq(entry.default.underline, notice)
     eq(entry.default.background, notice and "#501914" or false)
   end
   eq(Styles.defaults("notice").foreground, "#FFD750")
@@ -296,7 +298,7 @@ test("registry and returned styles cannot be changed through caller-owned copies
   entries[1].id = "changed"; entries[1].default.foreground = "#000000"
   entries[21].name = "changed"; entries[21].default.enabled = false; entries[2] = nil
   eq(Styles.entries()[1].id, "room"); eq(Styles.entries()[21].name, "anthian")
-  eq(Styles.entries()[21].default.enabled, true); eq(#Styles.entries(), 72)
+  eq(Styles.entries()[21].default.enabled, true); eq(#Styles.entries(), 79)
   local defaults = Styles.defaults("room"); defaults.foreground = "#000000"
   eq(Styles.defaults("room").foreground, "#E0B84F")
   local config = {room_color={1,2,3},styles={room={background={4,5,6}}}}

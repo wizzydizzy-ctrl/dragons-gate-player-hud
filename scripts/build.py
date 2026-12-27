@@ -28,7 +28,7 @@ MODULES.append('chat_size')
 MODULES.append('wealth_display')
 MODULES.extend(('world_map', 'world_drawing', 'world_canvas', 'world_large', 'world_picker'))
 MODULES.extend(('world_import','world_mapper','world_walker','world_label_layout','world_places','world_preview','world_window','world_embed'))
-MODULES.extend(('tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','repairs','inventory_care_view'))
+MODULES.extend(('tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','practice_records','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','repairs','inventory_care_view'))
 MODULES.extend(('trainer_advisor','map_review'))
 VIEW_CONTRACT_FILES=('view.lua','inventory_care_view.lua','roll_insights_view.lua','character_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
 def view_contract():

@@ -293,7 +293,7 @@ end)
 test("left rail details keep combat information without attributes",function()
   local theme={accent="#d8ae53",jade="#72bd82",muted="#91a098"}; local layout={body_font=20,heading_font=25,details_columns=2}
   local details=View.detailsContent({body_armor=4,or_rating=18,dr=70,stance="Aggressive"},{STR="Good",INT="Low",WIS="Fair"},theme,layout)
-  eq(details:find("Stance <b>Aggressive</b>",1,true)~=nil,true)
+  eq(details:find("Stance <span style='color:#FFAA56'><b>Aggressive</b></span>",1,true)~=nil,true)
   eq(details:find("STR",1,true),nil); eq(details:find("INT",1,true),nil); eq(details:find("WIS",1,true),nil)
 end)
 test("attribute strip shows updated PRE and LUK while retaining old labels for archived info",function()
@@ -315,7 +315,7 @@ test("combat card renders ready roundtime and position without a status heading"
 end)
 test("combat pairs stance with OR and roundtime with DR on right",function()
   local html=View.detailsContent({or_rating=25,dr=115,stance="Normal"},nil,{accent="#d8ae53"},{inventory_font=18},{roundtime=0,position=0})
-  eq(html:find("Stance <b>Normal</b></td><td align='right'>OR <b>25</b>",1,true)~=nil,true)
+  eq(html:find("Stance <span style='color:#C8B5FF'><b>Normal</b></span></td><td align='right'>OR <b>25</b>",1,true)~=nil,true)
   eq(html:find("Roundtime <b>READY</b></td><td align='right'>DR <b>115</b>",1,true)~=nil,true)
   eq(html:find("font-size:16px",1,true)~=nil,true)
 end)
@@ -323,7 +323,7 @@ test("combat uses one compact grid and aligns posture beneath DR",function()
   local html=View.detailsContent({body_armor=4,or_rating=25,dr=115,stance="Normal"},nil,{accent="#d8ae53"},{inventory_font=18},{roundtime=0,position=-1,standing=true})
   eq(html:find("Armor <b>4%</b></td><td align='right'>&nbsp;</td></tr><tr><td>Stance",1,true)~=nil,true)
   eq(html:find("Roundtime <b>READY</b></td><td align='right'>DR <b>115</b>",1,true)~=nil,true)
-  eq(html:find("Position <b>-1</b></td><td align='right'><b>Standing</b>",1,true)~=nil,true)
+  eq(html:find("Position <b>-1</b></td><td align='right'><span style='color:#62DF98'><b>Standing</b></span>",1,true)~=nil,true)
   eq(html:find("<br><br>",1,true),nil)
 end)
 test("combat position displays posture with sitting taking defensive precedence",function()
@@ -337,7 +337,7 @@ test("narrow Combat stacks every field with readable explicit sizing and escaped
   local layout=require("layout").compute(960,1000)
   local html=View.detailsContent({body_armor=100,stance="Aggressive",or_rating=125,dr=315},nil,{accent="#d8ae53"},layout,{roundtime=12,position=-1,standing=true})
   eq(html:find("<table",1,true),nil); assert(html:find("font-size:13px",1,true))
-  for _,text in ipairs({"COMBAT","Armor <b>100%</b>","Stance<br><b>Aggressive</b>","OR <b>125</b>","Roundtime<br><b>12</b>","DR <b>315</b>","Position <b>-1</b>","Standing"}) do assert(html:find(text,1,true),text) end
+  for _,text in ipairs({"COMBAT","Armor <b>100%</b>","Stance<br><span style='color:#FFAA56'><b>Aggressive</b></span>","OR <b>125</b>","Roundtime<br><b>12</b>","DR <b>315</b>","Position <b>-1</b>","Standing"}) do assert(html:find(text,1,true),text) end
   local _,breaks=html:gsub("<br>",""); eq(breaks+2<=require("layout").detailsCardRows(1),true)
   local escaped=View.detailsContent({stance="<bad&stance>"},nil,{accent="#d8ae53"},layout,{})
   assert(escaped:find("&lt;bad&amp;stance&gt;",1,true)); eq(escaped:find("<bad",1,true),nil)
@@ -920,6 +920,61 @@ local function colorEditor(config,id,width,height)
   view.color_settings_styles_tab.click(); assert(view.color_style_rows[id or "room"].click())
   return view
 end
+test("Combat colors all five stances and confirmed posture in wide and narrow layouts",function()
+  local values={Defensive="#75AEFF",Careful="#61DDE8",Normal="#C8B5FF",Aggressive="#FFAA56",Frenzied="#FF7474"}
+  for _,columns in ipairs({1,2}) do
+    local function show(name,posture,config)
+      return View.detailsContent({stance=name},nil,{accent="#fff",hp="#EF806F"},{details_columns=columns},posture,config)
+    end
+    for name,hex in pairs(values) do
+      local html=show(name,{standing=true})
+      assert(html:find("color:"..hex.."'><b>"..name.."</b></span>",1,true))
+      assert(html:find("color:#62DF98'><b>Standing</b>",1,true))
+    end
+    local sit=show("cArEfUl",{sitting=true,standing=true})
+    assert(sit:find("color:#61DDE8'><b>cArEfUl</b>",1,true))
+    assert(sit:find("color:#FFDA60'><b>Sitting</b>",1,true))
+    eq(sit:find("Standing",1,true),nil)
+    local down=show(nil,{unconscious=true,sitting=true})
+    assert(down:find("color:#EF806F'><b>Unconscious</b>",1,true))
+    eq(down:find("Sitting",1,true),nil)
+    local unknown=show("Unknown",{})
+    assert(unknown:find("<b>Unknown</b>",1,true))
+    eq(unknown:find("Standing",1,true),nil); eq(unknown:find("Sitting",1,true),nil)
+    local off=show("Careful",{standing=true},{enabled=false})
+    eq(off:find("#61DDE8",1,true),nil); eq(off:find("#62DF98",1,true),nil)
+    assert(off:find("<b>Careful</b>",1,true)); assert(off:find("<b>Standing</b>",1,true))
+  end
+end)
+
+test("Combat style edits repaint only after save and survive color settings reload",function()
+  local view=colorEditor({},"stance_frenzied")
+  view.last_state={combat={stance="Frenzied"},vitals={sitting=true}}
+  view:renderCombatDetails()
+  local before=view.details.message
+  view.color_style_fields.foreground.input.action("#abcdef")
+  view.color_style_toggles.background_enabled.click()
+  view.color_style_fields.background.input:print("#223344")
+  view.color_style_toggles.bold.click(); view.color_style_toggles.underline.click()
+  view:setColorStyleCallback(function() return nil,"offline" end)
+  eq(view.color_style_save.click(),nil); eq(view.details.message,before)
+  local saved
+  view:setColorStyleCallback(function(id,style)
+    eq(id,"stance_frenzied")
+    local prefs=require("color_preferences")
+    saved=assert(prefs.decode(assert(prefs.encode({styles={[id]=style,posture_sitting={enabled=false}}}))))
+    view:setColorStyles(saved)
+    return true
+  end)
+  assert(view.color_style_save.click())
+  assert(view.details.message:find("color:#ABCDEF;background-color:#223344'><u>Frenzied</u>",1,true))
+  assert(view.details.message:find("<b>Sitting</b>",1,true))
+  eq(view.details.message:find("#FFDA60",1,true),nil)
+  local after=view.details.message
+  view:setColorStyles({}); eq(view.details.message,before)
+  view:setColorStyles(saved); eq(view.details.message,after)
+end)
+
 local function customEditor(config,width,height)
   local view=chatView(); view:setColorStyles(config or {})
   view:applyLayout(require("layout").compute(width or 1200,height or 800)); view:showColorSettings()
@@ -1213,7 +1268,7 @@ test("color style catalog includes every registry entry and selectable race and 
     assert(row.click()); eq(view.color_style_selected,entry.id); eq(view.color_style_fields.foreground.input.text,ColorStyles.defaults(entry.id).foreground)
     view.color_style_cancel.click()
   end
-  for _,group in ipairs({"Races","Classes"}) do
+  for _,group in ipairs({"Races","Classes","Combat"}) do
     view.color_style_group_buttons[group].click()
     for _,entry in ipairs(ColorStyles.entries()) do eq(view.color_style_rows[entry.id].visible,entry.group==group) end
   end

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.29 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.30 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -82,6 +82,8 @@ The HUD tracks signed-in time, explicit kills, hits, misses, measured damage, he
 
 Open **Skills → Training Assistant**. Click **Pin** next to a skill to put it at the top for this character. Click **Unpin** to remove it from your favorites. The estimate describes practice time until you can train. You still decide when to visit a trainer.
 
+To set a personal level goal, choose **+1** below a skill. At level 4, pressing it twice sets a goal of 6. Use **−1** to lower the goal or **Clear** to remove it. When a new skill list confirms the level, the row shows **Reached**. The estimate still covers the current level. Goals never issue training commands.
+
 The HUD needs at least three personal skill readings over at least a minute and a drop in uses at the same level. The estimate uses up to 15 minutes of recent progress, including rests. Long gaps, a new level, a higher count or restarting practice reset the estimate. A dash means there is too little fresh data. If a skill drops from 30 to 26 in one minute, its pace is 240 uses per hour and its estimate rounds up to seven minutes.
 
 ### Smart Alerts
@@ -105,6 +107,21 @@ Open **Options → Character Insights** and choose **Combat** or **Skills**. The
 - **Skills** shows the number of uses recorded for each skill and the rate per hour. A drop in remaining uses at the same level counts once. A new level starts a fresh baseline. Once a skill reaches zero, the HUD can no longer measure more uses from that counter.
 
 For example, open **Skills** and press **Restart** just before practice. Let the first skill list arrive. Restart requests a quiet reading when available. If the HUD is busy, wait for the next check or type `skills`. If **Shield Use** drops from 550 to 540 and **First Aid** drops from 303 to 300 over 30 minutes, the rates are 20 and 6 uses per hour. Rates include time spent resting while logged in. Short samples can fluctuate considerably.
+
+### Compare two practice runs
+
+Open **Combat** and select **Session** or **Since Reset**. For a shield comparison, equip your first shield and check your inventory, then press **Restart**. Practice for a while, open **Compare** and press **Save now**. Equip the second shield, check inventory again and restart the interval. **Compare** shows the new run beside the saved one. Use **Older** and **Newer** to browse up to ten saves for this character.
+
+- Compare damage and full or partial shield defenses per 100 incoming attempts. Bucklers count too. Look at how many swings you faced before drawing conclusions.
+- First Aid and Lay Hands rates use confirmed outcomes. The HP estimate includes measured self-healing up to your HP limit.
+- **Mixed** means the reported equipment changed during that period. **Unknown** means the HUD could not identify the equipped item.
+
+### Check spell costs and gear wear
+
+- **Combat → Upkeep** adds the fatigue payments the game reports for each spell you maintain on yourself. Select **Since Reset** to isolate a fight. A tick records one payment.
+- **Combat → Gear** shows the last 20 times an equipped item became damaged or broken. The time estimates how long the HUD observed the same item name in the same slot before that change. It cannot predict when an item will break. A missing item, duplicate slot, gap over five minutes or new session starts a fresh observation.
+
+Click **Back** to return to the combat totals. With **History** on, saved comparisons, gear changes and level goals stay with this character in this profile. With History off, new records last for the current session.
 
 ### Reading Combat Insights
 
@@ -165,6 +182,12 @@ An unfinished hunt lasts for this character session. Resetting it leaves saved h
 - **Gold and silver** count coins you pick up, including coins removed from matching containers picked up during the hunt. The bag rows show the portion already included. Identical bag descriptions can be ambiguous. Finding coins, selling items, trading and bank transfers do not add to gross pickups. These are gross pickups, so picking up coins you dropped can increase the count.
 - **Value in silver** adds 100 silver per gold. A half-hour hunt with one gold and 50 silver is worth 150 silver, or 300 per active hour. With five kills that averages 30 silver per kill. Short samples can make hourly rates swing sharply.
 - **Combat and travel** show hits, misses, reported damage taken, deaths, successful First Aid and Lay Hands treatments, bodies stripped and rooms entered. Moving back into a room counts as another visit. Scroll down for the creature breakdown.
+
+### Read hunt results by room
+
+Scroll down in **Hunting** or open a saved hunt to see kills, net silver, measured damage dealt and taken, and successful First Aid and Lay Hands treatments by room number. Use **Prev** and **Next** to browse six rooms at a time. The live view also shows room names when available. Existing saves keep their original totals. Only new observations can be assigned to individual rooms.
+
+Coins count where you collect them, sales and purchases count where they occur, and confirmed repair fees use the recorded shop. Returning to a room adds to its totals. **Other / unknown** combines events without a known room and rooms beyond the first 64 with activity.
 
 ### Comparing hunting locations
 
@@ -303,6 +326,8 @@ Combat appears on the left below your character information and above the room d
 - roundtime and DR on the same row;
 - tactical area position; and
 - standing, sitting, or unconscious state when known.
+
+The Combat panel shows your stance in color. Standing is green and Sitting is yellow. Customize these under [Combat panel colors](COLOR_HIGHLIGHTING.md#combat-panel-colors).
 
 OR, DR, armor, stance and tactical position come from `status` or `stat`. Recognized combat fields are retained as they arrive, even if another command interrupts the response. Confirmed attack-strategy messages also update stance immediately. Posture begins unknown and changes only after recognized game messages.
 

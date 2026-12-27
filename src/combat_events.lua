@@ -268,7 +268,8 @@ local function consume(self,s,e,bundle,t)
     local degree,action,item=tail:match("^, but is ([a-z ]+) (%a+) by your ([%w '%-]+)$")
     if degree then
       if (a and not inbound) or item:find("'s ",1,true) then return end
-      if defenses[action] and shields[degree] and (item=="shield" or item:match(" shield$")) then
+      local equipment=item:match("([^ ]+)$")
+      if defenses[action] and shields[degree] and (equipment=="shield" or equipment=="buckler") then
         increment(e,shields[degree])
         if not a then return nil,true end
       end

@@ -1378,3 +1378,87 @@ test("wound locations respect reset, character boundary and snapshot isolation",
   h:stop()
   assert(h:start("Beta"));eq(h:snapshot().recent_heals.parts.session,nil)
 end)
+
+test("practice saves use confirmed payments and defenses, with independent reset and character history",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  assert(not h:practiceAction("practice_save","session"))
+  h:onInventory({{section="equipped",location="shield arm",name="A light leather buckler"},
+    {section="equipped",location="body armor",name="A leather mail"}})
+  h:onLine("The swing is a well-delivered blow to the right leg, but is totally deflected by your light leather buckler!")
+  h:onLine("The swing is a good blow to the left leg, but is almost completely blocked by your light leather buckler!")
+  h:onLine("The swing is a good blow to the left leg, but is barely parried by your light leather buckler!")
+  h:onLine("The swing is a decent blow to the right leg, but is partially stopped by your light leather buckler!")
+  h:onLine("The swing is a decent blow to the right leg, but is partially stopped by your steel sword!")
+  h:onLine("You expend 2 fatigue keeping up the righteous globe on yourself.")
+  h:onLine("You expend 1 fatigue keeping up the righteous globe on yourself.")
+  h:onLine("You expend 5 fatigue keeping up the dragon vigor on yourself.")
+  h:onLine("You expend 4 psi points.")
+  h:onLine("Someone says, \"You expend 77 fatigue keeping up the dragon vigor on yourself.\"")
+  h:onLine("You tend your wounds.");h:onLine("You feel a little better.")
+  f.t=115;assert(h:practiceAction("practice_save","interval"))
+  local r=h:snapshot().records;local row=r.saved[1]
+  eq(row.seconds,15);eq(row.upkeep,8);eq(row.shieldFull,1);eq(row.shieldPartial,3);eq(row.aidSuccess,1)
+  eq(row.armor,"leather mail");eq(row.shield,"light leather buckler")
+  eq(r.sessionCosts["righteous globe"].ticks,2);eq(r.intervalCosts["dragon vigor"].cost,5)
+  r.saved[1].upkeep=999
+  assert(h:restartPractice())
+  r=h:snapshot().records
+  eq(r.interval.upkeep,0);eq(next(r.intervalCosts),nil);eq(r.session.upkeep,8);eq(r.saved[1].upkeep,8)
+  h:onInventory({{section="equipped",location="body armor",name="A ring mail"}})
+  eq(h:snapshot().records.session.armor,"Mixed")
+  assert(h:restartPractice());eq(h:snapshot().records.interval.armor,"ring mail")
+  assert(h:stop());assert(h:start("Bravo"));eq(#h:snapshot().records.saved,0)
+  assert(h:stop());h=f:new();assert(h:start("Alpha"))
+  r=h:snapshot().records;eq(#r.saved,1);eq(r.saved[1].upkeep,8);eq(r.session.upkeep,0)
+  local bytes=assert(f.files[f.base.."/practice-616c706861.tsv"])
+  assert(not bytes:find("globe") and not bytes:find("tend your wounds"))
+end)
+
+test("gear history times only matching equipped slots and discards stale or ambiguous observations",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function sample(at,name,dup)
+    f.t=at
+    local item={section="equipped",location="body armor",name=name}
+    h:onInventory({item,dup and item or nil})
+  end
+  sample(100,"A leather mail");sample(200,"A leather mail");sample(320,"A damaged leather mail")
+  sample(360,"A damaged leather mail");sample(390,"A broken leather mail")
+  sample(400,"A leather mail");sample(401,"A damaged ring mail")
+  sample(702,"A broken ring mail");sample(705,"A ring mail",true);sample(706,"A damaged ring mail")
+  h:onInventory({});sample(800,"A broken ring mail")
+  local wear=h:snapshot().records.wear
+  eq(#wear,2);eq(wear[1].from,"damaged");eq(wear[1].to,"broken");eq(wear[1].seconds,70)
+  eq(wear[2].seconds,220);eq(wear[2].name,"leather mail")
+  assert(h:stop());h=f:new();assert(h:start("Alpha"));eq(#h:snapshot().records.wear,2)
+  sample(900,"A damaged leather mail");eq(#h:snapshot().records.wear,2)
+end)
+
+test("personal goals are per skill, respect history preferences and survive a newer level",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function level(n) h:onSkills({{name="First Aid",level=n,remain=12}}) end
+  local function goal() return h:snapshot().records.goals["First Aid"] end
+  local function change(action) assert(h:practiceAction(action,"First Aid")) end
+  assert(not h:practiceAction("goal_up","First Aid"))
+  level(4);change("goal_up");change("goal_up");eq(goal(),6)
+  change("goal_down");eq(goal(),5)
+  assert(h:stop());h=f:new();assert(h:start("Alpha"));eq(goal(),5)
+  level(5);eq(goal(),5);change("goal_up");eq(goal(),6);change("goal_down");eq(goal(),nil)
+  assert(h:setEnabled(false));change("goal_up");eq(goal(),6)
+  h:onLine("You expend 1 fatigue keeping up the dragon vigor on yourself.")
+  f.t=130;assert(h:practiceAction("practice_save","session"));eq(#h:snapshot().records.saved,1)
+  assert(h:stop());h=f:new();assert(h:start("Alpha"));eq(goal(),nil);eq(#h:snapshot().records.saved,0)
+  assert(h:setEnabled(true));eq(goal(),nil);eq(#h:snapshot().records.saved,0)
+end)
+
+test("practice saves rotate, refuse a competing writer and preserve malformed files",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onLine("You expend 1 fatigue keeping up the dragon vigor on yourself.")
+  for t=101,112 do f.t=t;assert(h:practiceAction("practice_save","session")) end
+  local rows=h:snapshot().records.saved
+  eq(#rows,10);eq(rows[1].seconds,12);eq(rows[10].at,103)
+  local path=f.base.."/practice-616c706861.tsv"
+  f.files[path]="changed"
+  assert(not h:practiceAction("practice_save","session"));eq(f.files[path],"changed")
+  h:stop();h=f:new();assert(h:start("Alpha"));assert(h:snapshot().records.error)
+  assert(not h:practiceAction("practice_save","session"));h:stop();eq(f.files[path],"changed")
+end)

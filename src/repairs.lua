@@ -261,7 +261,7 @@ end
 function Repairs:charge(order,hunt)
   if not self:has(order) or order.charged or not order.fee or order.fee<=0 or not hunt or not hunt.running then return false end
   local before=hunt.spent
-  hunt:transaction("buy",0,order.fee)
+  hunt:transaction("buy",0,order.fee,order.room or 0)
   if hunt.spent==before then return false end
   order.charged=true
   save(self)

@@ -192,16 +192,35 @@ function View.skillLine(skill,nameWidth,gaps,levelWidth,useWidth)
   nameWidth=math.max(1,tonumber(nameWidth) or 22); skill=skill or {}
   return string.format(skillFormat(nameWidth,gaps,levelWidth,useWidth),clipped(View.skillDisplayName(skill.name),nameWidth),tonumber(skill.level) or 0,tonumber(skill.remain) or 0)
 end
-function View.detailsContent(combat,attributes,t,layout,vitals)
+local function combatValue(config,prefix,value)
+  local text=esc(value or "—")
+  local style
+  if type(value)=="string" and (not config or config.enabled~=false) then
+    style=ColorStyles.resolve(config,prefix..value:lower())
+  end
+  if not style or not style.enabled then return "<b>"..text.."</b>" end
+  local css="color:"..style.foreground
+  if style.background then css=css..";background-color:"..style.background end
+  if style.bold then text="<b>"..text.."</b>" end
+  if style.underline then text="<u>"..text.."</u>" end
+  return "<span style='"..css.."'>"..text.."</span>"
+end
+
+function View.detailsContent(combat,attributes,t,layout,vitals,colors)
   combat=combat or {}; attributes=attributes or {}
   vitals=vitals or {}
   local roundtime=tonumber(vitals.roundtime) or 0
   local armor="Armor <b>"..(combat.body_armor~=nil and esc(combat.body_armor).."%" or "—").."</b>"
-  local stance="Stance <b>"..esc(combat.stance or "—").."</b>"; local offense=combat.or_rating~=nil and "OR <b>"..esc(combat.or_rating).."</b>" or ""
+  local stance=combatValue(colors,"stance_",combat.stance)
+  local offense=combat.or_rating~=nil and "OR <b>"..esc(combat.or_rating).."</b>" or ""
   local timing="Roundtime <b>"..(roundtime==0 and "READY" or esc(roundtime)).."</b>"; local defense=combat.dr~=nil and "DR <b>"..esc(combat.dr).."</b>" or ""
   local posture=vitals.unconscious and "Unconscious" or vitals.sitting and "Sitting" or vitals.standing and "Standing" or nil
-  local status=posture and "<b>"..posture.."</b>" or ""
-  if vitals.unconscious then status="<span style='color:"..(t.hp or "#ef806f").."'>"..status.."</span>" end
+  local status=""
+  if vitals.unconscious then
+    status="<span style='color:"..(t.hp or "#ef806f").."'><b>Unconscious</b></span>"
+  elseif posture then
+    status=combatValue(colors,"posture_",posture)
+  end
   local protected=combat.novice_protected==true
   local available=(layout.left or math.huge)-2*((layout.details_inset or layout.panel_padding or 0)+(layout.combat_padding or 0))
   local narrow=layout.details_columns==1 and available<(layout.combat_font or 14)*10
@@ -210,7 +229,7 @@ function View.detailsContent(combat,attributes,t,layout,vitals)
   local font=layout.combat_font or math.max(12,(layout.equipment_font or layout.inventory_font or layout.body_font or 14)-2)
   if layout.details_columns==1 then
     if vitals.unconscious and narrow then status=View.withFont(status,math.min(font,math.max(10,math.floor(available/7.8)))) end
-    local lines={armor,"Stance<br><b>"..esc(combat.stance or "—").."</b>",
+    local lines={armor,"Stance<br>"..stance,
       "OR <b>"..esc(combat.or_rating~=nil and combat.or_rating or "—").."</b>",
       "Roundtime<br><b>"..(roundtime==0 and "READY" or esc(roundtime)).."</b>",
       "DR <b>"..esc(combat.dr~=nil and combat.dr or "—").."</b>",position}
@@ -220,7 +239,7 @@ function View.detailsContent(combat,attributes,t,layout,vitals)
   local function right(value) return value~="" and value or "&nbsp;" end
   local rows="<table width='100%' cellspacing='0' cellpadding='0' style='font-size:"..font.."px'>"..
     "<tr><td>"..armor.."</td><td align='right'>"..right(badge).."</td></tr>"..
-    "<tr><td>"..stance.."</td><td align='right'>"..right(offense).."</td></tr>"..
+    "<tr><td>Stance "..stance.."</td><td align='right'>"..right(offense).."</td></tr>"..
     "<tr><td>"..timing.."</td><td align='right'>"..right(defense).."</td></tr>"..
     "<tr><td>"..position.."</td><td align='right'>"..right(status).."</td></tr></table>"
   return View.withFont("<span style='color:"..t.accent.."'><b>COMBAT</b></span><br>"..rows,font)
@@ -1519,6 +1538,14 @@ function View:chartLayers()
   return self.world_image,self.world_caption
 end
 
+function View:renderCombatDetails()
+  local s=self.last_state
+  if not s or not self.layout or not self.details then return end
+  self.details:echo(View.detailsContent(s.combat,s.attributes,self.settings.theme,self.layout,s.vitals,self.color_styles_config))
+  local protected=s.combat and s.combat.novice_protected==true
+  if self.details.setToolTip then self.details:setToolTip(protected and "Novice protection confirmed by STAT." or "") end
+end
+
 function View:applyLayout(layout)
   self.world_size=nil
   self.layout=layout; local top=layout.header_height or layout.top; local t=self.settings.theme; local p=layout.panel_padding; local lp=layout.lower_panel_padding
@@ -1639,11 +1666,7 @@ function View:applyLayout(layout)
     self.inventory_content:resize(self.inventory_content_width,math.max(layout.list_row_height*5,inventory_rows*layout.list_row_height))
     self.runes_content:resize(self.runes_content_width,math.max(layout.list_row_height*5,rune_rows*layout.list_row_height))
     self.skills_content:resize(self.skills_content_width,math.max(layout.list_row_height*5,skill_rows*layout.list_row_height))
-    if self.last_state then
-      self.details:echo(View.detailsContent(self.last_state.combat,self.last_state.attributes,t,layout,self.last_state.vitals))
-      local protected=self.last_state.combat and self.last_state.combat.novice_protected==true
-      if self.details.setToolTip then self.details:setToolTip(protected and "Novice protection confirmed by STAT." or "") end
-    end
+    self:renderCombatDetails()
     local inventory_y=top+p; local rail_bottom=(layout.window_height or 800)-side_bottom-12
     local title_h=layout.list_row_height+4
     local footer_character_width=self.list_character_width*((layout.list_font+2)/math.max(1,layout.list_font)); local footer_capacity=math.max(4,math.floor(list_w/math.max(1,footer_character_width)))
@@ -2709,6 +2732,7 @@ function View:setColorStyles(config)
     end
   end
   self:setColorOptions(options)
+  self:renderCombatDetails()
   if self.color_settings_visible and self.layout then self:layoutColorSettings(self.layout) end
   return true
 end
@@ -2847,9 +2871,10 @@ function View:saveColorStyle()
   if pending then self:setColorStyles(pending) else
     self.color_styles_config.styles=self.color_styles_config.styles or {}; self.color_styles_config.styles[id]=viewCopy(style)
     self.color_style_saved[id]=viewCopy(style)
+    if self.color_style_by_id[id].feature=="combat" then self:renderCombatDetails() end
     if (id=="damage" or id=="danger") and self.last_state then self:renderRunes(self.last_state) end
   end
-  self:populateColorStyle(self.color_style_saved[id]); self.color_style_error=nil; self.color_style_note="Saved. This style will be used for new game text."
+  self:populateColorStyle(self.color_style_saved[id]); self.color_style_error=nil; self.color_style_note=self.color_style_by_id[id].feature=="combat" and "Saved. The Combat panel uses this style now." or "Saved. This style will be used for new game text."
   if self.layout then self:layoutColorSettings(self.layout) else self:renderColorStyle() end
   return true
 end
