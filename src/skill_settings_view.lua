@@ -13,6 +13,7 @@ local quickCommandHelp={
   "shoprenewall · renew all runes.",
   "shoprenewmissing · renew runes below max weaves.",
   "trainall · 0-use skills, skips Brawling and Dodging.",
+  "Trains the lowest level first, then by skill ID.",
   "Checks fresh data first. Sends 1 command/sec.",
   "Use at a shop or trainer. May spend game resources.",
   "Stop with shoprenewstop or trainallstop."

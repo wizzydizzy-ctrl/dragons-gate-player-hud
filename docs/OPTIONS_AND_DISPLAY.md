@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.34** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.35** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -148,7 +148,7 @@ Turn **AUTO MAIN WRAP: OFF** when you want to control Mudlet's main-window wrap 
 
 Open **OPTIONS → SKILLS & RUNES** for skill display/filter/sort choices and the **Quick Commands** switches. `shoprenew`, `shoprenewall`, `shoprenewmissing` and `trainall` each default **ON** and can be turned off independently. **Save** keeps your choices across restarts and updates; **Cancel** discards this draft. Disabling a running shortcut stops its remaining queue only after Save.
 
-Each renewal shortcut requests fresh `info magick`. `shoprenew` renews runes below 20 weaves, `shoprenewall` renews every rune and `shoprenewmissing` renews only runes below a known maximum. Renew normally to teach the HUD each maximum. `trainall` checks fresh skills and sends `train raise <game ID>` for zero-use skills except **Brawling** and **Dodging**.
+Each renewal shortcut requests fresh `info magick`. `shoprenew` renews runes below 20 weaves, `shoprenewall` renews every rune and `shoprenewmissing` renews only runes below a known maximum. Renew normally to teach the HUD each maximum. `trainall` checks fresh skills and sends `train raise <game ID>` for zero-use skills except **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
 
 At a shop or trainer, requests run one per second and can spend game resources. Use `shoprenewstop` or `trainallstop` to cancel. [Full command details](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 

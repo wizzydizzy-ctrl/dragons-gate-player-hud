@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.34** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.35** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.34
+## Latest changes — v0.4.35
+
+- **`trainall` now trains your lowest-level skills first.** When two skills are at the same level, the lower skill number goes first. Pins and display sorting won’t change the training order.
+- Only skills with zero uses remaining qualify. Brawling and Dodging are still skipped. Use `trainallstop` to stop the queue.
+
+## Previous changes — v0.4.34
 
 - **Roundtime** now updates the countdown and combat details without redrawing the whole HUD every second.
 - **Character Insights → Combat → Disarming** shows success by skill level, starting stance and opponent. Already unarmed targets and unconfirmed attempts stay separate from confirmed failures.
@@ -453,7 +458,7 @@ The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a 
 
 `shoprenewmissing` requests fresh `info magick` and queues only runes below their learned maximum, one per second. It skips runes with unknown limits. Use `shoprenewstop` to cancel.
 
-`trainall` trains known skills with zero uses left and skips **Brawling** and **Dodging**.
+`trainall` trains known skills with zero uses left and skips **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
 
 ### Comparing results
 

@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.34** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.35** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.34
+## What's new in v0.4.35
+
+- **`trainall` now trains your lowest-level skills first.** When two skills are at the same level, the lower skill number goes first. Pins and display sorting won’t change the training order.
+- Only skills with zero uses remaining qualify. Brawling and Dodging are still skipped. Use `trainallstop` to stop the queue.
+
+## Changes in v0.4.34
 
 - **Roundtime** now updates the countdown and combat details without redrawing the whole HUD every second.
 - **Character Insights → Combat → Disarming** shows success by skill level, starting stance and opponent. Already unarmed targets and unconfirmed attempts stay separate from confirmed failures.
@@ -348,7 +353,7 @@ See [renewal and training commands](COMMAND_REFERENCE.md#rune-renewal-and-traini
 
 - Runes use aligned **Runes / Weaves Remain** columns, with all counts in a right-aligned numeric column.
 - `shoprenew` checks fresh runes and renews those below 20 weaves; `shoprenewall` renews every captured rune.
-- `trainall` checks fresh skills and raises known skills with 0 uses by their game IDs.
+- `trainall` checks fresh skills and raises known skills with 0 uses by their game IDs. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
 - Each shortcut sends one command per second. Independent saved ON/OFF switches are under **OPTIONS → Skills & Runes**. Use `shoprenewstop` or `trainallstop` to cancel.
 - Rune variables refresh cleanly, the name box no longer shows the balance/alignment row, and staff referrals are captured even when wrapped.
 

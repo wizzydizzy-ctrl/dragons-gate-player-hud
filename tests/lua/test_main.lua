@@ -457,7 +457,8 @@ test("trainall uses fresh authoritative game IDs independently of skill filters 
       end end
       error("No queued quick timer")
     end
-    nextQuick()(); eq(f.sent[2],"train raise 2")
+    eq(table.concat(hud.quick_actions.current.queue,","),"train raise 4,train raise 50,train raise 2")
+    nextQuick()(); eq(f.sent[2],"train raise 4")
     local stale=nextQuick()
     local config=hud:skillSettings(); config.trainall=false
     assert(hud:setSkillSettings(config)); eq(f.saved.trainall,false); eq(f.saved.shoprenew,true)
@@ -2531,9 +2532,9 @@ test("a confirmed local trainer list narrows the fresh zero-use queue without se
       "  7. Shield Use          42. First Aid ","We can only train through rank 5 in any skill we offer here."}) do f:input(line) end
     assert(hud.trainers:report():find("Room 184"))
     assert(hud:runQuickAction("trainall"))
-    for _,line in ipairs({"Skill Remain Level","*Dodging 0 1","*Shield Use 0 1","*Channeling 0 2","First Aid 9 2",">"}) do f:input(line) end
+    for _,line in ipairs({"Skill Remain Level","*Dodging 0 1","*Shield Use 0 4","*Channeling 0 1","*First Aid 0 2","Quickdraw 9 1",">"}) do f:input(line) end
     local op=hud.quick_actions.current
-    eq(#op.queue,1);eq(op.queue[1],"train raise 7")
+    eq(#op.queue,2);eq(op.queue[1],"train raise 42");eq(op.queue[2],"train raise 7")
     eq(table.concat(f.sent,","),"skill")
     hud:shutdown()
   end)

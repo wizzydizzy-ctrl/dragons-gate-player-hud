@@ -111,7 +111,16 @@ local function queueFor(name,result,limits)
       end
     end
   end
-  table.sort(selected) -- Rune names alphabetically; authoritative skill IDs numerically.
+  if name=="trainall" then
+    -- Use the fresh skill levels independently of display sorting and pins.
+    table.sort(selected,function(a,b)
+      local left,right=entries[a].level,entries[b].level
+      if left==right then return a<b end
+      return left<right
+    end)
+  else
+    table.sort(selected)
+  end
   local queue={}
   for index,value in ipairs(selected) do
     queue[index]=name=="trainall" and ("train raise "..string.format("%.0f",value))
