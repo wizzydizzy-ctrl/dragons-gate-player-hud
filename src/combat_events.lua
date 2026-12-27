@@ -160,6 +160,9 @@ local function opener(s)
   local actor=s:match("^([%w '%-]+) at you!$") or s:match("^([%w '%-]+) towards you!$")
   if actor and not actor:find("^you ") and not actor:find(" depicts ")
       and not actor:find(" says ") and not actor:find(" reads ") and not actor:find(" shows ") then
+    if actor:match(" vomits bile$") or actor:match(" grabs$") or actor:match(" breathes a blast of ice$") then
+      return "incoming"
+    end
     for word in actor:gmatch("%a+") do
       if incoming[word] then return "incoming" end
     end
@@ -188,7 +191,10 @@ end
 
 local function record(e,inbound,n,alreadyHit,part,dtype)
   local hit=inbound and "takenHits" or "hits"
-  if not alreadyHit then increment(e,hit) end
+  if not alreadyHit then
+    increment(e,hit)
+    if inbound then increment(e,"shieldHits") end
+  end
   if not n then return end
   increment(e,inbound and "takenDamage" or "damage",n)
   increment(e,inbound and "takenAmounts" or "damagingHits")
@@ -270,7 +276,12 @@ local function consume(self,s,e,bundle,t)
       if (a and not inbound) or item:find("'s ",1,true) then return end
       local equipment=item:match("([^ ]+)$")
       if defenses[action] and shields[degree] and (equipment=="shield" or equipment=="buckler") then
-        increment(e,shields[degree])
+        local block=shields[degree]
+        increment(e,block)
+        -- Full blocks are avoided attacks in the normal hit/miss report.
+        -- Partial blocks with an opener already count once in record().
+        -- An isolated personal shield result also proves contact.
+        if block=="shieldFull" or not a then increment(e,"shieldHits") end
         if not a then return nil,true end
       end
     elseif inbound and tail~="" then return end

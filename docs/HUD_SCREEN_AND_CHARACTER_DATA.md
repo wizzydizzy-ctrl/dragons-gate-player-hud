@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.31 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.32 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -116,6 +116,16 @@ Open **Character Insights → Combat** or **Skills** and click **Stances** besid
 - **Skills** shows uses per hour of time spent in each stance, including idle time. For a clean comparison, run `skills` after switching stance, practice, then run `skills` again before switching. If either reading lacks a confirmed stance or you switched in between, **Mixed / unknown** keeps the uses without estimating an hourly rate.
 
 Earlier totals stay in the overall report. Stance breakdowns start with new observations.
+
+### Shield block percentage
+
+Open **Character Insights → Combat → Shield blocks**. The first number is the number of shield or buckler defenses. The second is the total number of incoming hits, including blows the shield stopped completely. A partial defense counts as one block and one hit, even when a separate damage line follows. Misses and fumbles are excluded. A parrying dagger or armor absorption never earns a shield block.
+
+For example, suppose 12 attacks include 2 misses, 3 full blocks, 2 partial blocks and 5 unblocked hits. The block rate is **5 / 10 = 50%**. The normal hit and miss report still treats full blocks as avoided attacks. A dash means there have been no hits to measure.
+
+Select **Session**, **Since Reset** or **Lifetime**. Check the stance totals or scroll down to compare the same **Shield Use** level across stances. Select **A** and **B** to compare levels. Compare sample sizes alongside the percentages. The rate includes hits taken with no shield equipped, so press **Restart** after equipping a shield for a controlled comparison.
+
+The breakdown begins with new results. Run `skills` and `status` before practice to confirm the level and stance. Unknowns stay separate. Turn on **History** to save observations per character. **Combat → Compare** also shows blocks per hit for newly saved practice runs. The existing figures per 100 swings use all incoming attempts.
 
 ### Compare two practice runs
 

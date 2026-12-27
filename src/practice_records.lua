@@ -34,6 +34,10 @@ local function encode(book)
   for _,e in ipairs(book.saved) do
     local row={"P",e.armor,e.shield,e.scope}
     for _,k in ipairs(metrics) do row[#row+1]=e[k] end
+    if e.blockHits then
+      row[#row+1]=e.blockHits
+      row[#row+1]=e.blocks
+    end
     lines[#lines+1]=table.concat(row,"\t")
   end
   local body=table.concat(lines,"\n").."\n"
@@ -56,10 +60,14 @@ local function decode(bytes)
       if not at or not seconds or not label(a[4]) or not label(a[5]) then return end
       if not (a[6]=="intact" or a[6]=="damaged") or not (a[7]=="damaged" or a[7]=="broken") or a[6]==a[7] then return end
       data.wear[#data.wear+1]={at=at,seconds=seconds,slot=a[4],name=a[5],from=a[6],to=a[7]}
-    elseif a[1]=="P" and #a==4+#metrics and #data.saved<KEEP then
+    elseif a[1]=="P" and (#a==4+#metrics or #a==6+#metrics) and #data.saved<KEEP then
       if not label(a[2]) or not label(a[3]) or (a[4]~="interval" and a[4]~="session") then return end
       local e={armor=a[2],shield=a[3],scope=a[4]}
       for i,k in ipairs(metrics) do e[k]=number(a[i+4]); if not e[k] then return end end
+      if #a==6+#metrics then
+        e.blockHits,e.blocks=number(a[#a-1]),number(a[#a])
+        if not e.blockHits or not e.blocks or e.blocks>e.blockHits then return end
+      end
       data.saved[#data.saved+1]=e
     else return end
   end
@@ -170,6 +178,13 @@ local function summary(run,scope,t)
   local kit=(interval and run.intervalKit or run.sessionKit) or {}
   local row={scope=scope,armor=kit.armor or "Unknown",shield=kit.shield or "Unknown"}
   for _,key in ipairs(metrics) do row[key]=stats[key] or 0 end
+  -- Older comparisons have no reliable count of contacts without openers.
+  local outcomes=run.levelStats and run.levelStats[scope]
+  row.blockHits,row.blocks=0,0
+  for _,sample in pairs(outcomes and outcomes.shield or {}) do
+    row.blockHits=row.blockHits+sample.hits
+    row.blocks=row.blocks+sample.full+sample.partial
+  end
   row.at=t
   for _,r in pairs(interval and run.intervalUpkeep or run.upkeep) do row.upkeep=row.upkeep+r.cost end
   row.healed=stats.aidTotal+stats.aidCappedHP+stats.handsTotal+stats.handsCappedHP

@@ -1016,3 +1016,26 @@ test("Stances opens on Combat and Skills with time, mixed uses and no rate for m
   p.combat.click();eq(p.stancePage,nil)
   p.skills.click();eq(p.stancePage,nil)
 end)
+
+test("shield breakdown uses weighted contacts across levels and stances with a no-sample state",function()
+  local v,p,d=fixture("combat")
+  local values={aid={},turn={},hands={},targets={},shield={
+    ["Normal 7"]={hits=3,full=1,partial=1},["Careful 7"]={hits=1,full=0,partial=0},
+    ["Careful 9"]={hits=6,full=1,partial=2},["Unknown ?"]={hits=2,full=1,partial=0}}}
+  d.outcomes={levels={shield=9},session=values,lifetime=values,interval={aid={},turn={},hands={},targets={}}}
+  v:layoutCharacterInsights({window_width=1100,window_height=800})
+  v:renderCharacterInsights(true)
+  local i=checkRow(p,"Shield blocks","6 / 12","50.0%")
+  p.cells[i][1].click();eq(p.metric,"shield")
+  checkRow(p,"Full / partial blocks","3","3")
+  checkRow(p,"Block rate","50.0%","50.0%")
+  checkRow(p,"Shield blocks","2","3")
+  checkRow(p,"Total hits","4","6",i+6)
+  checkRow(p,"Careful","3 / 7","42.9%")
+  checkRow(p,"Level 7 · Normal","2 / 3","66.7%")
+  checkRow(p,"Level 7 · Careful","0 / 1","0.0%")
+  checkRow(p,"Unknown level","1 / 2","50.0%")
+  p.interval.click();checkRow(p,"‹ Back · Shield blocks","0 / 0","—")
+  p.lifetime.click();checkRow(p,"‹ Back · Shield blocks","6 / 12","50.0%")
+  p.cells[i][1].click();eq(p.metric,nil)
+end)

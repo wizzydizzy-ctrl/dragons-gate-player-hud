@@ -1644,3 +1644,41 @@ test("stance history fails closed on damaged or concurrently replaced data",func
   h:onStance("something");eq(h:snapshot().stances.current,"Unknown")
   h:onStance("Defensive");f.t=120;assert(h:stop());eq(f.files[path],damaged)
 end)
+
+test("shield contacts keep the observed Shield Use level and stance through resets and load",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function swing(text)
+    h:onLine("The novice mercenary swings a short wooden sword at you!")
+    h:onLine("The swing "..text)
+  end
+  local function level(n) h:onSkills({{name="Shield Use",level=n,remain=100}}) end
+  local hit="is a decent blow to the left arm."
+  local full="is a good blow to the head, but is totally parried by your bone shield!"
+  local partial="is a strong blow to the torso, but is barely deflected by your light leather buckler!"
+  swing(full);level(7);h:onStance("Normal")
+  swing("misses.");swing(full);swing(partial)
+  h:onLine("Your torso takes 3 points of impact damage!")
+  swing(hit);h:onStance("Careful");swing(hit)
+  f.t=114;assert(h:practiceAction("practice_save","session"))
+  local sample=h:snapshot().records.saved[1]
+  eq(sample.blockHits,5);eq(sample.blocks,3)
+  assert(h:restartPractice());level(9);swing(partial)
+  local group=h:snapshot().outcomes
+  eq(group.session.shield["Normal 7"].hits,3)
+  eq(group.session.shield["Normal 7"].full,1)
+  eq(group.session.shield["Normal 7"].partial,1)
+  eq(group.session.shield["Unknown ?"].full,1)
+  eq(group.session.shield["Careful 7"].hits,1)
+  eq(group.interval.shield["Normal 7"],nil)
+  eq(group.interval.shield["Careful 9"].partial,1)
+  assert(h:stop());h=f:new();assert(h:start("Alpha"))
+  local x=h:snapshot()
+  eq(next(x.outcomes.session.shield),nil)
+  eq(x.outcomes.lifetime.shield["Normal 7"].hits,3)
+  eq(x.outcomes.lifetime.shield["Careful 9"].hits,1)
+  eq(x.records.saved[1].blockHits,5);eq(x.records.saved[1].blocks,3)
+  assert(h:setEnabled(false));local writes=f.writes
+  level(9);h:onStance("Careful");swing(full);assert(h:checkpoint());eq(f.writes,writes)
+  assert(h:setEnabled(true));eq(h:snapshot().outcomes.lifetime.shield["Careful 9"].hits,1)
+  assert(h:start("Beta"));eq(next(h:snapshot().outcomes.lifetime.shield),nil)
+end)

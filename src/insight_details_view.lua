@@ -40,7 +40,7 @@ local function summary(add,kind,r)
     add("HP per delay second",ratio(r.pairedHP,r.pairedSeconds),r.paired.." pairs")
   end
 end
-local function compare(p,rows,add,action)
+local function compare(p,rows,add,action,blocks)
   local keys=names(rows)
   if keys[1]==-1 then table.remove(keys,1) end
   local a,b=p.levelA,p.levelB
@@ -49,15 +49,16 @@ local function compare(p,rows,add,action)
   if #keys>=2 then
     local x,y=rows[a],rows[b]
     add("Compare levels","A · "..a,"B · "..b,true)
-    add("Success rate",rate(x),rate(y))
-    add("Confirmed",x.success+x.fails,y.success+y.fails)
+    add(blocks and "Block rate" or "Success rate",rate(x),rate(y))
+    if blocks then add("Shield blocks",x.success,y.success) end
+    add(blocks and "Total hits" or "Confirmed",x.success+x.fails,y.success+y.fails)
     local px,py=percent(x),percent(y)
     if px and py and a~=b then
       add(string.format("Level %d → %d   %+.1f percentage points",a,b,py-px),nil,nil,true)
     else add("Select two levels with confirmed outcomes.") end
     add("Observed change only. Small samples, targets and conditions can affect the result.")
   end
-  add("Level · successes / confirmed · rate",#keys>1 and "Base" or "",#keys>1 and "Compare" or "",true)
+  add(blocks and "Level · blocks / hits · rate" or "Level · successes / confirmed · rate",#keys>1 and "Base" or "",#keys>1 and "Compare" or "",true)
   for _,level in ipairs(keys) do
     local r=rows[level]
     local caption=string.format("%d · %d/%d · %s",level,r.success,r.success+r.fails,rate(r))
@@ -103,6 +104,74 @@ function M.costs(d,costs,add)
   end
   add("Combined fatigue","",total)
 end
+-- Sum contacts, never percentages. The same cells supply both cross-sections.
+local function blockStats(scope)
+  local report={byLevel={},byStance={},cells={}}
+  local function count(row,r)
+    row=row or {success=0,fails=0,full=0,partial=0}
+    row.full,row.partial=row.full+r.full,row.partial+r.partial
+    row.success=row.full+row.partial
+    row.fails=row.fails+r.hits-r.full-r.partial
+    return row
+  end
+  for key,r in pairs(scope and scope.shield or {}) do
+    local stance,level=key:match("^(%a+) (.+)$")
+    level=tonumber(level) or -1
+    report.total=count(report.total,r)
+    report.byLevel[level]=count(report.byLevel[level],r)
+    report.byStance[stance]=count(report.byStance[stance],r)
+    report.cells[level]=report.cells[level] or {}
+    report.cells[level][stance]=count(nil,r)
+  end
+  return report
+end
+local function blockPair(r)
+  return r and (r.success.." / "..(r.success+r.fails)) or "0 / 0",rate(r)
+end
+local function stanceBlocks(report,add)
+  add("Shield by stance","Blocks / hits","Rate",true)
+  for _,name in ipairs(Stances.order) do
+    local r=report.byStance[name]
+    if r then add(name,blockPair(r)) end
+  end
+end
+function M.stanceBlocks(scope,add)
+  if scope and next(scope.shield or {}) then stanceBlocks(blockStats(scope),add) end
+end
+local function shieldRows(scope,level,p,add,action)
+  local report=blockStats(scope)
+  local total=report.total
+  local selected=p.metric=="shield"
+  add("Defense","Blocks / hits","Rate",true)
+  local line=add(selected and "‹ Back · Shield blocks" or "Shield blocks",blockPair(total))
+  line.buttons={action("metric_page","shield",selected and "Back to combat" or "Compare Shield Use levels and stances",selected)}
+  if not selected then return false end
+  add("Shield Use · level "..(level or "?").." now. Each full or partial shield or buckler defense counts once. Misses and fumbles are excluded.")
+  if not total then add("No incoming hits recorded in this period.");return true end
+  add("Total hits",total.success+total.fails,"")
+  add("Full / partial blocks",total.full,total.partial)
+  add("Hits without a shield block",total.fails,"")
+  stanceBlocks(report,add)
+  local levels=report.byLevel
+  local unknown=levels[-1]
+  levels[-1]=nil
+  if unknown then add("Unknown level",blockPair(unknown)) end
+  if next(levels) then
+    compare(p,levels,add,action,true)
+    add("Shield Use · stance","Blocks / hits","Rate",true)
+    for _,n in ipairs(names(levels)) do
+      for _,stance in ipairs(Stances.order) do
+        local r=report.cells[n][stance]
+        if r then add("Level "..n.." · "..stance,blockPair(r)) end
+      end
+    end
+  end
+  if unknown or report.byStance.Unknown then
+    add("Run SKILLS and STATUS to identify future hits. Earlier unknowns stay in the total.")
+  end
+  return true
+end
+
 function M.show(data,p,add,action)
   local book=data.outcomes
   if not book or p.extra then return false end
@@ -111,6 +180,7 @@ function M.show(data,p,add,action)
   if p.metric=="armor" and not detail then p.metric=nil end
   if book.error then add(book.error) end
   if not scope then return false end
+  if shieldRows(scope,book.levels.shield,p,add,action) then return true end
   add("Skill · current level","Attempts","Success",true)
   for _,kind in ipairs({"turn","aid","hands"}) do
     local total=scope[kind][book.levels[kind] or -1] or {}

@@ -359,6 +359,12 @@ local function practiceExtras(data,p,add)
     return swings(r)>0 and string.format("%.1f",100*value/swings(r)) or "—"
   end
   compare("Swings faced",swings)
+  compare("Blocks / hits",function(r)
+    return r.blockHits and (r.blocks.." / "..r.blockHits) or "—"
+  end)
+  compare("Shield block rate",function(r)
+    return r.blockHits and rate(r.blocks,r.blockHits-r.blocks) or "—"
+  end)
   compare("Damage / 100",function(r) return per100(r,r.takenDamage) end)
   compare("Full blocks / 100",function(r) return per100(r,r.shieldFull) end)
   compare("Partial / 100",function(r) return per100(r,r.shieldPartial) end)
@@ -807,6 +813,7 @@ local function stanceRows(data,page,p,add)
       end
     end
     add("Rates use confirmed outcomes. Hit by shows how often incoming attacks landed.")
+    Details.stanceBlocks(data.outcomes and data.outcomes[p.scope],add)
   else
     add("A change between SKILLS readings counts as mixed. Rates use time spent in each confirmed stance.")
   end

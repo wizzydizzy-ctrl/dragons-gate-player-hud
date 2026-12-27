@@ -116,7 +116,7 @@ This directory may contain:
 | `character-<id>.tsv` | Character activity totals, visited room numbers, skill and stat gains, and the date, training skill and observed levels for up to 1,024 stat raises. |
 | `practice-<id>.tsv` | Personal skill goals, the last ten saved practice comparisons and the last twenty observed gear changes, including equipment names and slots. |
 | `stances-<id>.tsv` | Time, combat totals and skill uses by stance for this character. |
-| `levels-<id>.tsv` | Per-level and per-stance attempts, outcomes, delay and healing totals for First Aid, Channeling and Turn Undead. Known undead types have separate counters. |
+| `levels-<id>.tsv` | Shield hits and full and partial block counts by Shield Use level and stance. Per-level and per-stance attempts, outcomes, delay and healing totals for First Aid, Channeling and Turn Undead. Known undead types have separate counters. |
 | `hunt-<id>.tsv` | Up to ten saved hunts per character, including observed skill uses, gear condition changes and personal hunting records. |
 | `shopping-<id>.tsv` | Shopping totals and optional detailed receipts for one character. |
 | `chat/profile/` | Dated local chat history. |

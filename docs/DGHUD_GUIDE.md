@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.31** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.32** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,14 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.31
+## What's new in v0.4.32
+
+- **Character Insights → Combat → Shield blocks** shows how many incoming hits your shield or buckler blocked. Full and partial blocks count once each. Misses and fumbles stay out of the calculation.
+- Compare **Shield Use levels and stances** side by side. See the number of hits behind each percentage and how the rate changes between levels. New saved practice runs also include the block rate.
+- Tracking begins with new combat results. Run `skills` and `status` before practice to confirm your level and stance. Turn on **History** to keep results across sessions.
+- Combat tracking now recognizes ghoul bile attacks, zombie grabs and ice blasts that could previously go uncounted.
+
+## Changes in v0.4.31
 
 - **Character Insights → Combat → Stances** compares hit rates, misses, damage dealt and taken, shield defenses and time spent in each stance.
 - **Skills → Stances** shows uses and uses per hour for each skill. If you changed stance between readings, those uses appear under **Mixed / unknown**.

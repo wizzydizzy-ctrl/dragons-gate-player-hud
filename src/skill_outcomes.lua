@@ -12,7 +12,8 @@ local function row()
   for _,k in ipairs(fields) do r[k]=0 end
   return r
 end
-local function empty() return {aid={},hands={},turn={},targets={},byStance={}} end
+local shieldFields={"hits","full","partial"}
+local function empty() return {aid={},hands={},turn={},targets={},byStance={},shield={}} end
 local function record(data,kind,key)
   if not data[kind][key] then data[kind][key]=row() end
   return data[kind][key]
@@ -22,7 +23,7 @@ local function encode(data)
   for kind,rows in pairs(data) do
     for key,r in pairs(rows) do
       local line={kind,key}
-      for _,k in ipairs(fields) do line[#line+1]=r[k] end
+      for _,k in ipairs(kind=="shield" and shieldFields or fields) do line[#line+1]=r[k] end
       lines[#lines+1]=table.concat(line,"\t")
     end
   end
@@ -37,9 +38,14 @@ local function decode(bytes)
   for line in body:gmatch("([^\n]+)\n") do
     local a={}
     for f in line:gmatch("[^\t]+") do a[#a+1]=f end
-    if #a~=#fields+2 then return end
     local kind,key=a[1],a[2]
-    if kind=="byStance" then
+    local columns=kind=="shield" and shieldFields or fields
+    if #a~=#columns+2 then return end
+    if kind=="shield" then
+      local stance,level=key:match("^(%a+) ([%d?]+)$")
+      if not stance or Stances.name(stance)~=stance or (level~="?" and
+          (#level>9 or tostring(tonumber(level))~=level)) then return end
+    elseif kind=="byStance" then
       local stance,skill,level=key:match("^(%a+) (%a+) (%d+)$")
       if not stance or stance=="Unknown" or Stances.name(stance)~=stance or not skills[skill]
           or #level>9 or tostring(tonumber(level))~=level then return end
@@ -47,13 +53,17 @@ local function decode(bytes)
       if key~="other" and not Hunt.isKnownCreature(key) then return end
     elseif not skills[kind] or #key>9 or not key:match("^%d+$") then return
     else key=tonumber(key) end
-    local r=record(data,kind,key)
-    for i,k in ipairs(fields) do
+    if data[kind][key] then return end
+    local r={}
+    data[kind][key]=r
+    for i,k in ipairs(columns) do
       local v=a[i+2]
       if #v>12 or not v:match("^%d+$") then return end
       r[k]=tonumber(v)
     end
-    if r.success+r.fails>r.attempts or r.measured>r.success or r.paired>r.measured
+    if kind=="shield" then
+      if r.hits==0 or r.full+r.partial>r.hits then return end
+    elseif r.success+r.fails>r.attempts or r.measured>r.success or r.paired>r.measured
       or r.timed>r.attempts or r.pairedSeconds>r.seconds or r.pairedHP>r.hp then return end
   end
   if encode(data)==bytes then return data end
@@ -147,8 +157,25 @@ local function live(a,t)
   a.left=a.left-1
   return a.left>=0
 end
+-- Each incoming result contributes to just one cell. Unknown observations
+-- stay separate even after the next STATUS or SKILLS reading arrives.
+local function shieldHit(run,d,event)
+  local level=run.lastLevels and run.lastLevels["Shield Use"]
+  local key=run.stances.current.." "..(level or "?")
+  for _,scope in ipairs({d.session,d.interval,d.history}) do
+    scope.shield=scope.shield or {} -- pre-upgrade session
+    local r=scope.shield[key] or {hits=0,full=0,partial=0}
+    scope.shield[key]=r
+    r.hits=r.hits+event.shieldHits
+    r.full=r.full+(event.shieldFull or 0)
+    r.partial=r.partial+(event.shieldPartial or 0)
+  end
+  if d.history then d.dirty=true end
+end
+
 function M.observe(run,s,event,t)
   local d=run.levelStats
+  if event and event.shieldHits then shieldHit(run,d,event) end
   local kind=event and (event.aidAttempts and "aid" or event.handsAttempts and "hands")
   local target=s:match("^you call out the name of your deity and point to the ([a-z%d '%-]+)!$")
   if target then
@@ -218,6 +245,7 @@ function M.report(run)
   local d=run.levelStats
   local levels={}
   for k,name in pairs(skills) do levels[k]=run.lastLevels and run.lastLevels[name] end
+  levels.shield=run.lastLevels and run.lastLevels["Shield Use"]
   return {levels=levels,session=clone(d.session),interval=clone(d.interval),
     lifetime=clone(d.history),error=d.error}
 end

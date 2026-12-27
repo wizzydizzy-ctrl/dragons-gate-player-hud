@@ -1,6 +1,8 @@
-# DGHUD v0.4.31 manual acceptance checklist
+# DGHUD v0.4.32 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.32, replay one full shield block, one partial block with a damage line, an unblocked hit, a miss and a fumble. Expect 2 / 3 and 66.7% in Combat → Shield blocks. Change stance and Shield Use level and verify the separate rates. Save a comparison, restart practice and reopen the profile. Confirm older practice records still load without invented percentages.
 
 For v0.4.31, replay a personal STATUS and change stance between two SKILLS readings. Check Combat and Skills → Stances, mixed uses, session and reset timers and history after reopening. Compare two First Aid levels, Turn Undead and Lay Hands, check armor and spell detail, preview a saved hunt report and inspect automatic refresh history. Check both map sizes for the new trainer, pawnshops and hazard warnings. Confirm that switching back restores the previous map.
 

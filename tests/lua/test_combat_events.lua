@@ -244,3 +244,27 @@ test("only fixed keys reach breakdowns and unsafe or unrelated amounts are ignor
     eq(e:line(line),nil)
   end
 end)
+
+test("shield percentage counts contacts once including total blocks, never ordinary misses or damage repeats",function()
+  local e=Combat.new()
+  local full="The attack is a good blow to the torso, but is totally parried by your bone shield!"
+  local partial="The attack is a decent blow to the right leg, but is almost completely stopped by your light leather buckler!"
+  local plain="The attack is a strong blow to the left arm."
+  local r=e:line(incoming.." "..full.." "..partial.." "..plain.." The attack misses. The attack fumbles!")
+  eq(r.shieldHits,3);eq(r.shieldFull,1);eq(r.shieldPartial,1)
+  eq(r.takenHits,2);eq(r.takenMisses,2);eq(r.takenFumbles,1)
+  eq(e:line("Your left arm takes 2 points of impact damage!").shieldHits,nil)
+  eq(e:line(full).shieldHits,1)
+  eq(e:line(partial.." Your right leg takes 2 points of slash damage!").shieldHits,1)
+  eq(e:line(incoming.." The attack misses.").shieldHits,nil)
+  eq(e:line(incoming.." The attack fumbles.").shieldHits,nil)
+  local dagger=e:line(incoming.." "..partial:gsub("light leather buckler","simple wooden parrying dagger"))
+  eq(dagger.shieldHits,1);eq(dagger.shieldPartial,nil)
+  eq(e:line(swing.." "..hit).shieldHits,nil)
+  eq(e:line('Someone says, "'..partial..'"'),nil)
+  for _,attack in ipairs({"The ghoul vomits bile at you!","The flesh-eating zombie grabs at you!",
+      "The ice elemental breathes a blast of ice at you!"}) do
+    e:line(attack);eq(e:line(plain).shieldHits,1)
+    e:line(attack);eq(e:line("The attack misses.").shieldHits,nil)
+  end
+end)
