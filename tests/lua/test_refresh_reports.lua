@@ -665,3 +665,61 @@ test("refresh history is bounded and keeps timeout, missing commands and retry o
   end
   eq(#q:history(),20);eq(q:history()[1].result,"1/1");q:reset();eq(#q:history(),0)
 end)
+
+test("smart refresh reuses confirmed readings, preserves full manual groups and honors disabled sections",function()
+  local h,q=clocked("skills","time","info religion","info runespells")
+  h.settings.display.smart_refresh=true
+  q.updated={skill=90,["info religion"]=100,["info runespells"]=100,time=100}
+  h.clock=149;q:recordManual("skills",{items={}})
+  eq(h:advance(11),"time")
+  h:reply({"Today is the 47th day of Rina in the year 362. The time is 20:07.",
+    "You have been adventuring for 1 sec this session."})
+  eq(h:advance(60),"skills,time")
+  q:reset(); q:settingsChanged()
+  q.updated={["info religion"]=h.clock-120,["info runespells"]=h.clock-120}
+  eq(h:advance(60),"skills,info religion,info runespells,time")
+  q:reset();q:settingsChanged()
+  assert(q:request(false,true));eq(table.concat(h.sent,","),table.concat(commands,","))
+end)
+
+test("target changes queue one idle TAC only while visible and never send after a room change",function()
+  local h,q=clocked("tac")
+  h.settings.display.smart_refresh=true
+  h.view={skills_runes_active="tactical"}
+  eq(h:advance(60),"tac")
+  h:reply({current,"Lira, practice target",">"})
+  eq(h.tactical:status().summary.total,1)
+  for _=1,5 do h.tactical:onLine("The practice target is knocked back!") end
+  eq(h:advance(29),"");h.roundtime_display=2;eq(h:advance(2),"")
+  h.roundtime_display=0;eq(h:advance(1),"tac")
+  h:reply({current,"Lira, practice target, practice target",">"})
+  eq(h.tactical:status().summary.delta,1);eq(h:advance(28),"")
+  h.tactical:onLine("The practice target falls into several pieces.")
+  h.tactical:onRoom(97);eq(h:advance(3),"")
+  q:activity("Roster");h.view.skills_runes_active="skills";eq(h:advance(3),"")
+  h.view.skills_runes_active="tactical";eq(h:advance(3),"")
+end)
+
+test("skill progress checks are opt in, debounced, and leave training notices visible",function()
+  local h,q=clocked("skills")
+  local notice="You now feel prepared to train further in Sharp Weapons."
+  h:reply({notice},true);eq(h:advance(4),"")
+  h.settings.display.smart_refresh=true
+  h:reply({notice,notice},true)
+  eq(h:advance(1),"");eq(h:advance(1),"skills")
+  h:reply(sections[1][2]);if q.active then h:reply({">"}) end
+  h.settings.display.auto_refresh_sections.skills=false
+  q:settingsChanged();h:reply({notice},true);eq(h:advance(60),"")
+end)
+
+test("early skill and TAC checks respect the shared interval between extra reads",function()
+  local h,q=clocked("skills","tac")
+  h.settings.display.smart_refresh=true
+  h.view={skills_runes_active="tactical"}
+  h:reply({"You now feel more skilled in Disarming."},true)
+  eq(h:advance(2),"skills")
+  h:reply(sections[1][2]);if q.active then h:reply({">"}) end
+  q:activity("Roster")
+  eq(h:advance(2),"");eq(h:advance(7),"")
+  eq(h:advance(1),"tac")
+end)

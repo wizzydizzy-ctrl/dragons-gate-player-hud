@@ -354,3 +354,37 @@ test("Tactical renders the last completed ranks while a new tac is waiting and a
   assert(v.tactical_refresh.message:find("REFRESH",1,true))
   assert(not v.tactical_content.message:find("×7",1,true))
 end)
+
+test("tactical summary compares confirmed same-room reports and keeps stale counts intact",function()
+  local t=tracker()
+  report(t)
+  local s=t:status().summary
+  eq(s.total,5);eq(s.nearest,1);eq(s.delta,nil)
+  s.total=999
+  t:onLine('Lira says, "The practice target falls into several pieces."')
+  eq(t:status().stale,false)
+  t:onLine("2 practice targets just wandered in behind you at 3 UDs!")
+  eq(t:status().reason,"Targets changed");eq(t:status().summary.total,5)
+  t:onOutgoing("tac")
+  for _,l in ipairs({"Standing in this rank is:","Lira, practice target, practice target",">"}) do t:onLine(l) end
+  s=t:status().summary;eq(s.total,2);eq(s.nearest,0);eq(s.delta,-3);eq(t:status().stale,false)
+  t:onLine("The 2nd practice target falls into several pieces.");eq(t:status().stale,true)
+  t:onRoom(200);eq(t:status().summary,nil)
+  t:onOutgoing("tac")
+  for _,l in ipairs({"Standing in this rank is:","Lira, goblin",">"}) do t:onLine(l) end
+  s=t:status().summary;eq(s.total,2);eq(s.delta,nil);eq(s.practice,false)
+end)
+
+test("countdown updates the bar, footer and combat text without laying out the HUD",function()
+  local v=combatView("skills",true)
+  local state=State.normalize({},{})
+  v:applyLayout(Layout.compute(1440,900));v:update(state)
+  local function never() error("unrelated redraw") end
+  v.applyLayout,v.renderSkills,v.renderInventory,v.updateClock=never,never,never,never
+  v.room.echo,v.hp.setValue=never,never
+  for n=9,0,-1 do
+    assert(v:updateCountdown(n));eq(state.vitals.roundtime,n);eq(v.roundtime_remaining,n)
+  end
+  assert(v.bottom.message:find("READY",1,true))
+  assert(v.details.message:find("READY",1,true))
+end)

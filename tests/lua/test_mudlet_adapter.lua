@@ -153,10 +153,12 @@ test("combined settings serialize privately per profile and retain saved choices
     local config={side_text_scale=.9,combine_skills_runes=false,skills_runes_tab="runes",auto_wrap=false,align_input=true,main_skills=false,skill_filter=false,shoprenew=false,shoprenewall=true,shoprenewmissing=false,trainall=false}
     eq(assert(Adapter.displaySettingsSnapshot(config)).auto_refresh_seconds,60)
     for _,seconds in ipairs({15,30,60,120,240,0}) do
+      config.smart_refresh=seconds==120
       config.auto_refresh_seconds=seconds
       config.auto_refresh_sections={tac=false,["info runespells"]=false}
       assert(Adapter.new():saveDisplaySettings(config))
       local loaded=assert(Adapter.loadDisplaySettings())
+      eq(loaded.smart_refresh,seconds==120)
       eq(loaded.auto_refresh_seconds,seconds)
       for _,command in ipairs(Settings.refreshCommands) do
         eq(loaded.auto_refresh_sections[command],command~="tac" and command~="info runespells")

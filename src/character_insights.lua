@@ -66,6 +66,7 @@ function Insights.new(options)
   local store=Storage.new(options)
   local enabled,err=store:preference()
   return setmetatable({store=store,history=History.new(options),smart=Smart.new(options),enabled=enabled==true,preferenceError=err,
+    trainingPeriod=options.trainingPeriod,
     clock=options.clock or os.time,healClock=options.healClock or options.clock or os.time,
     pending=options.handoff,lease={},adapter=options.adapter},Insights)
 end
@@ -140,6 +141,7 @@ function Insights:start(name)
   if not run.book or not self.enabled then Records.open(run,self.store) end
   self.smart:reset()
   run.combat,run.recovery,run.estimate=Combat.new(run.combat),Recovery.new(),Estimate.new()
+  run.fatigueReading=nil
   self.last=now(self)
   self.running=true
   if not ok then return nil,err end
@@ -261,6 +263,7 @@ function Insights:restartPractice()
   self.run.stances.interval={}
   Details.reset(self.run)
   self.run.training=nil
+  self.run.trainingFatigue,self.run.fatigueReading=nil,nil
   self.run.combat,self.run.recovery,self.run.estimate=Combat.new(self.run.combat,true),Recovery.new(),Estimate.new()
   return true
 end
@@ -318,7 +321,7 @@ function Insights:onSkills(items)
   for name,item in pairs(current) do run.lastLevels[name]=item.level end
   confirmRaises(run.session,current,self.last)
   if run.lifetime then confirmRaises(run.lifetime,current,self.last) end
-  Training.observe(run,current)
+  Training.observe(run,current,self.trainingPeriod and self.trainingPeriod())
   run.hunt:skills(current)
   self.smart:skills(items)
   sample(run.session.practice,run.samples,current,run.stances,"session")
@@ -667,7 +670,10 @@ end
 
 function Insights:onVitals(vitals)
   local t=self:tickHealing()
-  if active(self) then self.run.combat:vitals(vitals,t) end
+  if active(self) then
+    self.run.combat:vitals(vitals,t)
+    Training.vitals(self.run,vitals,t)
+  end
   if t then
     self.run.estimate:vitals(vitals,t)
     self.smart:vitals(vitals)
@@ -677,6 +683,7 @@ end
 function Insights:onOutgoing(command,spells)
   if not active(self) or type(command)~="string" or #command>128 then return end
   local text=command:lower():match("^%s*(.-)%s*$")
+  if text:match("^disarm%s") then Levels.outgoing(self.run,text,self:tickHealing()) end
   if text:match("^invo") then Details.outgoing(self.run,text,spells,self:tickHealing()) end
   if not text:match("^lay%s") and not text:match("^treat%s") then return end
   local t=self:tickHealing()

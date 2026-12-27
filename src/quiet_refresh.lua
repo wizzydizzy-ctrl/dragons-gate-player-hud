@@ -33,6 +33,9 @@ local function report(command)
   return suffix and report("info "..suffix) or "info"
 end
 local function now(self) return self.adapter:epoch() end
+local function smart(h)
+  return h.settings and h.settings.display and h.settings.display.smart_refresh==true
+end
 local function room(h)
   return h.tactical.room or (h.last_state and h.last_state.room and h.last_state.room.num)
 end
@@ -78,7 +81,7 @@ function Quiet:recordManual(snapshot,parsed)
   if snapshot=="runes" and h.collector.snapshot.runes~=parsed then return end
   if snapshot=="spells" and not h.spells.items then return end
   self.updated[key]=now(self)
-  if self.pending[key] and self.pending[key].retry then self.pending[key]=nil end
+  if self.pending[key] and (self.pending[key].retry or self.pending[key].smart) then self.pending[key]=nil end
 end
 
 local events={inventory="inventory",buy="inventory",sell="inventory",training="skills",renew="info magick"}
@@ -131,7 +134,25 @@ function Quiet:settingsChanged()
   local period=preferences(self.hud)
   if not self.loginPending then self.due=period>0 and now(self)+period or nil end
 end
+-- Merge repeated changes into one idle read. A busy room must not drive
+-- TAC polling. Only the open tactical panel requests an early snapshot.
+function Quiet:changed(key,command)
+  local h=self.hud
+  if not smart(h) or not h.started or not h.character_entry_started then return end
+  local period,sections=preferences(h)
+  if period==0 or (sections and sections[command]==false) or self.pending[key] then return end
+  if key=="tac" and not (h.view and h.view.skills_runes_active=="tactical") then return end
+  local t=now(self)
+  local last=self.updated[key]
+  if key=="tac" then last=h.tactical.recorded end
+  self.pending[key]={smart=true,room=room(h),at=math.max(t+SETTLE,(last or t-period)+math.max(10,period/2))}
+end
 function Quiet:activity(reason,firstRoom)
+  if reason=="Roster" then
+    if self.active and self.active.seen.tac then self.active.rosterChanged=true end
+    self:changed("tac","tac")
+    return
+  end
   if reason=="Movement" then
     self.pending.tac=nil
     local batch=self.active
@@ -243,6 +264,21 @@ local function remember(self,batch,result,missing,retrying)
 end
 function Quiet:history() return self.historyRows end
 
+-- Never reuse a send timestamp as proof of a successful response.
+-- Only low-change reports use a longer cadence. Keep TIME on schedule.
+local function reusable(self,key,clock,period)
+  if self.pending[key] then return false end
+  local at=self.updated[key]
+  if key=="tac" then
+    local tac=self.hud.tactical
+    if tac.stale or tac.pending or tac.failure then return false end
+    at=tac.recorded
+  end
+  if not at or clock<at then return false end
+  local horizon=period/2
+  if key=="info religion" or key=="info runespells" then horizon=math.min(240,period*3)-2 end
+  return clock-at<horizon
+end
 function Quiet:request(login,manual,periodic,verifyRunes,jobs)
   local h=self.hud
   if not h.character_entry_started or not h.started then return false end
@@ -279,7 +315,8 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs)
   for _,command in ipairs(verifyRunes and {"info magick"} or COMMANDS) do
     local key=report(command)
     local last=self.recent[key]
-    if (not jobs or jobs[key]) and (not (periodic or jobs) or
+    local skip=periodic and smart(h) and reusable(self,key,clock,period)
+    if not skip and (not jobs or jobs[key]) and (not (periodic or jobs) or
         ((not sections or sections[command]~=false) and (not last or clock-last>=MANUAL_FRESH))) then
       commands[#commands+1]=command
       wanted[key]=true
@@ -338,8 +375,8 @@ local function publish(h,batch,key,lines)
     for _,line in ipairs(lines) do t:onLine(line) end
     t:onLine(">")
     if t.ranks then
-      h.tactical.ranks=t.ranks; h.tactical.recorded=batch.received[key]
-      h.tactical.stale=nil; h.tactical.failure=nil
+      h.tactical:accept(t.ranks,batch.received[key])
+      if batch.rosterChanged then h.tactical.stale="Targets changed" end
       return true
     end
   elseif key=="info runespells" then
@@ -442,8 +479,10 @@ function Quiet:tick()
   if self.active or not next(self.pending) or self.loginPending then return end
   local jobs={}
   for key,job in pairs(self.pending) do
-    if key=="tac" and job.room~=room(h) then self.pending[key]=nil
-    elseif clock>=(job.at or self.eventAfter) then jobs[key]=job end
+    if key=="tac" and (job.room~=room(h) or job.smart and not (h.view and h.view.skills_runes_active=="tactical")) then self.pending[key]=nil
+    elseif clock>=(job.at or self.eventAfter) and (not job.smart or clock>=(self.eventAfter or 0)) then
+      jobs[key]=job
+    end
   end
   if next(jobs) then self:request(false,false,false,false,jobs) end
 end
@@ -458,7 +497,10 @@ end
 local function observe(self,value)
   if #value>512 or not (value:find("You ",1,true) or value:find("There you ",1,true)) then return end
   local line=value:gsub("\27%[[%d;]*m",""):gsub("^\7+",""):match("^%s*(.-)%s*$")
-  if line:match("^You pick up an? [%a][%w '%-]*%.$") or line:match("^You drop an? [%a][%w '%-]*%.$")
+  if line:match("^You now feel prepared to train further in [%a\' /%-]+[.!]$")
+      or line:match("^You now feel more skilled in [%a\' /%-]+[.!]$") then
+    self:changed("skill","skills")
+  elseif line:match("^You pick up an? [%a][%w '%-]*%.$") or line:match("^You drop an? [%a][%w '%-]*%.$")
       or line:match("^You pick up [1-9]%d* gold coins?%.$") or line:match("^You pick up [1-9]%d* silver coins?%.$") then
     self:onEvent("inventory")
   elseif line:match("^There you are given advanced instruction in the [%a' /%-]+ skill until your return%.$")

@@ -89,10 +89,36 @@ local function ready(p,clock)
   return p and p.seen[0] and p.lastFragment and not p.lastFragment:match("[,;]$") and clock<p.expires
 end
 
+-- Compare only complete same-room readings. Separate practice targets
+-- from spectators. Other rooms report everyone listed, never guessed enemies.
+local function totals(ranks,practice,me)
+  local total,nearest=0,nil
+  for _,rank in ipairs(ranks) do
+    for _,g in ipairs(rank.groups) do
+      local label=g.name:lower():gsub("%*$","")
+      if (practice and label=="practice target") or (not practice and label~="you" and label~=me) then
+        local distance=math.abs(rank.offset)
+        total=total+g.count
+        if not nearest or distance<nearest then nearest=distance end
+      end
+    end
+  end
+  return total,nearest
+end
+function Tactical:accept(ranks,clock)
+  local practice=totals(ranks,true)>0 or (self.summary and self.summary.practice) or false
+  local me=self.identity and self.identity()
+  me=type(me)=="string" and me:lower():match("^%s*(%S+)") or nil
+  local total,nearest=totals(ranks,practice,me)
+  local previous=self.ranks and totals(self.ranks,practice,me)
+  self.summary={total=total,nearest=nearest,practice=practice,delta=previous and total-previous}
+  self.ranks,self.recorded,self.stale,self.pending,self.failure=ranks,clock,nil,nil,nil
+end
+
 local function saveReport(self,clock)
   local p=self.pending
   if not ready(p,clock) or not finishRank(p) then return false end
-  self.ranks=p.ranks; self.recorded=clock; self.stale=nil; self.pending=nil; self.failure=nil
+  self:accept(p.ranks,clock)
   return true
 end
 
@@ -104,6 +130,7 @@ function Tactical:publish()
   return true
 end
 local function clearRoom(self)
+  self.summary=nil
   self.ranks=nil; self.recorded=nil; self.stale=nil; self.pending=nil
   self.hint=nil; self.hintUntil=nil; self.failure=nil
 end
@@ -177,6 +204,16 @@ function Tactical:tick()
   return false
 end
 
+-- These are observations, not enough evidence to alter an exact count.
+local function rosterChanged(line)
+  local subject=line:gsub("^The %d+%a%a practice target ","The practice target ")
+  if subject=="The practice target falls into several pieces."
+      or subject=="The practice target is knocked back!" then return true end
+  local where=line:match("^A practice target just wandered in (.+)!$")
+    or line:match("^%d+ practice targets just wandered in (.+)!$")
+  return where and (where=="right next to you" or where:match("^in front of you at %d+ UDs?$")
+    or where:match("^behind you at %d+ UDs?$"))
+end
 function Tactical:onLine(raw)
   if type(raw)~="string" then return false end
   if #raw>2048 then
@@ -190,6 +227,12 @@ function Tactical:onLine(raw)
   -- roster or character history. They need not invalidate the roster.
   if self.onActivity and (Combat.isAttack(line) or line:match("^Your [%a ]+ takes %d+ points? of ")) then
     self.onActivity("Combat")
+  end
+  if self.ranks and rosterChanged(line) then
+    if self.onActivity then self.onActivity("Roster") end
+    if self.stale=="Targets changed" then return false end
+    self.stale="Targets changed"
+    return self:publish()
   end
   local hint=failures[line]
   if hint then
@@ -248,6 +291,8 @@ function Tactical:status()
   local snapshot={ranks={},age=age,stale=reason~=nil,reason=reason,focus=self.focus,
     hint=self.hintUntil and clock<self.hintUntil and self.hint or nil,
     pending=self.pending~=nil,failure=self.failure}
+  local s=self.summary
+  if s then snapshot.summary={total=s.total,delta=s.delta,practice=s.practice,nearest=s.nearest} end
   for i,rank in ipairs(self.ranks or {}) do
     local groups={}
     for j,group in ipairs(rank.groups) do groups[j]={name=group.name,count=group.count} end

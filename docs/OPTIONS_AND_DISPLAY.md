@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.33** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.34** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -74,7 +74,7 @@ Background checks skip these notices. DGHUD hides extra `>` prompts it can match
 
 Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
 
-Open this page in the world to see the countdown and the most recent automatic result. For example, **10/10 · 4s ago · Next 26s** means all ten requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
+**Smart refresh** starts off. Turn it on to reuse recent readings and check religion and prepared spells less often. At the default interval, those two reports normally refresh every three minutes. A skill gain or a notice that a skill is ready can bring the next skill check forward. Practice target changes can trigger an early tactical check while the Tactical tab is open. These extra checks wait for you to be idle and respect the individual report switches.\n\nOpen this page in the world to see the countdown and the most recent automatic result. For example, **10/10 · 4s ago · Next 26s** means all ten requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
 
 Movement and combat can delay a scheduled check by up to three seconds. A walk, a quick command or a pending reply can hold it longer. DGHUD skips a report you requested in the last five seconds. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 

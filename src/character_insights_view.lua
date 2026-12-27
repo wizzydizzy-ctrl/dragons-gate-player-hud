@@ -459,7 +459,7 @@ local function eta(skill)
   return string.format("~%dh %02dm",math.floor(m/60),m%60)
 end
 
-local function trainingRows(training,p,add,records)
+local function trainingRows(training,p,add,records,outcomes)
   local list=training and training.rows or {}
   -- The report already orders pins first, including pins on later pages.
   local first,last=paginate(p,#list,5)
@@ -476,6 +476,7 @@ local function trainingRows(training,p,add,records)
       tip=(skill.pinned and "Unpin " or "Pin ")..skill.name}} end
     local rate=skill.rate and string.format("%.1f/hr",skill.rate) or "—"
     add("Pace · ETA",rate,eta(skill))
+    if skill.used then add("Uses since reset",skill.used,skill.stale and "Stale" or "") end
     if records then
       local goal=records.goals[skill.name]
       local reached=goal and skill.level>=goal
@@ -486,6 +487,33 @@ local function trainingRows(training,p,add,records)
       if lower then change.buttons[2]=action("goal_down",skill.name,"Lower or clear target level for "..skill.name) end
     end
   end
+  if not training.seconds then return end
+  add("Practice since reset",duration(training.seconds),"",true)
+  add("Confirmed uses",training.used or 0,"")
+  local f=training.fatigue
+  if f then
+    add("Fatigue lost / regained",f.spent,f.recovered)
+    add("Observed across all activities. Recovery between readings can mask some fatigue use.")
+  else add("Waiting for paired fatigue readings.") end
+  local scope=outcomes and outcomes.interval
+  if not scope then return end
+  local heading=false
+  for _,pair in ipairs({{"disarm","Disarming"},{"aid","First Aid"},{"hands","Lay Hands"},{"turn","Turn Undead"}}) do
+    local won,failed,unarmed,attempts=0,0,0,0
+    for _,r in pairs(scope[pair[1]] or {}) do
+      attempts=attempts+r.attempts
+      won=won+r.success
+      failed=failed+r.fails
+      unarmed=unarmed+(r.unarmed or 0)
+    end
+    if attempts>0 then
+      if not heading then add("Skill results","Success","Failed",true);heading=true end
+      add(pair[2],won,failed)
+      if unarmed>0 then add("Already unarmed",unarmed,"") end
+      if attempts>won+failed+unarmed then add("Unconfirmed",attempts-won-failed-unarmed,"") end
+    end
+  end
+  if heading then add("Skill uses come from SKILLS. A failed attempt can still advance a skill.") end
 end
 
 local alerts={
@@ -858,7 +886,7 @@ local function rows(data,page,p,stats)
   if p.subview=="bySkill" then bySkillRows(data.stat_progress,add,p.width<440); return result end
   if p.subview=="importLogs" then importRows(data,add); return result end
   if p.subview=="dashboard" then dashboardRows(data.dashboard,p,add); return result end
-  if p.subview=="training" then trainingRows(data.training,p,add,data.records); return result end
+  if p.subview=="training" then trainingRows(data.training,p,add,data.records,data.outcomes); return result end
   if p.subview=="huntCompare" then comparisonRows(data.hunt_history,p,add); return result end
   if p.subview=="huntHistory" then historyRows(data.hunt_history,p,add); return result end
   if page=="shopping" then shoppingRows(p,data.shopping,add); return result end

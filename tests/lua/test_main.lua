@@ -2538,3 +2538,32 @@ test("a confirmed local trainer list narrows the fresh zero-use queue without se
     hud:shutdown()
   end)
 end)
+
+test("timer ticks keep walker and ready state current without a full refresh",function()
+  local scheduled,walked,shown=nil,{},{}
+  local rt=3
+  local h={roundtime_display=rt,adapter={schedule=function(_,n,fn) eq(n,1);scheduled=fn;return 99 end},
+    roundtime={tick=function() rt=rt-1;return rt end},
+    view={updateCountdown=function(_,n) shown[#shown+1]=n;return true end},
+    walker={onRoundtime=function(_,n) walked[#walked+1]=n end},
+    refresh=function() error("full update on timer") end}
+  h.scheduleRoundtimeTick=Main.scheduleRoundtimeTick
+  h:scheduleRoundtimeTick()
+  for i=1,3 do local fn=scheduled;scheduled=nil;fn() end
+  eq(scheduled,nil);eq(table.concat(shown,","),"2,1,0");eq(table.concat(walked,","),"2,1,0")
+end)
+
+test("smart mode saves per profile without changing interval, sections or explicit refresh",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{})
+    eq(h:displayPreferences().smart_refresh,false)
+    assert(f.options("auto_refresh","smart"))
+    eq(f.saved.smart_refresh,true);eq(h.settings.display.smart_refresh,true)
+    eq(f.saved.auto_refresh_seconds,60);eq(f.saved.auto_refresh_sections.tac,true)
+    f:login();eq(table.concat(f.quiet,","),refreshCommands);groupReply(f)
+    assert(f.options("auto_refresh",120));eq(f.saved.smart_refresh,true)
+    assert(f.options("auto_refresh","smart"));eq(f.saved.smart_refresh,false)
+    assert(h:shutdown())
+  end)
+end)

@@ -95,6 +95,7 @@ function Settings.resolve(defaults,input)
     if type(resolved.display[key])~="boolean" then resolved.display[key]=true end
   end
   resolved.display.movement_buttons=resolved.display.movement_buttons==true
+  resolved.display.smart_refresh=resolved.display.smart_refresh==true
   resolved.display.auto_refresh_seconds=Settings.refreshSeconds(resolved.display.auto_refresh_seconds)
   resolved.display.auto_refresh_sections=Settings.refreshSections(resolved.display.auto_refresh_sections)
   if type(resolved.display.combine_skills_runes)~="boolean" then resolved.display.combine_skills_runes=true end

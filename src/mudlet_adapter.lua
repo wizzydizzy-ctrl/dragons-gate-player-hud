@@ -1383,6 +1383,7 @@ function Adapter.displaySettingsSnapshot(config)
   if skillFilter==nil then skillFilter=true elseif type(skillFilter)~="boolean" then return nil,"skill filters must be a boolean" end
   local visibilityStatus=config.visibility_status
   if visibilityStatus==nil then visibilityStatus=true elseif type(visibilityStatus)~="boolean" then return nil,"Visibility display must be ON or OFF" end
+  if config.smart_refresh~=nil and type(config.smart_refresh)~="boolean" then return nil,"Invalid smart refresh choice" end
   local seconds=RefreshSettings.refreshSeconds(config.auto_refresh_seconds)
   if config.auto_refresh_seconds~=nil and config.auto_refresh_seconds~=seconds then return nil,"Invalid refresh interval" end
   local sections=RefreshSettings.refreshSections(config.auto_refresh_sections)
@@ -1414,7 +1415,7 @@ function Adapter.displaySettingsSnapshot(config)
   return {side_text_scale=scale,auto_wrap=autoWrap,align_input=alignInput,main_skills=mainSkills,skill_filter=skillFilter,visibility_status=visibilityStatus,
     shoprenew=quick.shoprenew,shoprenewall=quick.shoprenewall,shoprenewmissing=quick.shoprenewmissing,trainall=quick.trainall,
     movement_buttons=movementButtons,combine_skills_runes=combineSkillsRunes,skills_runes_tab=skillsRunesTab,
-    auto_refresh_seconds=seconds,auto_refresh_sections=sections,
+    smart_refresh=config.smart_refresh==true,auto_refresh_seconds=seconds,auto_refresh_sections=sections,
     main_skill_sort=sorts.main_skill_sort,sidebar_skill_sort=sorts.sidebar_skill_sort}
 end
 function Adapter:saveDisplaySettings(config)
@@ -1430,7 +1431,7 @@ function Adapter:saveDisplaySettings(config)
   for _,key in ipairs(RefreshSettings.refreshCommands) do
     sections[#sections+1]=string.format("[%q]=%s",key,tostring(snapshot.auto_refresh_sections[key]))
   end
-  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, shoprenewmissing=%s, trainall=%s, movement_buttons=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s, auto_refresh_seconds=%d, auto_refresh_sections={%s} }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.shoprenewmissing),tostring(snapshot.trainall),tostring(snapshot.movement_buttons),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort),snapshot.auto_refresh_seconds,table.concat(sections,","))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
+  local wrote,writeErr=file:write(string.format("return { side_text_scale=%.3f, auto_wrap=%s, align_input=%s, main_skills=%s, skill_filter=%s, visibility_status=%s, shoprenew=%s, shoprenewall=%s, shoprenewmissing=%s, trainall=%s, movement_buttons=%s, combine_skills_runes=%s, skills_runes_tab=%q, main_skill_sort=%s, sidebar_skill_sort=%s, smart_refresh=%s, auto_refresh_seconds=%d, auto_refresh_sections={%s} }\n",snapshot.side_text_scale,tostring(snapshot.auto_wrap),tostring(snapshot.align_input),tostring(snapshot.main_skills),tostring(snapshot.skill_filter),tostring(snapshot.visibility_status),tostring(snapshot.shoprenew),tostring(snapshot.shoprenewall),tostring(snapshot.shoprenewmissing),tostring(snapshot.trainall),tostring(snapshot.movement_buttons),tostring(snapshot.combine_skills_runes),snapshot.skills_runes_tab,sortSource(snapshot.main_skill_sort),sortSource(snapshot.sidebar_skill_sort),tostring(snapshot.smart_refresh),snapshot.auto_refresh_seconds,table.concat(sections,","))); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
   local closed,closeErr=file:close(); if closed==nil then os.remove(temp); return nil,closeErr end
   local backup=destination..".bak"; os.remove(backup); local existing=io.open(destination,"rb"); if existing then existing:close(); local moved,moveErr=os.rename(destination,backup); if not moved then os.remove(temp); return nil,moveErr end end
   local ok,renameErr=os.rename(temp,destination); if not ok then os.rename(backup,destination); return nil,renameErr end; os.remove(backup); return true

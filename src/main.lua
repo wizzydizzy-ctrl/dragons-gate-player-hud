@@ -630,6 +630,7 @@ function Main:displayPreferences(overrides)
     main_skills=self:mainSkillsEnabled(),skill_filter=self:skillFilterEnabled(),visibility_status=display.visibility_status~=false,
     shoprenew=self:quickActionEnabled("shoprenew"),shoprenewall=self:quickActionEnabled("shoprenewall"),shoprenewmissing=self:quickActionEnabled("shoprenewmissing"),trainall=self:quickActionEnabled("trainall"),
     movement_buttons=display.movement_buttons==true,
+    smart_refresh=display.smart_refresh==true,
     auto_refresh_seconds=Settings.refreshSeconds(display.auto_refresh_seconds),
     auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections),
     combine_skills_runes=self:combinedSkillsRunesEnabled(),skills_runes_tab=self:skillsRunesTab(),
@@ -642,18 +643,22 @@ function Main:changeAutoRefresh(key)
   local candidate=self:displayPreferences()
   if type(key)=="number" and Settings.refreshSeconds(key)==key then
     candidate.auto_refresh_seconds=key
+  elseif key=="smart" then
+    candidate.smart_refresh=not candidate.smart_refresh
   elseif candidate.auto_refresh_sections[key]~=nil then
     candidate.auto_refresh_sections[key]=not candidate.auto_refresh_sections[key]
   else return nil,"Unknown refresh control." end
   local ok,saved=pcall(self.adapter.saveDisplaySettings,self.adapter,candidate)
   if not ok or not saved then return nil,"Could not save refresh settings." end
   local display=self.settings.display
+  display.smart_refresh=candidate.smart_refresh
   display.auto_refresh_seconds=candidate.auto_refresh_seconds
   display.auto_refresh_sections=candidate.auto_refresh_sections
   local root=rawget(_G,"DGHUD")
   if root then
     root.user_settings=root.user_settings or {}
     root.user_settings.display=root.user_settings.display or {}
+    root.user_settings.display.smart_refresh=display.smart_refresh
     root.user_settings.display.auto_refresh_seconds=display.auto_refresh_seconds
     root.user_settings.display.auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections)
   end
@@ -1427,7 +1432,12 @@ function Main:scheduleRoundtimeTick()
   self.roundtime_timer=self.adapter:schedule(1,function()
     self.roundtime_timer=nil; self.roundtime_display=self.roundtime:tick()
     if self.walker then self.walker:onRoundtime(self.roundtime_display) end
-    self:refresh(); self:scheduleRoundtimeTick()
+    -- A countdown tick carries no new character or layout data. The
+    -- walker and the independent clock still run on their usual timers.
+    if not (self.view and self.view.updateCountdown and self.view:updateCountdown(self.roundtime_display)) then
+      self:refresh()
+    end
+    self:scheduleRoundtimeTick()
   end)
 end
 function Main:onRoundtime(value,metadata)
@@ -2168,7 +2178,12 @@ function Main:start()
       self.alert_queue=q
     end
   end
-  self.insights=require("character_insights").new({adapter=self.adapter,handoff=self.insight_handoff,notify=notify,healClock=function()
+  self.insights=require("character_insights").new({adapter=self.adapter,handoff=self.insight_handoff,notify=notify,
+    trainingPeriod=function()
+      local d=self.settings.display or {}
+      if not Settings.refreshSections(d.auto_refresh_sections).skills then return 0 end
+      return Settings.refreshSeconds(d.auto_refresh_seconds)
+    end,healClock=function()
     if self.adapter.updateClock then return self.adapter:updateClock() end
     return self.adapter:epoch()
   end})
@@ -2187,6 +2202,7 @@ function Main:start()
     end
     return self.character_entry_name
   end
+  self.tactical.identity=selfIdentity
   self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
   self.needs=NeedsTracker.new(self.adapter,function(status)
     if self.insight_identity and status then self.insights.smart:needs(status.hunger,status.thirst) end

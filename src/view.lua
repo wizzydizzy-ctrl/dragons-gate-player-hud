@@ -1458,6 +1458,15 @@ function View:layoutReport(key,x,y,width,height,listX,top,bottom)
   local summary=label.." · Focus "..focus
   if runeTextColumns(summary)<=columns then row(summary,statusColor)
   else row(label,statusColor); wrapped("Focus "..focus) end
+  if data.summary then
+    local stats=data.summary
+    local change=stats.delta and string.format(" (%+d)",stats.delta) or ""
+    wrapped((stats.practice and "Practice targets " or "Listed ")..stats.total..change,t.jade)
+    if stats.nearest then
+      local n=stats.nearest
+      wrapped("Nearest: "..(n==0 and "your rank" or n..(n==1 and " UD" or " UDs")),t.muted)
+    end
+  end
   if data.failure then wrapped(data.failure,t.accent)
   elseif data.stale and data.reason and data.reason~="Age" then wrapped(data.reason,t.muted) end
   if data.hint then wrapped(data.hint,t.accent) end
@@ -1994,6 +2003,7 @@ function View:createRefreshMenu()
         self.refresh_save_error=not ok or type(result)~="table"
         if not self.refresh_save_error then
           local display=self.settings.display or {}
+          display.smart_refresh=result.smart_refresh==true
           display.auto_refresh_seconds=result.auto_refresh_seconds
           display.auto_refresh_sections=RefreshSettings.refreshSections(result.auto_refresh_sections)
           self.settings.display=display
@@ -2003,7 +2013,7 @@ function View:createRefreshMenu()
       return not self.refresh_save_error
     end)
   end
-  control("back"); control("hint")
+  control("back"); control("hint"); control("smart")
   for _,seconds in ipairs(RefreshSettings.refreshIntervals) do control(seconds) end
   for _,command in ipairs(RefreshSettings.refreshCommands) do control(command) end
 end
@@ -2034,6 +2044,11 @@ function View:layoutRefreshMenu(width,row,font)
     local on=sections[command]
     any=any or on
     show(command,refreshLabels[command].." &nbsp; "..(on and "ON" or "OFF"),(i+2)*row,0,width,on)
+  end
+  local smart=display.smart_refresh==true
+  show("smart","Smart refresh &nbsp; "..(smart and "ON" or "OFF"),(#RefreshSettings.refreshCommands+3)*row,0,width,smart)
+  if self.refresh_buttons.smart.setToolTip then
+    self.refresh_buttons.smart:setToolTip("Reuse recent readings, check skill and target changes when idle, and check religion and prepared spells less often. Full refresh always checks everything.")
   end
   self.refresh_hint_font=seconds>0 and any and math.min(font,11) or nil
   local hint=(seconds==0 or not any) and "Paused · Manual refresh still works" or "Login and manual refresh check all"
@@ -2249,7 +2264,7 @@ function View:layoutColorMenu(layout)
   if self.pin_page then
     total=self:layoutPinMenu(inner,row,font,raised)
   elseif self.refresh_page then
-    total=refreshHistory(self,inner,math.min(font,11),row*(#RefreshSettings.refreshCommands+3))
+    total=refreshHistory(self,inner,math.min(font,11),row*(#RefreshSettings.refreshCommands+4))
   else
     self.option_inner=inner
     self:renderColorOptions()
@@ -4374,9 +4389,27 @@ function View:applyChatWrap(layout)
   end
   return true
 end
+function View:renderRoundtimeFooter(s)
+  local v,layout=s.vitals,self.layout or {}
+  self.bottom:echo(View.withFont("EXITS &nbsp; <b>"..esc(table.concat(s.room.exits,", ")).."</b> &nbsp;&nbsp; | &nbsp;&nbsp; CARRY &nbsp; <b>"..v.carry.current.." / "..v.carry.maximum.."</b> &nbsp;&nbsp; | &nbsp;&nbsp; ROUND &nbsp; <b>"..(v.roundtime==0 and "READY" or v.roundtime).."</b>",layout.small_font))
+end
+function View:updateCountdown(seconds)
+  local s=self.last_state
+  if not self.layout or not s or not s.vitals then return false end
+  s.vitals.roundtime=seconds
+  self:updateRoundtime(seconds)
+  self:renderCombatDetails()
+  self:renderRoundtimeFooter(s)
+  return true
+end
 function View:update(s)
   self.last_state=s; local t=self.settings.theme; local v=s.vitals; local layout=self.layout or {mode="wide",heading_font=20}; local ready=function(x) return x and "<span style='color:"..t.jade.."'><b>READY</b></span>" or "<span style='color:"..t.hp.."'><b>NOT READY</b></span>" end
-  self.header:echo(View.headerContent(layout,t,s.character.full_name)); self:updateClock(s.clock); self.attribute_strip:echo(View.attributeStripContent(s.attributes,t,layout))
+  -- applyLayout already paints the header and clock for a full update.
+  if not self.layout then
+    self.header:echo(View.headerContent(layout,t,s.character.full_name))
+    self:updateClock(s.clock)
+    self.attribute_strip:echo(View.attributeStripContent(s.attributes,t,layout))
+  elseif layout.compact_minimal_header then self:updateClock(s.clock) end
   self.identity:echo(View.identityContent(s.character,t,layout,s.needs,not (self.settings.display and self.settings.display.visibility_status==false) and s.visibility or nil))
   self.equipment:echo(View.equipmentContent(v,s.equipment.items,t,layout))
   self:updateRoundtime(v.roundtime)
@@ -4386,7 +4419,7 @@ function View:update(s)
   if v.psi.visible then self.psi:setValue(v.psi.current,math.max(v.psi.maximum,1),"PSI  "..v.psi.current.." / "..v.psi.maximum) end; if v.web.visible then self.web:setValue(v.web.current,math.max(v.web.maximum,1),"Web  "..v.web.current.." / "..v.web.maximum) end
   self.room:echo(View.withFont("<span style='color:"..t.accent..";font-size:"..layout.lower_heading_font.."px'><b>"..esc(s.room.name).."</b></span><br><span style='color:"..t.muted.."'>Room "..esc(s.room.num or "—").." · Area "..esc(s.room.area or "—").."</span><br><br>"..esc(s.room.environment).."<br>Players &nbsp; <b>"..#s.room.players.."</b><br>Flags &nbsp; "..esc(table.concat(s.room.flags,", ")),layout.lower_body_font))
   self.compact:echo(View.withFont("<span style='color:"..t.accent.."'><b>"..esc(s.room.name).."</b></span> &nbsp; EXITS "..esc(table.concat(s.room.exits,", ")).." &nbsp; · &nbsp; <span style='color:"..(t.gold or "#e0b84f").."'><b>"..esc(v.gold or 0).."gp</b></span> <span style='color:"..(t.silver or "#c0c0c0").."'><b>"..esc(v.silver or 0).."sp</b></span>",layout.body_font))
-  self.bottom:echo(View.withFont("EXITS &nbsp; <b>"..esc(table.concat(s.room.exits,", ")).."</b> &nbsp;&nbsp; | &nbsp;&nbsp; CARRY &nbsp; <b>"..v.carry.current.." / "..v.carry.maximum.."</b> &nbsp;&nbsp; | &nbsp;&nbsp; ROUND &nbsp; <b>"..(v.roundtime==0 and "READY" or v.roundtime).."</b>",layout.small_font))
+  self:renderRoundtimeFooter(s)
   if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
 end
 function View:updateClock(clock)

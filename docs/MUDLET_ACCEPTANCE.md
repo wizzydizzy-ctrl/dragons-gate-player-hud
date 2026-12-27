@@ -1,6 +1,8 @@
-# DGHUD v0.4.33 manual acceptance checklist
+# DGHUD v0.4.34 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.34, check that Smart refresh starts off and remembers your selection after a restart. Test an early skill check and a target change with the Tactical tab open. Verify that manual commands remain visible, a room change clears the count, and the timer reaches READY without a full layout redraw. Compare a disarm success, failure, unarmed target and another player's result. Check practice resets, history and the Training Assistant estimates at 120s and 240s.
 
 For v0.4.33, replay an automatic TAC refresh with 47 practice targets in your rank, then 48 targets one rank ahead. Try both single lines and wrapped lists. Check the sidebar counts, confirm the main window stays clear, and check that the HUD skips a retry. Type `tac` during a refresh and confirm the full report stays visible. Verify that chat and combat still appear.
 

@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.33** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.34** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.33
+## What's new in v0.4.34
+
+- **Roundtime** now updates the countdown and combat details without redrawing the whole HUD every second.
+- **Character Insights → Combat → Disarming** shows success by skill level, starting stance and opponent. Already unarmed targets and unconfirmed attempts stay separate from confirmed failures.
+- **Tactical** shows how many practice targets are present, how close the nearest one is and how the count changed since the last report in that room. A stale reading is flagged when targets move or break.
+- **Training Assistant** shows confirmed uses, skill results and observed fatigue loss and recovery since reset. Training estimates now work with the 120- and 240-second refresh intervals.
+- **Options → Refresh Settings → Smart refresh** can reuse recent reports and check for skill or target changes when you are idle. It starts off. Login and manual refreshes still check all ten reports.
+
+## Changes in v0.4.33
 
 - Automatic **TAC** refreshes now keep long lists of practice targets and other creatures out of the main window. The TAC sidebar still shows how many are in each rank.
 - Type `tac` to see the full list, even during an automatic refresh.

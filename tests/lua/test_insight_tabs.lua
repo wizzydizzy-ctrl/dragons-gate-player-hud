@@ -1039,3 +1039,16 @@ test("shield breakdown uses weighted contacts across levels and stances with a n
   p.lifetime.click();checkRow(p,"‹ Back · Shield blocks","6 / 12","50.0%")
   p.cells[i][1].click();eq(p.metric,nil)
 end)
+
+test("Disarming shows per-level results and separate unarmed and opponent counts",function()
+  local v,p,d=fixture("combat")
+  local s={attempts=64,success=23,fails=35,unarmed=4}
+  d.outcomes={levels={disarm=4},session={disarm={[4]=s},opponents={
+    ["practice target"]={attempts=58,success=23,fails=35}}}}
+  v:renderCharacterInsights(true)
+  local i=checkRow(p,"Disarming · level 4","64","39.7%")
+  p.cells[i][1].click()
+  checkRow(p,"Already unarmed","4","");checkRow(p,"Unconfirmed","2","")
+  checkRow(p,"Success per attempt","35.9%","")
+  checkRow(p,"practice target","23/58","39.7%")
+end)

@@ -1682,3 +1682,59 @@ test("shield contacts keep the observed Shield Use level and stance through rese
   assert(h:setEnabled(true));eq(h:snapshot().outcomes.lifetime.shield["Careful 9"].hits,1)
   assert(h:start("Beta"));eq(next(h:snapshot().outcomes.lifetime.shield),nil)
 end)
+
+test("personal disarms keep the starting skill and stance, isolate other players and survive history reload",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  assert(h:setEnabled(true))
+  local win="You successfully disarm the 2nd practice target and its short wooden stick falls to the ground!"
+  local fail="You fail to disarm the practice target!"
+  local unarmed="But the target is not armed!"
+  h:onLine(unarmed);h:onLine('Lira says, "'..win..'"')
+  h:onLine("The practice target was just disarmed by Lira and its stick falls to the ground!")
+  h:onLine("Lira fails to disarm the 3rd practice target.")
+  eq(next(h:snapshot().outcomes.session.disarm),nil)
+  h:onLine(fail)
+  h:onSkills({{name="Disarming",level=3,remain=100}});h:onStance("Normal")
+  h:onOutgoing("disarm 2nd target");h:onStance("Frenzied");h:onLine(win)
+  h:onOutgoing("disarm target");h:onLine(fail)
+  h:onOutgoing("disarm target");h:onLine(unarmed)
+  h:onOutgoing("disarm target");f.t=f.t+11;h:onLine(unarmed)
+  local x=h:snapshot().outcomes
+  local d=x.interval.disarm[3]
+  eq(d.attempts,4);eq(d.success,1);eq(d.fails,1);eq(d.unarmed,1)
+  eq(x.session.disarm[-1].fails,1)
+  eq(x.session.byStance["Normal disarm 3"].success,1)
+  eq(x.session.byStance["Frenzied disarm 3"].fails,1)
+  eq(x.lifetime.opponents["practice target"].attempts,2)
+  assert(h:restartPractice());eq(next(h:snapshot().outcomes.interval.disarm),nil)
+  h:onLine("You fail to disarm the private opponent!")
+  assert(h:checkpoint());assert(h:stop())
+  local bytes=f.files[f.base.."/"..Storage.filename("alpha","levels-")]
+  assert(bytes and not bytes:find("private opponent",1,true))
+  h=f:new();assert(h:start("Alpha"))
+  x=h:snapshot().outcomes
+  eq(next(x.session.disarm),nil);eq(x.lifetime.disarm[3].attempts,5)
+  eq(x.lifetime.disarm[3].unarmed,1);eq(x.lifetime.opponents.other.fails,1)
+  eq(x.lifetime.byStance["Normal disarm 3"].success,1)
+  assert(h:start("Beta"));eq(next(h:snapshot().outcomes.lifetime.disarm),nil)
+end)
+
+test("training pace follows long intervals and measures fatigue only across nearby valid readings",function()
+  for _,period in ipairs({120,240}) do
+    local f=fixture();local h=f:new();assert(h:start("Alpha"))
+    h.trainingPeriod=function() return period end
+    local function ftg(n,cap) h:onVitals({fatigue=n,fatigue_max=cap or 80}) end
+    ftg(80);f.t=102;ftg(73);ftg(73);ftg(76);ftg(45,70);ftg(nil);ftg(3)
+    f.t=120;ftg(0)
+    for i=0,2 do
+      f.t=120+i*period
+      h:onSkills({{name="Disarming",level=3,remain=30-5*i}})
+    end
+    local t=h:snapshot().training
+    eq(t.fatigue.spent,7);eq(t.fatigue.recovered,3);eq(t.fatigue.drops,1)
+    eq(t.used,10);eq(t.rows[1].used,10);eq(t.rows[1].minutes,period/15)
+    f.t=f.t+period+21;eq(h:snapshot().training.rows[1].minutes,nil)
+    assert(h:restartPractice());ftg(1)
+    eq(h:snapshot().training.fatigue,nil);eq(h:snapshot().training.used,0)
+  end
+end)

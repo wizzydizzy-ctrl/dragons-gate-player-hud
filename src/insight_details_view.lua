@@ -2,7 +2,7 @@
 -- enter the comparison between two levels.
 local M={}
 local Stances=require("stance_insights")
-local titles={aid="First Aid",hands="Lay Hands (Channeling)",turn="Turn Undead"}
+local titles={disarm="Disarming",aid="First Aid",hands="Lay Hands (Channeling)",turn="Turn Undead"}
 local function names(rows)
   local keys={}
   for name in pairs(rows) do keys[#keys+1]=name end
@@ -29,6 +29,12 @@ end
 local function summary(add,kind,r)
   if not r or not r.attempts then return end
   add("Succeeded / failed",r.success,r.fails)
+  if kind=="disarm" then
+    add("Already unarmed",r.unarmed or 0,"")
+    add("Unconfirmed",r.attempts-r.success-r.fails-(r.unarmed or 0),"")
+    add("Success per attempt",string.format("%.1f%%",100*r.success/math.max(r.attempts,1)),"")
+    return
+  end
   add("Unconfirmed",r.attempts-r.success-r.fails,"")
   add("Avg delay (s) / samples",ratio(r.seconds,r.timed),r.timed)
   if kind=="turn" then
@@ -182,8 +188,8 @@ function M.show(data,p,add,action)
   if not scope then return false end
   if shieldRows(scope,book.levels.shield,p,add,action) then return true end
   add("Skill · current level","Attempts","Success",true)
-  for _,kind in ipairs({"turn","aid","hands"}) do
-    local total=scope[kind][book.levels[kind] or -1] or {}
+  for _,kind in ipairs({"turn","aid","hands","disarm"}) do
+    local total=(scope[kind] or {})[book.levels[kind] or -1] or {}
     local label=titles[kind].." · level "..(book.levels[kind] or "?")
     local selected=p.metric==kind
     local line=add(selected and "‹ Back · "..label or label,total.attempts or 0,rate(total))
@@ -197,7 +203,7 @@ function M.show(data,p,add,action)
   end
   local kind=p.metric
   if not kind then return false end
-  local rows=scope[kind]
+  local rows=scope[kind] or {}
   local total=sums(rows)
   if not total.attempts then add("No attempts recorded in this period.");return true end
   add("Only confirmed outcomes count toward success. The top rows show results at your current skill levels.")
@@ -217,6 +223,15 @@ function M.show(data,p,add,action)
   local stats=data.practice and data.practice[p.scope]
   add("Attempts per hour",ratio(total.attempts*3600,stats and stats.seconds or 0),"")
   summary(add,kind,total)
+  if kind=="disarm" then
+    add("Opponent","Won / tried","Success",true)
+    for _,name in ipairs(names(scope.opponents or {})) do
+      local r=scope.opponents[name]
+      add(name,r.success.."/"..(r.success+r.fails),rate(r))
+    end
+    add("Only your confirmed results count here. Unarmed targets and unresolved commands stay separate.")
+    return true
+  end
   if kind~="turn" then
     add("Healing by level","Avg HP","HP/s",true)
     for _,n in ipairs(names(rows)) do

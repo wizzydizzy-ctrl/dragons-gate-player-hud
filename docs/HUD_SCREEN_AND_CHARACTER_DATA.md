@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.33 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.34 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -86,6 +86,8 @@ To set a personal level goal, choose **+1** below a skill. At level 4, pressing 
 
 The HUD needs at least three personal skill readings over at least a minute and a drop in uses at the same level. The estimate uses up to 15 minutes of recent progress, including rests. Long gaps, a new level, a higher count or restarting practice reset the estimate. A dash means there is too little fresh data. If a skill drops from 30 to 26 in one minute, its pace is 240 uses per hour and its estimate rounds up to seven minutes.
 
+**Practice since reset** tracks elapsed time, confirmed skill uses and observed fatigue loss and recovery. The HUD compares nearby fatigue readings across all activities, so recovery between readings can hide part of the cost. The skill results below show successes and failures separately from uses. Even a failed attempt can advance a skill. Reset practice to start a fresh comparison.
+
 ### Smart Alerts
 
 Open **Alerts** or type `dghud insights alerts`. Click a mode to cycle through **Off**, **Visual** and **Sound**. Sound also prints the notice. It uses the bundled Combat Pulse and your chat sound volume. Each alert starts off. Click a limit to cycle through available values.
@@ -168,6 +170,8 @@ For example, 5 successes out of 10 confirmed attempts at level 7 gives 50%. At l
 The HUD takes the skill level at the start of an attempt. An attempt with no known level stays in the current practice totals. Older totals without level information cannot be assigned to specific levels. If no outcome can be confirmed, that attempt stays out of the success percentage.
 
 **Turn Undead** separates dust, immobilization and fear from resistance. You can compare attempts per hour and see results for known creature types. **First Aid** and **Lay Hands** show estimated HP per second of delay using only observations with both a measured gain and a matching delay. Healing beyond maximum HP is unknown.
+
+Open **Character Insights → Combat → Disarming** to compare results by skill level, starting stance and opponent. The success rate uses confirmed successes and failures. For example, three successes, one failure and one already unarmed target give a 75% success rate and 60% success per attempt. The latter includes unarmed targets and unconfirmed attempts. The HUD groups unfamiliar opponents under **other**. Turn on **History** to keep results with known levels across sessions.
 
 **Armor effectiveness** shows absorption by equipment and natural protection, plus the reported damage by armor and body location. If a hit has no named armor, the HUD uses the last equipped body armor as context. **Upkeep** includes casting costs, maintenance and combined fatigue per spell when the payment can be matched. An unmatched payment still counts toward total fatigue.
 
@@ -284,6 +288,8 @@ Click **Forget** twice to remove the selected closed receipt while keeping total
 ## Tactical
 
 Choose **Tactical** and click **Refresh** or enter `tac`. Each refresh asks the game once. During combat the list can update without a prompt, even if you immediately run another command. The last complete report groups matching occupants by rank and marks old readings after movement, combat or 30 seconds. Entering another room clears the old ranks. The panel can show a recent reason an action failed, including distance, a full pair of hands or insufficient energy. You choose what to do next. The HUD never moves you into combat.
+
+In a practice room, **Practice targets** counts targets and leaves spectators out. **Nearest** shows the distance to the closest one. Elsewhere, **Listed** counts the other occupants, including friendly characters. The change in parentheses compares two complete readings in the same room. When a target breaks or moves, **Targets changed** flags the last count until the next reading.
 
 ## Identity
 
@@ -496,6 +502,8 @@ Background checks skip these notices. DGHUD hides extra `>` prompts it can match
 At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells`, `time` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
 Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
+
+**Smart refresh** starts off. Turn it on to reuse recent readings and check religion and memorized spells less often. At the default 60-second interval, those two reports normally refresh every three minutes. A skill progress notice can trigger an earlier skill check. A change to practice targets can trigger an earlier tactical check while the Tactical tab is open. Repeated changes share a check and the HUD waits for a quiet moment. Disabled sections stay off for background checks. You can still type any command to see its reply.
 
 Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 
