@@ -99,25 +99,30 @@ local function summarize(snapshot,now)
   local e=entry(now,snapshot.seconds,snapshot.kills,gold*100+silver,zeroIfMissing(snapshot.spent),
     zeroIfMissing(snapshot.sold),zeroIfMissing(snapshot.startRoom),snapshot.startName,snapshot.locationKind)
   if not e then return end
+  if snapshot.skillUses~=nil or snapshot.gearChanges~=nil then
+    if not integer(snapshot.skillUses,MAX_COUNT) or not integer(snapshot.gearChanges,MAX_COUNT) then return end
+    e.skillUses,e.gearChanges=snapshot.skillUses,snapshot.gearChanges
+  end
   e.locations=locations(snapshot.locations)
   if e.locations then return e end
 end
 
 local function encode(data,version)
-  version=version or "3"
+  version=version or "4"
   local rows={table.concat({decimal(data.bestKills),decimal(data.rateKills),decimal(data.killSeconds),
     decimal(data.rateSilver),decimal(data.silverSeconds)},"\t")}
   for _,e in ipairs(data.entries) do
     rows[#rows+1]=table.concat({decimal(e.finished),decimal(e.seconds),decimal(e.kills),decimal(e.silver),
       decimal(e.spent),decimal(e.sold),decimal(e.startRoom),e.startName,version~="1" and e.locationKind or nil,
-      version=="3" and encodeRooms(e.locations) or nil},"\t")
+      (version=="3" or version=="4") and encodeRooms(e.locations) or nil,
+      version=="4" and (e.skillUses and decimal(e.skillUses)..","..decimal(e.gearChanges) or "-") or nil},"\t")
   end
   local body=table.concat(rows,"\n").."\n"
   return "DGHUD-Hunt-"..version.."\t"..Storage.checksum(body).."\n"..body
 end
 
 local function decode(bytes)
-  local version,best,kills,ks,silver,ss,pos=bytes:match("^DGHUD%-Hunt%-([123])\t%x%x%x%x%x%x%x%x\n(%d+)\t(%d+)\t(%d+)\t(%d+)\t(%d+)\n()")
+  local version,best,kills,ks,silver,ss,pos=bytes:match("^DGHUD%-Hunt%-([1234])\t%x%x%x%x%x%x%x%x\n(%d+)\t(%d+)\t(%d+)\t(%d+)\t(%d+)\n()")
   if not pos or bytes:sub(-1)~="\n" then return end
   local data=empty()
   data.bestKills,data.rateKills,data.killSeconds=tonumber(best),tonumber(kills),tonumber(ks)
@@ -130,7 +135,18 @@ local function decode(bytes)
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
     if #row>9000 or #data.entries>=KEEP then return end
     local rooms,kind={}
-    if version=="3" then
+    local uses,wear
+    if version=="4" then
+      local extra
+      row,extra=row:match("^(.*)\t([%d,%-]+)$")
+      if not row then return end
+      if extra~="-" then
+        local a,b=extra:match("^(%d+),(%d+)$")
+        uses,wear=tonumber(a),tonumber(b)
+        if not integer(uses,MAX_COUNT) or not integer(wear,MAX_COUNT) then return end
+      end
+    end
+    if version=="3" or version=="4" then
       local tail
       row,tail=row:match("^(.*)\t([%d,;]*)$")
       if not row then return end
@@ -150,12 +166,36 @@ local function decode(bytes)
     if not e or e.finished>previous or e.kills>data.bestKills
       or rate(e.kills,e.seconds)>rate(data.rateKills,data.killSeconds)
       or rate(e.silver,e.seconds)>rate(data.rateSilver,data.silverSeconds) then return end
-    e.locations=rooms
+    e.locations,e.skillUses,e.gearChanges=rooms,uses,wear
     previous=e.finished
     data.entries[#data.entries+1]=e
   end
   -- Also rejects checksum errors, noncanonical numbers and unsafe labels.
   if encode(data,version)==bytes then return data end
+end
+
+-- The clipboard summary contains only numbers and fixed labels. Never
+-- include a character name, targets, private room names, or room numbers.
+function History.summary(e)
+  local seconds=e.seconds or 0
+  local net=(e.silver or 0)+(e.sold or 0)-(e.spent or 0)
+  local lines={string.format("Hunt · %dh %02dm %02ds · %d kills",math.floor(seconds/3600),
+    math.floor(seconds/60)%60,seconds%60,e.kills or 0),
+    string.format("Loot %d sp + sales %d sp − expenses %d sp",e.silver or 0,e.sold or 0,e.spent or 0),
+    string.format("Net %d sp",net)..(seconds>0 and string.format(" · %.1f sp/hour",rate(net,seconds)) or "")}
+  if e.skillUses or e.locations and #e.locations>0 then
+    local dealt,taken,aid,hands=0,0,0,0
+    for _,r in ipairs(e.locations or {}) do
+      dealt,taken=dealt+(r.dealt or 0),taken+(r.taken or 0)
+      aid,hands=aid+(r.aid or 0),hands+(r.hands or 0)
+    end
+    lines[#lines+1]=string.format("Damage dealt %d · taken %d",dealt,taken)
+    lines[#lines+1]=string.format("Successful heals · First Aid %d · Lay Hands %d",aid,hands)
+  end
+  if e.skillUses then
+    lines[#lines+1]=string.format("Skill uses %d · gear condition drops %d",e.skillUses,e.gearChanges)
+  end
+  return table.concat(lines,"\n")
 end
 
 -- Aggregate before dividing. Never sort the saved entries themselves or

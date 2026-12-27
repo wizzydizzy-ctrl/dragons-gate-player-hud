@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.30. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.31. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -86,6 +86,14 @@ It understands:
 Revisiting a room updates the existing mapped room instead of creating a duplicate.
 
 Special travel stays on the current map by default. A newly discovered destination is placed beside the room you left; the mapper prefers continuing in your direction of travel, avoids ordinary exits and occupied coordinates, and then chooses the next deterministic adjacent space. Existing rooms keep their saved coordinates. If a travel type should begin a separate submap, enable it under **Options → Map Settings**. Gates, portals, doors, arches, paths, and other special travel can each be enabled independently. The return connection is learned after you travel back through it.
+
+### Finding services and drops
+
+Search by the current room name or room number. In Rathan, try **Central Plaza, Rathan** (5641) or **Bank, Rathan** (5649). The trainer at Temple Elindale is in **1702**. Fort Tarath and Rathan have pawnshops in **5521** and **5627**.
+
+A **!** marks a known drop or fall risk. Check the preview in either map size before starting a walk. On Demon Slope near **5601**, a slip can take you into the Icy Crevasse. If the game moves you to a different room, check your position before continuing. The warning never creates a walk command.
+
+For the current package's revision, use **Options → Change Map → Preview World Map**, then **Use World Map** if you want an editable copy. The old copy and your own edits remain in **My Maps**.
 
 ### What the connecting lines mean
 

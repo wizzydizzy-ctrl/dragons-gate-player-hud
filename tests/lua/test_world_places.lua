@@ -77,3 +77,9 @@ test("room details show only one owned selection and preserve a custom symbol an
   remove(); eq(size,5); eq(callbacks[Places.name],nil); eq(callbacks.Short,true)
   size=8; remove=assert(Places.install(map)); eq(size,8); remove(); eq(size,8)
 end)
+
+test("same-area drops keep services without adding walk commands",function()
+  local info,model=convert({room(1,"Hazard",{callouts={"fall","sign"}})})
+  eq(info[1].kind,"fall");eq(info[1].symbol,"!");eq(info[1].detail,"Fall risk · Sign")
+  eq(#model.rooms[1].special_exits,0)
+end)

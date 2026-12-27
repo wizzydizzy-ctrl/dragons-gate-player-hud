@@ -1,6 +1,8 @@
-# DGHUD v0.4.30 manual acceptance checklist
+# DGHUD v0.4.31 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.31, replay a personal STATUS and change stance between two SKILLS readings. Check Combat and Skills → Stances, mixed uses, session and reset timers and history after reopening. Compare two First Aid levels, Turn Undead and Lay Hands, check armor and spell detail, preview a saved hunt report and inspect automatic refresh history. Check both map sizes for the new trainer, pawnshops and hazard warnings. Confirm that switching back restores the previous map.
 
 For v0.4.30, replay a login where the first room arrives before TAC. Confirm a successful refresh. Replay a move to a different room during the refresh and confirm the old roster stays out of Tactical. Check all five stance colors, confirmed sitting and standing, and a custom color after reopening. Under Character Insights, save a comparison and a level goal, check spell upkeep and gear changes, and page through more than six rooms in a hunt. Reopen the profile to verify saved records and switch characters to verify isolation.
 

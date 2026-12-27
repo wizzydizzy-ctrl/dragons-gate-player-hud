@@ -946,3 +946,73 @@ test("long hunts page room results without replacing the saved hunt selector",fu
   p.nextPage.click();eq(p.pageNumber,2);checkRow(p,"Rooms 1/11","—","Next")
   assert(#p.cells<100)
 end)
+
+test("combat compares any two known levels using confirmed results with unknowns separate",function()
+  local v,p,d=fixture("combat")
+  local function stat(hits,misses)
+    return {success=hits,fails=misses,attempts=hits+misses+1,seconds=0,timed=0,full=0,hp=0,measured=0,
+      paired=0,pairedHP=0,pairedSeconds=0}
+  end
+  local levels={aid={[7]=stat(5,5),[10]=stat(8,2),[15]=stat(9,1),[-1]=stat(1,1)},hands={},targets={},turn={}}
+  d.outcomes={session=levels,lifetime=levels,levels={aid=15,hands=10}}
+  v:layoutCharacterInsights({window_width=1100,window_height=800})
+  v:renderCharacterInsights(true)
+  local i=checkRow(p,"First Aid · level 15","11","90.0%")
+  checkRow(p,"Lay Hands (Channeling) · level 10","0","—")
+  p.cells[i][1].click();checkRow(p,"Success rate","50.0%","90.0%")
+  local ten=checkRow(p,"10 · 8/10 · 80.0%","A","B")
+  p.cells[ten][3].click()
+  checkRow(p,"Success rate","50.0%","80.0%")
+  local function has(value)
+    for _,r in ipairs(p.cells) do if r[1].visible and text(r[1]):find(value,1,true) then return true end end
+  end
+  assert(has("+30.0 percentage points"))
+  p.lifetime.click();checkRow(p,"Confirmed","10","10")
+  p.cells[ten][2].click();assert(not has("percentage points"))
+  p.cells[i][1].click();eq(p.metric,nil)
+end)
+
+test("empty combat outcomes never invent rates or divide by zero",function()
+  local v,p,d=fixture("combat")
+  d.outcomes={session={aid={},turn={},hands={},targets={}},levels={}}
+  v:renderCharacterInsights(true)
+  checkRow(p,"First Aid · level ?","0","—")
+end)
+
+test("copying a saved hunt uses only the selected numeric summary and ignores a stale control",function()
+  local v,p,d=fixture("hunting")
+  d.hunt_history={entries={{finished=200,seconds=45,skillUses=6,gearChanges=3,kills=5,startRoom=215,
+    startName="Secret House",spent=10,sold=9,silver=4}}}
+  local copied
+  v.copy_text_callback=function(s) copied=s;return true end
+  p.huntHistory.click()
+  local click
+  for _,r in ipairs(p.cells) do if text(r[1])=="Copy report" then click=r[1].click end end
+  assert(click);click()
+  assert(copied:find("5 kills") and copied:find("Net 3 sp") and not copied:find("Secret"))
+  p.huntCurrent.click();copied=nil;click();eq(copied,nil)
+end)
+
+test("Stances opens on Combat and Skills with time, mixed uses and no rate for mixed readings",function()
+  local v,p,d=fixture("combat")
+  local st=require("stance_insights")
+  local run={};st.open(run)
+  local s=run.stances;s.current="Careful"
+  st.event(s,{seconds=1800,hits=3,misses=1,takenHits=1,takenMisses=3})
+  st.use(s,"session",{epoch=0},"First Aid",8)
+  st.use(s,"session",{epoch=-1},"Clawing",2)
+  d.stances=st.report(s)
+  v:renderCharacterInsights(true)
+  local function click(label)
+    local i=checkRow(p,label,"Current","Careful")
+    p.cells[i][1].click()
+  end
+  click("Stances");checkRow(p,"Careful","75.0%","25.0%")
+  checkRow(p,"Hits","3","1")
+  click("‹ Back");checkRow(p,"Hits","6","2")
+  p.skills.click();click("Stances");checkRow(p,"First Aid","8","16.0")
+  checkRow(p,"Clawing","2","—")
+  p.interval.click();eq(p.stancePage,"skills")
+  p.combat.click();eq(p.stancePage,nil)
+  p.skills.click();eq(p.stancePage,nil)
+end)

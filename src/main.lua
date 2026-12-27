@@ -517,6 +517,7 @@ function Main:clockDisplay()
   local game=self.clock and self.clock:current(self.adapter:epoch())
   local status=self.view and self.view.refresh_page and self.quiet_refresh and self.quiet_refresh:status()
   return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—",auto_refresh=status,
+    refresh_history=status and self.quiet_refresh.history and self.quiet_refresh:history(),
     section_ages=status and self.quiet_refresh:sectionAges()}
 end
 -- Defer printing until after the trigger has finished hiding its own row.
@@ -2460,6 +2461,7 @@ function Main:start()
     if self.quiet_refresh and key~="runes" then self.quiet_refresh:recordManual(key,parsed) end
     if key=="stat" and parsed and parsed.posture_message then self.posture:onLine(parsed.posture_message) end
     if self.insight_identity and parsed then
+      if key=="stat" and parsed.stance and self.insights.onStance then self.insights:onStance(parsed.stance) end
       if key=="skills" then self.insights:onSkills(parsed.items)
       elseif key=="runes" then self.insights.smart:runes(parsed.items)
       elseif key=="inventory" then
@@ -2644,7 +2646,7 @@ function Main:start()
     if self.skill_display and self.skill_display.magic then
       self.skill_display.magic:onOutgoing(command)
     end
-    if self.insight_identity then self.insights:onOutgoing(command) end
+    if self.insight_identity then self.insights:onOutgoing(command,self.spells and self.spells.items) end
     if self.skill_display and not self.skills_filter_sending and type(command)=="string"
         and command:lower():match("^%s*skills?%s*$") then self.skill_display:cancel() end
     -- A HUD-owned probe is not player movement or autoroller input. Keep its

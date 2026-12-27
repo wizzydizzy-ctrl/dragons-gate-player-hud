@@ -134,13 +134,21 @@ local function selectRoom(self,action,id)
   local message=(alternate and "Detour · " or "")..plan.steps..(plan.steps==1 and " step" or " steps")
     .." · "..plan.special.." special · "..(plan.returnable and "Return mapped" or
        plan.returnable==false and "No mapped return!" or "Return unknown!")
+  for _,roomID in ipairs(plan.rooms) do
+    local r=self.known[roomID]
+    if r and type(r.detail)=="string" and r.detail:match("^Fall risk") then
+      plan.drop=roomID
+      message="Fall risk #"..roomID.." · "..message
+      break
+    end
+  end
   if plan.firstPassage then message=message.." · "..plan.firstPassage end
   if plan.inferred>0 then message=message.." · "..plan.inferred.." lower confidence" end
   local show=action=="preview" or action=="detour" or changed or (warning and (not matches or action~="confirm"))
       or (action=="confirm" and not matches)
   if show then
     if changed and action~="preview" then message="Route changed · "..message end
-    return self:notice({op="preview",destination=id,route=plan.rooms,status=message,warning=warning})
+    return self:notice({op="preview",destination=id,route=plan.rooms,status=message,warning=warning,drop=plan.drop})
   end
   local ok,why=hud:walkTo(id,{rooms=plan.rooms,commands=plan.commands})
   if not ok then

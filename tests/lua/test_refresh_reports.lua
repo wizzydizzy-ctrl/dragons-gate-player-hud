@@ -607,3 +607,16 @@ test("initial login Room.Info can precede TAC but never retargets an old roster"
     end
   end
 end)
+
+test("refresh history is bounded and keeps timeout, missing commands and retry outcome",function()
+  local h,q=clocked("inventory")
+  h:advance(60);h:advance(10)
+  local first=q:history()[1]
+  eq(first.missing,"INVENTORY");eq(first.result,"Timeout");eq(first.seconds,10);eq(first.retrying,true)
+  eq(h:advance(2),"inventory");h:reply(sections[4][2]);if q.active then h:reply({">"}) end
+  eq(q:history()[1].kind,"Retry");eq(q:history()[1].retried,"INVENTORY")
+  for i=1,25 do
+    h:advance(60);h:reply(sections[4][2]);if q.active then h:reply({">"}) end
+  end
+  eq(#q:history(),20);eq(q:history()[1].result,"1/1");q:reset();eq(#q:history(),0)
+end)

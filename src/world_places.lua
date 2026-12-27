@@ -70,6 +70,9 @@ local function place(room,source,callouts,incoming,deity,transition)
     primary=primary or key
     parts[#parts+1]=description or symbols[key][2]
   end
+  -- This metadata can mark a drop even when the landing is unknown.
+  -- Keep the warning alongside any existing service description.
+  if flags.fall then add("fall","Fall risk") end
   for _,key in ipairs(priority) do
     if flags[key] then
       if key=="shop" then key=incoming or shopType(room.name:lower()) end
@@ -79,7 +82,7 @@ local function place(room,source,callouts,incoming,deity,transition)
   if deity then add("altar","Altar of "..deity) end
   local drink=text(source.drink,120)
   if drink then add(drinkType(drink),drink:gsub("^%l",string.upper))
-  elseif transition then add(transition)
+  elseif transition and not (flags.fall and transition=="fall") then add(transition)
   elseif flags.water or source.water==true then add("water") end
   if not primary then return end
   local kind=primary=="altar" and "temple_"..deity:lower() or primary

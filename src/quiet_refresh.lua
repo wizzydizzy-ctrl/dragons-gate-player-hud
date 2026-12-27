@@ -46,7 +46,7 @@ function Quiet:reset()
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
   self.prompt=nil; self.notice=nil; self.rowKey=nil
   self.recent={}; self.deferUntil=nil
-  self.lastAuto=nil; self.waiting=nil
+  self.lastAuto=nil; self.waiting=nil; self.historyRows={}
   self.updated={}; self.pending={}; self.eventAfter=nil; self.lookupUntil=nil
 end
 
@@ -225,6 +225,24 @@ local function idle(self,clock)
     and not (wealth and (wealth.response or wealth.pending))
 end
 
+-- Never store reply text. A new list also lets an open options page redraw
+-- only when another check completes.
+local function remember(self,batch,result,missing,retrying)
+  if not (batch.periodic or batch.jobs) then return end
+  local at=now(self)
+  local retried={}
+  for _,command in ipairs(batch.commands) do
+    local job=batch.jobs and batch.jobs[report(command)]
+    if job and job.retry then retried[#retried+1]=command:upper() end
+  end
+  local rows={{at=at,seconds=math.max(0,at-batch.startedAt),result=result,
+    kind=batch.periodic and "Auto" or #retried>0 and "Retry" or "Event",
+    missing=table.concat(missing,", "),retrying=retrying, retried=table.concat(retried,", ")}}
+  for i=1,math.min(19,#self.historyRows) do rows[i+1]=self.historyRows[i] end
+  self.historyRows=rows
+end
+function Quiet:history() return self.historyRows end
+
 function Quiet:request(login,manual,periodic,verifyRunes,jobs)
   local h=self.hud
   if not h.character_entry_started or not h.started then return false end
@@ -270,7 +288,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs)
   if #commands==0 then return false end
   local current=h.last_state and h.last_state.room
   local reader=Reports.new(h.characterName and h:characterName(),current and current.players)
-  local batch={reader=reader,rows={},visible={},received={},expires=clock+DEADLINE,
+  local batch={startedAt=clock,reader=reader,rows={},visible={},received={},expires=clock+DEADLINE,
     commands=commands,wanted=wanted,final=report(commands[#commands]),
     room=room(h),login=login,count=0,announce=login or manual,seen={},prompts=0,jobs=jobs,
     periodic=periodic,trackVitals=periodic}
@@ -289,6 +307,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs)
     self.sending=nil
     if not ok or not sent then
       self.active=nil
+      batch.failedCommand=command:upper()
       batch.error="Refresh failed. Could not send "..command:upper()..". Run dghud refresh to retry."
       break
     end
@@ -301,6 +320,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs)
     batch.who=nil
   end
   if batch.error then
+    remember(self,batch,"Send failed",{batch.failedCommand},false)
     if periodic then self.lastAuto={at=clock,result="Failed"} end
     if login then notify(self,false,batch.error) end
     return nil,batch.error
@@ -377,13 +397,14 @@ function Quiet:finish(batch,complete)
       and batch.expectPrompt and batch.prompts==1 then
     self.tail.vitals=batch.vitals
   end
-  if batch.periodic then
+  if batch.periodic or batch.jobs then
     local count=#batch.commands
     local result="Failed"
     if rendered and updated then
       result=complete and ((count-#missing).."/"..count) or "Timeout"
     end
-    self.lastAuto={at=now(self),result=result}
+    remember(self,batch,batch.cancelled and "Cancelled" or batch.interrupted and "Interrupted" or result,missing,retrying)
+    if batch.periodic then self.lastAuto={at=now(self),result=result} end
   end
   if not batch.announce then return end
   local message

@@ -5,12 +5,13 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.30'
+EXPECTED_VERSION='0.4.31'
 class BuildTest(unittest.TestCase):
     def test_packed_comments_leave_literals_and_source_lines_intact(self):
         import runpy
         package = runpy.run_path(str(ROOT/"scripts/build.py"))["package_module"]
         self.assertEqual(package('-- intro\n  -- note\nreturn "--content"\n'), '\n\nreturn "--content"\n')
+        self.assertEqual(package('  if a then\n\treturn "   keep   "\n  end'), 'if a then\nreturn "   keep   "\nend')
         for literal in ('[=[\n-- literal\n]=]', '"abc\\\n-- part"', '"abc\\z\n-- part"'):
             self.assertEqual(package('return '+literal), 'return '+literal)
 
@@ -22,7 +23,7 @@ class BuildTest(unittest.TestCase):
         payload=(ROOT/'data'/'WorldMap.json').read_bytes()
         # Change the pin only after reviewing the next public data revision.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         '4624cef4088cd22660f7220ecc5a6529c83d4c7e0b3beb71e0e6ace32b4aa646')
+                         'dbdedd86c36858eab253f6dcd9810f36a007a85a2faf2f1cb70669f6cafa91c6')
         doc=json.loads(payload)
         self.assertEqual((doc['format'],doc['game'],doc['version']),('dghud-world','dragons-gate',1))
         self.assertEqual(len(doc['zones']),27)
@@ -37,6 +38,19 @@ class BuildTest(unittest.TestCase):
                         *range(2624,2633),2634,2635,2638,*range(2640,2656)):
             self.assertEqual(zones[room_id],'Emjedah')
         self.assertEqual(zones[286],'Spur – Sewers')
+        for room_id,name in ((5632,'Southern Plaza'),(5641,'Central Plaza'),
+                             (5642,'Eastern Plaza'),(5648,'Northeastern Plaza'),(5649,'Bank')):
+            self.assertEqual(indexed[room_id]['name'],name+', Rathan')
+            self.assertEqual(zones[room_id],'Rathan')
+        self.assertIn('water',indexed[5641]['callouts'])
+        self.assertIn('bank',indexed[5649]['callouts'])
+        self.assertIn('train',indexed[1702]['callouts'])
+        hazards={r['id'] for r in rooms if 'fall' in r.get('callouts',[])}
+        self.assertEqual(hazards,{982,984,1295,1676,5404,5601,5844,5904,8611,8614,8618,9590,11944})
+        self.assertFalse(any(e['cmd']=='fall' for r in rooms for e in r.get('special',[])))
+        for outside,inside in ((5515,5521),(5635,5627)):
+            self.assertIn('shop',indexed[inside]['callouts'])
+            self.assertIn({'cmd':'go pawnshop','to':inside},indexed[outside]['special'])
         for room_id in (4205,4206,4207,4209,4210):
             self.assertEqual(zones[room_id],'Spur – Outskirts')
         def passages(room_id):
@@ -126,7 +140,7 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(manifest['view_schema'],5)
             self.assertRegex(manifest['view_contract'],r'^[0-9a-f]{64}$')
             expected_contract=hashlib.sha256()
-            for filename in ('view.lua','inventory_care_view.lua','roll_insights_view.lua','character_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
+            for filename in ('view.lua','inventory_care_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
                 payload=(ROOT/'src'/filename).read_bytes()
                 expected_contract.update(filename.encode('utf-8')+b'\0')
                 expected_contract.update(len(payload).to_bytes(8,'big'))
@@ -176,6 +190,9 @@ class BuildTest(unittest.TestCase):
                     required.update(re.findall(r'require\(["\']([^"\']+)["\']\)',path.read_text()))
                 bundled=set(re.findall(r'package\.preload\["([^"]+)"\]',module_bundle))
                 self.assertEqual(required-bundled,set())
+                # Every packaged module needs to be invalidated during a hot update.
+                resets=entry.split("for _,name in ipairs(moduleNames)",1)[0]
+                self.assertEqual(bundled-set(re.findall(r"""['"]([a-z0-9_]+)['"]""",resets)),set())
                 self.run_lua('package.path=""; package.cpath=""\n'+module_bundle+'\nassert(require("main"))\n',td)
 
                 self.assertIn('DGHUD startup failed:',entry)

@@ -315,3 +315,17 @@ test("v2 retains its original start and does not acquire invented room totals on
   eq(h.entries[1].locations[1].room,5);eq(h.entries[1].locations[1].spent,15)
   eq(h.entries[1].startRoom,7)
 end)
+
+test("version 3 saved rooms survive version 4 and clipboard excludes locations",function()
+  local history,fs=fixture()
+  assert(history:finish("alpha",{seconds=10,kills=1},100))
+  local body="1\t1\t10\t0\t0\n100\t10\t1\t0\t0\t0\t1\tOld House\tsingle\t1,1,0,0,8,5,2,0\n"
+  fs.files[fs.path]="DGHUD-Hunt-3\t"..Storage.checksum(body).."\n"..body
+  local d=assert(history:finish("alpha",{seconds=12,kills=1,skillUses=8,gearChanges=2,
+    silver=12,spent=15,sold=4,startName="Home",startRoom=22},110))
+  d=assert(history:load("alpha"));eq(#d.entries,2)
+  local old=History.summary(d.entries[2])
+  assert(old:find("First Aid 2") and not old:find("House") and not old:find("Skill uses"))
+  local current=History.summary(d.entries[1])
+  assert(current:find("Net 1 sp") and current:find("Skill uses 8") and not current:find("Home"))
+end)

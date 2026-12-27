@@ -270,6 +270,7 @@ function Large:display(hint)
   local brief=status
   if self.action=="confirm" and #status*7>self.width-110 then
     brief=v.preview and v.preview.returnable==false and "No mapped return!" or "Return unknown!"
+    if v.preview and v.preview.drop then brief="Drop · "..brief end
   end
   if self.hasAction~=(self.action~=nil) or self.hasRetry~=(block~=nil) then footer(self) end
   if block then
@@ -296,6 +297,7 @@ function Large:notice(data)
     self.selected=data.destination
     self.action=data.warning and "confirm" or "walk"
     self.message=data.warning and "Check the return route" or "Route to #"..data.destination
+    if data.drop then self.warning=true end
   elseif data.kind=="walking" or data.kind=="paused" or data.kind=="step" then
     self.action="stop"
     self.message=data.short or (data.kind=="paused" and "Paused" or "Walking")

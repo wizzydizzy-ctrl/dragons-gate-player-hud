@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.30 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.31 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -108,6 +108,15 @@ Open **Options → Character Insights** and choose **Combat** or **Skills**. The
 
 For example, open **Skills** and press **Restart** just before practice. Let the first skill list arrive. Restart requests a quiet reading when available. If the HUD is busy, wait for the next check or type `skills`. If **Shield Use** drops from 550 to 540 and **First Aid** drops from 303 to 300 over 30 minutes, the rates are 20 and 6 uses per hour. Rates include time spent resting while logged in. Short samples can fluctuate considerably.
 
+### Compare stances
+
+Open **Character Insights → Combat** or **Skills** and click **Stances** beside the current stance. Run `status` if it says **Unknown**. The HUD uses the last stance the game reported. Session, Since Reset and Lifetime work on both pages. Restart clears Since Reset for both. Turn History on to keep results between logins.
+
+- **Combat** shows your hit rate and the percentage of incoming attacks that hit you. Compare the number of attempts, damage and shield defenses before drawing conclusions. Use **Back** and select **First Aid**, **Lay Hands** or **Turn Undead** to check the stance and level at the start of each group of attempts.
+- **Skills** shows uses per hour of time spent in each stance, including idle time. For a clean comparison, run `skills` after switching stance, practice, then run `skills` again before switching. If either reading lacks a confirmed stance or you switched in between, **Mixed / unknown** keeps the uses without estimating an hourly rate.
+
+Earlier totals stay in the overall report. Stance breakdowns start with new observations.
+
 ### Compare two practice runs
 
 Open **Combat** and select **Session** or **Since Reset**. For a shield comparison, equip your first shield and check your inventory, then press **Restart**. Practice for a while, open **Compare** and press **Save now**. Equip the second shield, check inventory again and restart the interval. **Compare** shows the new run beside the saved one. Use **Older** and **Newer** to browse up to ten saves for this character.
@@ -137,6 +146,20 @@ Use `dghud insights combat` or open **Options → Character Insights → Combat*
 **Restart** clears the shared **Since Reset** interval for Combat and Skills. It preserves both the current session and lifetime data. The new breakdowns and peak values begin when v0.4.12 starts tracking. Existing hit counts and measured damage totals carry over. Passive HP gains never count as confirmed healing.
 
 **Efficiency** shows move-closer notices, retreats required to reach the target, low-fatigue warnings and insufficient-energy messages. The hourly rates for these four rows start with this update.
+
+### Compare success at different skill levels
+
+1. Open **Character Insights → Combat**. The top rows show attempts and success at your current **Turn Undead**, **First Aid** and **Channeling** levels. Lay Hands uses Channeling. If a level shows **?**, run `skills` for your own character.
+2. Click a skill name. Use **Session** for this login, **Since Reset** for a practice run or **Lifetime** for saved results. Turn **History** on to keep new observations for the character across logins.
+3. Pick **A** by the starting level and **B** by the level you want to compare. You can compare levels 7 and 15 even if you have observations for level 10. Click the selected skill again to go back.
+
+For example, 5 successes out of 10 confirmed attempts at level 7 gives 50%. At level 10, 8 out of 10 gives 80%. The difference is **+30 percentage points**. Check the number of attempts before drawing conclusions. Targets and conditions can change, and a small sample can give misleading results.
+
+The HUD takes the skill level at the start of an attempt. An attempt with no known level stays in the current practice totals. Older totals without level information cannot be assigned to specific levels. If no outcome can be confirmed, that attempt stays out of the success percentage.
+
+**Turn Undead** separates dust, immobilization and fear from resistance. You can compare attempts per hour and see results for known creature types. **First Aid** and **Lay Hands** show estimated HP per second of delay using only observations with both a measured gain and a matching delay. Healing beyond maximum HP is unknown.
+
+**Armor effectiveness** shows absorption by equipment and natural protection, plus the reported damage by armor and body location. If a hit has no named armor, the HUD uses the last equipped body armor as context. **Upkeep** includes casting costs, maintenance and combined fatigue per spell when the payment can be matched. An unmatched payment still counts toward total fatigue.
 
 ### Comparing weapons
 
@@ -182,6 +205,12 @@ An unfinished hunt lasts for this character session. Resetting it leaves saved h
 - **Gold and silver** count coins you pick up, including coins removed from matching containers picked up during the hunt. The bag rows show the portion already included. Identical bag descriptions can be ambiguous. Finding coins, selling items, trading and bank transfers do not add to gross pickups. These are gross pickups, so picking up coins you dropped can increase the count.
 - **Value in silver** adds 100 silver per gold. A half-hour hunt with one gold and 50 silver is worth 150 silver, or 300 per active hour. With five kills that averages 30 silver per kill. Short samples can make hourly rates swing sharply.
 - **Combat and travel** show hits, misses, reported damage taken, deaths, successful First Aid and Lay Hands treatments, bodies stripped and rooms entered. Moving back into a room counts as another visit. Scroll down for the creature breakdown.
+
+### Copy a hunt summary
+
+Open **Hunt history**, choose the saved hunt and select **Copy report**. The preview shows the text you can paste into Discord. It includes the duration, kills, net silver, damage, successful heals, skill uses and equipment condition changes where available. It leaves out character and room names. Copying never posts the report.
+
+Skill uses count decreases in remaining uses at the same level between two checks while tracking. Gear wear counts a change to damaged or broken on the same equipped item. Check your skills and inventory at the start and end of a hunt to capture changes between background checks. Pausing and resuming starts a fresh measurement. Older saved reports omit information they never collected.
 
 ### Read hunt results by room
 
@@ -467,6 +496,8 @@ Combat fields update as DGHUD recognizes them. A complete skill table ending in 
 **Refresh Settings** shows the age of each successful reading. A dash means no confirmed current reading. Missing enabled reports can retry once when idle. A new room cancels an obsolete tactical check. Purchases, sales, repairs, training confirmations and some inventory changes can request a smaller update. Nearby events share a check and the normal interval stays in place. Turning automatic refresh off also stops these extra checks.
 
 A confirmed free rune renewal counts as zero silver. If a separate personal trigger already sends two reports on each renewal, remove those two sends or replace them with `DGHUD.controller.quiet_refresh:afterRenewal()` on this build. The replacement groups the enabled spell and rune reads after the queue finishes. It respects **OFF** and does not change the commands you type.
+
+Scroll down in **Refresh Settings** to review the last 20 automatic checks for this session. Each row shows local time, the result and the elapsed seconds. **Auto** means a timed check, **Event** follows an action such as a purchase, and **Retry** means a missing section was requested again. For example, a result of **9/10** with **Missing TAC** means nine reports succeeded. The list contains no game text and opens without sending extra commands.
 
 ## Data that updates immediately through GMCP
 

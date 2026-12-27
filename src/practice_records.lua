@@ -142,6 +142,9 @@ function Records.inventory(run,items,t)
     if old and old.name==row.name and row.at>=old.at and row.at-old.at<=300 then
       if row.condition==old.condition then row.seconds=old.seconds+row.at-old.at
       elseif rank[row.condition]>rank[old.condition] then
+        if run.hunt and run.hunt.running and run.hunt.observedGear then
+          run.hunt.gearChanges=run.hunt.gearChanges+1
+        end
         local history=run.book.wear
         table.insert(history,1,{at=t,seconds=old.seconds+row.at-old.at,slot=slot,
           name=row.name,from=old.condition,to=row.condition})
@@ -150,6 +153,7 @@ function Records.inventory(run,items,t)
       end
     end
   end
+  if run.hunt and run.hunt.running then run.hunt.observedGear=true end
   run.gear=gear
   local function item(slot)
     local g=gear[slot]
@@ -201,6 +205,7 @@ end
 function Records.snapshot(run)
   local book=run.book
   return {session=summary(run,"session"),interval=summary(run,"interval"),
+    details=run.details and {session=copy(run.details.session),interval=copy(run.details.interval)},
     sessionCosts=copy(run.upkeep),intervalCosts=copy(run.intervalUpkeep),
     goals=copy(book.goals),wear=copy(book.wear),saved=copy(book.saved),error=book.error}
 end

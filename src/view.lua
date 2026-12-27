@@ -2197,6 +2197,34 @@ function View:layoutPinMenu(width,row,font,raised)
 end
 
 
+local function refreshHistory(view,width,font,top)
+  local items=view.refresh_history or {}
+  local lines,count={},0
+  local function line(text,color)
+    local html,n=menuText(text,width-8,font)
+    lines[#lines+1]="<span style='color:"..color.."'>"..html.."</span>"
+    count=count+n
+  end
+  local t=view.settings.theme
+  line("Last 20 automatic checks",t.accent)
+  if #items==0 then line("No completed checks yet.",t.muted) end
+  for _,e in ipairs(items) do
+    local brief=os.date("%H:%M:%S",e.at).."  "..e.kind.."  "..e.result.."  "..(e.seconds==0 and "<1" or e.seconds).."s"
+    line(brief,e.missing=="" and t.text or t.accent)
+    if e.retried~="" then line("Retried "..e.retried,t.muted) end
+    if e.missing~="" then line("Missing "..e.missing..(e.retrying and " · retry queued" or ""),t.accent) end
+  end
+  local panel=view.refresh_buttons.history
+  if not panel then
+    panel=label("DGHUD.Header.Refresh.history",view.options_scroll,"background:"..t.panel..";",view.geyser)
+    view.refresh_buttons.history=panel
+  end
+  local height=count*(font+6)+10
+  panel:echo(View.withFont(table.concat(lines,"<br>"),font))
+  place(panel,0,top,width,height)
+  return top+height
+end
+
 function View:layoutColorMenu(layout)
   for _,button in pairs(self.refresh_buttons) do button:hide() end
   for _,button in pairs(self.pin_buttons) do button:hide() end
@@ -2221,7 +2249,7 @@ function View:layoutColorMenu(layout)
   if self.pin_page then
     total=self:layoutPinMenu(inner,row,font,raised)
   elseif self.refresh_page then
-    total=row*(#RefreshSettings.refreshCommands+3)
+    total=refreshHistory(self,inner,math.min(font,11),row*(#RefreshSettings.refreshCommands+3))
   else
     self.option_inner=inner
     self:renderColorOptions()
@@ -4362,6 +4390,11 @@ function View:update(s)
   if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
 end
 function View:updateClock(clock)
+  if self.refresh_page and self.color_menu_visible and clock and clock.refresh_history
+      and self.refresh_history~=clock.refresh_history then
+    self.refresh_history=clock.refresh_history
+    self:layoutColorMenu(self.layout)
+  end
   if self.refresh_page and self.color_menu_visible and self.refresh_row_font and clock and clock.section_ages then
     local sections=RefreshSettings.refreshSections((self.settings.display or {}).auto_refresh_sections)
     for _,command in ipairs(RefreshSettings.refreshCommands) do

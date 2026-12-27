@@ -1,5 +1,7 @@
 -- A profile-local report. Opening it, switching pages and repainting never
 -- request fresh game data. The Ready page uses the last complete self list.
+local Details=require("insight_details_view")
+local Stances=require("stance_insights")
 local panel={}
 local tabs={"summary","gains","ready","shopping","combat","skills","hunting","alerts"}
 local huntControls={"huntToggle","huntTime","huntReset","huntFinish","huntHistory","huntCurrent","huntClear",
@@ -334,6 +336,7 @@ local function practiceExtras(data,p,add)
     add("Spell","Ticks","Fatigue",true)
     for _,name in ipairs(names) do add(name,costs[name].ticks,costs[name].cost) end
     add("Total fatigue",current.upkeep,"")
+    Details.costs(book.details and book.details[p.scope],costs,add)
     add("Only payments reported by the game count. A payment does not confirm how long a spell lasts.")
     return true
   end
@@ -417,6 +420,9 @@ local function historyRows(history,p,add)
   local stamp=hunt.finished and when({time=hunt.finished}) or "Unknown date"
   add("Finished "..stamp.." · "..duration(seconds),nil,nil,true)
   add(huntLocation(hunt))
+  local report=require("hunt_history").summary(hunt)
+  add("Copy report").buttons={action("copy_hunt",report,"Copy the summary without character or location data")}
+  for line in report:gmatch("[^\n]+") do add(line) end
   add("This hunt","Total","Per hour",true)
   add("Kills",kills,perHour(kills,seconds))
   local net=profit(hunt,hunt.silver or 0)
@@ -576,6 +582,8 @@ local function huntingRows(hunt,add,narrow,p)
   metric("Misses",hunt.misses)
   metric("Damage taken",hunt.takenDamage)
   metric("Deaths",hunt.deaths)
+  metric("Skill uses observed",hunt.skillUses or 0)
+  metric("Gear condition drops",hunt.gearChanges or 0)
   metric("First Aid successes",hunt.aidSuccess)
   metric("Lay Hands successes",hunt.handsSuccess)
   if (hunt.practiceTargets or 0)>0 then
@@ -777,6 +785,61 @@ local function practiceRows(page,stats,scope,add,recent)
   breakdown("Damage by type",stats.types)
 end
 
+local function stanceRows(data,page,p,add)
+  local book=data.stances
+  if not book or p.extra or p.metric then return end
+  local selected=p.stancePage==page
+  local label=selected and "‹ Back" or "Stances"
+  local line=add(label,"Current",book.current)
+  line.buttons={action("stance_page",page,selected and "Back to totals" or "Compare by stance",selected)}
+  if book.error then add(book.error) end
+  if not selected then return end
+  local scope=book[p.scope]
+  if not scope then add("Turn History on for saved stance totals.");return true end
+  local combat=page=="combat"
+  if not next(scope) then add("Waiting for stance data in this period.");return true end
+  if combat then
+    add("Stance","Hit rate","Hit by",true)
+    for _,name in ipairs(Stances.order) do
+      local r=scope[name]
+      if r and r.hits+r.misses+r.takenHits+r.takenMisses>0 then
+        add(name,rate(r.hits,r.misses),rate(r.takenHits,r.takenMisses))
+      end
+    end
+    add("Rates use confirmed outcomes. Hit by shows how often incoming attacks landed.")
+  else
+    add("A change between SKILLS readings counts as mixed. Rates use time spent in each confirmed stance.")
+  end
+  for _,name in ipairs(Stances.order) do
+    local r=scope[name]
+    if r and (name~="Unknown" or combat or next(r.uses)) then
+      local unknown=name=="Unknown"
+      local title=unknown and (combat and "Unknown stance" or "Mixed / unknown") or name.." · "..duration(r.seconds)
+      if combat then
+        add(title,"Dealt","Taken",true)
+        add("Hits",r.hits,r.takenHits)
+        add("Misses",r.misses,r.takenMisses)
+        add("Damage",r.damagingHits>0 and r.damage or "—",r.takenAmounts>0 and r.takenDamage or "—")
+        local function avg(n,k) return k>0 and string.format("%.1f",n/k) or "—" end
+        add("Avg dmg / measured hit",avg(r.damage,r.damagingHits),avg(r.takenDamage,r.takenAmounts))
+        add("Fumbles",r.fumbles,"")
+        add("Shield defenses","",r.shieldFull+r.shieldPartial)
+        add("Low fatigue warnings",r.lowFatigue,"")
+        add("Retreats",r.retreats,"")
+      else
+        add(title,"Uses","Uses/hour",true)
+        local names=SkillSort.prioritize(rankedNames(r.uses))
+        for _,skill in ipairs(names) do
+          local n=r.uses[skill]
+          add(skill,n,unknown and "—" or perHour(n,r.seconds))
+        end
+        if #names==0 then add("No observed uses") end
+      end
+    end
+  end
+  return true
+end
+
 local function rows(data,page,p,stats)
   local result={}
   local function add(a,b,c,heading)
@@ -793,6 +856,8 @@ local function rows(data,page,p,stats)
   if p.subview=="huntHistory" then historyRows(data.hunt_history,p,add); return result end
   if page=="shopping" then shoppingRows(p,data.shopping,add); return result end
   if page=="hunting" then huntingRows(data.hunt or {},add,p.width<440,p); return result end
+  if practicePage(page) and stanceRows(data,page,p,add) then return result end
+  if page=="combat" and Details.show(data,p,add,action) then return result end
   if page=="combat" and practiceExtras(data,p,add) then return result end
   if practicePage(page) then practiceRows(page,stats,p.scope,add,data.recent_heals); return result end
   if page=="ready" then
@@ -877,6 +942,23 @@ function panel.attach(View,helpers)
       local goal=action.action=="goal_up" or action.action=="goal_down"
       if pin or goal then
         if view.character_page~="skills" or p.subview~="training" then return false end
+      elseif action.action=="copy_hunt" then
+        if view.character_page~="hunting" or p.subview~="huntHistory" then return false end
+        local ok,copied=pcall(view.copy_text_callback,action.key)
+        p.warning=ok and copied and "Hunt report copied." or "Clipboard unavailable."
+        return view:renderCharacterInsights()
+      elseif action.action=="stance_page" then
+        if not practicePage(view.character_page) or action.key~=view.character_page then return false end
+        if p.stancePage==action.key then p.stancePage=nil else p.stancePage=action.key end
+        return view:renderCharacterInsights(true)
+      elseif action.action=="metric_page" or action.action=="level_a" or action.action=="level_b" then
+        if view.character_page~="combat" then return false end
+        if action.action=="metric_page" then
+          if p.metric==action.key then p.metric=nil else p.metric=action.key end
+          p.extra,p.levelA,p.levelB=nil,nil,nil
+        elseif action.action=="level_a" then p.levelA=action.key
+        else p.levelB=action.key end
+        return view:renderCharacterInsights(action.action=="metric_page")
       elseif action.action=="room_page" then
         if view.character_page~="hunting" or (p.subview and p.subview~="huntHistory") then return false end
         p.roomPage=action.key
@@ -1106,9 +1188,12 @@ function panel.attach(View,helpers)
     end
     if p.character~=data.name then
       p.character,p.confirm,p.warning,p.pageNumber=data.name,nil,nil,1
-      p.extra,p.sample,p.roomPage=nil,1,nil
+      p.metric,p.levelA,p.levelB=nil,nil,nil
+      p.extra,p.sample,p.roomPage,p.stancePage=nil,1,nil,nil
     end
+    if p.stancePage~=page or p.subview then p.stancePage=nil end
     if page~="combat" or p.scope=="lifetime" then p.extra=nil end
+    if page~="combat" then p.metric,p.levelA,p.levelB=nil,nil,nil end
     if page~="hunting" then p.roomPage=nil end
     local shopping=page=="shopping"
     local shop=shopping and data.shopping
@@ -1488,7 +1573,8 @@ function panel.attach(View,helpers)
     local p=self.character_panel
     if p then
       p.index,p.warning,p.confirm,p.subview,p.pageNumber=1,nil,nil,nil,1
-      p.extra,p.sample,p.roomPage=nil,1,nil
+      p.metric,p.levelA,p.levelB=nil,nil,nil
+      p.extra,p.sample,p.roomPage,p.stancePage=nil,1,nil,nil
     end
     self:layoutCharacterInsights(self.layout)
     return true

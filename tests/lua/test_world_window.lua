@@ -325,3 +325,15 @@ test("timer failures fall back to a direct redraw and delayed paint errors retir
     eq(v.ready,false);eq(mini.ready,true);eq(#h.walks,0)
   end)
 end)
+
+test("a drop in the route is shown on preview without automatically moving",function()
+  fixture(function(h,v,e)
+    v.known[1].detail="Fall risk · Sign"
+    v:receive("preview 2\n")
+    eq(v.preview.drop,1);eq(e.warning,true);eq(e.action,"walk")
+    assert(e.note:find("Fall risk #1",1,true));eq(#h.walks,0)
+    v.known[1].detail="Sign"
+    v:receive("preview 2\n")
+    eq(v.preview.drop,nil);eq(e.warning,false);eq(#h.walks,0)
+  end)
+end)

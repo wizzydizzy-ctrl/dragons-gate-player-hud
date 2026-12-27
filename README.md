@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.30** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.31** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,17 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.30
+## Latest changes — v0.4.31
+
+- **Character Insights → Combat → Stances** compares hit rates, misses, damage dealt and taken, shield defenses and time spent in each stance.
+- **Skills → Stances** shows uses and uses per hour for each skill. If you changed stance between readings, those uses appear under **Mixed / unknown**.
+- **First Aid, Lay Hands and Turn Undead** show results by starting stance and skill level. Pick two levels to compare confirmed success rates. Lay Hands uses your Channeling level.
+- **Combat** now breaks down armor protection, damage by body location, spell costs and Turn Undead outcomes by creature.
+- **Hunting** adds skill uses and equipment condition changes to new saved hunts. Preview and copy a report to share it yourself.
+- **Refresh Settings** shows the last 20 automatic checks and retries.
+- **World Map** updates Rathan names, marks missing training and pawnshop locations and warns about known falls in the route preview. Existing maps stay selected. Choose **Options → Change Map → Use World Map** for a fresh editable copy.
+
+## Previous changes — v0.4.30
 
 - **Combat colors** make all five stances easier to spot. Standing is green and Sitting is yellow. Customize them under **Options → Color Settings → Text Styles → Combat**.
 - **Character Insights → Combat → Compare** lets you save up to ten practice runs per character and compare incoming damage, defenses and healing. Buckler blocks, parries and deflections now count toward shield defenses.

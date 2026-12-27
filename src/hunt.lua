@@ -3,7 +3,7 @@
 local Hunt={}
 Hunt.__index=Hunt
 local fields={"seconds","kills","inferred","practiceTargets","gold","silver","bagGold","bagSilver",
-  "loot","hits","misses","takenDamage","deaths","rooms","aidSuccess","handsSuccess","spent","sold"}
+  "loot","hits","misses","takenDamage","deaths","rooms","aidSuccess","handsSuccess","spent","sold","skillUses","gearChanges"}
 
 -- Assign events to the room where they were observed. Avoid allocating a
 -- row for every pass-through room or keeping any enemy names.
@@ -128,9 +128,21 @@ function Hunt:control(action)
     if self.running==(action=="on") then return true end
     self.running=action=="on"
   else return nil,"Choose on, off or reset." end
+  self.skillSample,self.observedGear=nil,nil
   captureStart(self)
   clearContext(self)
   return true
+end
+
+function Hunt:skills(current)
+  if not self.running then return end
+  for name,row in pairs(current) do
+    local old=self.skillSample and self.skillSample[name]
+    if old and old.level==row.level and old.remain>row.remain then
+      self.skillUses=self.skillUses+old.remain-row.remain
+    end
+  end
+  self.skillSample=current
 end
 
 function Hunt:room()

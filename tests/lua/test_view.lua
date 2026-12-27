@@ -7403,3 +7403,19 @@ test("sidebar applies skill pins and leaves even a formerly pinned high-level Do
   before("Hiding","Biting");before("Biting","Dodging")
   eq(state.skills.items[1].name,"Dodging")
 end)
+
+test("automatic history is scrollable, escaped and hidden when leaving refresh settings",function()
+  local view=chatView()
+  view:applyLayout(require("layout").compute(320,240))
+  view.color_toggle.click();view.option_action_buttons.refresh_settings.click()
+  local list={}
+  for i=1,20 do
+    list[i]={at=100+i,seconds=3,result="Timeout",kind="Auto",missing="TAC, INFO MAGICK",retrying=true,retried=""}
+  end
+  view:updateClock({refresh_history=list})
+  local label=view.refresh_buttons.history
+  local text=label.message:gsub("<br>"," ")
+  assert(text:find("retry queued") and text:find("TAC"),text:sub(1,280))
+  eq(label.y+label.height,view.options_scroll.content_height)
+  view.refresh_buttons.back.click();eq(label.visible,false)
+end)

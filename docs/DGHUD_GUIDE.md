@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.30** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.31** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,17 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.30
+## What's new in v0.4.31
+
+- **Character Insights → Combat → Stances** compares hit rates, misses, damage dealt and taken, shield defenses and time spent in each stance.
+- **Skills → Stances** shows uses and uses per hour for each skill. If you changed stance between readings, those uses appear under **Mixed / unknown**.
+- **First Aid, Lay Hands and Turn Undead** show results by starting stance and skill level. Pick two levels to compare confirmed success rates. Lay Hands uses your Channeling level.
+- **Combat** now breaks down armor protection, damage by body location, spell costs and Turn Undead outcomes by creature.
+- **Hunting** adds skill uses and equipment condition changes to new saved hunts. Preview and copy a report to share it yourself.
+- **Refresh Settings** shows the last 20 automatic checks and retries.
+- **World Map** updates Rathan names, marks missing training and pawnshop locations and warns about known falls in the route preview. Existing maps stay selected. Choose **Options → Change Map → Use World Map** for a fresh editable copy.
+
+## Changes in v0.4.30
 
 - **Combat colors** make all five stances easier to spot. Standing is green and Sitting is yellow. Customize them under **Options → Color Settings → Text Styles → Combat**.
 - **Character Insights → Combat → Compare** lets you save up to ten practice runs per character and compare incoming damage, defenses and healing. Buckler blocks, parries and deflections now count toward shield defenses.

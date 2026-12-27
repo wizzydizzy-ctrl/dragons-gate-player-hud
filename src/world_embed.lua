@@ -133,6 +133,10 @@ function Embed:notice(data)
     self.action=data.warning and "confirm" or "walk"
     local prefix=data.warning and (v.preview.returnable==false and "No return" or "Return ?") or (v.preview.steps..(v.preview.steps==1 and " step" or " steps"))
     if v.preview.swims and not data.warning then prefix="Swim · "..prefix end
+    if v.preview.drop then
+      self.warning=true
+      prefix=data.warning and "Drop · "..prefix or "Fall risk"
+    end
     self.message=prefix..(data.warning and " · Walk anyway?" or " · Walk ▶")
   elseif data.kind=="walking" or data.kind=="paused" or data.kind=="step" then
     self.action="stop"
