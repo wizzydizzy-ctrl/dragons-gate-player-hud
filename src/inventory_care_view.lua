@@ -24,8 +24,10 @@ function Care.signature(view,inventory,parts)
   parts[#parts+1]=tostring(view.list_character_width)
   if view.inventory_active=="repair" then
     parts[#parts+1]=tostring(inventory.repairs_unsaved)
+    parts[#parts+1]=tostring(inventory.repair_history and inventory.repair_history.count)
     for _,order in ipairs(inventory.repairs or {}) do
       parts[#parts+1]=tostring(order)..":"..tostring(order.ready)..":"..tostring(order.pending)..":"..tostring(order.due)
+        ..":"..tostring(order.room)..":"..tostring(order.shop)..":"..tostring(order.minutes)..":"..tostring(order.charged)
     end
   end
 end
@@ -79,7 +81,7 @@ function Care.render(view,inventory,label,place,escape)
   local orders=active=="repair" and inventory.repairs or {}
   for i=#orders+1,#cards do
     local card=cards[i]
-    if card.order then card.body:echo("");card.body:hide();card.button:hide();card.order=nil end
+    if card.order then card.body:echo("");card.body:hide();card.button:hide();card.route:hide();card.charge:hide();card.order=nil end
   end
   view.inventory_care_height=nil
   if active=="damaged" then
@@ -90,7 +92,21 @@ function Care.render(view,inventory,label,place,escape)
   if active~="repair" then return end
   local header={}
   if inventory.repairs_unsaved then wrap(header,"Repair storage unavailable",columns,t.accent,escape) end
-  if #orders==0 then wrap(header,"No repairs recorded.",columns,t.muted,escape) end
+  if #orders==0 then
+    wrap(header,"No repairs recorded.",columns,t.muted,escape)
+    wrap(header,"For older repairs, use shop claim at the original shop.",columns,t.muted,escape)
+  end
+  local h=inventory.repair_history
+  if h and h.count>0 then
+    wrap(header,("Lifetime: %d repairs / %.0f sp"):format(h.count,h.spent),columns,t.accent,escape)
+    local names={}
+    for key in pairs(h.items) do names[#names+1]=key end
+    table.sort(names,function(a,b) return h.items[a]>h.items[b] or (h.items[a]==h.items[b] and a<b) end)
+    for i=1,math.min(3,#names) do
+      local key=names[i]
+      wrap(header,("%dx %s"):format(h.items[key],title(key)),columns,t.muted,escape)
+    end
+  end
   local y=#header*height
   for i,order in ipairs(orders) do
     local card=cards[i]
@@ -98,6 +114,17 @@ function Care.render(view,inventory,label,place,escape)
       local base="DGHUD.Inventory.Repair."..i
       card={body=label(base,view.inventory_content,nil,view.geyser),
         button=label(base..".Collected",view.inventory_content,nil,view.geyser)}
+      for _,key in ipairs({"route","charge"}) do
+        local action="repair_"..key
+        card[key]=label(base.."."..key,view.inventory_content,nil,view.geyser)
+        card[key]:setClickCallback(function()
+          if not view.disposed and view.inventory_active=="repair" and card.order and view.options_action_callback then
+            return view.options_action_callback(action,card.order)
+          end
+        end)
+      end
+      if card.route.setToolTip then card.route:setToolTip("Preview the route without moving.") end
+      if card.charge.setToolTip then card.charge:setToolTip("Include this fee in the running hunt once.") end
       cards[i]=card
       card.button:setClickCallback(function()
         if view.disposed or view.inventory_active~="repair" or not card.order or not card.order.ready then return end
@@ -121,11 +148,26 @@ function Care.render(view,inventory,label,place,escape)
     local address=shop.." - "..room
     local location=#address<=columns and {"- Location:",address} or {"- Location:",shop,"- "..room}
     wrap(lines,location,columns,nil,escape)
+    if order.minutes then
+      local m=order.minutes
+      local eta=m==0 and "Ready" or (m>=60 and (math.floor(m/60).."h ") or "")..(m%60).."m left"
+      wrap(lines,eta,columns,t.jade,escape)
+    end
+    if order.fee then wrap(lines,order.fee.." sp"..(order.charged and " · In hunt" or ""),columns,t.muted,escape) end
     card.body:setStyleSheet("background:transparent;color:"..t.text..";border-bottom:1px solid "..t.border..";")
     if card.body.setFont then card.body:setFont(view.list_font_family) end
     card.body:echo(view.withFont(table.concat(lines,"<br>"),font))
     place(card.body,0,y,width,#lines*height+4)
     y=y+#lines*height+4
+    local function action(widget,visible,text)
+      if not visible then widget:hide(); return end
+      widget:setStyleSheet("background:#193024;color:"..t.text..";border:1px solid "..t.border..";border-radius:4px;")
+      widget:echo(view.withFont("<center>"..text.."</center>",math.min(font,math.max(9,math.floor(width/(#text*.67))))))
+      place(widget,0,y,width,height+6)
+      y=y+height+6
+    end
+    action(card.route,order.room>0,"Walk to Smithy")
+    action(card.charge,order.fee and order.fee>0 and not order.charged,"Add to hunt")
     if order.ready then
       card.button:setStyleSheet("background:#193024;color:"..t.jade..";border:1px solid "..t.jade..";border-radius:4px;")
       card.button:echo(view.withFont("<center><b>Mark picked up</b></center>",font))

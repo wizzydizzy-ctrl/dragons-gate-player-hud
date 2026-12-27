@@ -91,7 +91,8 @@ function Recovery:line(raw,t)
   local w=self.wounds
   if w and t>=w.at and t-w.at<=2 and w.left>0 and wound(s) then
     w.left=w.left-1
-    return {[w.kind.."Wounds"]=1}
+    local part=s:match(" your ([a-z %-]+) is healed%.$")
+    return {[w.kind.."Wounds"]=1},nil,part
   end
   self.wounds=nil
   if self.request and (t<self.request or t-self.request>3) then self.request=nil end

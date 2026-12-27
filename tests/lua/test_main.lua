@@ -1173,6 +1173,27 @@ test("inventory repair keeps the last good condition list until a completed empt
     assert(h:shutdown())
   end)
 end)
+test("inventory repair captures a visible shop claim without hiding or confusing a second equipped copy",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{})
+    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={hp=10,hp_max=10}},
+      Room={Info={num=1633,name="The Hammer and Anvil"}}}
+    f:login();groupReply(f)
+    local count=#f.sent
+    f:sendCommand("shop claim")
+    for _,s in ipairs({"You step forward and speak with the proprietor...","",
+      "You can claim your leather mail in 1 hr, 57 mins, 58 secs.",">"}) do eq(f:input(s),false) end
+    local ticket=assert(f.view.state.inventory.repairs[1])
+    eq(ticket.due,h.server_time:now()+7078);eq(ticket.room,1633)
+    f:sendCommand("inv")
+    for _,s in ipairs({"Items equipped:","  A damaged leather mail [8.4 lbs] (body armor)",
+        "Items carried:","Your inventory totals 8.4 lbs.",">"}) do eq(f:input(s),false) end
+    eq(f.view.state.inventory.items[1].name,"A damaged leather mail")
+    eq(f.view.state.inventory.repairs[1],ticket);eq(#f.sent,count+2)
+    assert(h:shutdown())
+  end)
+end)
 test("inventory quiet refresh clears missing gear, retains smithy orders and syncs server TIME immediately",function()
   withRoot(function()
     _G.DGHUD={}
@@ -1948,6 +1969,41 @@ test("periodic TAC hides a lone rear player missing from Room.Players and keeps 
   end)
 end)
 
+test("periodic TAC hides starred creatures and keeps their markers and counts in the sidebar",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    h.settings.display.auto_refresh_seconds=60
+    h.quiet_refresh:settingsChanged()
+    local row="Tester*, shadow spawn*, shadow spawn*, shadow spawn*"
+    local rear="Standing behind you at 1 UD, is:"
+    for i=1,2 do
+      f:advance(60)
+      groupReply(f,function(line)
+        if line=="Tester" then
+          eq(f:input("The attack misses."),false)
+          eq(f:input(row),true)
+          eq(f:input(rear),true)
+          eq(f:input('Friend says, "shadow spawn*"'),false)
+          eq(f:input("shadow spawn*"),true)
+          return true
+        end
+        return line:find("^Standing in front") or line:find("^practice target")
+      end)
+      local ranks=f.view.state.tactical.ranks
+      eq(#ranks,2);eq(ranks[1].offset,0);eq(ranks[1].groups[1].name,"Tester*")
+      eq(ranks[1].groups[2].name,"shadow spawn*");eq(ranks[1].groups[2].count,3)
+      eq(ranks[2].offset,-1);eq(ranks[2].groups[1].name,"shadow spawn*")
+      eq(h.quiet_refresh.lastAuto.result,"10/10")
+    end
+    f:sendCommand("tac")
+    for _,line in ipairs({"Standing in this rank is:",row,rear,"shadow spawn*",quietPrompt}) do
+      eq(f:input(line),false)
+    end
+    assert(h:shutdown())
+  end)
+end)
+
 test("unknown TAC creatures populate ranks without hiding chat or overlapping manual commands",function()
   withRoot(function()
     local h,f=reloadedQuietRuntime()
@@ -2461,5 +2517,24 @@ test("Game Time switch affects only periodic checks and respects existing all-di
     groupReply(f);eq(h:clockDisplay().game_time,"8:07 PM")
     eq(table.concat(f.sent,","),"who all")
     h:shutdown()
+  end)
+end)
+
+test("a confirmed local trainer list narrows the fresh zero-use queue without sending another list",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local hud,f=quietRuntime()
+    f.gmcp={Room={Info={num=184}},Char={Status={name="Tester"}}}
+    hud.trainers:start("Tester")
+    f:event("sysDataSendRequest","train list")
+    for _,line in ipairs({"New skills we can teach you:","None.","Existing skills we can train you in (when you are ready):",
+      "  7. Shield Use          42. First Aid ","We can only train through rank 5 in any skill we offer here."}) do f:input(line) end
+    assert(hud.trainers:report():find("Room 184"))
+    assert(hud:runQuickAction("trainall"))
+    for _,line in ipairs({"Skill Remain Level","*Dodging 0 1","*Shield Use 0 1","*Channeling 0 2","First Aid 9 2",">"}) do f:input(line) end
+    local op=hud.quick_actions.current
+    eq(#op.queue,1);eq(op.queue[1],"train raise 7")
+    eq(table.concat(f.sent,","),"skill")
+    hud:shutdown()
   end)
 end)

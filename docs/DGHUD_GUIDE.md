@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.28** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.29** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,17 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.28
+## What's new in v0.4.29
+
+- **World Map** adds 49 rooms and corrects the placement of Emjedah’s shipyard, warehouse and sewers. Autowalk can continue after finding the overgrown path. Check the return route before taking a one-way passage.
+- **Map review** shows problem exits, unexplored branches and frequent destinations. Try `dghud map review`. Use `dghud map favorite` to save your current room and `dghud map favorite list` to see your favorites.
+- **Refresh Settings** shows when each section last updated. Missing enabled reports can retry once when idle. Commands you type stay visible.
+- **Inventory → Repair** tracks pickup countdowns and fees. Preview a route to the smithy, turn on gear alerts for pickup reminders, or count a fee toward your current hunt. Use `shop claim` at the original shop to update a pickup time.
+- **Training** learns the skills offered when you run `train list`. For the next five minutes at that trainer, `trainall` skips unavailable skills and suggests known alternatives. Type `dghud trainers` to review saved trainers.
+- **Combat and healing** now include range and energy cues beside roundtime, estimated healing per minute and a breakdown of wounds healed by body part.
+- **Shopping** recognizes confirmed free rune renewals as zero cost. Scripts can check for pending posture changes and group rune refreshes after a renewal batch.
+
+## Changes in v0.4.28
 
 - **Inventory → Repair** keeps pickup reminders and the **Mark picked up** button visible when you move, refresh your inventory, resize the window or switch tabs.
 - **Existing reminders are preserved.** If a repair disappeared from view, reopen the Repair tab after updating. You don't need to submit the item again.
@@ -388,9 +398,15 @@ Use **OPTIONS → COMBINED SKILLS / RUNES** to give Skills a separate card. Shor
 
 Under **OPTIONS → Skills & Runes**, each [quick command](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts) has its own switch, **ON** by default. Renew normally to teach the HUD each rune’s maximum. `shoprenewmissing` checks fresh `info magick` and renews only runes below a known maximum. Use `shoprenewstop` to cancel. `trainall` skips **Brawling** and **Dodging** even at zero uses.
 
+## Finding a trainer or checking your route
+
+At a trainer, type `train list` to learn the skills offered here. Use `dghud trainers` to review known rooms and reported limits. `trainall` uses a fresh local list when available. See [training shortcuts](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+
+Use `dghud map favorite` to save a destination and `dghud map review` to check gaps in your map. See [route review and favorites](AUTOMAPPER_AND_MAP_LIBRARY.md#review-your-routes-and-favorite-rooms).
+
 ## Checking gear and repairs
 
-Open **Inventory → Damaged** to see damaged and broken items. **Inventory → Repair** shows the shop, room number and pickup time in server time. After you collect an item, click **Mark picked up**. [See a pickup example](HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair).
+Open **Inventory → Damaged** to see damaged and broken items. **Inventory → Repair** shows the shop, room number and pickup time in server time. Use `shop claim` at the original shop to restore or update a reminder when the shop gives you a remaining wait. After you collect an item, click **Mark picked up**. [See a pickup example](HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair).
 
 ## What happens after character login
 

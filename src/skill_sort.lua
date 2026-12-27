@@ -56,6 +56,7 @@ local combatIds={
   [25]=true,[26]=true,[30]=true,[39]=true,[40]=true,[41]=true,[42]=true,[43]=true,[44]=true,[45]=true,[46]=true,
   [47]=true,[48]=true,[49]=true,[53]=true,[54]=true,[55]=true,[57]=true,
 }
+function SkillSort.nameById(n) return catalog[n] end
 function SkillSort.skillId(value)
   if type(value)~="string" or #value>2048 then return nil end
   local cleaned=cleanName(value)

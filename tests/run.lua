@@ -14,6 +14,8 @@ end
 dofile(root .. "/tests/lua/test_command_parser.lua")
 dofile(root .. "/tests/lua/test_game_clock.lua")
 dofile(root .. "/tests/lua/test_repairs.lua")
+dofile(root .. "/tests/lua/test_map_review.lua")
+dofile(root .. "/tests/lua/test_field_updates.lua")
 dofile(root .. "/tests/lua/test_roundtime.lua")
 dofile(root .. "/tests/lua/test_roundtime_check.lua")
 dofile(root .. "/tests/lua/test_roundtime_check_adapter.lua")

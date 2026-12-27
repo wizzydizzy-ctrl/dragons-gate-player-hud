@@ -1,4 +1,4 @@
--- Inventory is authoritative for wear. Only confirmed smithy receipts outlive it.
+-- Inventory is authoritative for wear. Confirmed repair and claim times outlive it.
 local Storage=require("character_storage")
 local Server=require("server_time")
 local Repairs={}
@@ -53,43 +53,99 @@ local function location(adapter)
   return (id and id>0 and id<=2147483647 and id%1==0) and id or 0,shop
 end
 local prefix="The smithy accepts your "
+local claimPrefix="You can claim your "
 local function receipt(line)
   local price,name,delay=line:match("^The smithy accepts your (%S+) and takes your (.-) to repair it%. Return in (.-) to pick it up%.$")
   if not price or not (price:match("^%d+gp%+%d+sp$") or price:match("^%d+[gs]p$")) or not validName(name) then return end
   local seconds=duration(delay)
+  local cost=(tonumber(price:match("(%d+)gp")) or 0)*100+(tonumber(price:match("(%d+)sp")) or 0)
+  if seconds and cost<=999999999 then return name,seconds,cost end
+end
+
+local function claim(line)
+  local name,remaining=line:match("^You can claim your (.-) in (%d+ .-)%.$")
+  if not validName(name) then return end
+  local seconds=duration(remaining)
   if seconds then return name,seconds end
+end
+
+-- A claim is a new reading of the remaining time, not a new handoff.
+-- The shop gives no item ID. Keep separate copies and use the closest
+-- estimated pickup at the same shop when several have the same name.
+local function matchingOrder(orders,name,part,due)
+  local best,distance
+  for _,order in ipairs(orders) do
+    local sameShop
+    if part.room>0 and order.room>0 then
+      sameShop=part.room==order.room
+    else
+      sameShop=part.shop:lower()==order.shop:lower() and (part.shop~="" or part.room==order.room)
+    end
+    if sameShop and order.name:lower()==name:lower() then
+      local delta=math.abs(order.due-due)
+      if not distance or delta<distance then best,distance=order,delta end
+    end
+  end
+  return best
 end
 
 -- Profile storage already provides guarded reads and compare-before-replace writes.
 -- No raw game output, commands or character names are stored in the file.
-local function encode(leaf,orders)
+local function history()
+  return {spent=0,count=0,items={},distinct=0}
+end
+local function encode(leaf,orders,h)
   local rows={}
-  for i,o in ipairs(orders) do
-    rows[i]=string.format("%s%.0f\t%d\t%s\t%s\n",o.pending and "?" or "",o.due,o.room,o.shop,o.name)
+  if h then
+    for name,n in pairs(h.items) do rows[#rows+1]=("I\t%d\t%s\n"):format(n,name) end
+    table.sort(rows)
+    table.insert(rows,1,("T\t%.0f\t%d\n"):format(h.spent,h.count))
+  end
+  for _,o in ipairs(orders) do
+    local details=h and ("O\t%s\t%d\t%d\t"):format(o.fee or "-",o.charged and 1 or 0,o.notified and 1 or 0) or ""
+    rows[#rows+1]=details..string.format("%s%.0f\t%d\t%s\t%s\n",o.pending and "?" or "",o.due,o.room,o.shop,o.name)
   end
   local body=table.concat(rows)
-  return "DGHUD-Repairs-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
+  return "DGHUD-Repairs-"..(h and "2" or "1").."\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
 end
 local function decode(leaf,bytes)
-  if bytes==false then return {} end
+  if bytes==false then return {},history() end
   if type(bytes)~="string" then return end
   local pos=bytes:find("\n",1,true)
   if not pos then return end
-  local orders={}
+  local orders,h={},nil
   for row in bytes:sub(pos+1):gmatch("([^\n]*)\n") do
-    local flag,due,room,shop,name=row:match("^(%??)(%d+)\t(%d+)\t([^\t]*)\t(.+)$")
-    if not validName(name) or not validShop(shop) or #orders>=MAX_ORDERS
-        or tonumber(due)>4133980800 or (flag=="" and tonumber(due)<1167609600) or tonumber(room)>2147483647 then return end
-    orders[#orders+1]={due=tonumber(due),pending=flag=="?",room=tonumber(room),shop=shop,name=name}
+    if row:sub(1,2)=="T\t" then
+      local spent,count=row:match("^T\t(%d+)\t(%d+)$")
+      if not count or #count>9 or #spent>15 then return end
+      h=history()
+      h.spent,h.count=tonumber(spent),tonumber(count)
+    elseif h and row:sub(1,2)=="I\t" then
+      local n,name=row:match("^I\t(%d+)\t(.+)$")
+      if not validName(name) or tonumber(n)>h.count or h.distinct>=128 then return end
+      h.distinct=h.distinct+1
+      h.items[name]=tonumber(n)
+    else
+      local fee,charged,notified
+      if h then
+        fee,charged,notified,row=row:match("^O\t([%d%-]+)\t([01])\t([01])\t(.+)$")
+        if not row or #fee>9 then return end
+      end
+      local flag,due,room,shop,name=row:match("^(%??)(%d+)\t(%d+)\t([^\t]*)\t(.+)$")
+      if not validName(name) or not validShop(shop) or #orders>=MAX_ORDERS
+          or tonumber(due)>4133980800 or (flag=="" and tonumber(due)<1167609600) or tonumber(room)>2147483647 then return end
+      orders[#orders+1]={due=tonumber(due),pending=flag=="?",room=tonumber(room),shop=shop,name=name,
+        fee=tonumber(fee),charged=charged=="1",notified=notified=="1"}
+    end
   end
-  if bytes==encode(leaf,orders) then return orders end
+  if bytes==encode(leaf,orders,h) then return orders,h or history() end
 end
 function Repairs.new(adapter,store,clock)
-  return setmetatable({adapter=adapter,store=store or Storage.new(),clock=clock or Server.new(adapter),orders={}},Repairs)
+  return setmetatable({adapter=adapter,store=store or Storage.new(),clock=clock or Server.new(adapter),orders={},history=history()},Repairs)
 end
 function Repairs:reset()
   self.leaf,self.expected,self.unsaved,self.partial,self.nextDue=nil,nil,nil,nil,nil
-  self.orders={}
+  self.orders,self.history={},history()
 end
 function Repairs:start(name)
   local leaf=Storage.filename(Storage.key(name),"repairs-")
@@ -98,13 +154,13 @@ function Repairs:start(name)
   if not leaf then return end
   self.leaf=leaf
   local bytes=self.store:readData(leaf,LIMIT)
-  local orders=decode(leaf,bytes)
-  if orders then self.orders,self.expected=orders,bytes else self.unsaved=true end
+  local orders,h=decode(leaf,bytes)
+  if orders then self.orders,self.history,self.expected=orders,h,bytes else self.unsaved=true end
   if #self.orders>0 then self.nextDue=0; self:tick() end
 end
 local function save(self)
   if self.expected==nil then return end
-  local bytes=encode(self.leaf,self.orders)
+  local bytes=encode(self.leaf,self.orders,self.history)
   if self.store:writeData(self.leaf,self.expected,bytes,LIMIT) then
     self.expected=bytes
     self.unsaved=nil
@@ -126,51 +182,91 @@ function Repairs:tick(resync)
       changed,rebased=true,true
     end
   end
-  if rebased then table.sort(self.orders,sooner); save(self) end
+  if rebased then table.sort(self.orders,sooner) end
   for _,o in ipairs(self.orders) do
     local ready=now>=o.due
     if o.ready~=ready then o.ready=ready; changed=true end
-    if not ready and (not self.nextDue or o.due<self.nextDue) then self.nextDue=o.due end
+    local minutes=math.max(0,math.ceil((o.due-now)/60))
+    if o.minutes~=minutes then o.minutes=minutes; changed=true end
+    if not ready then
+      self.nextDue=math.min(self.nextDue or o.due,o.due-(minutes-1)*60)
+    elseif not o.notified and self.onReady then
+      local ok,result=pcall(self.onReady,o.name)
+      if ok and result~=false then o.notified=true; rebased=true
+      else self.nextDue=math.min(self.nextDue or now+5,now+5) end
+    end
   end
+  if rebased then save(self) end
   return changed
 end
 
--- Capture the shop and elapsed-time reference on the first line, including wrapped
--- receipts. Quotes, failed repairs and the player's command are not orders.
+-- Capture the shop and time on the first line of either kind of reply.
+-- Quotes, failed repairs and the player's command are not orders.
 function Repairs:onLine(raw)
   if not self.leaf or type(raw)~="string" or #raw>512 then self.partial=nil; return end
-  if not self.partial and not raw:find("smithy",1,true) then return end
+  if not self.partial and not raw:find("smithy",1,true) and not raw:find("claim your",1,true) then return end
   local line=tidy(raw:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""))
   local now=self.adapter:epoch()
   local part=self.partial
   self.partial=nil
   local first=line:gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *",""):gsub("^> *","")
-  if first:sub(1,#prefix)==prefix then
+  local isClaim=first:sub(1,#claimPrefix)==claimPrefix
+  if isClaim or first:sub(1,#prefix)==prefix then
     local room,shop=location(self.adapter)
-    part={at=now,room=room,shop=shop,lines=1,text=first}
+    part={at=now,room=room,shop=shop,lines=1,text=first,claim=isClaim}
   elseif part and now-part.at<=3 and part.lines<5 and line~="" and first==line then
     part.text=part.text.." "..line
     part.lines=part.lines+1
   else return end
   if #part.text>384 or part.text:find('[<>":!?]') then return end
-  local name,seconds=receipt(part.text)
+  local parse=part.claim and claim or receipt
+  local name,seconds,fee=parse(part.text)
   if not name then
     if not part.text:match("%.$") or part.text:match(" to repair it%.$") then self.partial=part end
     return
   end
-  if #self.orders>=MAX_ORDERS then return end
-  local accepted=self.clock:now(part.at)
-  self.orders[#self.orders+1]={name=name,due=(accepted or part.at)+seconds,pending=not accepted,
-    room=part.room,shop=part.shop}
+  local observed=self.clock:now(part.at)
+  local due=(observed or part.at)+seconds
+  local order=part.claim and matchingOrder(self.orders,name,part,due)
+  if not order then
+    if #self.orders>=MAX_ORDERS then return end
+    order={name=name,room=part.room,shop=part.shop,fee=fee}
+    if fee then
+      local h,key=self.history,name:lower()
+      h.count,h.spent=h.count+1,h.spent+fee
+      if not h.items[key] and h.distinct<128 then h.items[key]=0; h.distinct=h.distinct+1 end
+      if h.items[key] then h.items[key]=h.items[key]+1 end
+    end
+    self.orders[#self.orders+1]=order
+  else
+    if part.room==0 then part.room=order.room end
+    if part.shop=="" then part.shop=order.shop end
+    if order.due==due and order.pending==(not observed) and order.room==part.room and order.shop==part.shop then return end
+    order.room,order.shop=part.room,part.shop
+  end
+  order.due,order.pending=due,not observed
   table.sort(self.orders,sooner)
   self.nextDue=0
   self:tick()
   save(self)
-  return true
+  return true,fee~=nil
 end
 
 -- Identical items can be waiting at different shops. Only an explicit
 -- acknowledgement removes a ready order, never an inventory refresh.
+function Repairs:has(order)
+  for _,o in ipairs(self.orders) do if o==order then return true end end
+  return false
+end
+function Repairs:charge(order,hunt)
+  if not self:has(order) or order.charged or not order.fee or order.fee<=0 or not hunt or not hunt.running then return false end
+  local before=hunt.spent
+  hunt:transaction("buy",0,order.fee)
+  if hunt.spent==before then return false end
+  order.charged=true
+  save(self)
+  return true
+end
 function Repairs:collected(order)
   for i,o in ipairs(self.orders) do
     if o==order and o.ready then

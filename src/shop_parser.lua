@@ -76,6 +76,10 @@ local tube = "and presses a glowing tube against the rune."
 local finish = "There is a slight stinging sensation and then the tube is removed."
 local function renewalPayment(text)
   local price, action = text:match("^The RuneMage accepts your (.-) (and presses .+)$")
+  if not price then
+    action = text:match("^The RuneMage waves away your coins %(there is no charge today%) (and presses .+)$")
+    if action then price = "0sp" end
+  end
   if action == tube or action == tube .. " " .. finish then return money(price), action == tube end
 end
 
@@ -92,8 +96,9 @@ local function renewal(text, payment)
 end
 
 -- Bound wrapping to the next physical line. Never buffer a general line of
--- output or attach a price across a prompt, command or unrelated reply.
+-- output or attach a price across a prompt, new purchase or unrelated reply.
 local function fragment(text)
+  if #text<=224 and text:match("^The RuneMage waves away your [a-zA-Z ,%.%(%)]+$") and not text:find("%.$") then return true end
   if #text > 224 or text:find("[.!?]$") or text:find("[^A-Za-z0-9 +',.%-]") then return false end
   return text:match("^The merchant accepts your%f[%A]")
       or text:match("^The merchant hands you%f[%A]")
@@ -114,6 +119,25 @@ function Parser:feed(line)
   if not self.partial and not self.payment and (type(line)~="string"
       or not line:find("^[TAWYS%s\7\27]")) then return end
   local text = clean(line)
+  -- Older personal scripts echo two read-only commands inside the receipt.
+  -- Only tolerate that exact adjacent pair, once. A lone echo, prompt or
+  -- unrelated reply still invalidates the price.
+  if self.payment and not self.partial and not self.expectFinish and not self.gap then
+    if not self.echo and text=="info runespell" then self.echo=1; return end
+    if self.echo==1 and text=="info magic" then self.echo=2; return end
+    -- Older releases printed a local queue-stop notice between those two
+    -- echoes. Only a named acknowledgement can finish a free receipt here.
+    if self.payment.gold==0 and self.payment.silver==0 then
+      if self.echo==1 and text=="" then self.echo=3; return end
+      if self.echo==3 and text=="[DGHUD Quick Commands] shoprenewall stopped because you sent another command." then self.echo=4; return end
+      if self.echo==4 and text=="" then self.echo=5; return end
+      if self.echo==5 and text=="info magic" then self.echo=6; return end
+      if self.echo==6 and text=="" then self.echo=7; return end
+      if self.echo==7 and text and text:match("^The .+ rune has been renewed as requested%.$") then self.echo=2 end
+    end
+    if self.echo and self.echo~=2 then self.payment=nil end
+  end
+  self.echo=nil
   local partial, payment, gap, expectFinish = self.partial, self.payment, self.gap, self.expectFinish
   self.partial, self.payment, self.gap, self.expectFinish = nil, nil, nil, nil
   if not text then return nil end
@@ -137,6 +161,7 @@ function Parser:feed(line)
   if event then return event end
   local paid, short = renewalPayment(text)
   if paid then
+    if not joined then self.sent=nil end
     self.payment, self.expectFinish = paid, short
   elseif not joined and fragment(text) then
     self.partial = text

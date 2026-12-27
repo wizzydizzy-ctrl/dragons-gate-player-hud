@@ -1,0 +1,395 @@
+-- Passive observations only. The mapper owns intent matching, the active map
+-- owns topology, and this profile's review file never travels with an export.
+local Storage = require("character_storage")
+local Mapper = require("world_mapper")
+local Model = require("mapper_model")
+local Review = {}
+Review.__index = Review
+Review.alias = "^dghud map (review(?: .*)?|favorite(?: .*)?)$"
+local ROOMS, FAILURES, PINS, LIMIT = 512, 64, 32, 65536
+local function id(v)
+  if type(v)=="string" and #v<=10 and v:match("^%d+$") then v=tonumber(v) end
+  if type(v)=="number" and v>0 and v<=2147483647 and v%1==0 then return v end
+end
+
+local function move(s)
+  if type(s)~="string" or #s>48 then return end
+  local key=Mapper.commandKey(s)
+  if key then return Model.swimDirection(s) and "swim "..key or key end
+end
+
+local function directions(exits)
+  local seen,list={},{}
+  for _,d in ipairs(exits) do
+    if d==Model.direction(d) and not seen[d] then
+      seen[d]=true
+      list[#list+1]=d
+    end
+  end
+  table.sort(list)
+  return table.concat(list,",")
+end
+
+local function encode(leaf,data)
+  local rows={}
+  for _,r in ipairs(data.rooms) do
+    rows[#rows+1]=table.concat({"R",r.id,r.count,r.pin and 1 or 0,r.area or 0,r.dirs},"\t")
+  end
+  for _,f in ipairs(data.failures) do
+    rows[#rows+1]=table.concat({"F",f.id,f.count,f.to or 0,f.cmd,f.alt or ""},"\t")
+  end
+  local body=table.concat(rows,"\n").."\n"
+  return "DGHUD-Review-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
+end
+
+local function empty() return {rooms={},failures={},pins=0} end
+local function decode(leaf,bytes)
+  if bytes==false then return empty() end
+  if type(bytes)~="string" or #bytes>LIMIT then return end
+  local data,seen=empty(),{}
+  for line in bytes:gmatch("[^\n]+") do
+    local k,n,c,a,b,d=line:match("^([RF])\t(%d+)\t(%d+)\t(%d+)\t([^\t]*)\t([^\t]*)$")
+    if k then
+      local key=n..(k=="F" and b or "")
+      if seen[key] or not id(n) then return end
+      seen[key]=true
+      if k=="R" then
+        local dirs={}
+        for dir in d:gmatch("[a-z]+") do dirs[#dirs+1]=dir end
+        if a=="1" then data.pins=data.pins+1 end
+        if #data.rooms>=ROOMS or data.pins>PINS then return end
+        data.rooms[#data.rooms+1]={id=id(n),count=id(c) or 0,pin=a=="1",area=id(b),dirs=directions(dirs)}
+      else
+        if #data.failures>=FAILURES or not id(c) or not move(b) or (d~="" and (not id(a) or d==b)) then return end
+        data.failures[#data.failures+1]={id=id(n),count=id(c),to=id(a),cmd=move(b),alt=move(d)}
+      end
+    end
+  end
+  if encode(leaf,data)==bytes then return data end
+end
+
+local function scope(self)
+  local h=self.hud
+  if h.map_collection_unsafe or not h:mapperEnabled() or not h.map_collections then return end
+  if self.store.getter and self.store.getter()~=self.profile then return end
+  local item=h.map_collections:active()
+  if not item or type(item.id)~="string" or #item.id>80 or not item.id:match("^[%w_.%-]+$") then return end
+  local marker=h.adapter:mapCollectionMarker()
+  local s=item.source
+  local world=s and s.publisher=="DGHUD" and s.slug=="dghud-world-map"
+  if marker~=item.id and (world or (marker and marker~="")) then return end
+  return item.id.."/"..tostring(item.created_at)
+end
+
+local function flush(self)
+  if self.dirty==0 then return true end
+  if self.expected==nil or (self.store.getter and self.store.getter()~=self.profile) then return false end
+  local bytes=encode(self.leaf,self.data)
+  if not self.store:writeData(self.leaf,self.expected,bytes,LIMIT) then return false end
+  self.expected,self.dirty=bytes,0
+  return true
+end
+
+local function active(self,key)
+  if not key then return end
+  if key~=self.key then
+    flush(self)
+    local leaf="map-review-"..require("sha256").hex(key)..".tsv"
+    local bytes=self.store:readData(leaf,LIMIT)
+    local data=decode(leaf,bytes)
+    self.key,self.leaf,self.data,self.expected,self.dirty=key,leaf,data or empty(),bytes,0
+    if not data then self.expected=nil end
+  end
+  return self.data
+end
+
+-- Most recent last. Only explicit removal can evict a favorite.
+local function touch(list,n,cmd)
+  local row
+  for i=#list,1,-1 do
+    if list[i].id==n and list[i].cmd==cmd then row=table.remove(list,i); break end
+  end
+  if #list>=(cmd and FAILURES or ROOMS) then
+    for i,r in ipairs(list) do if not r.pin then table.remove(list,i); break end end
+  end
+  row=row or {id=n,cmd=cmd,count=0,dirs=""}
+  list[#list+1]=row
+  return row
+end
+
+local function endpoint(map,n,cmd)
+  local dir=Model.direction(cmd)
+  if dir then
+    local exits=map.api.getRoomExits(n)
+    if not exits or exits[dir] or not Model.swimDirection(cmd) then return id(exits and exits[dir]) end
+  end
+  local to
+  for target,commands in pairs(map.api.getSpecialExits(n,true) or {}) do
+    for key in pairs(commands) do
+      if move(key)==cmd then
+        if not id(target) or (to and to~=id(target)) then return end
+        to=id(target)
+      end
+    end
+  end
+  return to
+end
+
+local function confirmed(map,from,to,cmd)
+  local ok,stored=Mapper.validateStep(map,from,to,cmd)
+  return ok and move(stored)==cmd
+end
+
+local events={}
+function events.sent(self)
+  self.attempt=nil
+  local m=self.hud.automapper
+  local p=m.pending
+  if p and not next(m.queue) and p.from==m.current_id and id(p.from) and move(p.command) then
+    self.attempt={intent=p,key=scope(self),cmd=move(p.command)}
+  end
+end
+
+local function live(self,key)
+  local a,m=self.attempt,self.hud.automapper
+  if not a or not key or a.key~=key or next(m.queue) then return end
+  local p,now=a.intent,m.clock()
+  if p.from==m.current_id and now>=p.sent_at and now<p.deadline and not p.same_room_prompt then return a end
+end
+
+-- Either GMCP before the mapper clears the intent, or the mapper's exact
+-- rejected command afterwards. Never pass game lines to this observer.
+function events.failed(self,rejected,direction)
+  local h,key=self.hud,scope(self)
+  local a=live(self,key)
+  self.attempt=nil
+  if not a then return end
+  local p=h.automapper.pending
+  if rejected then
+    if p or rejected~=a.intent.command then return end
+  elseif p~=a.intent or (direction~=nil and Mapper.commandKey(direction)~=Mapper.commandKey(a.cmd)) then return end
+  local n=a.intent.from
+  if not h.map:isOwned(n) then return end
+  local to=endpoint(h.map,n,a.cmd)
+  local data=active(self,key)
+  for _,f in ipairs(data.failures) do if f.id==n and f.alt==a.cmd then f.alt=nil end end
+  local f=touch(data.failures,n,a.cmd)
+  if f.to~=to then f.count,f.alt=0,nil end
+  f.to,f.count=to,math.min(f.count+1,2147483647)
+  self.dirty=self.dirty+1
+  flush(self)
+end
+
+function events.beforeRoom(self,info)
+  local h,key=self.hud,scope(self)
+  local n=info and id(info.num)
+  if not key or not n then return end
+  local m=h.automapper
+  local a=live(self,key)
+  return {key=key,id=n,from=m.current_id,exits=type(info.exits)=="table",area=id(info.area),
+    new=h.map.api.roomExists(n)==false and not h.map:isOwned(n),attempt=a and m.pending==a.intent and a}
+end
+
+function events.arrived(self,t)
+  if not t or scope(self)~=t.key then return end
+  local h,n=self.hud,t.id
+  local m,map=h.automapper,h.map
+  if m.current_id~=n or not map:isOwned(n) then return end
+  local data=active(self,t.key)
+  local r=touch(data.rooms,n)
+  local oldDirs,oldArea=r.dirs,r.area
+  if t.exits then r.dirs=directions(m.current_exits) end
+  if t.new or (r.area and t.area) then r.area=t.area end
+  if t.from==n and oldDirs==r.dirs and oldArea==r.area then return end
+  self.dirty=self.dirty+1
+  local changed=false
+  if t.from~=n then
+    r.count=math.min(r.count+1,2147483647)
+    local a=self.attempt
+    self.attempt=nil
+    if a and a==t.attempt and m.clock()<a.intent.deadline and not m.pending
+        and not next(m.queue) and map:isOwned(t.from) then
+      local dir=Model.direction(a.cmd)
+      for i=#data.failures,1,-1 do
+        local f=data.failures[i]
+        -- An unlinked compass exit can gain a destination on its first
+        -- successful swim. Never infer special passages from their names.
+        local same=dir and dir==Model.direction(f.cmd) and not f.to
+        if f.id==t.from and (f.cmd==a.cmd or f.to==n or same) and confirmed(map,t.from,n,a.cmd) then
+          if f.cmd==a.cmd then table.remove(data.failures,i); changed=true
+          elseif endpoint(map,f.id,f.cmd)==n and f.alt~=a.cmd then f.to,f.alt,changed=n,a.cmd,true end
+        end
+      end
+    end
+  end
+  if changed or self.dirty%24==0 then flush(self) end
+end
+
+function events.flush(self)
+  self.attempt=nil
+  return flush(self)
+end
+
+function Review.new(hud,store,world)
+  store=store or Storage.new()
+  local ok,profile=pcall(store.getter)
+  return setmetatable({hud=hud,store=store,profile=ok and profile,
+    world=world or require("world_map"),dirty=0},Review)
+end
+
+-- Optional bookkeeping cannot interrupt a walk or consume a game event.
+function Review:observe(event,...)
+  local ok,result=pcall(events[event],self,...)
+  if ok then return result end
+  self.attempt=nil
+end
+
+local function label(map,n)
+  local name=map.api.getRoomUserData(n,"dghud.room_name")
+  if type(name)=="string" and #name<=80 and name:match("^[A-Za-z0-9 .,()'%-]+$") then
+    return "#"..n.." "..name:sub(1,40)
+  end
+  return "#"..n
+end
+
+local function favorite(self,data,arg)
+  local m,map=self.hud.automapper,self.hud.map
+  local here=arg=="" or arg=="here"
+  local n=here and not m.pending and id(m.current_id) or id(arg:match("^#?(%d+)$"))
+  if not n then return "Use dghud map favorite here when stationary, or dghud map favorite ROOM." end
+  for _,r in ipairs(data.rooms) do
+    if r.id==n and r.pin then
+      r.pin,data.pins=false,data.pins-1
+      self.dirty=self.dirty+1
+      return "Removed #"..n.." from favorites."
+    end
+  end
+  if not map:isOwned(n) then return "Choose a mapped room in this collection." end
+  if data.pins>=PINS then return "Favorites full. Toggle a favorite off first." end
+  touch(data.rooms,n).pin=true
+  data.pins=data.pins+1
+  self.dirty=self.dirty+1
+  return "Added "..label(map,n).." to favorites."
+end
+
+local sections={"failures","areas","branches","frequent","favorites"}
+local titles={failures="Repeated failures",areas="New rooms with area differences",
+  branches="Unexplored branches",frequent="Most visited",favorites="Favorites"}
+
+local function branches(api,r)
+  local exits=api.getRoomExits(r.id)
+  if type(exits)~="table" then return end
+  local open={}
+  for dir in r.dirs:gmatch("[a-z]+") do
+    if not exits[dir] then open[#open+1]=dir end
+  end
+  if #open==0 then return end
+  -- Explicit swim crossings can be special-only in an imported map.
+  local special=api.getSpecialExits(r.id,true)
+  if type(special)~="table" then return end
+  for to,commands in pairs(special) do
+    if not id(to) or type(commands)~="table" then return end
+    for cmd in pairs(commands) do
+      local d=Model.direction(move(cmd))
+      if d then
+        for i,v in ipairs(open) do if v==d then table.remove(open,i); break end end
+      end
+    end
+  end
+  if #open>0 then return "#"..r.id.."  "..table.concat(open,", ") end
+end
+
+local function report(self,data,filter,page)
+  local h,map=self.hud,self.hud.map
+  local rows={failures={},areas={},branches={},frequent={},favorites={}}
+  local function show(k) return filter=="" or filter==k end
+  local function add(k,text) local list=rows[k]; list[#list+1]=text end
+  if show("failures") then
+    for i=#data.failures,1,-1 do
+      local f=data.failures[i]
+      if f.count>=2 and map:isOwned(f.id) then
+        local line="#"..f.id.."  "..f.cmd.." failed "..f.count.." times"
+        if f.alt and endpoint(map,f.id,f.cmd)==f.to and map:isOwned(f.to)
+            and confirmed(map,f.id,f.to,f.alt) then
+          line=line.."  ·  "..f.alt.." reached #"..f.to
+        end
+        add("failures",line)
+      end
+    end
+  end
+  local lookup,frequent=nil,{}
+  if filter~="failures" then
+    for i=#data.rooms,1,-1 do
+      local r=data.rooms[i]
+      local n=r.id
+      if r.pin and show("favorites") then
+        add("favorites",map:isOwned(n) and label(map,n) or "#"..n.." (unavailable)")
+      end
+      if filter~="favorites" and map:isOwned(n) then
+        if show("frequent") and r.count>0 then frequent[#frequent+1]=r end
+        if show("areas") and r.area and h.settings.world_map then
+          if lookup==nil then lookup=self.world.areaLookup(h) or false end
+          local expected=lookup and id(lookup(n))
+          if expected and expected~=r.area then
+            add("areas","#"..n.."  game area "..r.area.."  ·  World Map "..expected)
+          end
+        end
+        if show("branches") and r.dirs~="" then
+          local open=branches(map.api,r)
+          if open then add("branches",open) end
+        end
+      end
+    end
+  end
+  table.sort(frequent,function(a,b)
+    if a.count==b.count then return a.id<b.id end
+    return a.count>b.count
+  end)
+  local lines={"Map review · local to this collection"}
+  for _,k in ipairs(sections) do
+    if show(k) then
+      local total=k=="frequent" and #frequent or #rows[k]
+      local size=filter=="" and 3 or 10
+      local first=(page-1)*size+1
+      lines[#lines+1]=titles[k].." ("..total..")"
+      for i=first,math.min(first+size-1,total) do
+        local r=frequent[i]
+        lines[#lines+1]="  "..(rows[k][i] or label(map,r.id).."  ×"..r.count)
+      end
+      if total>=first+size then
+        lines[#lines+1]="  More · dghud map review "..k..(size==3 and "" or " "..(page+1))
+      end
+    end
+  end
+  if lookup==false then lines[#lines+1]="Area check skipped. World Map unavailable." end
+  if #rows.areas>0 then lines[#lines+1]="Preview the reference · dghud map world preview" end
+  lines[#lines+1]="Toggle · dghud map favorite [ROOM]    List · dghud map favorite list"
+  return table.concat(lines,"\n")
+end
+
+local function command(self,input)
+  if type(input)~="string" or #input>80 or input:find("%c") then return "Use dghud map review." end
+  local data=active(self,scope(self))
+  if not data then return "Map review needs an active, verified map collection and enabled mapper." end
+  local verb,arg=input:lower():match("^(%a+) *(.-) *$")
+  if verb~="review" and verb~="favorite" then return "Use dghud map review." end
+  if verb=="favorite" and arg~="list" then return favorite(self,data,arg) end
+  if verb=="favorite" then arg="favorites" end
+  local filter,page=arg:match("^(%a*) *(%d*)$")
+  if not filter or (filter~="" and not titles[filter]) or (filter=="" and page~="") then
+    return "Use dghud map review ["..table.concat(sections,"|").."] [PAGE]."
+  end
+  return report(self,data,filter,id(page) or 1)
+end
+
+function Review:command(input)
+  local ok,text=pcall(command,self,input)
+  if not ok then return "Map review unavailable." end
+  local saved,result=pcall(flush,self)
+  if not saved or not result or (self.data and self.expected==nil) then
+    return text.."\nReview storage unavailable. Changes are session only."
+  end
+  return text
+end
+
+return Review

@@ -29,6 +29,7 @@ MODULES.append('wealth_display')
 MODULES.extend(('world_map', 'world_drawing', 'world_canvas', 'world_large', 'world_picker'))
 MODULES.extend(('world_import','world_mapper','world_walker','world_label_layout','world_places','world_preview','world_window','world_embed'))
 MODULES.extend(('tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','repairs','inventory_care_view'))
+MODULES.extend(('trainer_advisor','map_review'))
 VIEW_CONTRACT_FILES=('view.lua','inventory_care_view.lua','roll_insights_view.lua','character_insights_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
 def view_contract():
     digest=hashlib.sha256()
@@ -42,11 +43,18 @@ def script_node(name,code,package_name='DragonsGateHUD'):
     return f'''<Script isActive="yes" isFolder="no"><name>{html.escape(name)}</name><packageName>{html.escape(package_name)}</packageName><script>{html.escape(code)}</script><eventHandlerList/></Script>'''
 def recovery_script_node(code):
     return f'''<Script isActive="yes" isFolder="no"><name>DGHUD Recovery Runtime</name><packageName>DGHUDRecovery</packageName><script>{html.escape(code)}</script><eventHandlerList/></Script>'''
+def package_module(code):
+    # Preserve line numbers and literal text. Do not touch a module with
+    # long brackets, a continued string or a whitespace escape.
+    if re.search(r'\[=*\[|\\\r?\n|\\z', code):
+        return code
+    return re.sub(r'(?m)^[ \t]*--[^\r\n]*$', '', code)
+
 def runtime_source(developer_build=None, version=None):
     readiness='DGHUD = DGHUD or {}\nDGHUD.healthCheck = function() return nil, "HUD startup is still loading" end'
     module_loaders=[]
     for module in MODULES:
-        code=(ROOT/'src'/f'{module}.lua').read_text()
+        code=package_module((ROOT/'src'/f'{module}.lua').read_text())
         if module=='defaults':
             marker='__DGHUD_VIEW_CONTRACT__'
             if code.count(marker)!=1: raise ValueError('defaults.view_contract marker is missing or ambiguous')

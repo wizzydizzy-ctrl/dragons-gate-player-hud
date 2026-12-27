@@ -1,0 +1,301 @@
+local Review=require("map_review")
+local Mapper=require("world_mapper")
+local Model=require("mapper_model")
+local Adapter=require("map_adapter")
+local World=require("world_map")
+local Storage=require("character_storage")
+local function has(text,part) assert(text:find(part,1,true),text.." missing "..part) end
+local function lacks(text,part) assert(not text:find(part,1,true),text.." contains "..part) end
+
+-- Exercise the actual intent queue, GMCP normalization, rejection classifier
+-- and native route checks. Only the mapper gets a turn to write to the fake.
+local function fixture()
+  local h={settings={world_map=true},adapter={},map_collections={},now=10,rooms={},files={},
+    current={id="local-1",created_at=2,source={kind="local_map"}},profile="player",reads=0}
+  function h:mapperEnabled() return not h.disabled end
+  function h.map_collections:active() return h.current end
+  function h.adapter:mapCollectionMarker() return h.marker end
+  local store={getter=function() return h.profile end}
+  function store:readData(leaf) return h.files[leaf] or false end
+  function store:writeData(leaf,expected,bytes,max)
+    assert(expected==(h.files[leaf] or false) and #bytes<=max)
+    if not h.readOnly then h.files[leaf]=bytes; return true end
+  end
+  local api={}
+  local map=Adapter.new(api)
+  h.map=map
+  function api.roomExists(n) return h.rooms[n]~=nil end
+  function api.getRoomUserData(n,key)
+    local room=h.rooms[n]
+    if not room then return "" end
+    if key=="dghud.owner" then return room.owner end
+    if key=="dghud.room_name" then return room.name end
+    return ""
+  end
+  function api.getRoomExits(n) return h.rooms[n].edges end
+  function api.getSpecialExits(n) return h.rooms[n].special end
+  function map:roomRecord(n) return h.rooms[n] or {exists=false} end
+  function map:roomsAt() return {} end
+  function map:effectivePartition() return "test" end
+  local function writable()
+    if not h.mapping then h.illegal=true; error("review attempted a map write") end
+  end
+  function map:ensureRoom(r,coords)
+    writable()
+    h.rooms[r.id]=h.rooms[r.id] or {edges={},special={},exists=true,owned=true,
+      owner=map.owner,coordinates=coords,partition="test",game_area=r.area_key}
+    h.rooms[r.id].name=r.name
+    return true
+  end
+  function map:setCurrent() writable(); return true end
+  function map:ensureStub() writable(); return true end
+  function map:connect(n,to,dir)
+    writable()
+    if h.failLink then return nil,"blocked" end
+    h.rooms[n].edges[dir]=to
+    return true
+  end
+  function map:connectSpecial(n,to,cmd)
+    writable()
+    local edges=h.rooms[n].special
+    edges[to]=edges[to] or {}
+    edges[to][cmd]=false
+    return true
+  end
+  local m=Mapper.new(Model,map,nil,nil,{clock=function() return h.now end,isolate_teleports=true})
+  h.automapper=m
+  h.bytes="synthetic"
+  local world=World.new({digest=require("sha256").hex(h.bytes),home=function() return "/test" end,
+    read=function() h.reads=h.reads+1; return h.bytes end,
+    decode=function()
+      return {format="dghud-world",version=1,game="dragons-gate",zones={
+        {id="one",zone="Not the game area",rooms={{id=11,x=0,y=0,z=0,area=1},
+          {id=12,x=1,y=0,z=0,area=2},{id=13,x=2,y=0,z=0,area="unknown"}}}}}
+    end})
+  function h:reload() self.review=Review.new(h,store,world) end
+  h:reload()
+  function h:room(n,exits,area,name)
+    local info={num=n,exits=exits,area=area,name=name or "Bank"}
+    local token=self.review:observe("beforeRoom",info)
+    self.mapping=true
+    local ok=m:onRoom(info)
+    self.mapping=false
+    if ok then self.review:observe("arrived",token) end
+    assert(not self.illegal)
+    return ok
+  end
+  function h:send(cmd)
+    if m:onOutgoing(cmd) then self.review:observe("sent") end
+  end
+  function h:wrong(direction)
+    self.review:observe("failed",nil,direction)
+    m:onWrongDirection(direction)
+  end
+  function h:line(line)
+    local _,_,cmd=m:onLine(line)
+    if cmd then self.review:observe("failed",cmd) end
+  end
+  function h:show(args)
+    local text=self.review:command(args or "review")
+    assert(not self.illegal)
+    return text
+  end
+  return h
+end
+
+test("review counts distinct rejected sends and only reports a confirmed alternative for the same edge",function()
+  local h=fixture()
+  h:room(11,{"north"})
+  h.rooms[11].edges.n=12
+  h:send("north"); h:line("Someone says, 'You cannot go that way!'")
+  has(h:show(),"Repeated failures (0)")
+  h:line("You cannot go that way!"); h:wrong("north")
+  has(h:show(),"Repeated failures (0)")
+  h:send("n"); h:wrong("north")
+  has(h:show(),"#11  n failed 2 times")
+  h:send("swim n"); h:room(11); lacks(h:show(),"reached")
+  h:room(12); h:reload()
+  has(h:show(),"swim n reached #12")
+  h.rooms[11].edges.n=13
+  lacks(h:show(),"reached")
+  h.rooms[11].edges.n=12
+  h:room(11); h:send("north"); h:room(12)
+  has(h:show(),"Repeated failures (0)")
+end)
+
+test("review recognizes a newly confirmed swim on the same heading and withdraws it if it fails",function()
+  local h=fixture()
+  h:room(11,{"n"})
+  for i=1,2 do h:send("n"); h:wrong() end
+  h:send("swim e"); h:room(12)
+  lacks(h:show(),"reached")
+  h:room(11); h:send("swim north"); h:room(13)
+  has(h:show(),"swim n reached #13")
+  h:room(11); h:send("swim n"); h:wrong()
+  lacks(h:show(),"reached")
+end)
+
+test("review requires owned, unambiguous endpoints and actual arrivals for special exits",function()
+  local h=fixture()
+  h:room(11)
+  h.rooms[11].special[12]={["go gate 2"]=false,["enter arch"]=false}
+  for i=1,2 do h:send("go gate 2"); h:line("The gate is locked.") end
+  h:send("enter arch"); h:room(13)
+  lacks(h:show(),"reached")
+  h:room(11); h:send("enter arch"); h:room(12)
+  lacks(h:show(),"reached")
+  h:room(11); h:send("cross bridge"); h:room(12)
+  has(h:show(),"cross bridge reached #12")
+  h.rooms[11].special[12]["cross bridge"]=true
+  lacks(h:show(),"reached")
+  h.rooms[11].special[12]["cross bridge"]=false
+  h.rooms[11].special[13]["go gate 2"]=false
+  lacks(h:show(),"reached")
+  h.rooms[11].owner="personal"
+  lacks(h:show(),"gate")
+end)
+
+test("review ignores unsupported commands, bursts, stale sends, limits and failed mapping",function()
+  local h=fixture()
+  h:room(11)
+  for i=1,2 do
+    h:send("e"); h:wrong("west")
+    h:send("n"); h:send("e"); h:wrong()
+    h.now=h.now+15
+    h:send("e"); h.now=h.now+15; h:wrong()
+    h:send("go gate;quit"); h:wrong()
+    h:send("n"); h:line("You cannot move more than 3 UDs per turn!")
+    h:send("n"); h:line("There is no cake here!")
+  end
+  has(h:show(),"Repeated failures (0)")
+  h.failLink=true
+  h:send("e"); eq(h:room(12),nil)
+  lacks(h:show(),"#12")
+  h:send("teleport 13"); h:room(13)
+  lacks(h:show(),"teleport")
+end)
+
+test("review compares numeric game areas only for new rooms against verified canonical IDs on demand",function()
+  local h=fixture()
+  h:room(11,{},2)
+  h:room(12,{},"2")
+  h:room(13,{},2)
+  h:room(88,{},7)
+  h:room(11)
+  eq(h.reads,0)
+  h:show("review frequent"); eq(h.reads,0)
+  has(h:show(),"#11  game area 2  ·  World Map 1")
+  has(h:show(),"area differences (1)")
+  h:reload(); has(h:show(),"World Map 1")
+  h.bytes="changed"
+  lacks(h:show(),"World Map 1")
+  has(h:show(),"Area check skipped")
+  h.bytes="synthetic"
+  h:room(11,{},1)
+  has(h:show(),"area differences (0)")
+  h.current.id="other"; h:room(12,{},1)
+  has(h:show(),"area differences (0)")
+end)
+
+test("review branches track advertised unmapped directions and visits ignore same-room refreshes",function()
+  local h=fixture()
+  h:room(11,{"north","s","north","go gate","east"})
+  h:room(11,{"n","s","e"}); h:room(11)
+  has(h:show(),"#11  e, n, s")
+  h:send("east"); h:room(12)
+  has(h:show(),"#11  n, s")
+  h.rooms[11].special[12]={["swim north"]=false}
+  lacks(h:show(),"n, s")
+  h:room(11,{"s"}); h:room(11,{"s"})
+  has(h:show(),"#11 Bank  ×2")
+  lacks(h:show(),"n, s")
+  h.rooms[11].edges.s=13
+  has(h:show(),"Unexplored branches (0)")
+  h:room(11,{}); h.rooms[11].edges.s=nil
+  has(h:show(),"Unexplored branches (0)")
+end)
+
+test("review isolates collections, profile changes, unsafe or unmarked World Map and disabled mapping",function()
+  local h=fixture()
+  h:room(11,{"w"})
+  has(h:show("favorite"),"Added #11")
+  h:send("n"); h:wrong()
+  h:send("n"); h.current.id="local-2"; h:wrong()
+  h:send("n"); h:wrong()
+  has(h:show(),"Repeated failures (0)")
+  has(h:show(),"Favorites (0)")
+  has(h:show(),"Unexplored branches (0)")
+  h.current.id="local-1"
+  h:send("n"); h:wrong()
+  has(h:show(),"n failed 2 times")
+  h:reload()
+  has(h:show("favorite list"),"#11 Bank")
+  h.marker="local-2"; lacks(h:show(),"#11")
+  h.marker=nil; h.map_collection_unsafe=true; lacks(h:show(),"#11")
+  h.map_collection_unsafe=false; h.disabled=true; lacks(h:show(),"#11")
+  h.disabled=false; h.profile="different"; lacks(h:show(),"#11")
+  h.profile="player"; h.current.source={kind="library",publisher="DGHUD",slug="dghud-world-map"}
+  lacks(h:show(),"#11")
+  h.marker=h.current.id
+  has(h:show("favorite #11"),"Removed #11")
+  h:reload()
+  has(h:show(),"Favorites (0)")
+end)
+
+test("review discards an in-flight room when the active collection changes during mapping",function()
+  local h=fixture()
+  h:room(11)
+  h:send("n")
+  local info={num=22,exits={"s"}}
+  local token=h.review:observe("beforeRoom",info)
+  h.mapping=true
+  assert(h.automapper:onRoom(info))
+  h.mapping=false
+  h.current.id="other"
+  h.review:observe("arrived",token)
+  lacks(h:show(),"#22")
+  h.current.id="local-1"
+  lacks(h:show(),"#22")
+  has(h:show(),"#11 Bank")
+end)
+
+test("review rejects raw text, unsafe pins and damaged or unwritable profile data without replacing it",function()
+  local h=fixture()
+  h:room(11,{},nil,"<red>Bank\nsend('bad')")
+  has(h:show("favorite 99"),"Choose a mapped room")
+  has(h:show("favorite 11;quit"),"Use dghud")
+  h:send("n"); has(h:show("favorite here"),"when stationary")
+  h:wrong(); lacks(h:show("favorite here"),"bad")
+  local leaf,bytes=next(h.files)
+  lacks(bytes,"bad")
+  local body="F\t11\t2\t12\tgo gate;quit\t\n"
+  local unsafe="DGHUD-Review-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
+  for _,bad in ipairs({bytes.."x",unsafe}) do
+    h.files[leaf]=bad; h:reload()
+    lacks(h:show(),"quit")
+    has(h:show("favorite 11"),"session only")
+    eq(h.files[leaf],bad)
+  end
+  h.files[leaf]=nil; h.readOnly=true; h:reload()
+  has(h:show("favorite 11"),"session only")
+  eq(h.files[leaf],nil)
+end)
+
+test("review caps recent rooms, favorites and failure keys and pages the retained results",function()
+  local h=fixture()
+  for i=1,540 do
+    h:room(i,{"n"})
+    if i<=32 then has(h:show("favorite"),"Added") end
+    if i==33 then has(h:show("favorite"),"full") end
+  end
+  for i=1,66 do h:send("go gate "..i); h:wrong() end
+  assert(h.review:observe("flush"))
+  h:reload()
+  local text=h:show()
+  eq(#h.review.data.failures,64)
+  has(text,"Favorites (32)")
+  has(text,"Unexplored branches (512)")
+  has(text,"Most visited (512)")
+  has(h:show("review favorites 4"),"#1 Bank")
+  lacks(h:show("review favorites 1"),"#1 Bank")
+end)

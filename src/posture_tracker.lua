@@ -25,7 +25,24 @@ function Posture.new(adapter,onChange,selfProvider)
   if adapter.setPostureVariables then pcall(adapter.setPostureVariables,adapter,self.state) end
   return self
 end
+-- Only acknowledge a posture change from a reply. Let scripts avoid queuing it twice.
+function Posture:onOutgoing(command)
+  local cmd=tostring(command):lower():match("^%s*(.-)%s*$")
+  if cmd=="sit" or cmd=="stand" then
+    self.request=cmd
+    self.expires=self.adapter:epoch()+6
+  elseif cmd=="q c" or cmd=="queue clear" then self.request=nil end
+end
+function Posture:pending()
+  if self.request and self.adapter:epoch()>=self.expires then self.request=nil end
+  return self.request
+end
+function Posture:needs(command)
+  if self.state.unconscious or self:pending() then return false end
+  return (command=="sit" and self.state.standing==true) or (command=="stand" and self.state.sitting==true)
+end
 function Posture:publish()
+  self.request=nil
   if self.adapter.setPostureVariables then self.adapter:setPostureVariables(self.state) end
   if self.onChange then self.onChange(self:status()) end
   return true
@@ -61,6 +78,7 @@ function Posture:onLine(line,observeInfo)
   line=tostring(line or ""):gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""):gsub("^%s+",""):gsub("%s+$","")
   line=line:gsub("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>%s*",""):gsub("^prompt>%s*",""):gsub("^>%s*","")
   local s=self.state
+  if line:find("Command Queue Cleared.",1,true) then self.request=nil; return false end
   if contains(line,standing) then s.standing=true; s.sitting=false; s.unconscious=false
   elseif contains(line,collapse) then s.sitting=true; s.standing=false; s.unconscious=true
   elseif contains(line,sitting) then s.sitting=true; s.standing=false

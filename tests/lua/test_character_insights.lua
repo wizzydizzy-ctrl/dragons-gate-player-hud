@@ -1361,3 +1361,20 @@ test("log import preserves conflicting live levels",function()
   eq(h:snapshot().stat_import.skipped,1);eq(#h:snapshot().stat_import.rows,0)
   eq(h:snapshot().lifetime.raises[1].from,5);eq(h:snapshot().lifetime.raises[1].to,nil)
 end)
+
+test("wound locations respect reset, character boundary and snapshot isolation",function()
+  local f=fixture()
+  local h=f:new()
+  assert(h:start("Alpha"))
+  h:onLine("You tend your wounds.")
+  h:onLine("You feel a little better.")
+  h:onLine("The slash across your torso is healed.")
+  local detail=h:snapshot().recent_heals.parts
+  eq(detail.session.torso.aid,1);eq(detail.interval.torso.aid,1)
+  detail.session.torso.aid=5
+  assert(h:restartPractice())
+  detail=h:snapshot().recent_heals.parts
+  eq(detail.session.torso.aid,1);eq(detail.interval.torso,nil)
+  h:stop()
+  assert(h:start("Beta"));eq(h:snapshot().recent_heals.parts.session,nil)
+end)

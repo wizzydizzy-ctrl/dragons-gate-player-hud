@@ -158,7 +158,12 @@ function Shopping:requested(rune)
 end
 function Shopping:outgoing(command)
   if not self:live() or type(command)~="string" or command=="" then return end
-  if self.parser.partial or self.parser.payment then self.parser=Parser.new() end
+  local p=self.parser
+  if (p.payment or (p.partial and p.partial:match("^The RuneMage "))) and not p.gap then
+    if not p.sent and command=="info runespell" then p.sent=1; return end
+    if p.sent==1 and command=="info magic" then p.sent=2; return end
+  end
+  if p.partial or p.payment then self.parser=Parser.new() end
   local rune=command:lower():match("^%s*shop%s+renew%s+(.+)$")
   if rune then self:requested(rune)
   elseif self.s.batch then
@@ -238,7 +243,10 @@ function Shopping:onEvent(event)
   return kind,row.gold,row.silver
 end
 function Shopping:feed(line)
-  if self:live() then return self:onEvent(self.parser:feed(line)) end
+  if self:live() then
+    if self.parser.sent==1 then self.parser=Parser.new() end
+    return self:onEvent(self.parser:feed(line))
+  end
 end
 function Shopping:tick()
   local last=self.s.last

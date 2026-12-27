@@ -298,4 +298,7 @@ function Smart:equipment(items)
   announce(self,"gear","Equipped gear needs repair —",changes)
 end
 
+function Smart:repairReady(name)
+  notify(self,"gear","Ready for pickup — "..name..".")
+end
 return Smart

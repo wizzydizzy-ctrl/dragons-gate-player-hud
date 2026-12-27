@@ -331,4 +331,14 @@ function Combat:line(raw,t)
   if next(e) then return e,hitTarget end
 end
 
+-- Show a short cue only on explicit feedback from a personal action.
+function Combat.cue(raw)
+  if type(raw)~="string" or #raw>512 or not raw:find("You ",1,true) then return end
+  local line=raw:gsub("\27%[[%d;]*m",""):gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *",""):gsub("^%s*>?%s*",""):gsub("%s+$","")
+  if line=="You must move closer to your opponent's rank to engage in combat." then return "MOVE CLOSER" end
+  if line=="You must retreat to that target." then return "RETREAT REQUIRED" end
+  if line=="You try, but find you don't have enough energy to do that!" then return "LOW ENERGY" end
+  if line:sub(1,4)=="You " and opener(line:lower()) then return "IN RANGE" end
+end
+
 return Combat

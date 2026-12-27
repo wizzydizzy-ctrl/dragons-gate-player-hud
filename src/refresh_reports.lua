@@ -112,6 +112,10 @@ local function roster(self, s, _, padded)
   local first = true
   for name in names:gmatch("[^,]+") do
     name = name:gsub("^ ", "")
+    -- Creatures can carry the same trailing star as players. Validate
+    -- the bare label only in an open rank. Keep the original for wraps
+    -- and the sidebar so marked and unmarked creatures stay distinct.
+    local label = self.inRank and name:match("^(.+%l)%*$") or name
     local player = playerName(name)
     local confirmed = player and (player == self.player or self.present[player])
     if player and (not self.player or player == self.player or player == "You") then anchored = true end
@@ -120,8 +124,8 @@ local function roster(self, s, _, padded)
     local solo = self.ownRank and player and not placeholders[player:lower()]
     if self.wrap and first then
       if name ~= self.wrap then return false end
-    elseif not occupant(name, (list or current or solo) and player, confirmed) and not (name == tail and wrap) then
-      if not infer or not npcLabel(name) then return false end
+    elseif not occupant(label, (list or current or solo) and player, confirmed) and not (name == tail and wrap) then
+      if not infer or not npcLabel(label) then return false end
       inferred = true
     end
     -- Only a repeated name proves that a final partial label is a wrap.

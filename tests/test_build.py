@@ -5,8 +5,15 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.28'
+EXPECTED_VERSION='0.4.29'
 class BuildTest(unittest.TestCase):
+    def test_packed_comments_leave_literals_and_source_lines_intact(self):
+        import runpy
+        package = runpy.run_path(str(ROOT/"scripts/build.py"))["package_module"]
+        self.assertEqual(package('-- intro\n  -- note\nreturn "--content"\n'), '\n\nreturn "--content"\n')
+        for literal in ('[=[\n-- literal\n]=]', '"abc\\\n-- part"', '"abc\\z\n-- part"'):
+            self.assertEqual(package('return '+literal), 'return '+literal)
+
     def run_lua(self, source, cwd):
         completed=subprocess.run(['lua','-'],input=source,text=True,cwd=cwd,capture_output=True)
         self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
@@ -15,14 +22,32 @@ class BuildTest(unittest.TestCase):
         payload=(ROOT/'data'/'WorldMap.json').read_bytes()
         # Change the pin only after reviewing the next public data revision.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         'a5b6967afacc0af70b914f08c3e545e7350bf1045c323513352e2ab0bb41d631')
+                         '4624cef4088cd22660f7220ecc5a6529c83d4c7e0b3beb71e0e6ace32b4aa646')
         doc=json.loads(payload)
         self.assertEqual((doc['format'],doc['game'],doc['version']),('dghud-world','dragons-gate',1))
         self.assertEqual(len(doc['zones']),27)
-        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),472)
+        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),479)
         rooms=[r for z in doc['zones'] for r in z['rooms']]
         ids={str(r['id']) for r in rooms}
-        self.assertEqual((len(rooms),len(ids)),(4807,4807))
+        self.assertEqual((len(rooms),len(ids)),(4856,4856))
+        indexed={r['id']:r for r in rooms}
+        zones={r['id']:z['zone'] for z in doc['zones'] for r in z['rooms']}
+        self.assertEqual(len({(zones[r['id']],r['x'],r['y'],r['z']) for r in rooms}),len(rooms))
+        for room_id in (261,262,265,2568,2569,2570,*range(2573,2580),2587,2588,
+                        *range(2624,2633),2634,2635,2638,*range(2640,2656)):
+            self.assertEqual(zones[room_id],'Emjedah')
+        self.assertEqual(zones[286],'Spur – Sewers')
+        for room_id in (4205,4206,4207,4209,4210):
+            self.assertEqual(zones[room_id],'Spur – Outskirts')
+        def passages(room_id):
+            return {e['cmd']:e['to'] for e in indexed[room_id].get('special',[])}
+        self.assertNotIn('go rope',passages(2587))
+        self.assertEqual(passages(2587)['go door'],2630)
+        self.assertEqual(passages(1775)['go book'],1779)
+        for start,cmd,end in ((2624,'go ladd',2579),(2568,'go grate',261),(265,'go trap',253)):
+            self.assertEqual(passages(start)[cmd],end)
+            self.assertNotIn(start,passages(end).values())
+        self.assertNotIn(4209,passages(4208).values())
         for room in rooms:
             for dest in room.get('exits',{}).values():
                 if dest is not None:

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.28. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.29. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -16,7 +16,7 @@ The **Dragons Gate World Map** comes with DGHUD.
 
 > 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
-All 4,807 rooms are available offline after installation. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+All 4,856 rooms are available offline after installation. The shipyard, warehouse, dry-docked boat and sewers are grouped under **Emjedah**. The ladder down from the warehouse, the grate and the trap have only been recorded in one direction. Check the return route before setting off. The map is a starting point for exploring. Some exits may have changed since they were recorded.
 
 Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
 
@@ -182,6 +182,23 @@ dghud mapper off
 dghud mapper on
 dghud mapper status
 ```
+
+## Review your routes and favorite rooms
+
+Type `dghud map review` for a summary of the current map. The review remembers recent observations in this profile, separately for each map collection. It never walks, teleports or changes the map for you.
+
+| Command | What to look for |
+| --- | --- |
+| `dghud map review failures` | Exits that repeatedly failed and any confirmed alternative command for the same destination. |
+| `dghud map review areas` | Newly discovered rooms where a reported area differs from the matching World Map entry. Check before moving a room. |
+| `dghud map review branches` | Directions reported in a room that still lack a mapped connection. Add a page number, for example `dghud map review branches 2`. |
+| `dghud map review frequent` | Rooms visited most often in the retained observations. |
+| `dghud map favorite` | While stationary, add or remove this room. Use `dghud map favorite 2579` for a specific mapped room. |
+| `dghud map favorite list` | Show saved favorites. |
+
+The review keeps up to 512 rooms, 64 failure records and 32 favorites per collection. Map exports exclude these personal notes. Replacing the native map outside the collection manager can leave old notes attached to the same collection.
+
+For the overgrown passage between rooms 8454 and 8455, seeing **You find an overgrown path.** now lets the walker continue after the delay. It tries up to three searches. A failed special exit can also learn a different command during the session when you try it yourself and the map and game confirm the same destination. Switching maps clears those walking preferences. Always review one-way warnings before continuing.
 
 ## Using the Map Library
 

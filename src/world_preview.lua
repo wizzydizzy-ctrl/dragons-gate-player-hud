@@ -83,6 +83,9 @@ local function route(hud, origin, destination, alternate, from, blocked)
     if not to or to == result.rooms[i] or not singleCommand(command) then return nil, "invalid route step" end
     if not hud.map:isOwned(to) then return nil, "route leaves the active chart" end
     command = Chart.routeCommand(hud.map, result.rooms[i], to, command)
+    if hud.walker and hud.walker.preferredCommand and next(hud.walker.aliases or {}) then
+      command = hud.walker:preferredCommand(result.rooms[i], to, command, i) or command
+    end
     if Model.swimDirection(command) then
       result.swims = (result.swims or 0) + 1
       result.firstSwim = result.firstSwim or command

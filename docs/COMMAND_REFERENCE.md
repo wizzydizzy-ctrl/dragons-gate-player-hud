@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.28 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.29 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -68,7 +68,9 @@ The four shortcuts each default **ON**. Set them independently under **OPTIONS â
 | `shoprenew` | Request fresh `info magick`, then send `shop renew <rune>` for each rune with **fewer than 20** weaves. A rune at exactly 20 is not renewed. |
 | `shoprenewall` | Request fresh `info magick`, then renew every rune in that response. |
 | `shoprenewmissing` | Request fresh `info magick`, then queue only runes **strictly below** their learned maximum. Skip runes with unknown limits. Use `shoprenewstop` to cancel. |
-| `trainall` | Request fresh `skill`, then send `train raise <skill number>` for each known skill with **0 uses**, except **Brawling** and **Dodging**. |
+| `train list` | Learn a trainerâ€™s currently offered skills and reported rank limit from the full reply. |
+| `dghud trainers` | Show learned trainer rooms, ranks and existing skills for this character. |
+| `trainall` | Check fresh skills and raise eligible skills at **0 uses**. Brawling and Dodging are excluded. A complete `train list` from the current visit within five minutes limits the queue to offered skills and suggests known rooms for the rest. Without that list the usual zero-use rules apply. |
 | `shoprenewstop` | Stop the current renewal or training queue. |
 | `trainallstop` | Also stop the current renewal or training queue. |
 
@@ -214,6 +216,10 @@ dghud map cancel
 ```
 
 Tokens expire after 30 seconds. There is no force-delete command.
+
+## Map review and favorites
+
+Use `dghud map review` to inspect repeated failures, area differences, open branches, frequent rooms and favorites. `dghud map favorite` toggles the current room. `dghud map favorite list` shows saved rooms. See the [map review commands](AUTOMAPPER_AND_MAP_LIBRARY.md#review-your-routes-and-favorite-rooms).
 
 ## Mapper diagnostics
 

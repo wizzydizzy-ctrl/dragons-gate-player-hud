@@ -446,6 +446,8 @@ function View:positionInventoryTabs()
     for _,card in ipairs(self.repair_cards or {}) do
       if card.order then
         card.body:raise(false)
+        if card.order.room>0 then card.route:raise(false) end
+        if card.order.fee and card.order.fee>0 and not card.order.charged then card.charge:raise(false) end
         if card.order.ready then card.button:raise(false) end
       end
     end
@@ -2002,6 +2004,8 @@ function View:layoutRefreshMenu(width,row,font)
     local left=math.floor((i-1)*width/count)
     show(n,n==0 and "OFF" or n.."s",row,left,math.floor(i*width/count)-left-2,n==seconds)
   end
+  self.refresh_row_font=font
+  self.refresh_age_labels={}
   local any=false
   for i,command in ipairs(RefreshSettings.refreshCommands) do
     local on=sections[command]
@@ -4127,14 +4131,16 @@ function View:renderNavigation(exits)
   for _,entry in ipairs(self.utility_buttons) do entry.label:setStyleSheet("background:#17231c;border:1px solid #385044;border-radius:5px;color:"..t.jade..";font-weight:700;"); entry.label:echo(View.withFont("<center><b>"..entry.utility.label.."</b></center>",self.layout.lower_utility_font)) end
 end
 function View:updateRoundtime(remaining,total)
+  local prefix=self.combat_cue and "RT " or "Roundtime  "
+  local suffix=self.combat_cue and ("  "..self.combat_cue) or ""
   remaining=tonumber(remaining) or 0; if remaining<0 then remaining=0 end
   if remaining<=0 then
-    self.roundtime_remaining=0; self.roundtime_total=1; self.roundtime_bar:setValue(0,1,"Roundtime  READY")
+    self.roundtime_remaining=0; self.roundtime_total=1; self.roundtime_bar:setValue(0,1,prefix.."READY"..suffix)
   else
     total=tonumber(total)
     if not total or total<=0 then total=math.max(remaining,tonumber(self.roundtime_total) or 0) end
     total=math.max(remaining,total,1); self.roundtime_remaining=remaining; self.roundtime_total=total
-    self.roundtime_bar:setValue(remaining,total,"Roundtime  "..tostring(math.ceil(remaining)).."s")
+    self.roundtime_bar:setValue(remaining,total,prefix..tostring(math.ceil(remaining)).."s"..suffix)
   end
   local isActive=self.roundtime_remaining>0
   if self.layout and self.layout.lower_geometry and self.layout.lower_geometry.roundtime_visible then
@@ -4331,6 +4337,16 @@ function View:update(s)
   if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
 end
 function View:updateClock(clock)
+  if self.refresh_page and self.color_menu_visible and self.refresh_row_font and clock and clock.section_ages then
+    local sections=RefreshSettings.refreshSections((self.settings.display or {}).auto_refresh_sections)
+    for _,command in ipairs(RefreshSettings.refreshCommands) do
+      local text=refreshLabels[command].." &nbsp; "..(sections[command] and "ON" or "OFF").." · "..esc(clock.section_ages[command] or "—")
+      if self.refresh_age_labels[command]~=text then
+        self.refresh_buttons[command]:echo(View.withFont("<center><b>"..text.."</b></center>",self.refresh_row_font))
+        self.refresh_age_labels[command]=text
+      end
+    end
+  end
   if self.refresh_page and self.color_menu_visible and self.refresh_hint_font and not self.refresh_save_error
       and clock and clock.auto_refresh then
     self.refresh_buttons.hint:echo(View.withFont("<center><b>"..esc(clock.auto_refresh).."</b></center>",self.refresh_hint_font))

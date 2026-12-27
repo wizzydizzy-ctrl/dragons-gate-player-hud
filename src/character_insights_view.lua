@@ -581,6 +581,13 @@ local function practiceRows(page,stats,scope,add,recent)
 
   add("Self healing","First Aid","Lay Hands",true)
   add("Wounds mended",stats.aidWounds or 0,stats.handsWounds or 0)
+  local parts=recent and recent.parts and recent.parts[scope]
+  if parts then
+    for _,part in ipairs({"head","torso","left arm","right arm","left leg","right leg","other"}) do
+      local counts=parts[part]
+      if counts then add("  "..part,counts.aid,counts.hands) end
+    end
+  end
   add("Capped at full HP",stats.aidCapped or 0,stats.handsCapped or 0)
   local function unmeasured(prefix)
     return math.max(0,(stats[prefix.."Success"] or 0)-(stats[prefix.."Samples"] or 0)-(stats[prefix.."Capped"] or 0))
@@ -592,6 +599,14 @@ local function practiceRows(page,stats,scope,add,recent)
       return sample.note or (sample.before.." → "..sample.after)
     end
     add("Last heal HP",reading(recent.aid),reading(recent.hands))
+    local reasons={["No HP gain"]="No gain in sample window",["Mixed HP"]="Other HP changes nearby",
+      ["Old HP"]="Baseline too old",["No vitals"]="No baseline HP",["Full HP"]="Already at full HP",
+      Overlap="Overlapping treatments",Failed="Treatment failed",Waiting="Waiting for HP update",
+      Damage="Damage during healing",Unpaired="Unmatched HP change",["No result"]="No confirmed result"}
+    for _,kind in ipairs({"aid","hands"}) do
+      local why=recent[kind] and reasons[recent[kind].note]
+      if why then add(kind=="aid" and "First Aid" or "Lay Hands",why,"") end
+    end
   end
   add("Capped HP gained",measuredValue(stats.aidCappedHP,stats.aidCapped),
     measuredValue(stats.handsCappedHP,stats.handsCapped))
@@ -604,10 +619,12 @@ local function practiceRows(page,stats,scope,add,recent)
     local gained=total+(stats[prefix.."CappedHP"] or 0)
     return {samples=samples,min=measuredValue(minimum,samples),avg=average(total,samples),
       max=measuredValue(stats[prefix.."Max"],samples),total=measuredValue(gained,measured),
+      minute=healSeconds>0 and measured>0 and string.format("%.2f",60*gained/healSeconds) or "—",
       hourly=measuredValue(hourly(gained,healSeconds),measured)}
   end
   local aid,hands=estimates("aid"),estimates("hands")
   add("Est. total HP",aid.total,hands.total)
+  add("Est. HP/min online",aid.minute,hands.minute)
   add("Est. HP/hour",aid.hourly,hands.hourly)
   add("Clean gains only","First Aid","Lay Hands",true)
   add("Isolated samples",aid.samples,hands.samples)

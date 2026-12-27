@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.28** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.29** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,17 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.28
+## Latest changes — v0.4.29
+
+- **World Map** adds 49 rooms and corrects the placement of Emjedah’s shipyard, warehouse and sewers. Autowalk can continue after finding the overgrown path. Check the return route before taking a one-way passage.
+- **Map review** shows problem exits, unexplored branches and frequent destinations. Try `dghud map review`. Use `dghud map favorite` to save your current room and `dghud map favorite list` to see your favorites.
+- **Refresh Settings** shows when each section last updated. Missing enabled reports can retry once when idle. Commands you type stay visible.
+- **Inventory → Repair** tracks pickup countdowns and fees. Preview a route to the smithy, turn on gear alerts for pickup reminders, or count a fee toward your current hunt. Use `shop claim` at the original shop to update a pickup time.
+- **Training** learns the skills offered when you run `train list`. For the next five minutes at that trainer, `trainall` skips unavailable skills and suggests known alternatives. Type `dghud trainers` to review saved trainers.
+- **Combat and healing** now include range and energy cues beside roundtime, estimated healing per minute and a breakdown of wounds healed by body part.
+- **Shopping** recognizes confirmed free rune renewals as zero cost. Scripts can check for pending posture changes and group rune refreshes after a renewal batch.
+
+## Previous changes — v0.4.28
 
 - **Inventory → Repair** keeps pickup reminders and the **Mark picked up** button visible when you move, refresh your inventory, resize the window or switch tabs.
 - **Existing reminders are preserved.** If a repair disappeared from view, reopen the Repair tab after updating. You don't need to submit the item again.
@@ -414,7 +424,7 @@ The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a 
 
 ### Inventory and repairs
 
-**Damaged** lists damaged and broken gear from the latest inventory. **Repair** keeps pickup times in server time with the shop and room number. [How to track a repair](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair)
+**Damaged** lists damaged and broken gear from the latest inventory. **Repair** keeps pickup times in server time with the shop and room number. If a reminder is missing, use `shop claim` at the original shop. DGHUD saves the remaining wait the shop reports. [How to track a repair](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair)
 
 ### Quiet character refresh
 

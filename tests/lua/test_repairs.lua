@@ -107,3 +107,55 @@ test("repair never replaces altered storage",function()
   r:reset();r:start("Tester");eq(#r.orders,0);eq(r.unsaved,true)
   assert(r:onLine(wood));eq(f.files[r.leaf],"bad data")
 end)
+
+local claim="You can claim your leather mail in 1 hr, 57 mins, 58 secs."
+test("shop claim restores an older repair, resyncs the same ticket and survives a restart",function()
+  local r,f=fixture()
+  f.room={num=1633,name="The Hammer and Anvil"}
+  assert(r.clock:sync(line))
+  assert(r:onLine(claim))
+  local item=r.orders[1]
+  eq(item.name,"leather mail");eq(item.room,1633);eq(item.shop,"The Hammer and Anvil")
+  eq(Server.format(item.due),"Sat Dec 26 06:54:36 2026 PST")
+  f.now=f.now+30
+  r:onLine("You can claim your leather mail in 1 hr, 57 mins, 28 secs.")
+  eq(#r.orders,1);eq(r.orders[1],item);eq(item.due,r.clock:now()+7048)
+  assert(r:onLine("> You can claim your Leather Mail in 1 min, 2 secs."))
+  eq(#r.orders,1);eq(item.due,r.clock:now()+62);eq(item.ready,false)
+  r:start("Other");eq(#r.orders,0)
+  r:start("Tester");eq(#r.orders,1);eq(r.orders[1].due,item.due)
+  f.now=f.now+62;assert(r:tick());eq(r.orders[1].ready,true)
+  assert(r:onLine(claim));eq(#r.orders,1);eq(r.orders[1].ready,false)
+end)
+
+test("shop claim corrects the closest matching receipt only at this shop and resorts pickups",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line))
+  assert(r:onLine(mail));local elsewhere=r.orders[1]
+  f.room={num=1633,name="The Hammer and Anvil"}
+  assert(r:onLine(wood))
+  assert(r:onLine(mail))
+  assert(r:onLine(mail:gsub("21 hours","3 hours")))
+  local nearest=r.orders[1]
+  assert(r:onLine(claim));eq(#r.orders,4);eq(r.orders[1],nearest)
+  eq(nearest.due,r.clock:now()+7078);eq(elsewhere.due,r.clock:now()+21*3600)
+  assert(r:onLine("You can claim your simple wooden boomerang in 17 secs."))
+  eq(#r.orders,4);eq(r.orders[1].name,"simple wooden boomerang")
+  eq(r.orders[2],nearest)
+end)
+
+test("shop claim handles a wrapped remaining time before TIME and rejects unrelated messages",function()
+  local r,f=fixture()
+  for _,s in ipairs({"shop claim","You step forward and speak with the proprietor...", "I don't see what you are referring to.",
+      'A friend says, "'..claim..'"',"You can claim your leather mail in 1 hr, 4 hrs.",
+      "You can claim your leather mail in 3 days, not now.","You can claim your leather mail in 5 turns."}) do
+    assert(not r:onLine(s))
+  end
+  eq(#r.orders,0)
+  assert(not r:onLine("[9006] 100/100 hp, 80/80 ftg >\27[32mYou can claim your leather mail in 1 day, 1 hr,\27[0m"))
+  f.now=f.now+2;f.room={num=1234,name="Another shop"}
+  assert(r:onLine("1 min, 1 sec."))
+  eq(r.orders[1].room,10539);eq(r.orders[1].pending,true)
+  f.now=f.now+15;assert(r.clock:sync(line));assert(r:tick(true))
+  eq(r.orders[1].due,r.clock:now()+90061-17)
+end)

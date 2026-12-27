@@ -688,11 +688,11 @@ end)
 
 local missingPassage = "I don't see what you are referring to."
 
-local function passageWalk(command, second)
+local function passageWalk(command, second, rooms)
   local w,a = fixture()
-  a.room = 1
+  rooms = rooms or (second and {1,2,3} or {1,2})
+  a.room = rooms[1]
   function a:confirmedRoom() return self.room end
-  local rooms = second and {1,2,3} or {1,2}
   assert(w:start({rooms=rooms,commands={command,second}}))
   eq(a.sent[1],command)
   return w,a
@@ -745,6 +745,134 @@ test("hidden passage search waits for delay clearance and retries the exact veri
     a.room=2; w:onRoom(2)
     stopped(w,a); lastStatus(a,"arrived"); eq(next(a.timers),nil)
   end
+end)
+
+local overgrown = "  You find an overgrown path."
+
+test("overgrown path on the third search confirms only the current crossing in either direction",function()
+  for _,rooms in ipairs({{8454,8455,42},{8455,8454,42}}) do
+    local w,a=passageWalk("go overgrown","n",rooms)
+    beginSearch(w,a,"go overgrown","overgrown")
+    for i=1,2 do
+      searchResult(w,a,"You find nothing of interest.")
+      readyAfterSearch(w,a)
+      eq(a.sent[i+2],"search room for overgrown")
+    end
+    searchResult(w,a,overgrown)
+    assert(a.timers[1] and a.timers[1].delay>=5)
+    w:onRoundtime(6); a:fire()
+    eq(#a.sent,4); eq(w.waiting_roundtime,true)
+    readyAfterSearch(w,a)
+    eq(#a.sent,5); eq(a.sent[5],"go overgrown"); eq(w.expected,rooms[2])
+    w:onRoom(rooms[1]); eq(#a.sent,5)
+    a.room=rooms[2]; w:onRoom(a.room); a:fire()
+    eq(#a.sent,6); eq(a.sent[6],"n"); eq(w.expected,42)
+    a.room=42; w:onRoom(42); stopped(w,a); lastStatus(a,"arrived")
+  end
+end)
+
+test("overgrown path discovery cannot authorize other objects, commands or edges",function()
+  for _,sample in ipairs({
+    {8454,8455,"go overgrown","You find an overgrown tree."},
+    {8454,8455,"go overgrown","You find an overgrown path key."},
+    {8454,8455,"go overgrown",'Scout says, "You find an overgrown path."'},
+    {8454,8455,"go 2nd overgrown",overgrown},
+    {8454,8455,"enter overgrown",overgrown},
+    {8454,99,"go overgrown",overgrown},
+    {1,2,"go overgrown",overgrown},
+  }) do
+    local from,to,cmd,line=unpack(sample)
+    local w,a=passageWalk(cmd,nil,{from,to})
+    beginSearch(w,a,cmd,"overgrown")
+    for i=1,3 do searchResult(w,a,line); readyAfterSearch(w,a) end
+    eq(#a.sent,4); eq(a.sent[4],"search room for overgrown")
+    stopped(w,a); eq(next(a.timers),nil); eq(w.last_interruption.requirement,"search")
+  end
+end)
+
+local function failedPassage()
+  local w,a=passageWalk("go arch","n")
+  eq(w:onLine("You cannot go that way.",false,"go arch"),nil)
+  stopped(w,a)
+  return w,a
+end
+
+test("only a later walk uses the manually confirmed go alias for that exact failed step",function()
+  local w,a=failedPassage()
+  assert(w:onManualMovement("GO   ARCHWAY",false))
+  a.room=2; w:onRoom(2)
+  eq(w.last_interruption.destination,3); eq(#a.sent,1); eq(next(a.timers),nil)
+  eq(w:preferredCommand(2,1,"go arch"),"go arch")
+  eq(w:preferredCommand(1,3,"go arch"),"go arch")
+  eq(w:preferredCommand(1,2,"go door"),"go door")
+  w:onManualMovement("s",false); a.room=1; w:onRoom(1)
+  assert(w:start({rooms={1,2},commands={"go arch"}}))
+  eq(#a.sent,2); eq(a.sent[2],"go archway"); eq(w.expected,2)
+  eq(w:onLine(missingPassage,false,"go archway"),nil)
+  eq(w:preferredCommand(1,2,"go arch"),"go arch")
+  eq(#a.sent,2); eq(next(a.timers),nil); stopped(w,a)
+end)
+
+test("a learned passage is forgotten after a timeout, wrong direction or map change",function()
+  for _,mode in ipairs({"timeout","wrong","map"}) do
+    local w,a=passageWalk("go arch")
+    beginSearch(w,a,"go arch","arch")
+    for i=1,3 do searchResult(w,a,"You find nothing."); readyAfterSearch(w,a) end
+    eq(w.last_interruption.requirement,"search")
+    w:onManualMovement("go archway",false); a.room=2; w:onRoom(2)
+    eq(#a.sent,4); eq(w.last_interruption,nil)
+    eq(w:preferredCommand(1,2,"go arch"),"go archway")
+    if mode=="map" then w:stop("map changed")
+    else
+      a.room=1; assert(w:start({rooms={1,2},commands={"go arch"}}))
+      local late=a.timers[1].callback
+      if mode=="timeout" then a:fire() else w:onWrongDirection() end
+      late(); eq(#a.sent,5); stopped(w,a)
+    end
+    eq(w:preferredCommand(1,2,"go arch"),"go arch")
+  end
+end)
+
+test("manual alternatives require one safe move, a confirmed origin and the exact mapped arrival",function()
+  for _,mode in ipairs({"generated","chain","verb","origin","other","goal","pending","unmapped",
+      "changed","second","rejected","wrong","expired","stop","shutdown"}) do
+    local w,a=failedPassage()
+    local validate=a.validateStep
+    local cmd=mode=="chain" and "go archway;n" or mode=="verb" and "climb archway" or "go archway"
+    if mode=="origin" then a.room=99 end
+    w:onManualMovement(cmd,mode=="generated")
+    if mode=="unmapped" then a.removedTo=2
+    elseif mode=="changed" then function a:validateStep() return true,"go door" end
+    elseif mode=="second" then w:onManualMovement("go archway",false)
+    elseif mode=="rejected" then w:onLine("There is no archway here.")
+    elseif mode=="wrong" then w:onWrongDirection()
+    elseif mode=="expired" then w.last_interruption.manual_at=os.time()-10
+    elseif mode=="stop" then w:stop()
+    elseif mode=="shutdown" then w:shutdown() end
+    a.room=mode=="other" and 99 or mode=="goal" and 3 or 2
+    if mode=="pending" then a.room=nil end
+    w:onRoom(a.room or 2)
+    if mode=="goal" or mode=="other" then lastStatus(a,"stopped","Walk canceled") end
+    a.room=2; w:onRoom(2)
+    a.removedTo,a.validateStep=nil,validate
+    eq(w:preferredCommand(1,2,"go arch"),"go arch")
+    eq(#a.sent,1); eq(next(a.timers),nil); stopped(w,a)
+  end
+end)
+
+test("a learned go alias must still validate at send time and cannot authorize a missing route",function()
+  local w,a=failedPassage()
+  w:onManualMovement("go archway",false); a.room=2; w:onRoom(2)
+  a.room=1; w:onRoom(1)
+  local path={rooms={1,2},commands={"go arch"}}
+  function a:validateStep(from,to,command)
+    if command==self.removed then return nil,"missing passage" end
+    return true
+  end
+  a.removed="go arch"; eq(w:start(path),nil)
+  a.removed=nil; w:onRoundtime(3); assert(w:start(path))
+  a.removed="go archway"; w:onRoundtime(0); a:fire()
+  eq(#a.sent,1); eq(next(a.timers),nil); stopped(w,a)
 end)
 
 test("a search result timer alone cannot release movement before external roundtime clearance",function()
@@ -858,7 +986,7 @@ end)
 
 test("search timer and post-find retry both recheck location and the retry revalidates the edge",function()
   for _,when in ipairs({"before search","before retry"}) do
-    for _,change in ipairs({"unknown","moved","removed"}) do
+    for _,change in ipairs({"unknown","moved","removed","no API"}) do
       local w,a = passageWalk("go shaft")
       if when=="before search" then w:onLine(missingPassage,false,"go shaft")
       else
@@ -867,6 +995,7 @@ test("search timer and post-find retry both recheck location and the retry reval
       end
       local count = #a.sent
       if change=="unknown" then a.room=nil
+      elseif change=="no API" then a.confirmedRoom=nil
       elseif change=="moved" then a.room=9
       else a.removedTo=2 end
       assert(a.timers[1],"no pending timer "..when)

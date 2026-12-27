@@ -117,6 +117,8 @@ function Learning:tick()
   if not self:valid(check) or age>15 or age<0 then self.pending=nil; return end
   local quiet=h.quiet_refresh
   if age<1 or not quiet or quiet.loginPending or quiet:busy() then return end
+  local queued=quiet.pending and quiet.pending["info magick"]
+  if queued and queued.renewal then return end
   if h.adapter.isCharacterActive and not h.adapter:isCharacterActive() then return end
   quiet:request(false,false,false,true)
 end

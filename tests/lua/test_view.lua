@@ -1631,6 +1631,8 @@ test("refresh settings stay reachable on small screens and show only saved choic
   view.color_toggle.click()
   view.option_action_buttons.refresh_settings.click()
   local buttons=view.refresh_buttons
+  view:updateClock({section_ages={skills="33s",tac="4m"}})
+  assert(buttons.skills.message:find("33s") and buttons.tac.message:find("4m"))
   local choices={15,30,60,120,240,0}
   local function selection(expected)
     for _,n in ipairs(choices) do
@@ -4119,7 +4121,26 @@ test("inventory repair displays the server pickup, room and ready controls on wi
   assertInventorySectionControls(view).repair.click()
   state.inventory.repairs={};view:update(state)
   assert(view.inventory_content.message:find("No repairs recorded.",1,true))
+  assert(view.inventory_content.message:gsub("<br>"," "):gsub("<.->",""):find("shop claim",1,true))
   eq(card.body.visible,false);eq(card.order,nil);eq(view.repair_cards[2].body.visible,false)
+end)
+
+test("inventory repair refreshes pickup time and shop details while the tab stays open",function()
+  local view=chatView(7,24)
+  local state=inventoryTabsState(1,1)
+  local item={name="leather mail",room=1633,shop="",due=1798336598,ready=true}
+  state.inventory.repairs={item}
+  view:applyLayout(require("layout").compute(1366,768,nil,nil,state.vitals))
+  view:update(state)
+  assertInventorySectionControls(view).repair.click()
+  local card=view.repair_cards[1]
+  local function text() return card.body.message:gsub("<br>"," "):gsub("<.->","") end
+  assert(text():find("Unknown shop",1,true))
+  item.shop="The Hammer and Anvil";view:update(state)
+  assert(text():find("The Hammer and Anvil - 1633",1,true))
+  item.due=item.due+7078;item.ready=false;view:update(state)
+  assert(text():find("19:54:36 2026 PST",1,true))
+  eq(card.button.visible,false);eq(card.body.visible,true)
 end)
 
 test("inventory repair stays above its background through cached room updates, resizes and tab switches",function()

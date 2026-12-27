@@ -175,7 +175,8 @@ local function restorePreviousMap(hud,saved,message)
 end
 
 local function showSelectedMap(hud)
-  if hud.walker and hud.walker.last_interruption then hud.walker:stop("map changed") end
+  if hud.map_review then hud.map_review:observe("flush") end
+  if hud.walker then hud.walker:stop("map changed") end
   -- The previous map may have required the native editor. Re-evaluate the
   -- selected map before drawing so its view also works without a resize.
   hud.native_map=nil
@@ -515,7 +516,8 @@ function Main:clockDisplay()
   if not real then real=os.date("%I:%M:%S %p"):gsub("^0","") end
   local game=self.clock and self.clock:current(self.adapter:epoch())
   local status=self.view and self.view.refresh_page and self.quiet_refresh and self.quiet_refresh:status()
-  return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—",auto_refresh=status}
+  return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—",auto_refresh=status,
+    section_ages=status and self.quiet_refresh:sectionAges()}
 end
 -- Defer printing until after the trigger has finished hiding its own row.
 -- The normal HUD clock drains one small batch without starting more timers.
@@ -530,14 +532,26 @@ function Main:flushSmartAlerts()
   if q.sound and self.chat_sounds then pcall(self.chat_sounds.play,self.chat_sounds,"combat") end
 end
 
+function Main:setCombatCue(text)
+  if not self.view then return end
+  self.cue_expiry=text and self.adapter:epoch()+6 or nil
+  if self.view.combat_cue~=text then
+    self.view.combat_cue=text
+    if self.view.roundtime_bar and self.view.updateRoundtime then
+      self.view:updateRoundtime(self.view.roundtime_remaining,self.view.roundtime_total)
+    end
+  end
+end
+
 function Main:refreshClock()
+  if self.cue_expiry and self.adapter:epoch()>=self.cue_expiry then self:setCombatCue(nil) end
   self:flushSmartAlerts()
   if self.quiet_refresh then self.quiet_refresh:tick() end
   if self.rune_learning then pcall(self.rune_learning.tick,self.rune_learning) end
   if self.spells then self.spells:tick() end
   if self.tactical then self.tactical:tick() end
   if self.shopping then self.shopping:tick() end
-  if self.repairs and self.repairs:tick() then self:refresh() end
+  if self.repairs and self.repairs:tick() and self.view.inventory_active=="repair" then self:refresh() end
   if self.insights and self.character_entry_started then
     local now=os.time()
     self.insights:tickHealing()
@@ -571,6 +585,7 @@ function Main:refresh()
   if self.roundtime_display~=nil then normalized.vitals.roundtime=self.roundtime_display end; normalized.clock=self:clockDisplay()
   if self.repairs then
     normalized.inventory.repairs=self.repairs.orders
+    normalized.inventory.repair_history=self.repairs.history
     normalized.inventory.repairs_unsaved=self.repairs.unsaved
   end
   normalized.runes_read_at=self.runes_read_at
@@ -1008,9 +1023,11 @@ local function startInsights(hud,name)
   end
   local first=type(name)=="string" and name:match("^%s*(%S+)")
   if not first then return end
+  if hud.trainers then hud.trainers:start(first) end
+  -- Load expenses even when the last outstanding order was collected.
   if hud.repairs then
     hud.repairs:start(first)
-    if #hud.repairs.orders>0 then hud:refresh() end
+    if #hud.repairs.orders>0 or hud.repairs.history.count>0 then hud:refresh() end
   end
   hud.insights:start(first)
   if not hud.insights:snapshot().active then return end
@@ -1056,6 +1073,7 @@ function Main:onShopLine(line)
     local event=self.shop_fallback:feed(line)
     result=event and event.renewal and event.kind
   end
+  if self.quiet_refresh and result then self.quiet_refresh:onEvent(result) end
   if result=="refusal" and self.quick_actions then self.quick_actions:onShopRefusal() end
 end
 
@@ -1118,6 +1136,7 @@ end
 local function resetTemporaryStatus(hud)
   if hud.spells then hud.spells:reset() end
   if hud.tactical then hud.tactical:reset() end
+  hud:setCombatCue(nil)
   if hud.posture then hud.posture:reset() end
   if hud.assign then hud.assign:reset() end
   if hud.view and hud.view.setAssignNotice then hud.view:setAssignNotice(nil) end
@@ -1155,6 +1174,8 @@ function Main:onCharacterEntry(name)
   return ok,err
 end
 function Main:onCharacterExit(reason)
+  if self.map_review then self.map_review:observe("flush") end
+  if self.trainers then self.trainers:start(nil) end
   if self.repairs then self.repairs:reset() end
   if self.collector then self.collector.snapshot.inventory=nil end
   if self.list_pins then self.list_pins:reset() end
@@ -1410,6 +1431,7 @@ function Main:scheduleRoundtimeTick()
 end
 function Main:onRoundtime(value,metadata)
   local source=type(metadata)=="table" and metadata.source or metadata
+  if source=="delay" and self.quiet_refresh then self.quiet_refresh:recordManual("delay") end
   if source=="delay" then self.roundtime_display=self.roundtime:sync(value)
   elseif source=="text" then self.roundtime_display=self.roundtime:text(value)
   else self.roundtime_display=self.roundtime:gmcp(value) end
@@ -2129,7 +2151,10 @@ function Main:start()
   end) end
   self:presentMapCollections()
   self.assign=require("assign_assistant").new()
-  self.spells=require("prepared_spells").new(self.adapter,function() if self.started then self:refresh() end end)
+  self.spells=require("prepared_spells").new(self.adapter,function()
+    if self.quiet_refresh then self.quiet_refresh:recordManual("spells") end
+    if self.started then self:refresh() end
+  end)
   self.tactical=require("tactical").new(self.adapter,function() if self.started then self:refresh() end end)
   self.alert_queue=nil
   local function notify(message,sound)
@@ -2150,6 +2175,10 @@ function Main:start()
   self.list_pins=require("list_pins").new(self)
   self.server_time=require("server_time").new(self.adapter)
   self.repairs=require("repairs").new(self.adapter,nil,self.server_time)
+  self.repairs.onReady=function(name)
+    if not self.insight_identity or not self.character_entry_started then return false end
+    self.insights.smart:repairReady(name)
+  end
   local selfIdentity=function()
     local data=self.adapter:getGMCP(); local status=data and data.Char and data.Char.Status
     if type(status)=="table" and type(status.name)=="string" and status.name~="" then
@@ -2224,6 +2253,16 @@ function Main:start()
     if action=="skill_settings_save" then return self:setSkillSettings(key) end
     if action=="send_debug" then return self.failure_reports:submitReport(nil,function(result,sendErr) local message=sendErr and ("Could not send report: "..tostring(sendErr)) or ("Report sent anonymously. Reference: "..tostring(result.report_id or result.number or "received")); if self.view.setSupportStatus then self.view:setSupportStatus(message) end; self:reportMapTransfer(message,sendErr~=nil) end) end
     if action=="map_settings" then local config={}; for key,value in pairs(self.settings.mapper or {}) do config[key]=value end; local current=self.automapper and self.automapper:currentRoom(); local scope=current and self.map:currentTransferScope(current); if scope then config.current_area_name=scope.area_name; config.current_subarea_name=scope.subarea_name end; return config end
+    if action=="repair_route" and self.repairs:has(key) then
+      local ok,err=self:shopAction("preview",key)
+      if not ok and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
+      return ok
+    end
+    if action=="repair_charge" then
+      if self.repairs:charge(key,self.insights.run and self.insights.run.hunt) then return self:refresh() end
+      if self.adapter.reportCommandError then self.adapter:reportCommandError("Start a hunt before adding a repair expense.") end
+      return false
+    end
     if action=="repair_collected" then
       if self.repairs:collected(key) then return self:refresh() end
       return false
@@ -2415,6 +2454,7 @@ function Main:start()
   if self.view.setCopyTextCallback then self.view:setCopyTextCallback(function(text) return self.adapter:copyText(text) end) end
   self:applyResponsiveLayout()
   self.collector=Collector.new(self.adapter,Parser,function(snapshot,key,parsed)
+    if self.quiet_refresh and key~="runes" then self.quiet_refresh:recordManual(key,parsed) end
     if key=="stat" and parsed and parsed.posture_message then self.posture:onLine(parsed.posture_message) end
     if self.insight_identity and parsed then
       if key=="skills" then self.insights:onSkills(parsed.items)
@@ -2424,6 +2464,7 @@ function Main:start()
     end
     if key=="runes" and self.rune_variables then
       local saved=self.rune_variables:save(parsed.items)
+      if saved and self.quiet_refresh then self.quiet_refresh:recordManual(key,parsed) end
       self.runes_read_at=saved and os.time() or nil
       if not saved then
         self.rune_variables:clear(); snapshot.runes={items={}}
@@ -2465,8 +2506,14 @@ function Main:start()
   self.quick_actions=QuickActions.new(self.adapter,self.collector,{
     enabled=function(name) return self:quickActionEnabled(name) end,
     runeLimits=function() return self.rune_learning:limits() end,
-    notify=function(message) if self.adapter.reportQuickAction then self.adapter:reportQuickAction(message) end end,
+    notify=function(message)
+      if self.quiet_refresh then self.quiet_refresh:onEvent("quick",message) end
+      if self.adapter.reportQuickAction then self.adapter:reportQuickAction(message) end
+    end,
   })
+  self.map_review=require("map_review").new(self)
+  self.trainers=require("trainer_advisor").new(self.adapter)
+  self.quick_actions.trainers=self.trainers
   self.quick_actions.onRenewSent=function(rune)
     if self.shopping then self.shopping:requested(rune) end
   end
@@ -2544,6 +2591,8 @@ function Main:start()
     local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; local ok,err
     local arrived=info and tonumber(info.num)
     if arrived then
+      if self.cue_room~=arrived then self:setCombatCue(nil); self.cue_room=arrived end
+      if self.trainer_room~=arrived then self.trainers:leave(); self.trainer_room=arrived end
       self.tactical:onRoom(arrived)
       self.insights:onRoom(info)
       if self.shopping then
@@ -2557,9 +2606,14 @@ function Main:start()
       self.automapper:onWrongDirection()
     end
     if self:mapperEnabled() then
+      local observation=self.world_runtime and self.map_review:observe("beforeRoom",info)
       local transition=self:callSpecialTransition("onRoom",info and info.num)
       if transition then self:callAutomapper("onSpecialTransition",transition) end
-      ok,err=self:callAutomapper("onRoom",info); if ok and info and tonumber(info.num) then self.managed_rooms[tonumber(info.num)]=true end
+      ok,err=self:callAutomapper("onRoom",info)
+      if ok and info and tonumber(info.num) then
+        self.managed_rooms[tonumber(info.num)]=true
+        self.map_review:observe("arrived",observation)
+      end
     else self:callSpecialTransition("cancel","disabled"); ok=true end
     if self.walker and self.walker:active() then
       if not ok then self.walker:stop(err or "room mapping failed",true) else self.walker:onRoom(info and info.num) end
@@ -2575,9 +2629,11 @@ function Main:start()
     end
     self:refresh()
   end)
-  self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(); self:refresh() end)
+  self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.map_review:observe("failed",nil,direction); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(); self:refresh() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
     if self.quiet_refresh and self.quiet_refresh:owned(command) then return end
+    self.posture:onOutgoing(command)
+    self.trainers:onOutgoing(command)
     self.tactical:onOutgoing(command)
     self.rune_learning:outgoing(command)
     if self.skill_display and self.skill_display.magic then
@@ -2600,7 +2656,8 @@ function Main:start()
       self.walker:onManualMovement(command,generated)
     end
     if self:mapperEnabled() then
-      self.automapper:onOutgoing(command)
+      local sent=self.automapper:onOutgoing(command)
+      if sent and self.world_runtime then self.map_review:observe("sent") end
       if canonical then self:callSpecialTransition("cancel","direction") else self:callSpecialTransition("onOutgoing",command,self.automapper:currentRoom()) end
     else self:callSpecialTransition("cancel","disabled") end
   end)
@@ -2726,6 +2783,12 @@ function Main:start()
   }
   for _,entry in ipairs(cleanupAliases) do self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias(entry[1],entry[2]) end
   local transferAliases={
+    {require("map_review").alias,function(value)
+      local text=self.world_runtime and self.map_review:command(aliasArgument(value) or "review") or "Map review requires the current mapper."
+      self:reportMapTransfer(text,false)
+      return text
+    end},
+    {"^dghud trainers$",function() self.adapter:reportQuickAction(self.trainers:report()) end},
     {"^dghud map library$",function() self.view:showMapLibrary(); self.view:setMapLibraryMode("library"); return self.view.map_library_action_callback("browse") end},
     {"^dghud map folder$",function() local path=self.adapter:openMapTransferFolder(); self:reportMapTransfer("Map folder: "..tostring(path),false); return path end},
     {"^dghud map export ([\\w_-]+) ([\\w-]+)$",function(value) local first,second;if type(value)=="table" then first,second=value[2],value[3] elseif type(_G.matches)=="table" then first,second=_G.matches[2],_G.matches[3] end; return self:exportMapTransfer(first,second) end},
@@ -2773,6 +2836,7 @@ function Main:start()
   self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
     if self.world_runtime then
       local outcome,_,rejectedCommand=self:callAutomapper("onLine",line)
+      if rejectedCommand then self.map_review:observe("failed",rejectedCommand) end
       if self.walker and self.walker.onLine then self.walker:onLine(line,outcome=="movement_limit",rejectedCommand) end
     else
       self:callSpecialTransition("onLine",line)
@@ -2788,13 +2852,19 @@ function Main:start()
     -- skipped. A slow or interrupted batch must not shift a pickup time.
     if self.server_time:sync(line) and self.repairs:tick(true) then self:refresh() end
     if self.quiet_refresh and self.quiet_refresh.row==line then return end
+    if self.trainers.pending then pcall(self.trainers.onLine,self.trainers,line) end
+    local cue=require("combat_events").cue(line)
+    if cue then self:setCombatCue(cue) end
     pcall(self.posture.onLine,self.posture,line,not (self.collector and self.collector.active and self.collector.active.command=="info"))
     pcall(self.tactical.onLine,self.tactical,line)
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
     if self.quick_actions and self.quick_actions:busy() then pcall(self.quick_actions.onLine,self.quick_actions,line) end
     pcall(self.onShopLine,self,line)
-    local checked,accepted=pcall(self.repairs.onLine,self.repairs,line)
-    if checked and accepted then self:refresh() end
+    local checked,accepted,newRepair=pcall(self.repairs.onLine,self.repairs,line)
+    if checked and accepted then
+      if self.quiet_refresh and newRepair then self.quiet_refresh:onEvent("inventory") end
+      self:refresh()
+    end
     local observed,changed=pcall(self.assign.observe,self.assign,line)
     if observed and changed and self.view.setAssignNotice then pcall(self.view.setAssignNotice,self.view,self.assign:notice()) end
     local collectingInfo=self.collector and self.collector.active and self.collector.active.command=="info"
@@ -2834,6 +2904,7 @@ function Main:restoreMainInputAlignment()
   return restored,err
 end
 function Main:shutdown()
+  if self.map_review then self.map_review:observe("flush") end
   if self.quiet_refresh then self.quiet_refresh:reset(); self.quiet_refresh=nil end
   if self.rune_learning then self.rune_learning:reset(); self.rune_learning=nil end
   if self.shopping then

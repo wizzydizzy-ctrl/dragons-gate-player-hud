@@ -297,7 +297,7 @@ end
 local function new(options)
   options = options or {}
   local digest = options.digest or DIGEST
-  local verifiedBytes, verifiedPath
+  local verifiedBytes, verifiedPath, areaAt
   local World = {}
 
   local function load(hud, probe)
@@ -324,6 +324,19 @@ local function new(options)
     local available, why = guarded(INVALID, load, hud, true)
     if not available then return false, why end
     return true
+  end
+
+  -- Build the game-area index only on review. Recheck the package on each
+  -- request, even when we can reuse the index for the same verified digest.
+  function World.areaLookup(hud)
+    local model = guarded(INVALID, load, hud, areaAt ~= nil)
+    if not model then return end
+    if not areaAt then
+      local areas = {}
+      for _, room in ipairs(model.rooms) do areas[room.id] = room.area end
+      areaAt = function(id) return areas[id] end
+    end
+    return areaAt
   end
 
   function World.preview(hud)

@@ -145,3 +145,16 @@ test("a failed checkpoint warns, stays local while disabled, and retries only on
   eq(f.store.data.totals.buy.count,1)
   eq(shop:report().totals.buy.count,2)
 end)
+
+test("a named free renewal survives the exact old read-only trigger pair but not a lone echo",function()
+  local shop=fixture()
+  local line="The RuneMage waves away your coins (there is no charge today) and presses a glowing tube against the rune. There is a slight stinging sensation and then the tube "
+  shop:requested("force");shop:feed(line);shop:feed("is removed.")
+  shop:outgoing("info runespell");shop:outgoing("info magic");shop:feed("");shop:feed(renewed)
+  eq(shop:report().totals.renew.unknown,0);eq(shop:report().totals.renew.count,1)
+  shop:requested("force");shop:feed(line);shop:feed("is removed.")
+  shop:feed("info runespell");shop:feed("info magic");shop:feed("");shop:feed(renewed)
+  eq(shop:report().totals.renew.unknown,0);eq(shop:report().totals.renew.count,2)
+  shop:requested("force");shop:feed(line);shop:feed("is removed.");shop:feed("info runespell");shop:feed(renewed)
+  eq(shop:report().totals.renew.unknown,1)
+end)

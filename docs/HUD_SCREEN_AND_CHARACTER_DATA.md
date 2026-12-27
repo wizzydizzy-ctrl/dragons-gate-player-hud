@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.28 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.29 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -141,6 +141,12 @@ Choose **Session**, **Since Reset** or **Lifetime**. **Restart** clears only the
 
 **Last heal HP** shows the last isolated before and after values in the current session or interval. A new attempt clears the previous reading for that treatment. **No vitals** or **Old HP** means there was no fresh starting reading. **Mixed HP**, **Overlap** or **Damage** means another change interfered. **No HP gain** means no increase arrived in time. **Full HP** means you already had maximum health. If a GMCP gain arrives just before the text, the HUD requires a self-directed command, the matching treatment start within 350 milliseconds and a confirmed success. **HP not measured** counts confirmed successes without a usable HP pair. A recent hit can establish starting HP if the reported damage matches the actual GMCP loss within one second. Damage during treatment still disqualifies the estimate. Puncture wounds and slashes count individually.
 
+### Reading the new combat cues
+
+Beside roundtime, look for **IN RANGE**, **MOVE CLOSER**, **RETREAT REQUIRED** or **LOW ENERGY**. These cues summarize your latest attack or the game's response. They clear after six seconds or a room change. The roundtime countdown continues independently.
+
+In **Character Insights → Combat**, estimated self-healing per minute divides observed gains, including capped gains, by minutes online in the selected period. The last heal can show why the HUD skipped a measurement, such as overlapping treatments or a stale HP reading. Wounds by body part are available for this session and since the last practice reset.
+
 ### Tracking a hunt
 
 Open **Options → Character Insights → Hunting** or type `dghud hunt`. Tracking starts **OFF** each character session. It reads game messages as you play and sends no game commands.
@@ -169,6 +175,8 @@ Under **Hunting → Compare locations**, sort the last ten saved hunts by kills 
 `standing` and `sitting` are Lua variables in this profile. A confirmed stand sets them to `true` and `false`. Sitting or lying down sets them to `false` and `true`. Check `unconscious` separately. Both posture values can be `nil` before confirmation or after changing characters. Sending a command alone does not confirm posture. A personal INFO or STATUS response can update it even during a quiet refresh.
 
 Use `lua display({standing=standing,sitting=sitting,unconscious=unconscious})` to check the current values.
+
+Scripts can check `DGHUD.controller.posture:needs("sit")` or `:needs("stand")` **before** clearing a queue. These return false for an unknown posture, unconsciousness, an already satisfied request or a posture command awaiting confirmation. `DGHUD.controller.posture:pending()` returns `sit`, `stand` or nil. A pending request expires after six seconds. Manual commands remain available.
 
 ## Shopping and rune renewals
 
@@ -318,16 +326,26 @@ Items and total carried weight come from `inventory`. Both **Items equipped** an
 
 **Damaged** groups worn and carried gear under **Damaged** and **Broken**. Two copies of the same item can appear in different groups. A complete automatic inventory refresh or a manual `inventory` replaces both lists. Items disappear when you no longer have them or they are back in good condition.
 
-**Repair** records an item once the smithy confirms taking it and gives a wait time. A price quote or refusal leaves the list unchanged. The first pickup due appears at the top. Each entry keeps the room name and number reported when you handed over the item.
+**Repair** records an item once the smithy confirms taking it and gives a wait time. A price quote or refusal leaves the list unchanged. The first pickup due appears at the top. Each entry shows the shop name and room number.
 
 ```text
 Leather Mail: Pickup after Sat Dec 26 17:56:38 2026 PST.
 - Location: The Hammer and Anvil - 1633
 ```
 
-DGHUD uses the server's Pacific clock from `time` and counts real seconds between readings. In this example, a 13-hour repair started at 04:56:38 PST. If the tab says **Waiting for TIME**, type `time` or wait for a refresh that includes it. The wait starts at handoff. If the game did not provide a shop or room number, that part of the location is marked unknown.
+DGHUD uses the server's Pacific clock from `time` and counts real seconds between readings. In this example, a 13-hour repair started at 04:56:38 PST. If the tab says **Waiting for TIME**, type `time` or wait for a refresh that includes it. If the game did not provide a shop or room number, that part of the location is marked unknown.
+
+If you left an item before installing the HUD or need to check a pickup time, return to the original shop and type `shop claim`. When the shop says `You can claim your leather mail in 1 hr, 57 mins, 58 secs.`, DGHUD adds that wait to the server time at the check. It creates a missing reminder or updates the matching one for this character and shop. If several items share a name at that shop, DGHUD updates the closest pickup time. The HUD never sends `shop claim` for you.
 
 Repairs stay on this character's list across logins even while the item is absent from inventory. After collecting a ready item in the game, click **Mark picked up** to remove that reminder. The button only changes the local list. If storage is unavailable, new reminders last only for this session.
+
+### Repair history and pickup reminders
+
+**Repair** shows a countdown, confirmed fees in silver and up to three frequently repaired items. A claim-time correction updates the timer without another expense. Old reminders with no known fee stay unpriced. Totals include recorded handoffs for this character. The breakdown keeps up to 128 distinct item names.
+
+- **Walk to Smithy** previews the route when the current map confirms the shop and room. Previewing sends no movement command.
+- **Add to hunt** counts that fee once against your current running hunt. Do this before marking the order picked up.
+- In **Character Insights → Smart Alerts**, set **Gear condition** to sound for an audible pickup reminder. The same choice applies to damage alerts.
 
 ## Pin skills, runes and spells
 
@@ -420,6 +438,10 @@ Background checks wait briefly during movement and combat. If you just requested
 To see a report, type its command yourself. Both `skill` and `skills` show your skills. Both `stat` and `status` show combat details. Manual results, unrecognized output and messages interleaved with refresh replies stay visible.
 
 Combat fields update as DGHUD recognizes them. A complete skill table ending in blank lines updates without waiting for another prompt. A header or a pause between rows does not finish the table.
+
+**Refresh Settings** shows the age of each successful reading. A dash means no confirmed current reading. Missing enabled reports can retry once when idle. A new room cancels an obsolete tactical check. Purchases, sales, repairs, training confirmations and some inventory changes can request a smaller update. Nearby events share a check and the normal interval stays in place. Turning automatic refresh off also stops these extra checks.
+
+A confirmed free rune renewal counts as zero silver. If a separate personal trigger already sends two reports on each renewal, remove those two sends or replace them with `DGHUD.controller.quiet_refresh:afterRenewal()` on this build. The replacement groups the enabled spell and rune reads after the queue finishes. It respects **OFF** and does not change the commands you type.
 
 ## Data that updates immediately through GMCP
 

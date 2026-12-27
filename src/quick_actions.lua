@@ -379,6 +379,15 @@ function QuickActions:_accept(operation)
   if not enabled then return self:_fail(operation,err,"setting") end
   if not self:_live(operation) then return nil,operation.error or "Shortcut stopped." end
   operation.queue=operation.response_queue; operation.index=1
+  if operation.name=="trainall" and self.trainers then
+    local selected,message=self.trainers:filter(operation.queue)
+    operation.queue=selected
+    if message then
+      self:_notify(message)
+      if not self:_live(operation) then return end
+      if #selected==0 then self.current=nil; return true end
+    end
+  end
   local count=#operation.queue
   local skipped=operation.unknown
   if skipped and #skipped>0 then

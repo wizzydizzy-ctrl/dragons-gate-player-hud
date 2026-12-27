@@ -233,6 +233,7 @@ function Insights:restartPractice()
   advance(self)
   self.run.interval=Storage.practice()
   self.run.intervalSamples={}
+  self.run.woundInterval={}
   self.run.training=nil
   self.run.combat,self.run.recovery,self.run.estimate=Combat.new(self.run.combat,true),Recovery.new(),Estimate.new()
   return true
@@ -357,6 +358,12 @@ function Insights:snapshot()
   local alerts,changes={},{}
   local recent={}
   if run and active(self) then
+    recent.parts={}
+    for scope,counts in pairs({session=run.woundSession,interval=run.woundInterval}) do
+      local parts={}
+      for part,row in pairs(counts) do parts[part]={aid=row.aid,hands=row.hands} end
+      recent.parts[scope]=parts
+    end
     for kind,note in pairs(run.estimate.notes) do recent[kind]={note=note} end
     for kind,row in pairs(run.estimate.latest) do
       recent[kind]={before=row.before,after=row.after,capped=row.capped}
@@ -623,7 +630,17 @@ function Insights:onLine(raw)
   local run=self.run
   local t=self:tickHealing()
   local event,target=run.combat:line(raw,t)
-  local treatment,conflict=run.recovery:line(raw,t)
+  local treatment,conflict,part=run.recovery:line(raw,t)
+  if part and treatment then
+    if not ({head=true,torso=true,["left arm"]=true,["right arm"]=true,["left leg"]=true,["right leg"]=true})[part] then part="other" end
+    local kind=treatment.aidWounds and "aid" or "hands"
+    run.woundSession=run.woundSession or {}
+    run.woundInterval=run.woundInterval or {}
+    for _,counts in ipairs({run.woundSession,run.woundInterval}) do
+      counts[part]=counts[part] or {aid=0,hands=0}
+      counts[part][kind]=counts[part][kind]+1
+    end
+  end
   if treatment or conflict then run.combat:interrupt(true)
   elseif event and event.takenAmounts then run.combat:interrupt() end
   if treatment then

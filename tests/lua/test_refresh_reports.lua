@@ -139,6 +139,28 @@ test("quiet TAC recognizes the blight raven in current, distant and wrapped rank
   feed(Reports.new(), "tac", {current, "Tester,", raven})
 end)
 
+test("quiet TAC accepts starred creatures only inside a qualifying rank", function()
+  local r = Reports.new("Tester Example")
+  local row = "Tester*, shadow spawn*, shadow spawn*, shadow spawn*"
+  local front = "Standing in front of you at 3 UDs, is:"
+  local rear = "Standing behind you at 1 UD, is:"
+  feed(r, nil, {row, "shadow spawn*"})
+  check(r, front, "tac")
+  feed(r, nil, {"attack spawn*", "shadow spawn**", "shadow* spawn", "shadow spawn *",
+    "The shadow spawn bites at you!", 'Guest says, "shadow spawn*"'})
+  feed(r, "tac", {"shadow spawn*", current})
+  feed(r, nil, {"Guest*, shadow spawn*", "Tester*, say hello*", "Tester*, shadow spawn**"})
+  feed(r, "tac", {row, rear, "inkscale drifter*, wight*"})
+  feed(r, nil, {"shadow spawn*", row})
+  feed(r, "tac", {current, "Tester*, shadow spawn*,", "shadow spawn*"})
+  for _,boundary in ipairs({">", "", "[The Hidden Valley]", "[9] 100/120 hp, 8/80 ftg >"}) do
+    check(r, front, "tac")
+    r:line(boundary)
+    check(r, "shadow spawn*")
+    check(r, "wight*")
+  end
+end)
+
 test("new TAC labels need an open roster and no creature dictionary", function()
   local r = Reports.new()
   local row = "Tester*, unknown warrior, luma, copper-winged veil moth"
@@ -384,4 +406,178 @@ test("expanded magick lists are recognized only within the matching report secti
   feed(r,nil,{m," slow"," strike suddenly","gate","You are invisible."})
   check(r,footer,"info magick")
   feed(r,nil,{shape,m," slow"})
+end)
+
+-- Exercise the scheduler with real report parsers and a synthetic clock.
+local commands=require("settings").refreshCommands
+local function clocked(...)
+  local enabled={}
+  for _,cmd in ipairs(commands) do enabled[cmd]=false end
+  for _,cmd in ipairs({...}) do enabled[cmd]=true end
+  local h={started=true,character_entry_started=true,clock=100,sent={},
+    settings={display={auto_refresh_seconds=60,auto_refresh_sections=enabled}}}
+  h.adapter=h
+  function h:epoch() return self.clock end
+  function h:isCharacterActive() return not self.offline end
+  function h:characterName() return "Lira Vale" end
+  function h:refresh() return true end
+  function h:onRoundtime() return true end
+  h.spells=require("prepared_spells").new(h)
+  h.tactical=require("tactical").new(h)
+  h.tactical.room=42
+  local q=require("quiet_refresh").new(h)
+  h.tactical.onActivity=function(reason) q:activity(reason) end
+  h.collector=require("command_collector").new(h,require("command_parser"),function(_,key,data)
+    q:recordManual(key,data)
+  end)
+  h.collector.selfProvider=h.characterName
+  function h:sendRefreshCommand(cmd)
+    assert(q:onOutgoing(cmd))
+    self.sent[#self.sent+1]=cmd
+    return cmd~=self.fail
+  end
+  function h:advance(seconds)
+    self.clock=self.clock+seconds
+    q:tick()
+    local sent=table.concat(self.sent,",")
+    self.sent={}
+    return sent
+  end
+  function h:reply(rows,visible)
+    for _,row in ipairs(rows) do
+      assert(q:onLine(row)==not visible,"unexpected visibility of "..row)
+      q:hide(row)
+    end
+  end
+  q:settingsChanged()
+  return h,q
+end
+
+test("quiet retries each omitted section alone and dates only confirmed replies",function()
+  local samples={}
+  for i,section in ipairs(sections) do samples[i==9 and 10 or i]=section[2] end
+  samples[9]={"Today is the 47th day of Rina in the year 362. The time is 20:07.",
+    "You have been adventuring for 1 sec this session."}
+  for missing,cmd in ipairs(commands) do
+    local h,q=clocked((table.unpack or unpack)(commands))
+    eq(h:advance(60),table.concat(commands,","))
+    for i,rows in ipairs(samples) do if i~=missing then h:reply(rows) end end
+    if cmd=="info magick" then eq(h:advance(10),"") end
+    eq(q:sectionAges()[cmd],"—")
+    eq(h:advance(1),"");eq(h:advance(1),cmd)
+    eq(q:sectionAges()[cmd],"—")
+    h:reply(samples[missing])
+    if q.active then h:reply({">"}) end
+    eq(q.active,nil);eq(q:sectionAges()[cmd],"0s")
+    eq(q.due,220);eq(h:advance(3),"")
+    eq(q:sectionAges()[cmd],"3s")
+    for _,other in ipairs(commands) do assert(q:sectionAges()[other]~="—",other) end
+  end
+end)
+
+test("quiet timeout keeps closed reports, retries only missing ones once after idle",function()
+  local h,q=clocked("tac","inventory","info magick")
+  h:advance(60);h:reply(sections[4][2]);h:reply({elements," cold - 5 weaves remain"})
+  eq(h:advance(10),"");eq(q:sectionAges().inventory,"10s")
+  eq(h.collector.snapshot.runes,nil)
+  q:activity("Combat");eq(h:advance(9),"")
+  h.collector.active={};eq(h:advance(1),"")
+  h.collector.active=nil;h.roundtime_display=2;eq(h:advance(1),"")
+  h.roundtime_display=0;eq(h:advance(1),"tac,info magick")
+  h:reply({elements,footer})
+  eq(h:advance(15),"");eq(q:sectionAges()["info magick"],"—")
+  eq(h:advance(23),"tac,inventory,info magick")
+end)
+
+test("quiet movement cancels queued or in-flight TAC even after returning to the room",function()
+  for _,stage in ipairs({"initial","waiting","retry"}) do
+    local h,q=clocked("tac","delay")
+    h:advance(60)
+    if stage~="initial" then h:reply({ready}) end
+    if stage=="retry" then eq(h:advance(2),"tac") end
+    if q.active then h:reply({current,"Lira"}) end
+    h.tactical:onRoom(43);h.tactical:onRoom(42)
+    if q.active then h:reply({stage=="retry" and ">" or ready}) end
+    eq(h:advance(5),"");eq(h.tactical.ranks,nil);eq(q:sectionAges().tac,"—")
+  end
+end)
+
+test("quiet manual ownership cancels a pending or overlapping retry and keeps prompts public",function()
+  local h,q=clocked("tac","delay","info magick")
+  h:advance(60);h:reply({ready,elements,footer})
+  q:onOutgoing("tactical")
+  eq(h:advance(2),"info magick")
+  q:onOutgoing("info mag")
+  h:reply({elements," cold - 4 weaves remain",footer,">"},true)
+  eq(q:sectionAges()["info magick"],"—");eq(h:advance(12),"")
+  q:recordManual("stat",{stance="Normal"});eq(q:sectionAges().status,"—")
+  local data={items={}}
+  q:recordManual("runes",data);eq(q:sectionAges()["info magick"],"—")
+  h.collector.snapshot.runes=data;q:recordManual("runes",data)
+  h.clock=h.clock+61;eq(q:sectionAges()["info magick"],"1m")
+  q:reset();eq(q:sectionAges()["info magick"],"—")
+end)
+
+test("quiet event bursts coalesce on idle, preserve the clock and ignore chat and combat",function()
+  local h,q=clocked("skills","inventory","info magick")
+  h:reply({'You pick up Lira\'s mental link, "ok"','Friend says, "You drop a pouch."',
+    "You drop your bandages and have to start again.","You attack an ork!"},true)
+  q:onEvent("cast");eq(h:advance(3),"")
+  h:reply({"You pick up a closed patched pouch.","You drop an iron ring."},true)
+  h:advance(1);h:reply({"There you are given advanced instruction in the Climbing skill until your return."},true)
+  eq(h:advance(1),"");eq(h:advance(1),"skills,inventory")
+  h:reply(sections[1][2]);h:reply(sections[4][2])
+  for i=1,20 do q:onEvent("buy") end
+  eq(h:advance(9),"");eq(h:advance(1),"inventory")
+  h:reply(sections[4][2])
+  h:advance(40);q:onEvent("sell");eq(h:advance(2),"")
+  eq(h:advance(2),"skills,inventory,info magick")
+end)
+
+test("quiet pending work cancels on settings, exit, inactivity, failed send or a newer refresh",function()
+  for _,mode in ipairs({"off","reset","offline","failed","manual"}) do
+    local h,q=clocked("inventory","tac","delay")
+    h:advance(60);h:reply(sections[4][2]);h:reply({ready})
+    q:onEvent("training");q:onEvent("inventory")
+    if mode=="off" then h.settings.display.auto_refresh_seconds=0;q:settingsChanged();q:onEvent("inventory")
+    elseif mode=="reset" then q:reset()
+    elseif mode=="offline" then h.offline=true;h:advance(2);h.offline=false
+    elseif mode=="failed" then h.fail="tac";eq(h:advance(2),"tac")
+    else
+      assert(q:request(false,true));eq(#h.sent,10);h.sent={}
+      h:reply({current,"Lira"});h:reply(sections[4][2]);h:reply({ready,elements,"None.",footer})
+    end
+    eq(h:advance(15),"");eq(q.active,nil)
+  end
+end)
+
+test("quiet completion needs a success, leaves receipts with learning and yields to Staff lookups",function()
+  local h,q=clocked("skills","info magick")
+  h.rune_learning={pending={},take=function() end}
+  q:onEvent("renew");h.rune_learning.pending=nil
+  q:onEvent("quick","trainall stopped. 1 sent, 1 successful, 0 refused, 0 unanswered.")
+  q:onEvent("quick","trainall finished. 1 sent, 0 successful, 1 refused, 0 unanswered.")
+  eq(h:advance(3),"")
+  h.quick_actions={busy=function() return true end}
+  q:onEvent("quick","trainall finished. 2 sent, 1 successful, 1 refused, 0 unanswered.")
+  q:onEvent("renew");eq(h:advance(3),"")
+  h.quick_actions=nil;eq(h:advance(1),"skills,info magick")
+  h:reply(sections[1][2]);q:onOutgoing("info other magick")
+  h:reply({elements," cold - 4 weaves remain",footer,">"},true)
+  eq(h.collector.snapshot.runes,nil);eq(h:advance(12),"")
+end)
+
+test("personal renewal hook merges 25 requests and one verification into two quiet reads",function()
+  local h,q=clocked("info runespells","info magick")
+  local taken=0
+  h.rune_learning={take=function() taken=taken+1;return {} end}
+  h.quick_actions={busy=function() return true end}
+  for i=1,25 do q:afterRenewal();eq(h:advance(1),"") end
+  h.quick_actions=nil
+  eq(h:advance(1),"info runespells,info magick");eq(taken,1)
+  eq(next(q.pending),nil);eq(h:advance(1),"")
+  q:reset();q:afterRenewal();q:onOutgoing("info magick")
+  eq(h:advance(2),"info runespells")
+  q:reset();h.settings.display.auto_refresh_seconds=0;q:afterRenewal()
+  eq(h:advance(3),"")
 end)

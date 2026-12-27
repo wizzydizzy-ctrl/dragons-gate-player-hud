@@ -1,4 +1,4 @@
-# DGHUD v0.4.28 manual acceptance checklist
+# DGHUD v0.4.29 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
@@ -135,7 +135,7 @@ Mudlet starter UI acceptance: in a disposable Mudlet 5 profile that has the `mud
 
 ## World Map acceptance
 
-1. Install in a disposable empty profile. Verify the included map opens with 4,807 rooms and the mapper-off preference is honored in a separate test.
+1. Install in a disposable empty profile. Verify the included map opens with 4,856 rooms and the mapper-off preference is honored in a separate test.
 2. Upgrade a personal map with notes, a label, a special exit and a recent edit. Check that preview sends no commands and leaves the active map and index unchanged.
 3. Switch, save, reopen, return to My Maps and verify the latest personal edits. Repeat after a restart. Truncated or corrupted files must never replace the active map.
 4. Check zoom in both sizes, icon search, title-bar maximize and restore, return warnings, Stop, blocked doors and detours. Record the OS and Mudlet version used. Keep offline and live travel results separate.

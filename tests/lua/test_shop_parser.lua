@@ -193,3 +193,19 @@ test("shop rejects damaged prices, invalid quantities, oversized and multiline i
   eq(p:feed(string.rep(" ",513) .. purchase), nil)
   check(p:feed(purchase), "buy", "wool cap", 0, 9)
 end)
+
+test("an exact legacy queue notice only preserves a free named renewal",function()
+  local free="The RuneMage waves away your coins (there is no charge today) and presses a glowing tube against the rune."
+  local function replay(payment,ack,notice)
+    local p=Parser.new()
+    for _,line in ipairs({payment.." "..tail,"info runespell","",
+      notice or "[DGHUD Quick Commands] shoprenewall stopped because you sent another command.","","info magic",""}) do
+      eq(p:feed(line),nil)
+    end
+    return p:feed(ack)
+  end
+  check(replay(free,renewed),"renew","silver-mist",0,0)
+  check(replay(paid,renewed),"renew","silver-mist")
+  check(replay(free,"The rune has been renewed as requested."),"renew",nil)
+  check(replay(free,renewed,">"),"renew","silver-mist")
+end)
