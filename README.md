@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.32** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.33** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.32
+## Latest changes — v0.4.33
+
+- Automatic **TAC** refreshes now keep long lists of practice targets and other creatures out of the main window. The TAC sidebar still shows how many are in each rank.
+- Type `tac` to see the full list, even during an automatic refresh.
+
+## Previous changes — v0.4.32
 
 - **Character Insights → Combat → Shield blocks** shows how many incoming hits your shield or buckler blocked. Full and partial blocks count once each. Misses and fumbles stay out of the calculation.
 - Compare **Shield Use levels and stances** side by side. See the number of hits behind each percentage and how the rate changes between levels. New saved practice runs also include the block rate.

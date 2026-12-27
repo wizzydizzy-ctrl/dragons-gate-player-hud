@@ -3,6 +3,7 @@
 local Skills = require("skill_sort")
 local Parser = require("command_parser")
 local Hunt = require("hunt")
+local Tactical = require("tactical")
 local Reports = {}
 Reports.__index = Reports
 
@@ -94,13 +95,17 @@ end
 
 local function roster(self, s, _, padded)
   local current = self.part == "current"
-  if (not current and self.part ~= "roster") or #s > 512 then return false end
+  if not current and self.part ~= "roster" then return false end
   -- Keep every fragment of interleaved quoted chat visible.
   local _, quotes = s:gsub('"', '')
   if quotes % 2 == 1 then self.quoted = not self.quoted end
   if self.quoted or quotes > 0 then return false end
   local names = padded:gsub("  +", ", "):gsub(" and ", ", ")
   local list = names:find(",", 1, true)
+  -- Mudlet can pass an entire crowded rank before wrapping it for display.
+  -- Keep the 512-byte fallback outside an open list. Reports:line and the
+  -- sidebar both cap raw rows at 2048 bytes. Still validate every occupant.
+  if #s > 512 and not (self.inRank and list) then return false end
   if list then names = names:gsub("%.$", "") end
   if names:find(",[^ ]") or names:sub(1,1) == "," then return false end
   -- Only infer labels in an open rank. A current-rank list needs our
@@ -109,8 +114,10 @@ local function roster(self, s, _, padded)
   local anchored, inferred = not current, false
   local tail = names:match(", ([^,]+)$")
   local wrap
-  local first = true
+  local count = 0
   for name in names:gmatch("[^,]+") do
+    count = count + 1
+    if count > Tactical.MAX_ENTRIES then return false end
     name = name:gsub("^ ", "")
     -- Creatures can carry the same trailing star as players. Validate
     -- the bare label only in an open rank. Keep the original for wraps
@@ -122,7 +129,7 @@ local function roster(self, s, _, padded)
     -- Room.Players can omit someone who arrived after us. A completed
     -- roster containing us also anchors a lone name under a rear heading.
     local solo = self.ownRank and player and not placeholders[player:lower()]
-    if self.wrap and first then
+    if self.wrap and count == 1 then
       if name ~= self.wrap then return false end
     elseif not occupant(label, (list or current or solo) and player, confirmed) and not (name == tail and wrap) then
       if not infer or not npcLabel(label) then return false end
@@ -130,9 +137,8 @@ local function roster(self, s, _, padded)
     end
     -- Only a repeated name proves that a final partial label is a wrap.
     if tail and name:sub(1,#tail+1) == tail.." " then wrap = name:sub(#tail+2) end
-    first = false
   end
-  if first or (inferred and not anchored) then return false end
+  if count == 0 or (inferred and not anchored) then return false end
   if current then self.ownRank = self.inRank and self.player and anchored end
   self.wrap = wrap
   self.part = (wrap or names:sub(-1) == ",") and "roster" or "rankEnd"

@@ -1,6 +1,8 @@
-# DGHUD v0.4.32 manual acceptance checklist
+# DGHUD v0.4.33 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.33, replay an automatic TAC refresh with 47 practice targets in your rank, then 48 targets one rank ahead. Try both single lines and wrapped lists. Check the sidebar counts, confirm the main window stays clear, and check that the HUD skips a retry. Type `tac` during a refresh and confirm the full report stays visible. Verify that chat and combat still appear.
 
 For v0.4.32, replay one full shield block, one partial block with a damage line, an unblocked hit, a miss and a fumble. Expect 2 / 3 and 66.7% in Combat → Shield blocks. Change stance and Shield Use level and verify the separate rates. Save a comparison, restart practice and reopen the profile. Confirm older practice records still load without invented percentages.
 

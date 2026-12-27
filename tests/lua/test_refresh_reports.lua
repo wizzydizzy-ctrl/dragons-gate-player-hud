@@ -453,6 +453,51 @@ local function clocked(...)
   return h,q
 end
 
+test("crowded TAC ranks refresh once with exact counts before or after wrapping",function()
+  local front="Standing in front of you at 1 UDs, is:"
+  for _,same in ipairs({true,false}) do
+    local size=same and 47 or 48
+    local roster=(same and "Lira, Kieran, Talia" or "Kieran, Talia")..string.rep(", practice target",size)
+    for _,wrapped in ipairs({false,true}) do
+      local h,q=clocked("tac")
+      eq(h:advance(60),"tac")
+      h:reply({same and current or front})
+      if wrapped then
+        local pos=assert(roster:find(" target,",145,true))
+        h:reply({roster:sub(1,pos-1),roster:sub(pos+1)})
+      else
+        h:reply({roster})
+      end
+      if not same then h:reply({current,"Lira"}) end
+      h:reply({">"})
+      eq(q:sectionAges().tac,"0s")
+      local rank=h.tactical.ranks[1]
+      eq(rank.offset,same and 0 or 1)
+      local targets=rank.groups[#rank.groups]
+      eq(targets.name,"practice target");eq(targets.count,size)
+      if not same then eq(h.tactical.ranks[2].groups[1].name,"Lira") end
+      eq(h:advance(3),"")
+    end
+  end
+end)
+
+test("long rosters need an active TAC heading and must not hide player output",function()
+  local roster="Lira"..string.rep(", practice target",48)
+  local r=Reports.new("Lira")
+  check(r,roster,nil)
+  check(r,current,"tac")
+  check(r,roster..", You hit the guard!",nil)
+  check(r,'Lira says, "'..roster..'"',nil)
+  check(r,"Lira"..string.rep(", guard",128),nil)
+  check(r,"Lira"..string.rep(", practice target",121),nil)
+  check(r,">",nil)
+  check(r,roster,nil)
+  local h,q=clocked("tac")
+  eq(h:advance(60),"tac")
+  q:onOutgoing("tac")
+  h:reply({current,roster,">"},true)
+end)
+
 test("quiet retries each omitted section alone and dates only confirmed replies",function()
   local samples={}
   for i,section in ipairs(sections) do samples[i==9 and 10 or i]=section[2] end

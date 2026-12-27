@@ -2,7 +2,8 @@
 local Parser=require("command_parser")
 local Combat=require("combat_events")
 local Tactical={}; Tactical.__index=Tactical
-local MAX_RANKS,MAX_ENTRIES,MAX_LINES=32,128,96
+local MAX_RANKS,MAX_LINES=32,96
+Tactical.MAX_ENTRIES=128
 local REPLY_SECONDS,HINT_SECONDS,FRESH_SECONDS=10,12,30
 
 local approach="You must move closer to your opponent's rank to engage in combat."
@@ -51,7 +52,7 @@ local function addOccupants(p,line)
     end
     group.count=group.count+1
     count=count+1; p.entries=p.entries+1
-    if p.entries>MAX_ENTRIES then return false end
+    if p.entries>Tactical.MAX_ENTRIES then return false end
   end
   return count>0
 end
