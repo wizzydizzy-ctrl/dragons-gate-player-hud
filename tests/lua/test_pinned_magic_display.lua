@@ -186,3 +186,39 @@ test("pinned magic bounds capture and fails closed on adapter or provider errors
   f=fixture(); f.d.provider=function() error("unavailable") end
   f.d:onOutgoing("info mag"); f:magic(); f:flush(); eq(f.edits,0)
 end)
+
+
+test("main magic lists apply fixed positions and sort even with no pins",function()
+  local Order=require("list_order")
+  local f=fixture()
+  local layouts=Order.defaults()
+  f.config={runes={},spells={},order=layouts}
+  layouts.runes.sort=Order.rules()
+  layouts.runes.sort.primary="remaining"
+  layouts.runes.slots.translocation=2
+  f.d:onOutgoing("info magick")
+  f:magic();f:flush()
+  eq(f.lines[3],vigor..travel);eq(f.lines[4],metal..force);eq(f.lines[5],restore)
+  eq(f.lines[7],modifiers)
+  local s=Order.rules()
+  s.primary,s.secondary,s.tertiary="casts","alias","name"
+  layouts.spells.sort=s
+  f.d:onOutgoing("info runespells")
+  f:feed(title,"",columns,fist,agility,globe,strike,"")
+  f:flush()
+  eq(f.lines[11],strike);eq(f.lines[12],globe);eq(f.lines[13],fist);eq(f.lines[14],agility)
+end)
+test("all-pinned spell lists still honor manual pin order",function()
+  local f=fixture()
+  f.config.spells["force fist"]=true
+  f.config.order={spells={top={["warrior's agility"]=1},slots={}}}
+  f.d:onOutgoing("info runespells");f:spells();f:flush()
+  eq(f.lines[4],agility);eq(f.lines[5],fist)
+end)
+
+test("manual rune placement uses sidebar order for the other INFO MAGICK rows",function()
+  local f=fixture()
+  f.config={runes={},spells={},order={runes={slots={metal=1},top={}}}}
+  f.d:onOutgoing("info magick");f:magic();f:flush()
+  eq(f.lines[3],metal..vigor);eq(f.lines[4],force..restore);eq(f.lines[5],travel)
+end)

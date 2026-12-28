@@ -154,11 +154,19 @@ function Display:finish()
   local items,sources={},{}
   for _,row in ipairs(response.rows) do
     sources[row.skill]=row.source_line
-    if query==nil or Display.matchesFilter(row.skill.name,query,row.skill.remain) then items[#items+1]=row.skill end
+    items[#items+1]=row.skill
   end
-  local pins=self.pinProvider and self.pinProvider()
-  if self.enabled then items=SkillSort.sorted(items,self.sort,pins)
-  else items=SkillSort.prioritize(items,pins) end
+  local pins,layout
+  if self.pinProvider then pins,layout=self.pinProvider() end
+  items=require("list_order").sorted("skills",items,pins,layout,self.enabled and self.sort)
+  -- Filter after placement so subsets retain their positions relative to one another.
+  if query~=nil then
+    local matches={}
+    for _,item in ipairs(items) do
+      if Display.matchesFilter(item.name,query,item.remain) then matches[#matches+1]=item end
+    end
+    items=matches
+  end
   local widths=self.enabled and columnWidths(items) or nil
   local heading=response.header.source_line
   if #items==0 then heading="No skills match: "..query

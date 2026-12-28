@@ -1453,8 +1453,8 @@ function Adapter:saveDisplaySettings(config)
   local file,err=io.open(temp,"wb"); if not file then return nil,err end
   local function sortSource(value)
     -- Only validated enum values are serialized; no user text becomes code.
-    return string.format("{primary=%q,direction=%q,secondary=%q,secondary_direction=%q}",
-      value.primary,value.direction,value.secondary,value.secondary_direction)
+    return string.format("{primary=%q,direction=%q,secondary=%q,secondary_direction=%q,tertiary=%q,tertiary_direction=%q}",
+      value.primary,value.direction,value.secondary,value.secondary_direction,value.tertiary,value.tertiary_direction)
   end
   local sections={}
   for _,key in ipairs(RefreshSettings.refreshCommands) do

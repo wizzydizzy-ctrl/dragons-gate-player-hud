@@ -647,8 +647,14 @@ function Main:refresh()
   local pins=self.list_pins and self.list_pins:get()
   if pins then
     normalized.skill_pins=pins.skills
-    if next(pins.runes) then normalized.runes.items=SkillSort.prioritize(normalized.runes.items,pins.runes,true) end
-    if next(pins.spells) then normalized.spells.items=SkillSort.prioritize(normalized.spells.items,pins.spells,true) end
+    normalized.skill_order=pins.order.skills
+    for _,kind in ipairs({"runes","spells"}) do
+      local layout=pins.order[kind]
+      local order=require("list_order")
+      if next(pins[kind]) or order.custom(layout) then
+        normalized[kind].items=order.sorted(kind,normalized[kind].items,pins[kind],layout)
+      end
+    end
   end
   normalized.tactical=self.tactical and self.tactical:status() or nil
   self.view:update(normalized); if self.chat then self.chat:syncCharacter() end
@@ -1222,6 +1228,7 @@ function Main:onCharacterEntry(name)
   if self.wealth_display then self.wealth_display:cancel() end
   if name~="" and previousName and name~=previousName then self:onCharacterExit() end
   self.character_entry_started=true; self.character_entry_name=name~="" and name or self.character_entry_name
+  if self.settings and self.settings.world_map then pcall(function() require("world_map").offerUpdate(self) end) end
   if name~="" then self.outgoing_session_confirmed=true end
   -- A reload while already in the world has no new welcome line. Preserve
   -- the posture variables that the existing tracker just handed back to us.
@@ -1766,13 +1773,13 @@ function Main:callSpecialTransition(method,...)
   return result,err
 end
 function Main:callAutomapper(method,...)
-  local callOk,result,err,rejectedCommand=pcall(self.automapper[method],self.automapper,...)
+  local callOk,result,err,rejectedCommand,drops=pcall(self.automapper[method],self.automapper,...)
   if not callOk then
     err=result; result=nil
     pcall(self.automapper.onWrongDirection,self.automapper)
     self:mapperStatus("error",err,true)
   end
-  return result,err,rejectedCommand
+  return result,err,rejectedCommand,drops
 end
 function Main:mapStatus()
   local managed=0; for _ in pairs(self.managed_rooms or {}) do managed=managed+1 end
@@ -2452,7 +2459,12 @@ function Main:start()
     if action=="character_insights" then return self:characterReport() end
     if action=="stat_import" then return self.insights:statImport(key) end
     if action=="hunt" then return self.insights:controlHunt(key) end
-    if action=="list_pins" then return self.list_pins:report() end
+    if action=="list_pins" then return self.list_pins:report(key) end
+    if action=="list_order" then
+      local ok,err=self.list_pins:change(key,wanted)
+      if ok then self:refresh() end
+      return ok,err
+    end
     if action=="toggle_pin" or action=="pin_skill" then
       local ok,err
       if action=="pin_skill" then
@@ -2694,7 +2706,7 @@ function Main:start()
   self.skill_display.quiet=self.quiet_refresh
   self.skill_display.pinProvider=function()
     local pins=self.list_pins:get()
-    return pins and pins.skills
+    return pins and pins.skills,pins and pins.order.skills
   end
   self.skill_display.magic=require("pinned_magic_display").new(self.adapter,function()
     return self.list_pins:get()
@@ -3021,7 +3033,16 @@ function Main:start()
   self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
     if not self:mapperEnabled() then return end
     if self.world_runtime then
-      local outcome,_,rejectedCommand=self:callAutomapper("onLine",line)
+      local outcome,_,rejectedCommand,drops=self:callAutomapper("onLine",line)
+      if outcome=="fall" then
+        if self.walker and self.walker:active() then self.walker:stop("slip or fall",true) end
+        for _,id in ipairs(drops or {}) do
+          for _,view in pairs({self.world_mini,self.large_map_view_id}) do
+            if type(view)=="table" and view.refreshDrop then pcall(view.refreshDrop,view,id) end
+          end
+        end
+        return
+      end
       if rejectedCommand then self.map_review:observe("failed",rejectedCommand) end
       if self.walker and self.walker.onLine then self.walker:onLine(line,outcome=="movement_limit",rejectedCommand) end
     else

@@ -1,3 +1,4 @@
+local Order=require("list_order")
 -- Display only. Keep the unmodified report available to every other trigger.
 local Parser=require("command_parser")
 local Runes=require("rune_variables")
@@ -14,7 +15,8 @@ local function pins(self,kind)
   local ok,config,owner=pcall(self.provider)
   if not ok or type(owner)~="string" or owner=="" or type(config)~="table" then return end
   local set=rawget(config,kind)
-  if type(set)=="table" and next(set) then return set,owner end
+  local layout=config.order and config.order[kind]
+  if type(set)=="table" and (next(set) or Order.custom(layout)) then return set,owner,layout end
 end
 
 function Display.new(adapter,provider)
@@ -88,7 +90,7 @@ local function runeRow(r,row,source)
     if r.seen[label] then return false end
     r.seen[label]=true
     row[#row+1]=pad
-    r.items[#r.items+1]={key=key,text=rest:sub(#pad+1,last-1)}
+    r.items[#r.items+1]={name=name,remaining=tonumber(count),text=rest:sub(#pad+1,last-1)}
     rest=rest:sub(last)
   end
   row.tail=rest
@@ -100,28 +102,23 @@ local function runeRow(r,row,source)
 end
 
 local function spellRow(r,row,source,text)
-  local number,name,alias,casts=text:match("^(%d+) (%a[%w '%-]*) %( ?([%w_%-]+) ?%) ?%[%u%] (%d+)$")
+  local number,name,alias,alignment,casts=text:match("^(%d+) (%a[%w '%-]*) %( ?([%w_%-]+) ?%) ?%[(%u)%] (%d+)$")
   if not number or #number>4 or tonumber(number)<=(r.last or 0)
       or #name>64 or #alias>32 or #casts>9 then return false end
   r.last=tonumber(number)
   row[1],row.tail="",""
-  r.items[#r.items+1]={key=name:lower(),text=source}
+  r.items[#r.items+1]={name=name,alias=alias,number=tonumber(number),alignment=alignment,casts=tonumber(casts),text=source}
   return true
 end
 
-local function reorder(r,set)
-  local first,rest={},{}
-  for _,item in ipairs(r.items) do
-    local group=rawget(set,item.key)==true and first or rest
-    group[#group+1]=item.text
-  end
-  if #first==0 or #rest==0 then return end
+local function reorder(kind,r,set,layout)
+  local sorted=Order.sorted(kind,r.items,set,layout)
   local output,changed,index={},false,0
   for i,row in ipairs(r.rows) do
     local text=""
     for _,pad in ipairs(row) do
       index=index+1
-      text=text..pad..(first[index] or rest[index-#first])
+      text=text..pad..sorted[index].text
     end
     text=text..row.tail
     if #text>512 then return end
@@ -133,23 +130,17 @@ end
 
 local function finish(self,kind,r)
   if #r.rows==0 then clear(self,kind); return end
-  local set,owner=pins(self,kind)
-  if owner~=r.owner then clear(self,kind); return end
-  local unpinned,changed=false,false
-  for _,item in ipairs(r.items) do
-    if rawget(set,item.key)~=true then unpinned=true
-    elseif unpinned then changed=true; break end
-  end
-  if not changed then clear(self,kind); return end
+  local set,owner,layout=pins(self,kind)
+  if owner~=r.owner or not reorder(kind,r,set,layout) then clear(self,kind); return end
   -- The adapter preflights every captured data slot before editing any of
   -- them. Never include headers, separators, prompts, or the magick tail.
   local ok,id=pcall(self.adapter.schedule,self.adapter,0,function()
     if self[kind]~=r or not live(self,kind) then return end
     self[kind]=nil
     if not r.timer then return end -- synchronous scheduler, still in the trigger pass
-    local current,key=pins(self,kind)
+    local current,key,latest=pins(self,kind)
     if key~=r.owner then return end
-    local rows=reorder(r,current)
+    local rows=reorder(kind,r,current,latest)
     if rows then pcall(self.adapter.replaceSkillOutput,self.adapter,rows) end
   end)
   if self[kind]~=r then return end

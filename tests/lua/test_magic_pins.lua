@@ -159,3 +159,37 @@ test("magic pins preserve corrupt, noncanonical, misplaced or unsafe files",func
   fs.fail="inspect";refused(s:load("Alpha"))
   eq(fs.files[path],original);eq(fs.writes,1)
 end)
+
+
+test("manual list positions and magic sort settings survive reload with guarded per-character writes",function()
+  local Order=require("list_order")
+  for _,windows in ipairs({false,true}) do
+    local _,fs=fixture(windows)
+    local store=Order.new({fs=fs})
+    local layouts=assert(store:load("tester"))
+    eq(fs.writes,0)
+    layouts.skills.slots["first aid"]=2
+    layouts.skills.top["sharp weapons"]=1
+    assert(store:save("tester","skills",layouts.skills))
+    local spells=layouts.spells
+    spells.slots["warrior's agility"]=1
+    spells.sort=Order.rules()
+    spells.sort.primary,spells.sort.secondary,spells.sort.tertiary="casts","alias","name"
+    spells.sort.tertiary_direction="desc"
+    assert(store:save("tester","spells",spells))
+    local second=Order.new({fs=fs})
+    eq(next(assert(second:load("other")).skills.top),nil)
+    local restored=assert(second:load("tester"))
+    eq(restored.spells.slots["warrior's agility"],1)
+    eq(restored.spells.sort.tertiary_direction,"desc")
+    eq(restored.skills.slots["first aid"],2);eq(restored.skills.top["sharp weapons"],1)
+    local path=fs.path
+    local original=fs.files[path]
+    restored.skills.slots["brawling"]=2
+    refused(second:save("tester","skills",restored.skills))
+    eq(fs.files[path],original)
+    fs.files[path]=original.."bad data\n"
+    refused(store:save("tester","runes",{top={},slots={war=1}}))
+    refused(second:load("tester"));eq(fs.files[path],original.."bad data\n")
+  end
+end)

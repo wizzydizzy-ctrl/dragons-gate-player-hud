@@ -726,7 +726,7 @@ function View.new(settings)
   actionLabels.main_skills="MAIN SKILLS: ON"
   actionLabels.visibility_status="HIDDEN / VISIBLE: ON"
   actionLabels.skill_settings="SKILLS & RUNES…"
-  actionLabels.list_pins="PINNED LISTS…"
+  actionLabels.list_pins="LIST ORDER & PINS…"
   actionLabels.combine_skills_runes="COMBINED SKILLS / RUNES: ON"
   actionLabels.avoid_falls="AVOID FALL RISKS: "..(self.settings.display and self.settings.display.avoid_falls and "ON" or "OFF")
   actionLabels.movement_buttons="MOVEMENT BUTTONS: OFF"
@@ -2144,9 +2144,9 @@ function View:createPinMenu()
 end
 
 -- Only an explicit open, tab choice or save reads pins. Relayouts are passive.
-function View:showPinMenu(kind,notice,failed,previous)
+function View:showPinMenu(kind,notice,failed,previous,display,focus)
   if self.disposed or not self.root or not self.color_menu_visible or not self.layout then return end
-  local ok,data,err=pcall(self.options_action_callback,"list_pins")
+  local ok,data,err=pcall(self.options_action_callback,"list_pins",display or (previous and previous.target))
   local page={kind=kind,rows={},number=1}
   self.pin_page=page
   if not ok or type(data)~="table" then
@@ -2158,17 +2158,27 @@ function View:showPinMenu(kind,notice,failed,previous)
       page.number=previous.number
       page.notice,page.error=notice,failed
     end
+    page.target=data.target
+    page.sort=data.rules and data.rules[kind]
+    page.format=data.format
+    page.orderError=data.orderError
+    if previous and previous.owner==page.owner and previous.kind==kind then
+      page.expanded=previous.expanded
+    end
     -- Preserve the supplied order within each group, without editing the snapshot.
     local groups={{},{},{}}
     for _,row in ipairs(data[kind] or {}) do
       local disabled=row.disabled or (kind=="skills" and row.name=="Dodging")
-      local group=groups[disabled and 3 or row.pinned and 1 or 2]
-      group[#group+1]={name=row.name,pinned=row.pinned,disabled=disabled}
+      local group=groups[page.sort and 1 or disabled and 3 or row.pinned and 1 or 2]
+      group[#group+1]=row
     end
     for _,group in ipairs(groups) do
       for _,row in ipairs(group) do page.rows[#page.rows+1]=row end
     end
     if not page.owner then page.error=err or "Enter the world, then select a tab to load your character." end
+  end
+  for i,entry in ipairs(page.rows) do
+    if focus and entry.key==focus then page.number=math.ceil(i/pinPageSize) end
   end
   page.pages=math.max(1,math.ceil(#page.rows/pinPageSize))
   page.number=math.min(page.number,page.pages)
@@ -2206,7 +2216,7 @@ function View:bindPinMenu()
       local ok,saved,err=pcall(self.options_action_callback,"toggle_pin",page.kind,{owner=page.owner,name=row.name})
       if self.pin_page~=page then return end
       if ok and saved==true then
-        self:showPinMenu(page.kind,"Saved · "..row.name,nil,page)
+        self:showPinMenu(page.kind,"Saved · "..row.name,nil,page,nil,row.key)
         return true
       end
       local message=ok and err or "Could not save. Try again."
@@ -2219,8 +2229,20 @@ end
 function View:layoutPinMenu(width,row,font,raised)
   local page,t=self.pin_page,self.settings.theme
   local y=0
-  local function show(key,text,x,w,style)
+  local function show(key,text,x,w,style,callback)
     local button=self.pin_buttons[key]
+    if not button then
+      button=label("DGHUD.Header.Pins."..key,self.options_scroll,nil,self.geyser)
+      self.pin_buttons[key]=button
+    end
+    if callback then
+      local number=page.number
+      button:setClickCallback(function()
+        if self.disposed or not self.root or not self.color_menu_visible or self.pin_page~=page
+            or page.number~=number or page.saving or style=="disabled" then return end
+        return callback()
+      end)
+    end
     local active=style=="active"
     local ink=style=="disabled" and t.muted or style=="error" and t.hp or active and t.jade or style=="title" and t.accent or t.text
     local html,lines=menuText(text,w,font)
@@ -2232,9 +2254,12 @@ function View:layoutPinMenu(width,row,font,raised)
     raised[#raised+1]=button
     return height
   end
+  if page.sort and page.owner then
+    return require("list_order_view").layout(self,page,show,function(v) y=v end,width,pinPageSize,pinHints)
+  end
   local half=math.floor(width/2)
   y=y+math.max(show("back","‹ OPTIONS",0,half-1),show("close","CLOSE",half+1,half-1))
-  local title="PINNED LISTS"
+  local title="LIST ORDER & PINS"
   if page.character and page.character~="" then title=title.." · "..page.character end
   y=y+show("title",title,0,width,"title")
   local slot=math.floor(width/3)
@@ -2310,7 +2335,7 @@ function View:layoutColorMenu(layout)
   local height=tonumber(layout.window_height) or 800
   local anchor=self.options_anchor or {}
   local y=(tonumber(anchor.y) or 0)+(tonumber(anchor.height) or 0)+4
-  local menuWidth=math.min(self.pin_page and 340 or self.refresh_page and 316 or 304,math.max(1,width-8))
+  local menuWidth=math.min(self.pin_page and 610 or self.refresh_page and 316 or 304,math.max(1,width-8))
   local inner=math.max(12,menuWidth-28) -- reserve space for the vertical scrollbar
   local row=math.max(30,(layout.color_toggle_font or 11)+16)
   local font=math.min(13,layout.color_toggle_font or 11)
@@ -4346,7 +4371,7 @@ function View:renderSkills(s)
   -- Keep the State array and its records owned by the runtime.
   local source=(s.skills or {}).items or {}; local copy={}
   for index,skill in ipairs(source) do copy[index]=viewCopy(skill) end
-  local items=SkillSort.sorted(copy,config,s.skill_pins)
+  local items=require("list_order").sorted("skills",copy,s.skill_pins,s.skill_order,config)
   local nameWidth=self.skill_name_width or 22; local signature={tostring(nameWidth),config.primary,config.direction,config.secondary,config.secondary_direction}
   for _,skill in ipairs(items) do signature[#signature+1]=tostring(skill.name or "").."\31"..tostring(skill.level or "").."\31"..tostring(skill.remain or "") end
   signature=table.concat(signature,"\30"); if signature==self.skills_signature then return end; self.skills_signature=signature

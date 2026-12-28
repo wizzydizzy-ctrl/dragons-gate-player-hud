@@ -455,3 +455,101 @@ test("Chart never reuses an arrival after adapter errors or shutdown", function(
   eq(chart:onRoom(info(14)), nil)
   eq(map.rooms[14], nil)
 end)
+
+local function fallingFixture()
+  local chart,map=fixture()
+  local api,notes,ordinary,special={},{},{},{}
+  function map:isOwned(id) return self.rooms[id] and self.rooms[id].owned end
+  function api.getRoomUserData(id,key) return notes[id..key] or "" end
+  function api.setRoomUserData(id,key,value) notes[id..key]=value;return true end
+  function api.getRoomExits(id) return ordinary[id] or {} end
+  function api.setExit(id,to,dir)
+    ordinary[id]=ordinary[id] or {}
+    if to==-1 then ordinary[id][dir]=nil else ordinary[id][dir]=to end
+    return true
+  end
+  function api.getSpecialExits(id) return special[id] or {} end
+  function api.addSpecialExit(id,to,cmd)
+    special[id]=special[id] or {}
+    special[id][to]={[cmd]=0}
+    return true
+  end
+  function api.removeSpecialExit(id,cmd)
+    for _,row in pairs(special[id]) do row[cmd]=nil end
+    return true
+  end
+  map.api=api
+  local adapter=require("map_adapter")
+  for _,method in ipairs({"connect","connectSpecial","captureStep","undoSlip"}) do map[method]=adapter[method] end
+  assert(chart:onRoom(info(5601,{"northwest","southwest"})))
+  return chart,api,map
+end
+local slip="As you attempt to move, you slip and lose your balance!"
+test("Icy Crevasse falls preserve the intended trail before or after Room.Info",function()
+  for _,timing in ipairs({"early","late","burst"}) do
+    local chart,api=fallingFixture()
+    api.setExit(5601,5602,"nw")
+    assert(chart:onOutgoing("nw"))
+    if timing~="early" then assert(chart:onRoom(info(8611))) end
+    if timing=="burst" then assert(chart:onRoom(info(8613))) end
+    eq(chart:onLine("> "..slip),"fall")
+    chart:onLine("    You stumble and fall down!")
+    chart:onLine("You fall...")
+    if timing=="early" then assert(chart:onRoom(info(8611))) end
+    chart:onLine("You fall 15 feet!")
+    chart:onLine("You bounce and continue to fall...")
+    assert(chart:onRoom(info(8613)))
+    assert(chart:onRoom(info(8613)))
+    eq(api.getRoomExits(5601).nw,5602)
+    eq(api.getRoomUserData(5601,"dghud.falls"),"8611")
+    eq(api.getRoomUserData(8611,"dghud.falls"),"8613")
+    eq(api.getRoomUserData(8613,"dghud.falls"),"")
+    eq(next(api.getSpecialExits(5601)),nil)
+    eq(ChartMapper.isMovementCommand("fall"),false)
+    eq(chart:currentRoom(),8613)
+    assert(chart:onOutgoing("e"));assert(chart:onRoom(info(8615)))
+    eq(api.getRoomExits(8613).e,8615)
+    eq(api.getRoomUserData(8613,"dghud.falls"),"")
+  end
+end)
+
+test("a slip in place, an old arrival and chat never create a false fall route",function()
+  local chart,api,map=fallingFixture()
+  chart:onOutgoing("nw");chart:onLine(slip);chart:onRoom(info(5601))
+  chart:onLine(">");chart:onOutgoing("sw");chart:onLine('Rae says, "You fall..."')
+  chart:onRoom(info(5600))
+  eq(api.getRoomExits(5601).sw,5600)
+  map.now=map.now+5;chart:onLine("You fall...")
+  eq(api.getRoomUserData(5601,"dghud.falls"),"")
+  map.now=map.now+5;chart:onRoom(info(5602))
+  eq(api.getRoomUserData(5600,"dghud.falls"),"")
+  chart:onDisconnect();chart:onRoom(info(5601));chart:onLine("You fall...")
+  eq(api.getRoomUserData(5602,"dghud.falls"),"")
+end)
+
+test("late slip clears only the new false step and preserves previous special exits",function()
+  for _,cmd in ipairs({"nw","go ladder","swim nw","jump ledge"}) do
+    local chart,api,map=fallingFixture()
+    assert(chart:onOutgoing(cmd));chart:onRoom(info(8611))
+    chart:onLine(slip)
+    eq(api.getRoomExits(5601).nw,nil)
+    eq(api.getRoomUserData(5601,"dghud.swim.nw"),"")
+    eq((api.getSpecialExits(5601)[8611] or {})[cmd],nil)
+    eq(api.getRoomUserData(5601,"dghud.falls"),"8611")
+    if cmd=="nw" then assert(map.rooms[5601].stubs.nw) end
+  end
+  local chart,api=fallingFixture()
+  api.addSpecialExit(5601,8611,"go down")
+  assert(chart:onOutgoing("go down"));chart:onRoom(info(8611));chart:onLine("You fall...")
+  eq(api.getSpecialExits(5601)[8611]["go down"],0)
+end)
+
+test("additional explicit crossings need a confirmed arrival and reject command chains",function()
+  for _,cmd in ipairs({"jump gap","squeeze through crack","swim across river","go 2nd stair"}) do
+    local chart,map=fixture()
+    chart:onRoom(info(50));assert(chart:onOutgoing(cmd));eq(#map.specials,0)
+    chart:onRoom(info(51,{},"across"))
+    edge(map.specials[1],50,51,cmd)
+    eq(ChartMapper.isMovementCommand(cmd..";quit"),false)
+  end
+end)

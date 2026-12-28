@@ -448,7 +448,7 @@ test("World Map credit fits both pickers and opens the site only on a deliberate
         assert(picker.open(hud,notice))
         local panel,keep,credit,site=labels.panel,labels.keep,labels.credit,labels.website
         local text=(credit.html.." "..site.html):gsub("<br>"," "):gsub("<[^>]+>","")
-        eq(text,"6,114 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
+        eq(text,"6,135 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
         assert(keep.y+keep.height<=credit.y and credit.y+credit.height<=site.y)
         assert(site.y+site.height<=panel.y+panel.height and panel.y+panel.height<=size[2])
         eq(opened,nil)
@@ -475,4 +475,37 @@ test("slow package verification keeps the original map and reports the timeout",
   local selected,err=w.use(f)
   eq(selected,nil); eq(err,"verification timeout"); eq(m:active().id,f.original.id)
   eq(f.installs,0); eq(f.switches,0); eq(f.decodes,0)
+end)
+
+test("World Map drop links appear in the preview but never in routable exits",function()
+  local f,w=fixture()
+  f.document.zones[1].rooms[2].falls={20,10}
+  local data=assert(w.preview(f))
+  local row=data.rooms[3]
+  eq(row.id,30);eq(row.falls[1],10);eq(row.falls[2],20)
+  assert(row.detail:find("Fall risk",1,true))
+  eq(#row.exits,1);eq(row.special,nil)
+  for _,list in ipairs({{30},{20,20},{999},{0},{"go vault"},{[2]=10}}) do
+    local u,v=fixture()
+    u.document.zones[1].rooms[2].falls=list
+    rejected(v.use(u));eq(u.installs,0);eq(u.switches,0)
+  end
+end)
+
+test("an updated map is offered once after login and never activates over the selected map",function()
+  local f,w,m=fixture()
+  local item=assert(w.use(f))
+  local shown,markers=0,{}
+  function f:reportMapTransfer(msg) assert(msg:find("world preview")); shown=shown+1;return true end
+  function f.fs.mkdir(path)
+    if markers[path] then return false end
+    markers[path]=true;return true
+  end
+  local upgrade=packageFor(f,'{"test":2}')
+  upgrade.offerUpdate(f);eq(shown,0)
+  f.character_entry_started=true
+  w.offerUpdate(f);eq(shown,0)
+  upgrade.offerUpdate(f);upgrade.offerUpdate(f)
+  f.world_offer_checked=nil;upgrade.offerUpdate(f)
+  eq(shown,1);eq(f.installs,1);eq(f.switches,0);eq(m:active().id,item.id)
 end)

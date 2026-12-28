@@ -54,6 +54,7 @@ function View:skillSettingsWidgets()
   for _,group in ipairs({"tabs","primary_buttons","secondary_buttons","direction_buttons","secondary_direction_buttons"}) do
     for _,button in pairs(self["skill_settings_"..group] or {}) do widgets[#widgets+1]=button end
   end
+  for _,widget in ipairs(self.skill_settings_third or {}) do widgets[#widgets+1]=widget end
   return widgets
 end
 function View:createSkillSettings()
@@ -86,6 +87,22 @@ function View:createSkillSettings()
   for _,widget in ipairs(self:skillSettingsWidgets()) do widget:hide() end
 end
 function View:bindSkillSettingsCallbacks()
+  -- A preserved panel from an earlier build has only two keys. Add these
+  -- controls on attach so an in-place update can keep the current view.
+  if not self.skill_settings_third then
+    self.skill_settings_third={}
+    local function extra(key)
+      local item=label("DGHUD.SkillSettings."..key,self.skill_settings_content,nil,self.geyser)
+      item:hide()
+      table.insert(self.skill_settings_third,item)
+      return item
+    end
+    self.skill_settings_tertiary_caption=extra("tertiary_caption")
+    self.skill_settings_tertiary_direction_caption=extra("tertiary_direction_caption")
+    self.skill_settings_tertiary_buttons={none=extra("tertiary.none")}
+    for _,key in ipairs(skillSortKeys) do self.skill_settings_tertiary_buttons[key]=extra("tertiary."..key) end
+    self.skill_settings_tertiary_direction_buttons={asc=extra("tertiary_direction.asc"),desc=extra("tertiary_direction.desc")}
+  end
   local function live() return not self.disposed and self.root and self.skill_settings_visible and self.skill_settings_draft and not self.skill_settings_saving end
   for _,key in ipairs({"main","sidebar"}) do
     local tab=key
@@ -94,7 +111,7 @@ function View:bindSkillSettingsCallbacks()
       self.skill_settings_target=tab; self:renderSkillSettings(); return true
     end)
   end
-  for _,group in ipairs({"primary","secondary","direction","secondary_direction"}) do
+  for _,group in ipairs({"primary","secondary","tertiary","direction","secondary_direction","tertiary_direction"}) do
     for key,button in pairs(self["skill_settings_"..group.."_buttons"]) do
       local field,value=group,key
       button:setClickCallback(function() return self:changeSkillSort(field,value) end)
@@ -176,6 +193,12 @@ function View:changeSkillSort(field,value)
   local buttons=self["skill_settings_"..tostring(field).."_buttons"]
   if type(buttons)~="table" or not buttons[value] then return nil,"Invalid skill sort choice." end
   local config=self.skill_settings_draft[self.skill_settings_target.."_skill_sort"]
+  if field=="tertiary" and value~="none" and config.secondary=="none" then
+    self.skill_settings_error="Choose the second sort key first."
+    self:renderSkillSettings()
+    return nil,self.skill_settings_error
+  end
+  if field=="secondary" and value=="none" then config.tertiary="none" end
   config[field]=value
   self.skill_settings_dirty=true; self.skill_settings_error=nil; self:renderSkillSettings(); return true
 end
@@ -241,12 +264,14 @@ function View:renderSkillSettings()
   text(self.skill_settings_direction_caption,"<b>PRIMARY DIRECTION</b>")
   text(self.skill_settings_secondary_caption,"<b>SECONDARY KEY (OPTIONAL)</b>")
   text(self.skill_settings_secondary_direction_caption,"<b>SECONDARY DIRECTION</b>")
-  for _,group in ipairs({"primary","secondary","direction","secondary_direction"}) do
+  text(self.skill_settings_tertiary_caption,"<b>THIRD KEY (OPTIONAL)</b>")
+  text(self.skill_settings_tertiary_direction_caption,"<b>THIRD DIRECTION</b>")
+  for _,group in ipairs({"primary","secondary","tertiary","direction","secondary_direction","tertiary_direction"}) do
     for key,widget in pairs(self["skill_settings_"..group.."_buttons"]) do button(widget,skillSortDirections[key] or skillSortLabels[key],config[group]==key) end
   end
   local primary=skillSortLabels[config.primary]:gsub("<br>"," ")
   local secondary=skillSortLabels[config.secondary]:gsub("<br>"," ")
-  text(self.skill_settings_summary,"<b>"..(self.skill_settings_target=="main" and "Main display" or "Sidebar")..":</b> "..primary.." · "..skillSortDirections[config.direction]..(config.secondary~="none" and "<br>then "..secondary.." · "..skillSortDirections[config.secondary_direction] or "<br>No secondary key"))
+  text(self.skill_settings_summary,"<b>"..(self.skill_settings_target=="main" and "Main display" or "Sidebar")..":</b> "..primary.." · "..skillSortDirections[config.direction]..(config.secondary~="none" and "<br>then "..secondary.." · "..skillSortDirections[config.secondary_direction] or "<br>No secondary key")..(config.tertiary~="none" and "<br>then "..skillSortLabels[config.tertiary]:gsub("<br>"," ").." · "..skillSortDirections[config.tertiary_direction] or ""))
   text(self.skill_settings_status,self.skill_settings_error and "<span style='color:"..t.hp.."'><b>"..safeText(self.skill_settings_error).."</b></span>" or skillSortHelp)
   button(self.skill_settings_reset,"RESET TO DEFAULTS",false); button(self.skill_settings_cancel,"CANCEL",false); button(self.skill_settings_save,"SAVE",false)
   return true
@@ -310,7 +335,10 @@ function View:layoutSkillSettings(layout)
   local secondary={"none"}; for _,key in ipairs(skillSortKeys) do secondary[#secondary+1]=key end
   choices(self.skill_settings_secondary_buttons,secondary)
   full(self.skill_settings_secondary_direction_caption,font+10); directions(self.skill_settings_secondary_direction_buttons)
-  full(self.skill_settings_summary,(font+6)*3)
+  full(self.skill_settings_tertiary_caption,font+10)
+  choices(self.skill_settings_tertiary_buttons,secondary)
+  full(self.skill_settings_tertiary_direction_caption,font+10); directions(self.skill_settings_tertiary_direction_buttons)
+  full(self.skill_settings_summary,(font+6)*(inner<405 and 7 or 4))
   local status=self.skill_settings_error or skillSortHelp
   local statusRows=0
   for line in (status.."<br>"):gmatch("(.-)<br>") do statusRows=statusRows+math.max(1,math.ceil(#line/math.max(1,math.floor(inner/(font*.58))))) end

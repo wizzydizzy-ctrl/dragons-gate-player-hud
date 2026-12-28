@@ -1,12 +1,12 @@
 local SkillSort=require("skill_sort")
 local Display=require("skill_display")
-local fields={"primary","direction","secondary","secondary_direction"}
-local defaults={primary="level",direction="desc",secondary="uses",secondary_direction="asc"}
+local fields={"primary","direction","secondary","secondary_direction","tertiary","tertiary_direction"}
+local defaults={primary="level",direction="desc",secondary="uses",secondary_direction="asc",tertiary="none",tertiary_direction="asc"}
 local keys={"level","uses","name","number","ready","category"}
 local secondaryKeys={"level","uses","name","number","ready","category","none"}
-local function configEq(actual,expected)
-  local count=0; for _ in pairs(actual) do count=count+1 end; eq(count,4)
-  for _,field in ipairs(fields) do eq(actual[field],expected[field]) end
+local function configEq(actual,expected,original)
+  local count=0; for _ in pairs(actual) do count=count+1 end; eq(count,original and 4 or #fields)
+  for _,field in ipairs(fields) do eq(actual[field],expected[field] or (not original and defaults[field] or nil)) end
 end
 local function sequence(actual,expected)
   eq(#actual,#expected)
@@ -371,7 +371,7 @@ for _,primary in ipairs(keys) do
             eq(item.name,snapshots[index].name); eq(item.level,snapshots[index].level); eq(item.remain,snapshots[index].remain)
             local count=0; for _ in pairs(item) do count=count+1 end; eq(count,3)
           end
-          configEq(config,{primary=primary,direction=direction,secondary=secondary,secondary_direction=secondaryDirection})
+          configEq(config,{primary=primary,direction=direction,secondary=secondary,secondary_direction=secondaryDirection},true)
         end)
       end
     end
@@ -392,4 +392,18 @@ test("skill priorities preserve the sort inside each group and always put Dodgin
   sequence(source,{b,c,d,a})
   sequence(SkillSort.prioritize({"Dodge","Biting","Sharp Weapons"},pins),{"Sharp Weapons","Biting","Dodge"})
   sequence(SkillSort.prioritize({"Sharps","Biting","Dodging"},pins,true),{"Dodging","Sharps","Biting"})
+end)
+
+
+test("third skill criterion breaks ties before the natural fallback in either direction",function()
+  local a,b,c,d={name="Biting",level=4,remain=8},{name="Clawing",level=4,remain=8},
+    {name="First Aid",level=5,remain=28},{name="Brawling",level=4,remain=2}
+  local cfg={primary="level",direction="desc",secondary="uses",secondary_direction="asc",tertiary="name",tertiary_direction="desc"}
+  sequence(SkillSort.sorted({b,a,c,d},cfg),{c,d,b,a})
+  cfg.tertiary_direction="asc"
+  sequence(SkillSort.sorted({b,a,c,d},cfg),{c,d,a,b})
+  cfg.tertiary="number";cfg.tertiary_direction="desc"
+  sequence(SkillSort.sorted({b,a,c,d},cfg),{c,d,b,a})
+  eq(SkillSort.validate({tertiary="casts"}),nil)
+  eq(SkillSort.validate({tertiary_direction="sideways"}),nil)
 end)

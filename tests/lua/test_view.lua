@@ -1594,7 +1594,7 @@ test("pinned lists use the displayed character and refresh saved rows on all tab
   view:applyLayout(require("layout").compute(800,600))
   view.color_toggle.click(); eq(#calls,0)
   local open=view.option_action_buttons.list_pins
-  eq(open.option_text,"PINNED LISTS…"); open.click()
+  eq(open.option_text,"LIST ORDER & PINS…"); open.click()
   local b=view.pin_buttons
   eq(#calls,1); eq(calls[1][1],"list_pins"); eq(calls[1][2],nil)
   eq(open.visible,false); eq(view.refresh_buttons.back.visible,false)
@@ -7605,4 +7605,95 @@ test("account tools keep query entry local, preserve selected character and hand
   b.Timers.click();b.cells[1].left.click();eq(tools.mode,"visual")
   b.Wealth.click();b.Compare.click();b.cells[1].left.click();assert(q.first~=q.second)
   b.close.click();assert(not v.account_page);b.input.action("silver 400");eq(tools:plan("ash").silver,1000)
+end)
+
+test("list editor moves across pages, sorts three keys, shares pins and respects small screens",function()
+  local view=chatView()
+  local Order=require("list_order")
+  local Pins=require("list_pins")
+  local Skills=require("skill_sort")
+  local items={}
+  for i=1,12 do items[i]={name=Skills.nameById(i),level=14-i,remain=i} end
+  local owner="tester"
+  local book=Order.defaults()
+  local prefs={main_skill_sort=Skills.normalize(),sidebar_skill_sort=Skills.normalize()}
+  local chosen={}
+  local h={settings={display=prefs},character_entry_started=true,insight_identity=owner,
+    insights={run={key=owner},smart={pins=function() return chosen end,
+      pin=function(_,character,key) eq(character,owner);chosen[key]=not chosen[key] or nil;return true end}},
+    collector={snapshot={skills={items=items},runes={items={{name="War",remaining=51},{name="Force",remaining=73}}}}},
+    spells={items={{name="Portal",alias="port",number=1,casts=1}}}}
+  function h:skillSettings() return {main_skill_sort=prefs.main_skill_sort,sidebar_skill_sort=prefs.sidebar_skill_sort} end
+  function h:setSkillSettings(new) prefs=new;h.settings.display=prefs;return new end
+  local pins=Pins.new(h,{load=function() return {runes={},spells={}} end},{
+    load=function() return book end,
+    save=function(_,key,kind,data) eq(key,owner);book[kind]=data;return book end})
+  view:setOptionsActionCallback(function(action,key,arg)
+    if action=="list_pins" then return pins:report(key) end
+    if action=="toggle_pin" then return pins:toggle(key,arg) end
+    if action=="list_order" then return pins:change(key,arg) end
+    error(action)
+  end)
+  view:applyLayout(require("layout").compute(1024,800))
+  view.color_toggle.click();view.option_action_buttons.list_pins.click()
+  local b=view.pin_buttons
+  eq(view.pin_page.rows[1].name,"Brawling")
+  assert(b.auto1.click());eq(book.skills.slots.brawling,1)
+  assert(b.auto1.click());eq(book.skills.slots.brawling,nil)
+  b.row1.click();b.next.click();assert(b.row2.click())
+  eq(view.pin_page.number,2);eq(view.pin_page.rows[10].name,"Brawling")
+  assert(b.up2.click());eq(book.skills.slots.brawling,9)
+  assert(b.up1.click());eq(view.pin_page.number,1)
+  assert(b[8].click());eq(chosen.Brawling,true)
+  assert(b[2].click());eq(chosen["Sharp Weapons"],true)
+  assert(b.down1.click());eq(view.pin_page.rows[1].name,"Sharp Weapons")
+  eq(book.skills.top.brawling,2)
+  b.edit.click();b.tertiary.click();assert(b.choose_name.click());assert(b.tertiary_direction.click())
+  eq(prefs.sidebar_skill_sort.tertiary,"name");eq(prefs.sidebar_skill_sort.tertiary_direction,"desc")
+  eq(prefs.main_skill_sort.tertiary,"none")
+  assert(b.copy.click());eq(prefs.main_skill_sort.tertiary,"name")
+  b.main.click();eq(view.pin_page.target,"main");assert(b.direction.click())
+  eq(prefs.main_skill_sort.direction,"asc");eq(prefs.sidebar_skill_sort.direction,"desc")
+  b.runes.click();b.edit.click();b.primary.click();assert(b.choose_remaining.click())
+  assert(b.direction.click());eq(view.pin_page.rows[1].name,"Force")
+  b.freeze.click();assert(b.confirm.click());eq(book.runes.slots.force,1)
+  b.reset.click();assert(b.confirm.click());eq(next(book.runes.slots),nil)
+  b.spells.click();b.edit.click();b.primary.click();assert(b.choose_casts.click())
+  eq(book.spells.sort.primary,"casts")
+  b.skills.click();b.edit.click();b.primary.click()
+  for _,size in ipairs({{1600,900},{800,600},{320,240},{220,120}}) do
+    view:applyLayout(require("layout").compute(size[1],size[2]))
+    local visible={}
+    for key,widget in pairs(b) do
+      if widget.visible then
+        assert(widget.x>=0 and widget.x+widget.width<=view.options_scroll.width,key)
+        assert(widget.y>=0 and widget.y+widget.height<=view.options_scroll.content_height,key)
+        for _,other in ipairs(visible) do
+          assert(other.x+other.width<=widget.x or widget.x+widget.width<=other.x or
+            other.y+other.height<=widget.y or widget.y+widget.height<=other.y,key)
+        end
+        visible[#visible+1]=widget
+      end
+    end
+  end
+  local stale=b.up2.click;b.close.click();eq(stale(),nil);eq(view.pin_page,nil)
+  eq(items[1].name,"Brawling")
+end)
+
+test("the original skill settings can set a third sort key for each display independently",function()
+  local view=skillSettingsView()
+  local saved=skillSettingsFixture()
+  view:setOptionsActionCallback(function(action,value)
+    if action=="skill_settings" then return saved end
+    if action=="skill_settings_save" then saved=value;return saved end
+  end)
+  view:applyLayout(require("layout").compute(800,600))
+  view:showSkillSettings()
+  assert(view.skill_settings_tertiary_buttons.name.click())
+  assert(view.skill_settings_tertiary_direction_buttons.desc.click())
+  view.skill_settings_tabs.main.click()
+  assert(view.skill_settings_tertiary_buttons.number.click())
+  assert(view.skill_settings_save.click())
+  eq(saved.sidebar_skill_sort.tertiary,"name");eq(saved.sidebar_skill_sort.tertiary_direction,"desc")
+  eq(saved.main_skill_sort.tertiary,"number");eq(saved.main_skill_sort.tertiary_direction,"asc")
 end)

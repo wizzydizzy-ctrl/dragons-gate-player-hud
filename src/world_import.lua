@@ -220,7 +220,7 @@ function Chart.convert(data, options)
     dangling_exits = 0, invalid_destinations = 0, quarantined_special = 0, guessed_exits = 0,
     ambiguous_special = 0, duplicate_special = 0, fall_exits = 0,
   }
-  local metadata = {zones = {}, stats = stats, stubs = {}, inferred = {}, callouts = {}}
+  local metadata = {zones = {}, stats = stats, stubs = {}, inferred = {}, callouts = {}, falls = {}}
   local byID, sources, zoneIDs = {}, {}, {}
   local stringBytes, labelCount = #artifactID + #provenance.author, 0
   local sentinel = options.json_null
@@ -291,6 +291,22 @@ function Chart.convert(data, options)
   local budget = MAX_EDGES
   for _, room in ipairs(map.rooms) do
     local source = sources[room.id]
+    -- A drop is an annotation, never an exit or a command. Old raw "fall"
+    -- commands still take the quarantine path above.
+    if source.falls~=nil then
+      local count=denseLength(source.falls,math.min(16,budget))
+      if not count or count==0 then return nil,"invalid fall list" end
+      local seen,list={},{}
+      for _,value in ipairs(source.falls) do
+        local to=roomID(value)
+        if not to or to==room.id or not byID[to] or seen[to] then return nil,"invalid fall destination" end
+        seen[to]=true
+        list[#list+1]=to
+      end
+      table.sort(list)
+      metadata.falls[room.id]=list
+      budget=budget-count
+    end
     local count = ordinaryExits(source.exits, room.exits, byID, stats, sentinel, budget, metadata, room.id, source.walked)
     if not count then return nil, "chart room " .. room.id .. " has an invalid or oversized exit object" end
     budget = budget - count
@@ -310,6 +326,14 @@ function Chart.convert(data, options)
   -- Keep local hints separate from the shareable map and from route commands.
   metadata.places = require("world_places").collect(map.rooms, sources, metadata.callouts)
   return map, metadata
+end
+
+function Chart.describeFalls(detail,falls)
+  if not falls or #falls==0 then return detail end
+  local summary="Fall risk → #"..table.concat(falls,", #")
+  if type(detail)~="string" or detail=="" then return summary end
+  if detail:find("Fall risk",1,true) then return (detail:gsub("Fall risk",summary,1)) end
+  return summary.." · "..detail
 end
 
 return Chart

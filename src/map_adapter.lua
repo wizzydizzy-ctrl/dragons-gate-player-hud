@@ -373,6 +373,11 @@ function MapAdapter:applyChartDetails(chart,model)
     local saved,saveErr=invoke(self.api,"setRoomUserData",room,"dghud.chart.callouts",table.concat(values,"\n"))
     if not saved then return nil,saveErr end
   end
+  for room,targets in pairs(chart.falls or {}) do
+    if not self:isOwned(room) then return nil,"Unknown fall origin" end
+    local saved,why=invoke(self.api,"setRoomUserData",room,"dghud.falls",table.concat(targets,","))
+    if not saved then return nil,why end
+  end
   local marked,markerErr=require("world_places").apply(self,chart.places)
   if not marked then return nil,markerErr end
   local byID,drawn={},{}
@@ -886,6 +891,48 @@ function MapAdapter:ensureStub(roomID,direction)
   local ok,err=invoke(self.api,"setExitStub",roomID,direction,true)
   if ok==nil then return nil,err end
   return true
+end
+
+-- Room.Info sometimes precedes the slip text. Remember only what this
+-- observation might replace, and undo it only if our write still matches.
+function MapAdapter:captureStep(intent,to)
+  local from=intent.from
+  if not self:isOwned(from) or not self:isOwned(to) then return end
+  if intent.kind=="direction" then
+    local exits=readRoomExits(self.api,from)
+    if not exits then return end
+    local key="dghud.swim."..intent.direction
+    local value=read(self.api,"getRoomUserData",from,key)
+    return {from=from,to=to,dir=intent.direction,prior=exits[intent.direction],
+      swim=value or "",sentSwim=MapperModel.swimDirection(intent.command) and tostring(to) or ""}
+  end
+  local exits=read(self.api,"getSpecialExits",from,true)
+  if type(exits)=="table" and not specialDestination(exits,intent.command) then
+    return {from=from,to=to,command=intent.command}
+  end
+end
+
+function MapAdapter:undoSlip(step)
+  local api,from,to=self.api,step.from,step.to
+  if not self:isOwned(from) or not self:isOwned(to) then return end
+  if step.dir then
+    local exits=readRoomExits(api,from)
+    if not exits or exits[step.dir]~=to then return end
+    if step.prior~=to then
+      local ok,err=invoke(api,"setExit",from,step.prior or -1,step.dir)
+      if not ok then return nil,err end
+      if not step.prior and step.stub then self:ensureStub(from,step.dir) end
+    end
+    local key="dghud.swim."..step.dir
+    if step.swim~=step.sentSwim and (read(api,"getRoomUserData",from,key) or "")==step.sentSwim then
+      return invoke(api,"setRoomUserData",from,key,step.swim)
+    end
+    return true
+  end
+  local exits=read(api,"getSpecialExits",from,true)
+  if type(exits)=="table" and tonumber(specialDestination(exits,step.command))==to then
+    return invoke(api,"removeSpecialExit",from,step.command)
+  end
 end
 
 function MapAdapter:connect(fromID,toID,direction,confirmedReverse)

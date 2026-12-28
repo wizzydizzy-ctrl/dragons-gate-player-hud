@@ -83,6 +83,7 @@ for _,name in ipairs({'tactical','prepared_spells','refresh_reports','quiet_refr
 moduleNames[#moduleNames+1]="roll_insights"; moduleNames[#moduleNames+1]="roll_insights_view"
 moduleNames[#moduleNames+1]="quick_actions"; moduleNames[#moduleNames+1]="rune_variables"
 moduleNames[#moduleNames+1]="rune_limits"; moduleNames[#moduleNames+1]="rune_learning"
+moduleNames[#moduleNames+1]="list_order"; moduleNames[#moduleNames+1]="list_order_view"
 moduleNames[#moduleNames+1]="magic_pins"; moduleNames[#moduleNames+1]="list_pins"; moduleNames[#moduleNames+1]="pinned_magic_display"
 moduleNames[#moduleNames+1]="chat_channels"
 moduleNames[#moduleNames+1]="chat_outgoing"; moduleNames[#moduleNames+1]="visibility_tracker"

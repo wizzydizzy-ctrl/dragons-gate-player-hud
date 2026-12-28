@@ -2,7 +2,7 @@ local ChartMapper = {}
 ChartMapper.__index = ChartMapper
 local Model = require("mapper_model")
 
-local travelVerbs = {go=true, enter=true, leave=true, climb=true, crawl=true, cross=true, board=true, disembark=true}
+local travelVerbs = {go=true, enter=true, leave=true, climb=true, crawl=true, cross=true, board=true, disembark=true, jump=true, squeeze=true, swim=true}
 local standaloneVerbs = {leave=true, disembark=true}
 local categories = {gate=true, portal=true, door=true, arch=true, path=true}
 -- Arrival triggers can expand "who" to "who all" while a move awaits Room.Info.
@@ -24,6 +24,7 @@ local failureLines = {
   ["you are blocked from leaving"]=true, ["something blocks your way"]=true,
 }
 local requirements = {
+  ["as you attempt to move, you slip and lose your balance"]="stand",
   ["you must stand up first"]="stand", ["you need to stand up first"]="stand",
   ["you must be standing first"]="stand",
   ["you cannot swim in that direction"]="swim", ["you cannot swim that way"]="swim",
@@ -219,7 +220,49 @@ local function clearMoves(self)
   self.queue = {}
 end
 
+-- Never pass falls to addSpecialExit, the route finder or a command queue.
+function ChartMapper.drops(api,from)
+  if not api or not api.getRoomUserData then return end
+  local raw=api.getRoomUserData(from,"dghud.falls")
+  if raw==nil or raw=="" then return end
+  if type(raw)~="string" or #raw>160 then return nil,"Invalid drop data" end
+  local list,seen={},{}
+  for value in raw:gmatch("[^,]+") do
+    local n=tonumber(value)
+    if not value:match("^[1-9]%d*$") or #value>9 or n==from or seen[n] or #list>=16 then
+      return nil,"Invalid drop data"
+    end
+    list[#list+1]=n;seen[n]=true
+  end
+  if table.concat(list,",")~=raw then return nil,"Invalid drop data" end
+  return list
+end
+
+local function recordDrop(self,step)
+  local map,from,to=self.map,step.from,step.to
+  if step.undo then
+    local _,why=map:undoSlip(step.undo)
+    if why then pcall(self.onStatus,"error",why) end
+    step.undo=nil
+  end
+  local api=map.api
+  if not api or not api.setRoomUserData or not map:isOwned(from) or not map:isOwned(to) then return end
+  local ids,why=ChartMapper.drops(api,from)
+  if why then return end
+  ids=ids or {}
+  for _,id in ipairs(ids) do if id==to then return true end end
+  if #ids>=16 then return end
+  ids[#ids+1]=to
+  table.sort(ids)
+  return api.setRoomUserData(from,"dghud.falls",table.concat(ids,","))
+end
+
+local function clearDrops(self)
+  self.falling,self.recent=nil,nil
+end
+
 local function clearLocation(self)
+  clearDrops(self)
   self.current_id = nil
   self.current_exits = nil
   self.arrival_direction = nil
@@ -252,6 +295,7 @@ function ChartMapper:onOutgoing(command)
   local value = normalizeCommand(command)
   if sessionExit[value] then self:onDisconnect(); return nil end
   if isReadOnly(value) then return nil end
+  clearDrops(self)
 
   local direction = value and self.model.direction(value)
   local category = value and not direction and travelCategory(value)
@@ -429,6 +473,7 @@ function ChartMapper:onRoom(rawGMCPInfo)
 
   local previous = self.current_id
   local moved = previous ~= room.id
+  if self.falling and (now<self.falling or now-self.falling>=4) then clearDrops(self) end
   local intent, queue
   if moved then
     if self.pending and self.pending.from == previous then intent, queue = self.pending, self.queue end
@@ -450,10 +495,34 @@ function ChartMapper:onRoom(rawGMCPInfo)
 
   local ok, err = placeRoom(self, room, record, origin, intent)
   if not ok then return fail(self, err) end
+  local step
+  if moved and previous and not self.falling then
+    step={from=previous,to=room.id,at=now}
+    if intent and self.map.captureStep then
+      step.undo=self.map:captureStep(intent,room.id)
+      if step.undo then
+        for _,dir in ipairs(self.current_exits or {}) do
+          if dir==step.undo.dir then step.undo.stub=true end
+        end
+      end
+    end
+  end
   local observed, observeErr = observeExits(self, room, intent)
   local centered, centerErr = self.map:setCurrent(room.id)
   if not centered then return fail(self, centerErr) end
 
+  if moved and previous then
+    if self.falling then
+      recordDrop(self,{from=previous,to=room.id})
+      self.falling=now
+    elseif step then
+      -- Keep consecutive unsolicited GMCP hops for the same short burst.
+      local recent=self.recent
+      if intent or not recent or #recent>=32 or now<recent[1].at or now-recent[1].at>=3 then recent={} end
+      recent[#recent+1]=step
+      self.recent=recent
+    end
+  end
   self.current_id = room.id
   self.current_exits = room.exits
   if moved then self.arrival_direction = observed and intent and intent.direction or nil end
@@ -466,7 +535,7 @@ function ChartMapper:onRoom(rawGMCPInfo)
     self:expirePending(now)
   end
 
-  if previous and moved and not intent then
+  if previous and moved and not intent and not self.falling then
     pcall(self.onStatus, "teleport", "room changed without a tracked move to " .. room.id)
   else
     pcall(self.onStatus, "mapped", "room " .. room.id)
@@ -475,6 +544,7 @@ function ChartMapper:onRoom(rawGMCPInfo)
 end
 
 function ChartMapper:onWrongDirection()
+  clearDrops(self)
   -- A failure can be reported by text, GMCP, or both. Drop the in-flight
   -- sequence rather than shifting it twice or attributing the wrong send.
   abandonMoves(self, self.clock())
@@ -482,6 +552,31 @@ function ChartMapper:onWrongDirection()
 end
 
 function ChartMapper:onLine(line)
+  if not self.current_id or self.closed then return end
+  local message=gameMessage(line)
+  -- A stumble is also possible without leaving the room. Discard the
+  -- attempted step immediately, but wait for a fall or an actual landing.
+  if message=="As you attempt to move, you slip and lose your balance!" or
+      message=="You stumble and fall down!" or message=="You fall..." or
+      message=="You bounce and continue to fall..." then
+    local now=self.clock()
+    local recent=self.recent
+    local changed={}
+    clearMoves(self)
+    self.arrival_direction=nil
+    if recent and now>=recent[1].at and now-recent[1].at<3 then
+      for _,step in ipairs(recent) do
+        recordDrop(self,step)
+        changed[#changed+1]=step.from
+      end
+    end
+    self.recent=nil
+    self.falling=now
+    return "fall",nil,nil,changed
+  end
+  if message=="You land unharmed." or (message=="" and type(line)=="string" and line:find(">",1,true)) then
+    clearDrops(self)
+  end
   if not self:expirePending() then return nil end
   local _, kind = ChartMapper.movementFailure(line, self.pending.command)
   if kind == "movement_limit" then

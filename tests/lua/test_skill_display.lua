@@ -1928,3 +1928,20 @@ test("main skills pins sort ahead of higher levels without adding absent skills"
   assert(f.lines[2]:find("Sharps"));assert(f.lines[3]:find("Brawling"))
   assert(f.lines[4]:find("Dodging"));eq(f.lines[5],">");d:shutdown()
 end)
+
+
+test("main skills keep real numbers and row identities after pin and manual moves",function()
+  local f,d=fakeSkills()
+  d.pinProvider=function()
+    return {["sharp weapons"]=true,biting=true},{top={["sharp weapons"]=1},slots={["first aid"]=1}}
+  end
+  f:feed("Skill Remain Level",1)
+  f:feed(" Biting     70 9",2)
+  f:feed(" Brawling   10 4",3)
+  f:feed(" Sharp Weapons      400 4",4)
+  f:feed(" First Aid     85 3",5)
+  f:feed(">",6);f:runTimer(d.timer)
+  assert(f.lines[2]:match("2%s+Sharps"));assert(f.lines[3]:match("46%s+Biting"))
+  assert(f.lines[4]:match("42%s+First Aid"));assert(f.lines[5]:match("1%s+Brawling"))
+  eq(f.lines[6],">");d:shutdown()
+end)

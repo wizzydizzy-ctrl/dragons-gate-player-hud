@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.44 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.45 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -432,7 +432,7 @@ Repairs stay on this character's list across logins even while the item is absen
 
 ## Pin skills, runes and spells
 
-Choose [OPTIONS → Pinned Lists](OPTIONS_AND_DISPLAY.md#pinned-lists) to put favorites first in the sidebar and in your next main display report. Each character has a separate list for skills, elemental runes and prepared spells. Reordering leaves the underlying report and quick commands unchanged. Dodging always appears last in HUD skill lists.
+Choose [OPTIONS → List Order & Pins](OPTIONS_AND_DISPLAY.md#list-order--pins) to pin favorites in a specific order, move entries to fixed positions and sort the remaining rows. Changes apply immediately in the sidebar and on the next main display report. Each character keeps its own pins and positions for skills, elemental runes and prepared spells. Dodging defaults to last. Display order leaves quick commands unchanged.
 
 ## Runes
 
@@ -468,7 +468,7 @@ Use `info runespells` to update Spells. The shorter `info rune` also works when 
 
 Save applies filtering, formatting, and sorting together; Cancel or dismissing the panel discards the draft. Reset restores filters ON in the draft until Save. Failed saves leave active settings unchanged, while saving OFF cancels pending local filters. The choice survives other display changes, character changes, reloads, restarts, and updates.
 
-`skill` fills the Skills list. **OPTIONS → Skills & Runes** gives **Main Display** and **Right Sidebar** independent sorting choices. Each has a primary key, ascending or descending order, and an optional secondary key with its own direction. Available keys are **Level**, **Uses**, **Name**, **Number**, **Ready to train (0 uses)**, and **Category (combat vs utility)**. Both displays default to **Level descending**, then **Uses ascending**; choose **Level** primary and **Uses** secondary for “level then uses.”
+`skill` fills the Skills list. **OPTIONS → Skills & Runes** gives **Main Display** and **Right Sidebar** independent sorting choices. Pick up to three fields and a direction for each. Available fields are **Level**, **Uses**, **Name**, **Number**, **Ready to train** and **Category**. Both displays default to highest level first, then fewest uses.
 
 Saving sidebar sorting immediately reorders existing rows. Main sorting changes apply to the next complete `skill` output and leave previously printed tables as they are. Choices are saved for the whole profile and survive character changes, reloads, restarts, and HUD updates. Category and Ready to train sorting keep every captured skill visible.
 

@@ -18,6 +18,7 @@ end
 local function marked(map,id)
   local api=map and map.api
   if not api or not api.getRoomUserData then return false end
+  if Chart.drops(api,id) then return true end
   local text=api.getRoomUserData(id,"dghud.chart.detail")
   return type(text)=="string" and text:find("Fall risk",1,true)~=nil
 end

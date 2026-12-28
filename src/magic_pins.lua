@@ -22,6 +22,8 @@ local function valid(kind,name)
     and name:match("^%a[%w '%-]*$") and not name:find("  ",1,true) and name:sub(-1)~=" "
 end
 
+Pins.validName=valid
+
 local function encode(leaf,pins)
   local rows={}
   for kind,names in pairs(pins) do

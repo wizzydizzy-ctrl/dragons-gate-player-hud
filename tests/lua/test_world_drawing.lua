@@ -213,3 +213,16 @@ test("World Map rejects malformed frames and ignores non-finite geometry",functi
   end
   eq(draw:render(nil,frame()),nil)
 end)
+
+test("a drop uses its own dashed line and updates without adding a native exit",function()
+  local a,b=room(1,-2,0),room(2,2,0)
+  local data={rooms={a,b},revision=1}
+  local d=Drawing.new()
+  local style='stroke-dasharray="5 3"'
+  assert(not has(d:render(data,frame()),style))
+  a.falls={2};data.revision=2
+  assert(has(d:render(data,frame()),style))
+  eq(a.special,nil);eq(a.exits,nil)
+  a.falls=nil;data.revision=3
+  assert(not has(d:render(data,frame()),style))
+end)

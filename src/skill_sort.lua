@@ -1,13 +1,13 @@
 local SkillSort={}
 
-local defaults={primary="level",direction="desc",secondary="uses",secondary_direction="asc"}
+local defaults={primary="level",direction="desc",secondary="uses",secondary_direction="asc",tertiary="none",tertiary_direction="asc"}
 local keys={level=true,uses=true,name=true,number=true,ready=true,category=true}
 local directions={asc=true,desc=true}
-local fields={"primary","direction","secondary","secondary_direction"}
+local fields={"primary","direction","secondary","secondary_direction","tertiary","tertiary_direction"}
 local function valid(field,value)
   if type(value)~="string" then return false end
   if field=="primary" then return keys[value]==true end
-  if field=="secondary" then return value=="none" or keys[value]==true end
+  if field=="secondary" or field=="tertiary" then return value=="none" or keys[value]==true end
   return directions[value]==true
 end
 function SkillSort.normalize(config)
@@ -119,6 +119,9 @@ function SkillSort.sorted(items,config,pins)
     local order=compare(a,b,preferences.primary,preferences.direction)
     if order==0 and preferences.secondary~="none" then
       order=compare(a,b,preferences.secondary,preferences.secondary_direction)
+    end
+    if order==0 and preferences.tertiary~="none" then
+      order=compare(a,b,preferences.tertiary,preferences.tertiary_direction)
     end
     if order==0 then order=compare(a,b,"name","asc") end
     if order==0 then order=compare(a,b,"number","asc") end

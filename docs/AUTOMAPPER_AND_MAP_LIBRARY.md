@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.44. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.45. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -14,13 +14,19 @@ If a newer release exists, run `dghud update`. For an existing map problem, use 
 
 The **Dragons Gate World Map** comes with DGHUD.
 
-> 6,114 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,135 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+
+**New in this edition** — Tarath Bends includes the lower ledge and stream in the Icy Crevasse, new connections behind the waterfall, and the upper floors of Ilmand’s Tower. In Rathan, room 12004 now connects Rathanus Road to Southern Plaza.
+
+If you have an earlier map, DGHUD announces this edition once after you enter the game. You can ignore the message. Run `dghud map world preview` to look around or `dghud map world use` to open an editable copy. Your previous map and its edits remain in **My Maps**.
+
+**Orange dashed lines** mark drops between rooms on the same map and floor. Hover over the starting room for known landing numbers. When you slip, DGHUD stops walking and clears the attempted movement. It records each room the server reports during a fall. Drops never become travel commands. The mapper also recognizes explicit crossings such as `jump gap`, `squeeze through crack` and `swim across river` when a room change follows.
 
 The World Map includes **Saldaea**, **Tazanda'ar Keep**, **Spur – Sky** and **Spur – Twin Towers Mansion**. Search for `Sky over` to find the streets and landmarks beneath 348 Sky rooms. Two rooms lack a confirmed ground name. The map also adds the Palace Road and City Hall in Rathan and new paths outside the Spur.
 
 Plan ship travel yourself. Go to Silverwake Landing, make the crossing in game and start a new walk on arrival. The World Map leaves scheduled crossings and falls out of automatic routes.
 
-All 6,114 rooms are available offline after installation. The shipyard, warehouse, dry-docked boat and sewers are grouped under **Emjedah**. The ladder down from the warehouse, the grate and the trap have only been recorded in one direction. Check the return route before setting off. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+All 6,135 rooms are available offline after installation. The shipyard, warehouse, dry-docked boat and sewers are grouped under **Emjedah**. The ladder down from the warehouse, the grate and the trap have only been recorded in one direction. Check the return route before setting off. The map is a starting point for exploring. Some exits may have changed since they were recorded.
 
 Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
 

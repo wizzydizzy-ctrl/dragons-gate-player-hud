@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.44** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.45** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,14 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.44
+## What's new in v0.4.45
+
+- **World Map** now has 6,135 rooms across 31 areas. Explore the lower Icy Crevasse, the waterfall and Ilmand’s Tower in Tarath Bends. Rathanus Road now passes through the missing room before Southern Plaza.
+- **Your current map stays selected.** Look for a one-time message after entering the game. Open **Options → Change Map → Use World Map** to load the new edition as a separate copy. You can return to the previous one under **My Maps**.
+- **Slips and falls** stop an active walk. The mapper marks each reported drop with an orange dashed line and shows landing room numbers on hover. The walker never uses a fall as a shortcut. The mapper also recognizes more passages, including jumps, squeezes and swims through named exits.
+- **Options → List Order & Pins** lets you move skills, runes and spells, order your pins and hold individual rows in place. Sort remaining skills or spells by up to three fields, or sort runes by weaves and name. Try highest level, then fewest uses, then name. The sidebar updates immediately and the main display follows on your next report.
+
+## Previous changes — v0.4.44
 
 - **Character Insights** now shows **Channeling (lay hands)** for all clerics as soon as the game reports their class. Each `lay hands` attempt uses the character’s Channeling level when known.
 - Other classes keep their First Aid stats without the cleric rows in Combat, Skills, and hunt reports. Your saved history stays intact.
@@ -178,7 +185,7 @@ To open the new map, choose **Options → Change Map → Use World Map** or run 
 
 ## Changes in v0.4.21
 
-- **Pin your favorites.** Open **Options → Pinned Lists** to choose skills, runes and prepared spells for each character. The sidebar updates immediately. Pinned entries appear first the next time you run `skills`, `info magick` or `info runespells`.
+- **Organize your lists.** Open **Options → List Order & Pins** to arrange skills, runes and prepared spells. Pin favorites in your preferred order, fix individual rows and sort the rest. The sidebar updates immediately. Run `skills`, `info magick` or `info runespells` for the updated main display.
 - **Renew only depleted runes.** `shoprenewmissing` checks your current weaves and renews any rune below its known maximum. The HUD learns each limit after a confirmed renewal or implant and a fresh count. It skips unknown limits.
 - **Track your practice time.** Combat and Skills Insights show an elapsed timer beside **Since Reset**. **Restart** resets the timer and hourly rates together.
 - **Keep Dodging out of training.** Dodging stays at the bottom of HUD skill lists and `trainall` skips it.
@@ -215,7 +222,7 @@ To open the new map, choose **Options → Change Map → Use World Map** or run 
 ## Changes in v0.4.16
 
 - **Runes** now refresh correctly when your list includes `cure-all`. A complete `INFO MAGICK` report showing no runes clears old counts. An incomplete report keeps your last confirmed counts.
-- **[Pinned Lists](OPTIONS_AND_DISPLAY.md#pinned-lists)** lets each character keep favorite skills, runes and prepared spells at the top of the sidebar and the next main display report. Dodging stays last.
+- **[List Order & Pins](OPTIONS_AND_DISPLAY.md#list-order--pins)** saves pins and row positions for each character. Try sorting skills by highest level, then fewest uses, then name.
 - **Character Insights → Skills** shows elapsed time beside **Since Reset**. Use **Restart** to start measuring uses per hour again.
 - **Options → Refresh Settings** shows the last automatic report count and the next check. Combat and movement can delay a check by up to three seconds. Other active operations can take longer.
 - **Quiet refresh** keeps more TAC names and equipment descriptions, including enchanted boots, out of the main window. You can still type `tac` or `status` to see the full report.
@@ -315,7 +322,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 6,114 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,135 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## What's new in v0.4.0
 

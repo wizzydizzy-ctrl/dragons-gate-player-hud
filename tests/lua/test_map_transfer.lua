@@ -164,3 +164,13 @@ test("invalid exits identify the room and offending exit",function()
   local value,err=Transfer.new(backend()):validate(artifact({bad}))
   eq(value,nil); assert(err:find("room index 1 (ID 42)",1,true)); assert(err:find("entry 1",1,true)); assert(err:find("sideways",1,true))
 end)
+
+test("jump passages must be a single travel command",function()
+  local one,two=room(1),room(2)
+  one.special_exits={{command="jump gap",to=2}}
+  assert(Transfer.new(backend()):validate(artifact({one,two})))
+  for _,cmd in ipairs({"jump","jump;quit","jump gap;quit","jump gap|n"}) do
+    one.special_exits[1].command=cmd
+    eq(Transfer.new(backend()):validate(artifact({one,two})),nil)
+  end
+end)

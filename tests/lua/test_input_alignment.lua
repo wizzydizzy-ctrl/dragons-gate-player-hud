@@ -115,11 +115,12 @@ test("skill sort settings round trip through disk and invalid sorts retain unrel
     loadfile=function(path) if not h.files[path] then return nil,"missing" end; return (loadstring or load)(h.files[path]) end
     local path="/profile/DGHUDData/display-settings.lua"
     local config={side_text_scale=.9,auto_wrap=false,align_input=true,main_skills=false,
-      main_skill_sort={primary="ready",direction="asc",secondary="level",secondary_direction="desc"},
+      main_skill_sort={primary="ready",direction="asc",secondary="level",secondary_direction="desc",tertiary="name",tertiary_direction="desc"},
       sidebar_skill_sort={primary="category",direction="desc",secondary="number",secondary_direction="asc"}}
     assert(Adapter.new():saveDisplaySettings(config))
     local loaded=assert(Adapter.loadDisplaySettings())
     eq(loaded.main_skills,false); eq(loaded.auto_wrap,false); eq(loaded.align_input,true); eq(loaded.side_text_scale,.9)
+    eq(loaded.main_skill_sort.tertiary,"name");eq(loaded.main_skill_sort.tertiary_direction,"desc")
     eq(loaded.main_skill_sort.primary,"ready"); eq(loaded.main_skill_sort.secondary_direction,"desc")
     eq(loaded.sidebar_skill_sort.primary,"category"); eq(loaded.sidebar_skill_sort.direction,"desc")
     local before=h.files[path]; config.sidebar_skill_sort.direction="invalid"

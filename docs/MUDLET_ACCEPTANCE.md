@@ -1,6 +1,8 @@
-# DGHUD v0.4.44 manual acceptance checklist
+# DGHUD v0.4.45 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.45, preview the World Map, select it, return to a personal map and reopen the profile. Confirm 6,135 rooms and 632 labels. Replay a slip both before and after the room event. Check 5601 → 8611 → 8613 as drops only and preserve the northwest trail. Reorder pins, fix a position and apply a third sort field. Check that the sidebar and the next report agree after copying the sort rules and reopening the profile.
 
 For v0.4.44, check that a Cleric sees a single Channeling row before SKILLS arrives. With First Aid and Channeling at different levels, confirm one successful `lay hands` attempt counts once at the Channeling level. Switch to a non-cleric with the comparison open. Confirm First Aid stays visible, the comparison closes, and copied hunt reports omit Lay Hands. Switch back and verify saved history.
 
@@ -165,7 +167,7 @@ Mudlet starter UI acceptance: in a disposable Mudlet 5 profile that has the `mud
 
 ## World Map acceptance
 
-1. Install in a disposable empty profile. Verify the included map opens with 6,114 rooms and the mapper-off preference is honored in a separate test.
+1. Install in a disposable empty profile. Verify the included map opens with 6,135 rooms and the mapper-off preference is honored in a separate test.
 2. Upgrade a personal map with notes, a label, a special exit and a recent edit. Check that preview sends no commands and leaves the active map and index unchanged.
 3. Switch, save, reopen, return to My Maps and verify the latest personal edits. Repeat after a restart. Truncated or corrupted files must never replace the active map.
 4. Check zoom in both sizes, icon search, title-bar maximize and restore, return warnings, Stop, blocked doors and detours. Record the OS and Mudlet version used. Keep offline and live travel results separate.

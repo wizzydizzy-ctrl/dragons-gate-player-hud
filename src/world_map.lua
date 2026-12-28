@@ -35,7 +35,7 @@ end
 local HEADER = {format=true,version=true,game=true,zones=true}
 local ZONE = {id=true,zone=true,rooms=true,labels=true}
 local ROOM = {id=true,x=true,y=true,z=true,name=true,area=true,env=true,flags=true,
-  exits=true,walked=true,special=true,callouts=true,services=true,water=true,drink=true,altarOf=true}
+  exits=true,walked=true,special=true,falls=true,callouts=true,services=true,water=true,drink=true,altarOf=true}
 local LABEL = {id=true,x=true,y=true,z=true,text=true,align=true}
 local EDGE = {cmd=true,to=true,guess=true}
 local function only(value, allowed)
@@ -141,7 +141,8 @@ local function previewData(model, details)
     local list = stubs[room.id]
     if list then table.sort(list) end
     data.rooms[#data.rooms+1] = {id=room.id, area=areas[room.partition], x=room.x, y=room.y, z=room.z,
-      name=room.name ~= "" and room.name or "Room", symbol=place.symbol, detail=place.detail,
+      name=room.name ~= "" and room.name or "Room", symbol=place.symbol,
+      falls=details.falls[room.id],detail=Converter.describeFalls(place.detail,details.falls[room.id]),
       exits=targets(room.exits), special=targets(room.special_exits, true), stubs=list}
   end
   return data
@@ -397,6 +398,30 @@ local function new(options)
     else return end
     if not shown then return nil, err end
     return World.keep(hud)
+  end
+
+  -- An update notice is separate from the initial picker. A previous selection
+  -- stays active, even when its title or the package digest changes.
+  function World.offerUpdate(hud)
+    if not hud.started or hud.update_handoff or not hud.character_entry_started
+        or not hud.map_collections or hud.map_collection_unsafe or not hud:mapperEnabled()
+        or not hud.reportMapTransfer or hud.world_offer_checked then return end
+    local fs=options.fs or require("character_storage").filesystem()
+    local prior=false
+    for _,item in ipairs(hud.map_collections:list()) do
+      if worldSource(item.source) and item.snapshot and item.snapshot.room_count>0 then
+        if item.source.artifact_id==digest then return end
+        prior=true
+      end
+    end
+    if not prior and not introduction(hud,fs,false) then return end
+    local active=hud.map_collections:active()
+    if not prior and not (active and active.snapshot and active.snapshot.room_count>0) then return end
+    hud.world_offer_checked=true
+    local dir=hud.adapter:mapCollectionDirectory()
+    if not dir or not fs.mkdir(dir.."/world-map-offered-"..digest) then return end
+    return hud:reportMapTransfer("New World Map available. Your current map is unchanged. "..
+      "Use dghud map world preview to look or dghud map world use to open a separate copy.",false)
   end
 
   function World.start(hud)

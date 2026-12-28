@@ -21,9 +21,11 @@ local function room(api,id)
   for _,to in pairs(api.getRoomExits(id) or {}) do append(ordinary,to) end
   for to in pairs(api.getSpecialExits(id,true) or {}) do append(special,to) end
   table.sort(stubs); table.sort(ordinary); table.sort(special)
+  local falls=require("world_mapper").drops(api,id)
   local name=api.getRoomUserData(id,"dghud.room_name")
   return {id=id,area=area,x=x,y=y,z=z,name=name and name~="" and name or "Room",
-    detail=api.getRoomUserData(id,"dghud.chart.detail"),symbol=api.getRoomChar(id),
+    falls=falls,detail=require("world_import").describeFalls(api.getRoomUserData(id,"dghud.chart.detail"),falls),
+    symbol=api.getRoomChar(id),
     stubs=#stubs>0 and stubs or nil,exits=#ordinary>0 and ordinary or nil,special=#special>0 and special or nil}
 end
 
@@ -218,6 +220,16 @@ function Window.open(hud,current,embed,previewData)
     return nil,known
   end
   return Canvas.open(Window,hud,current,embed,data,known,previewData~=nil)
+end
+
+function Window:refreshDrop(id)
+  local map=self.hud.map
+  if self.readOnly or not self:isRunning() or not self.current or not map:isOwned(id) then return end
+  local r=room(map.api,id)
+  if not r then return end
+  self.known[id]=r
+  self.preview=nil
+  return self:send({op="move",current=self.current,rooms={r}})
 end
 
 function Window:move(id)

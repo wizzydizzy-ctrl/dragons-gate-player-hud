@@ -3,7 +3,7 @@ Transfer.__index=Transfer
 
 local DIRECTION_ALIASES={north="n",n="n",northeast="ne",ne="ne",east="e",e="e",southeast="se",se="se",south="s",s="s",southwest="sw",sw="sw",west="w",w="w",northwest="nw",nw="nw",up="up",u="up",down="down",d="down",["in"]="in",out="out"}
 local POLICIES={keep_mine=true,use_imported=true,skip_area=true}
-local SAFE_TRAVEL={go=true,enter=true,climb=true,crawl=true,swim=true,squeeze=true,cross=true}
+local SAFE_TRAVEL={go=true,enter=true,climb=true,crawl=true,swim=true,squeeze=true,jump=true,cross=true}
 
 local function copy(value,seen)
   if type(value)~="table" then return value end
@@ -50,7 +50,7 @@ local function sortedExits(values,special,roomIDs)
     if special then
       local command=text(item.command,160,false); if not command then return nil,"entry "..index.." has an invalid command" end
       command=command:match("^%s*(.-)%s*$"):lower(); if command=="" then return nil,"entry "..index.." has an empty command" end
-      local verb=command:match("^(%a+)"); if not SAFE_TRAVEL[verb] then return nil,"entry "..index.." uses unsafe travel command '"..command.."'" end
+      local verb=command:match("^(%a+)"); if not SAFE_TRAVEL[verb] or (verb=="jump" and not command:match("^jump [a-z0-9][a-z0-9' %-]*$")) then return nil,"entry "..index.." uses unsafe travel command '"..command.."'" end
       key=command; item={command=command,to=to}
     else
       local direction=type(item.direction)=="string" and DIRECTION_ALIASES[item.direction:lower():match("^%s*(.-)%s*$")] or nil

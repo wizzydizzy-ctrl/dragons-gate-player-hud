@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.44** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.45** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -200,15 +200,35 @@ The setting is saved and survives updates.
 
 **OPTIONS → MOVEMENT BUTTONS** starts **OFF**. Turn it on for the compass and the four travel buttons below the map. This choice stays with your profile. It leaves keyboard movement, keypad bindings and map controls alone. If space is tight, enlarge your pane to show the controls.
 
-## Pinned Lists
+<a id="pinned-lists"></a>
+## List Order & Pins
 
-1. Open **OPTIONS → Pinned Lists** under **Skills & lists**. Check the character name at the top.
-2. Choose **Skills**, **Runes** or **Spells**. Click **Pin** beside an entry. Click **Pinned** to undo it. Use **Prev** and **Next** for longer lists.
-3. The sidebar changes immediately. Run `skills`, `info magick` or `info runespells` to see the new order in the main display. If a list is empty, run its command and select that tab again.
+Open **OPTIONS → List Order & Pins** under **Skills & lists**. Check the character name, then choose **Skills**, **Runes** or **Spells**. If your list is empty, run `skills`, `info magick` or `info runespells` and reopen the tab. Changes save immediately. The sidebar updates now and the main display uses your order on the next complete report.
 
-Pins save separately for each character in this profile. Skill pins are shared with **Training Assistant**. Your chosen sort still applies within each group. **Dodging** stays last until it can be trained. A filter such as `skill combat` still shows only matching skills. With **Main Skills** off, an unfiltered skills report keeps the game's original layout and order.
+### Put entries exactly where you want them
 
-Magic pins move the matching entries first and preserve their counts, spell numbers and aliases. DGHUD leaves an incomplete or ambiguous report alone. Pins never change which skills or runes a quick command selects or the order it sends them in.
+1. Click **Pin** to bring a favorite to the top. Click **Pinned** to unpin it. All pinned entries appear before the rest of the list.
+2. Use **↑** or **↓** to move one place. For a longer move, click the entry's name and then the name at the destination. You can use **Prev** and **Next** to reach another page.
+3. Moving a row fixes it in that position. Click **Auto** to hold a row where it already is. Click **Fixed** to let it sort again. The numbers in this editor show list positions. Your skill and spell numbers stay the same.
+4. Use **Fix current order** to hold every current row in place. **Clear positions** lets all rows sort again and keeps your pins and sort rules. Both actions ask you to confirm.
+
+Positions count separately within the pinned group and the rest of the list. To move between groups, pin or unpin the entry first. For example, pin **First Aid** and **Shield Use** and move **First Aid** to the first spot. Set **Shield Use** to **Fixed** in the second spot. You can now sort the rest without disturbing those two. Newly learned skills fill available spots automatically.
+
+### Sort the other rows
+
+Click **Sort…**. Pick the first field and its direction. The second field breaks ties in the first, and the third breaks remaining ties. Choose **None** to stop at an earlier field.
+
+| List | Available fields | Where the rules apply |
+| --- | --- | --- |
+| Skills | Level, uses left, name, number, ready to train, category | Choose **Main** or **Sidebar**. Use **Copy to main** or **Copy to sidebar** to match the two. |
+| Runes | Weaves and name | Both displays. A rune has two fields, so there are two sort choices. |
+| Spells | Casts, name, number, alias, alignment | Both displays. |
+
+For example, choose **1. Level** high to low, **2. Uses left** low to high, then **3. Name** A to Z. Level 5 comes before level 4. Within level 5, a skill with 10 uses comes before one with 80. Skills with the same level and uses appear alphabetically.
+
+Skill sort rules belong to the Mudlet profile. Pins, fixed positions and magic sort rules belong to each character in that profile. Skill pins are shared with **Training Assistant**. Dodging sorts last by default. You can move it manually, but it cannot be pinned or raised by `trainall`.
+
+Keep **Main Skills** on for sorted, formatted skills in the main display. With it off, an unfiltered report keeps the game's layout and order. A filter like `skill combat` still shows only matching skills. DGHUD leaves incomplete or ambiguous magic reports alone. List preferences preserve spell numbers, aliases and counts, and leave the selection and order of quick commands unchanged.
 
 ## Combined Skills / Runes
 
@@ -257,7 +277,7 @@ Combat and utility membership uses skill category regardless of remaining uses; 
 
 The separate **MAIN SKILLS** setting stays on by default and formats complete `skill` responses in aligned **Number / Skill / LVL / USES** columns. Turn it off to keep future responses in the game's original layout.
 
-**Main Display** and **Right Sidebar** have independent sorting choices. For each, choose a primary key: **Level**, **Uses**, **Name**, **Number**, **Ready to train (0 uses)**, or **Category (combat vs utility)**. Choose ascending or descending order, and optionally add a secondary key with its own direction. Both displays default to **Level descending**, then **Uses ascending**. For “level then uses,” choose **Level** as the primary key and **Uses** as the secondary key.
+**Main Display** and **Right Sidebar** have independent [sort rules](#list-order--pins). Choose up to three fields and a direction for each. Both displays default to **Level** descending, then **Uses** ascending. Add **Name** ascending as the third field to put tied skills in alphabetical order.
 
 Saving **Right Sidebar** ordering immediately reorders its existing skill rows. **Main Display** ordering applies to the next complete `skill` output; previously printed tables stay as they are. Filtering, formatting, and sorting choices are saved for the whole Mudlet profile and survive character changes, reloads, restarts, and HUD updates.
 
@@ -299,7 +319,7 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md).
 
 **Change Map** opens your maps and the included World Map. **Large Map** opens a separate window when supported. Use **Smaller** and **Larger** to resize the window and **−** and **+** to zoom. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
 
-> 6,114 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,135 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 **MAP SETTINGS** contains:
 

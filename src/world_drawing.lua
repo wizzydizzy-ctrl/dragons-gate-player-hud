@@ -268,7 +268,7 @@ local function refreshPage(page,snapshot)
       n=n+1
       local old=page.rooms[n]
       if not old or old.id~=r.id or old.x~=r.x or old.y~=r.y or old.symbol~=r.symbol
-          or not sameList(old.exits,r.exits) or not sameList(old.special,r.special) then return false end
+          or not sameList(old.exits,r.exits) or not sameList(old.special,r.special) or not sameList(old.falls,r.falls) then return false end
       old.stubs=r.stubs
     end
   end
@@ -294,7 +294,7 @@ local function buildPage(snapshot,f)
       local symbol=clean(r.symbol,64):gsub("\n","")
       local _,chars=symbol:gsub("[^\128-\191]","")
       local room={x=r.x,y=r.y,id=r.id,edges={},symbol=r.symbol,stubs=r.stubs,
-        exits=copyList(r.exits),special=copyList(r.special),
+        exits=copyList(r.exits),special=copyList(r.special),falls=copyList(r.falls),
         glyph=escape(symbol),font=min(0.66,0.9/max(1,chars)),
         fill=symbol=="" and "#456966" or services[symbol] or sky}
       page.rooms[#page.rooms+1]=room
@@ -311,7 +311,7 @@ local function buildPage(snapshot,f)
       end
     end
   end
-  local function add(room,ids,special)
+  local function add(room,ids,special,fall)
     for _,id in ipairs(rows(ids)) do
       local other=page.byID[id]
       if other and other~=room then
@@ -330,12 +330,14 @@ local function buildPage(snapshot,f)
           end
         end
         if special then edge.special=true end
+        if fall then edge.fall=true end
       end
     end
   end
   for _,room in ipairs(page.rooms) do
     add(room,room.exits,false)
     add(room,room.special,true)
+    add(room,room.falls,false,true)
   end
   return page
 end
@@ -376,12 +378,12 @@ local function appendLink(group,e,view,clip)
 end
 
 local function drawLinks(out,page,view,active)
-  local groups={{},{},{},{}}
+  local groups={{},{},{},{},{}}
   local s=view.scale
   local clip={left=view.left-64/s,right=view.right+64/s,bottom=view.bottom-64/s,top=view.top+64/s}
   for _,e in ipairs(page.edges) do
     if intersects(e,view) then
-      local group=groups[(active[e] and 3 or 1)+(e.special and 1 or 0)]
+      local group=groups[e.fall and not active[e] and 5 or (active[e] and 3 or 1)+(e.special and 1 or 0)]
       appendLink(group,e,view,clip)
     end
   end
@@ -391,6 +393,7 @@ local function drawLinks(out,page,view,active)
       '" stroke-linejoin="round"'..style..' d="'..table.concat(group)..'"/>'
   end
   stroke(groups[1],"#878787","1.3",' stroke-opacity="0.8"')
+  stroke(groups[5],amber,"1.8",' stroke-dasharray="5 3"')
   stroke(groups[2],mint,"1.6",' stroke-dasharray="2 4"')
   local width=fmt("%.2f",min(3.5,s*0.4))
   stroke(groups[3],gold,width,"")
