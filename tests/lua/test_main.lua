@@ -2601,3 +2601,25 @@ test("smart mode saves per profile without changing interval, sections or explic
     assert(h:shutdown())
   end)
 end)
+
+test("Account Info records the personal level before Insights consumes it without extra commands",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local hud,f=quietRuntime()
+    f.gmcp={Char={Status={name="Tester",class="Cleric"},Vitals={hp=10,hp_max=10}}}
+    f:login()
+    for i,line in ipairs(quietLines) do f:input(i==2 and "*Channeling                0      7" or line) end
+    eq(hud.insights:trainingLevel("other","Channeling"),nil)
+    local sent,quiet=#f.sent,#f.quiet
+    f:input("There you are given advanced instruction in the Channeling skill until your return.")
+    f:input("Your intelligence has increased!")
+    f:input("It will take about 1 hr, 30 mins (real-time) to complete your training...")
+    f:input("As this character is out-of-play until Mon Dec 28 14:18:06 2026 PST, you are being returned to the menu...")
+    local row=hud.training_returns.rows.tester
+    eq(row.skill,"Channeling");eq(row.targetLevel,8);eq(row.totalSeconds,5400)
+    eq(hud:characterReport().session.raises[1].from,7)
+    eq(hud.insights:trainingLevel("tester","Channeling"),nil)
+    eq(#f.sent,sent);eq(#f.quiet,quiet)
+    assert(hud:shutdown())
+  end)
+end)

@@ -6,32 +6,47 @@ local Returns={}
 Returns.__index=Returns
 local file,limit="training-returns.tsv",32768
 
-local function encode(entries)
+-- Older profiles only stored the deadline. Never use time left as the total.
+local function encode(entries,version)
+  version=version or 2
   local rows={}
   for _,row in pairs(entries) do
-    rows[#rows+1]=("%s\t%s\t%.0f\n"):format(row.name,row.skill or "-",row.due)
+    local line=("%s\t%s\t%.0f"):format(row.name,row.skill or "-",row.due)
+    if version==2 then line=line..("\t%d\t%d"):format(row.targetLevel or 0,row.totalSeconds or 0) end
+    rows[#rows+1]=line.."\n"
   end
   table.sort(rows)
   local body=table.concat(rows)
-  return "DGHUD-Training-1\t"..Storage.checksum(body).."\n"..body
+  return "DGHUD-Training-"..version.."\t"..Storage.checksum(body).."\n"..body
 end
 local function decode(bytes)
   if bytes==false then return {} end
   if type(bytes)~="string" or #bytes>limit then return end
+  local version=tonumber(bytes:match("^DGHUD%-Training%-([12])\t"))
+  if not version then return end
   local rows={}
-  for name,skill,due in bytes:gmatch("\n([^\n\t]+)\t([^\n\t]+)\t(%d+)") do
+  for name,skill,due,extra in bytes:gmatch("\n([^\n\t]+)\t([^\n\t]+)\t(%d+)([^\n]*)") do
     local key=Storage.key(name)
     due=tonumber(due)
     if not key or rows[key] or (skill~="-" and not Storage.skill(skill)) or due<1167609600 or due>4102473600 then return end
-    rows[key]={name=name,skill=skill~="-" and skill or nil,due=due}
+    local row={name=name,skill=skill~="-" and skill or nil,due=due}
+    if version==2 then
+      local level,total=extra:match("^\t(%d+)\t(%d+)$")
+      level,total=tonumber(level),tonumber(total)
+      if not level or level>1000000000 or total>366*86400 then return end
+      if (not row.skill or skill=="Timeout") and (level>0 or total>0) then return end
+      if level>0 then row.targetLevel=level end
+      if total>0 then row.totalSeconds=total end
+    end
+    rows[key]=row
   end
-  if encode(rows)==bytes then return rows end
+  if encode(rows,version)==bytes then return rows end
 end
 
-function Returns.new(store,clock)
+function Returns.new(store,clock,levelFor)
   local bytes=store:readData(file,limit)
   local rows=decode(bytes)
-  return setmetatable({store=store,clock=clock,rows=rows or {},expected=rows and bytes,
+  return setmetatable({store=store,clock=clock,levelFor=levelFor,rows=rows or {},expected=rows and bytes,
     unsaved=not rows,retryRead=bytes==nil,removed={}},Returns)
 end
 
@@ -57,8 +72,9 @@ function Returns:retry()
     local changed=next(self.rows) or next(self.removed)
     for key in pairs(self.removed) do saved[key]=nil end
     for key,row in pairs(self.rows) do
-      if row.reconciled and saved[key] then row.skill=saved[key].skill end
-      saved[key]=row
+      if row.reconciled and saved[key] then
+        saved[key].due=row.due
+      else saved[key]=row end
     end
     self.rows,self.expected,self.retryRead,self.removed=saved,bytes,false,{}
     if not changed then
@@ -76,7 +92,7 @@ end
 
 function Returns:onLine(raw,character)
   if type(raw)~="string" or #raw>512 then self.menu=nil;return end
-  if not self.pending and not self.menu and not raw:find("Your active character is:",1,true) and not raw:find("given advanced",1,true) and not raw:find("your training",1,true)
+  if not self.pending and not self.menu and not raw:find("Your active character is:",1,true) and not raw:find("There you are given",1,true) and not raw:find("It will take about",1,true)
       and not raw:find("Welcome to Dragon",1,true) and not raw:find("died",1,true) then return end
   local line=raw:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""):gsub("%s+"," "):gsub("^ *>? *",""):gsub(" $","")
   -- Only trust the immediately preceding menu identity and enter choice.
@@ -131,15 +147,39 @@ function Returns:onLine(raw,character)
     self.pending={key=key,name=name,expiry=os.time()+15,left=24}
     return
   end
-  local skill=line:match("^There you are given advanced instruction in the (.+) skill until your return%.$")
-  local duration=line:match("^It will take about .- %(real%-time%) to complete your training%.%.%.$")
-  if Storage.skill(skill) or duration then
-    self.pending={key=key,name=name,skill=skill or (p and p.skill) or "Training",expiry=os.time()+15,left=18}
+  if p and p.partial then
+    line=p.partial.." "..line
+    p.partial=nil
+    if p.fragmentOnly then self.pending,p=nil,nil end
+  end
+  local basic=line:match("^There you are given instruction in the basics of the (.+) skill until your return%.$")
+  local skill=basic or line:match("^There you are given advanced instruction in the (.+) skill until your return%.$")
+  if Storage.skill(skill) then
+    local level=not basic and self.levelFor and self.levelFor(key,skill)
+    local target=basic and 1 or nil
+    if type(level)=="number" and level>=0 and level<1e9 and level%1==0 then target=level+1 end
+    self.pending={key=key,name=name,skill=skill,targetLevel=target,expiry=os.time()+15,left=18}
+    return
+  end
+  local duration=line:match("^It will take about (.-) %(real%-time%) to complete your training%.%.%.$")
+  if duration then
+    local total=Server.parseDuration(duration=="five minutes" and "5 minutes" or duration)
+    self.pending={key=key,name=name,skill=p and p.skill or "Training",targetLevel=p and p.targetLevel,
+      totalSeconds=total,expiry=os.time()+15,left=18}
+    return
+  end
+  -- A narrow game window can wrap the name or the duration onto a second line.
+  if #line<160 and not line:match("%.$") and (line:match("^There you are given advanced instruction")
+      or line:match("^There you are given instruction in the basics") or line:match("^It will take about .+")) then
+    if not p or not p.skill or line:match("^There") then
+      p={key=key,name=name,fragmentOnly=true,expiry=os.time()+15,left=18}
+      self.pending=p
+    end
+    p.partial=line
     return
   end
   if not p then return end
   p.left=p.left-1
-  if p.partial then line=p.partial.." "..line; p.partial=nil end
   local stamp=line:match("^As this character is out%-of%-play until (.-),")
   if not stamp then
     if #line<90 and line:match("^As this character is out%-of%-play") then p.partial=line end
@@ -148,7 +188,7 @@ function Returns:onLine(raw,character)
   self.pending=nil
   local due=Server.parseTimestamp(stamp)
   if not due then return end
-  local confirmed={name=p.name,skill=p.skill,due=due}
+  local confirmed={name=p.name,skill=p.skill,due=due,targetLevel=p.targetLevel,totalSeconds=p.totalSeconds}
   self.rows[key]=confirmed
   local ok,err=self:save()
   return ok,err,confirmed
@@ -158,7 +198,7 @@ function Returns:report()
   local now,rows=self:now(),{}
   for _,r in pairs(self.rows) do
     rows[#rows+1]={name=r.name,skill=r.skill,kind=r.skill=="Timeout" and "timeout" or r.skill and "training" or "death",seconds=math.max(0,math.ceil(r.due-now)),due=r.due,unsaved=self.unsaved,localTime=Server.formatLocal(r.due),
-      minutes=math.max(0,math.ceil((r.due-now)/60))}
+      targetLevel=r.targetLevel,totalSeconds=r.totalSeconds,minutes=math.max(0,math.ceil((r.due-now)/60))}
   end
   table.sort(rows,function(a,b)
     if (a.minutes==0)~=(b.minutes==0) then return a.minutes>0 end

@@ -7466,10 +7466,16 @@ test("account popup keeps timers, changes character on the same tab and lays out
     return body
   end
   assert(text():find("Select a character"));eq(view.color_menu_visible,false);assert(view:overlayOpen())
-  rows={{key="ash",name="Ash",skill="First Aid",minutes=62,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
+  rows={{key="ash",name="Ash",skill="First Aid",targetLevel=9,totalSeconds=7200,minutes=62,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
   view:updateClock({})
   assert(text():find("Ash") and text():find("First Aid") and text():find("1h 02m left"))
   assert(text():find("00:27:10"))
+  local function checkLesson()
+    local body=text():gsub("<.->"," "):gsub("%s+"," ")
+    assert(body:find("Lv 8 → 9") and body:find("2h total"),body)
+  end
+  checkLesson()
+  b.cells[2].left.click();checkLesson();b.back.click()
   view:applyLayout(require("layout").compute(240,180))
   assert(b.box.width<=240 and b.list.y+b.list.height<=b.box.height)
   rows={{key="ash",name="Ash",skill="First Aid",minutes=0,localTime="Mon Dec 28 2026 00:27:10 GMT"}}

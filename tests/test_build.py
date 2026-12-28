@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.45'
+EXPECTED_VERSION='0.4.46'
 class BuildTest(unittest.TestCase):
     def test_packed_comments_leave_literals_and_source_lines_intact(self):
         import runpy
@@ -29,14 +29,14 @@ class BuildTest(unittest.TestCase):
         payload=(ROOT/'data'/'WorldMap.json').read_bytes()
         # Change the pin only after reviewing the next public data revision.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         '882372f2fbd1934d9630fe71f753354883a05d13b3aab912e56249b2c50eb115')
+                         'd2edaad12491419d64ca588b7d1b4e2386921277072bb68e8653903064ddbb06')
         doc=json.loads(payload)
         self.assertEqual((doc['format'],doc['game'],doc['version']),('dghud-world','dragons-gate',1))
-        self.assertEqual(len(doc['zones']),31)
-        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),632)
+        self.assertEqual(len(doc['zones']),32)
+        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),641)
         rooms=[r for z in doc['zones'] for r in z['rooms']]
         ids={str(r['id']) for r in rooms}
-        self.assertEqual((len(rooms),len(ids)),(6135,6135))
+        self.assertEqual((len(rooms),len(ids)),(6143,6143))
         indexed={r['id']:r for r in rooms}
         zones={r['id']:z['zone'] for z in doc['zones'] for r in z['rooms']}
         self.assertEqual(len({(zones[r['id']],r['x'],r['y'],r['z']) for r in rooms}),len(rooms))
@@ -61,6 +61,27 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(zones[room_id],'Spur – Outskirts')
         def passages(room_id):
             return {e['cmd']:e['to'] for e in indexed[room_id].get('special',[])}
+        self.assertEqual(zones[1327], 'Spur')
+        self.assertEqual(indexed[1327]['exits'], {'east':12609, 'west':1326})
+        self.assertEqual(passages(1327), {'go build':1328})
+        self.assertEqual(passages(1328), {'go exit':1327})
+        building = {i for i,zone in zones.items() if zone=='Spur – Administration Building'}
+        self.assertEqual(building, set(range(1328,1336)))
+        # Check the entire loop and the two distinct, bidirectional office doors.
+        diagonal = {'southeast':('northwest',1,1), 'southwest':('northeast',-1,1)}
+        for source,direction,target in ((1328,'southwest',1334),(1328,'southeast',1329),
+                (1330,'southwest',1329),(1330,'southeast',1331),
+                (1329,'southeast',1332),(1331,'southwest',1332)):
+            a,b = indexed[source], indexed[target]
+            reverse,dx,dy = diagonal[direction]
+            self.assertEqual(a['exits'][direction], target)
+            self.assertEqual(b['exits'][reverse], source)
+            self.assertEqual((b['x']-a['x'], b['y']-a['y'], b['z']-a['z']), (dx,dy,0))
+        for office,retreat in ((1331,1333),(1334,1335)):
+            self.assertEqual(passages(office), {'go door':retreat})
+            self.assertEqual(passages(retreat), {'go door':office})
+        self.assertEqual(sum(len(indexed[i].get('exits',{})) for i in building),12)
+        self.assertEqual(sum(len(passages(i)) for i in building),5)
         self.assertEqual(sum(len(r.get('falls',[])) for r in rooms),18)
         for row in rooms:
             for landing in row.get('falls',[]):

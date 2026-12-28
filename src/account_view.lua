@@ -24,7 +24,7 @@ end
 local function timer(r)
   local m=r.minutes
   if not m then return r.active and "In game" or "No recorded timer" end
-  local label=r.kind=="timeout" and "Timeout" or r.kind=="death" and "Death timeout" or r.skill=="Training" and "Training" or "Training · "..(r.skill or "")
+  local label=Reports.returnLabel(r,true)
   local left=Reports.countdown(r.seconds or m*60,"Ready")
   return label.."  ·  "..left..(r.unsaved and " · Not saved yet" or ""),r.localTime
 end

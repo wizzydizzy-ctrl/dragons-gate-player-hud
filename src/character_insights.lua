@@ -269,6 +269,14 @@ local function skillName(label)
   return SkillSort.canonicalName(label) or label
 end
 
+-- The trainer consumes this level when recording stat gains. Read it once
+-- on the instruction line, before that happens, and only for its owner.
+function Insights:trainingLevel(key,skill)
+  if not active(self) or self.run.key~=key then return end
+  local levels=self.run.lastLevels
+  return levels and levels[skillName(skill)]
+end
+
 -- Independent baselines prevent attributing a pre-reset or history-off
 -- interval to a new measurement. A refresh is an observation, not a use.
 local function sample(stats,previous,current,d,scope)

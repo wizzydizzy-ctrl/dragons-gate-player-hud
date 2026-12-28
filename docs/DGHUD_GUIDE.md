@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.45** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.46** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.45
+## What's new in v0.4.46
+
+- **Options → Account Info** now shows the skill level you’re training toward and the original lesson length. For example, **First Aid · Lv 8 → 9 · 2h total** stays visible as the countdown changes.
+- **Spur’s Administration Building** has its own eight-room map. From Shoteron Way (room 1327), use `go build` to enter and `go exit` in the lobby to return. Both office doors work in either direction.
+- To see the new layout, select **Options → Change Map → Use World Map**. Your previous map stays available in **My Maps**.
+
+## Previous changes — v0.4.45
 
 - **World Map** now has 6,135 rooms across 31 areas. Explore the lower Icy Crevasse, the waterfall and Ilmand’s Tower in Tarath Bends. Rathanus Road now passes through the missing room before Southern Plaza.
 - **Your current map stays selected.** Look for a one-time message after entering the game. Open **Options → Change Map → Use World Map** to load the new edition as a separate copy. You can return to the previous one under **My Maps**.
@@ -322,7 +328,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 6,135 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,143 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## What's new in v0.4.0
 

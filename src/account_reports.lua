@@ -199,6 +199,26 @@ function Reports.countdown(seconds,ready)
   return m<60 and m.."m left" or ("%dh %02dm left"):format(math.floor(m/60),m%60)
 end
 
+function Reports.returnLabel(r,showTraining)
+  if r.kind=="death" then return "Death timeout" end
+  if r.kind=="timeout" then return "Timeout" end
+  local label=r.skill or "Training"
+  if showTraining and label~="Training" then label="Training · "..label end
+  if r.targetLevel then
+    local levels=r.targetLevel==1 and "1" or (r.targetLevel-1).." → "..r.targetLevel
+    label=label.." · Lv "..levels
+  end
+  if r.totalSeconds then
+    local total=r.totalSeconds
+    local parts={}
+    if total>=3600 then parts[#parts+1]=math.floor(total/3600).."h" end
+    if total%3600>=60 then parts[#parts+1]=math.floor(total%3600/60).."m" end
+    if total%60>0 then parts[#parts+1]=(total%60).."s" end
+    label=label.." · "..table.concat(parts," ").." total"
+  end
+  return label
+end
+
 function Reports.timers(q,line,t)
   local now=q.tools:now()
   local list={}
@@ -212,7 +232,7 @@ function Reports.timers(q,line,t)
     end
   end
   for _,r in ipairs(q.rows) do
-    if r.due then append(r,r.due,r.kind=="death" and "Death timeout" or r.skill or "Training","Overview",r.unsaved) end
+    if r.due then append(r,r.due,Reports.returnLabel(r),"Overview",r.unsaved) end
     local orders,bad=q.tools:ordersFor(r.key)
     if bad then q.readError=true end
     for _,o in ipairs(orders) do

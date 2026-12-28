@@ -102,7 +102,9 @@ test("account timers combine training, death and repairs with quiet once-only no
   local q,h,store=rig()
   local clock=h.training_returns
   q.key=nil;q.filter="Timers";q.rows[2].due=clock.time+4;q.rows[2].skill="Swimming"
+  q.rows[2].targetLevel=8;q.rows[2].totalSeconds=5400
   local body=draw(q)
+  assert(body:find("Swimming · Lv 7 → 8 · 1h 30m total",1,true))
   assert(body:find("Swimming")<body:find("Iron mail"))
   assert(body:find("4s left"));assert(body:find(os.date("%H:%M:%S %Z",clock.time+4),1,true));q.filter="Ready";assert(draw(q):find("No matching"))
   eq(q.tools.mode,"off");q.tools:tick();eq(next(store.files),nil)

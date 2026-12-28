@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.45** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.46** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.45
+## Latest changes — v0.4.46
+
+- **Options → Account Info** now shows the skill level you’re training toward and the original lesson length. For example, **First Aid · Lv 8 → 9 · 2h total** stays visible as the countdown changes.
+- **Spur’s Administration Building** has its own eight-room map. From Shoteron Way (room 1327), use `go build` to enter and `go exit` in the lobby to return. Both office doors work in either direction.
+- To see the new layout, select **Options → Change Map → Use World Map**. Your previous map stays available in **My Maps**.
+
+## Previous changes — v0.4.45
 
 - **World Map** now has 6,135 rooms across 31 areas. Explore the lower Icy Crevasse, the waterfall and Ilmand’s Tower in Tarath Bends. Rathanus Road now passes through the missing room before Southern Plaza.
 - **Your current map stays selected.** Look for a one-time message after entering the game. Open **Options → Change Map → Use World Map** to load the new edition as a separate copy. You can return to the previous one under **My Maps**.
@@ -340,7 +346,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 6,135 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,143 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## Previous changes — v0.4.1
 

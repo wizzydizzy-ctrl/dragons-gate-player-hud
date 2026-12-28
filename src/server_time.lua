@@ -5,6 +5,22 @@ Server.__index=Server
 local months={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"}
 local weekdays={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"}
 local starts={0,31,59,90,120,151,181,212,243,273,304,334}
+local units={day=86400,hour=3600,hr=3600,min=60,minute=60,sec=1,second=1}
+function Server.parseDuration(text)
+  if type(text)~="string" then return end
+  local total,previous=0,math.huge
+  while true do
+    local number,word,tail=text:match("^(%d+) (%a+)(.*)$")
+    local scale=word and units[(word:gsub("s$",""))]
+    if not scale or scale>=previous then return end
+    total,previous=total+tonumber(number)*scale,scale
+    if total>366*86400 then return end
+    if tail=="" then return total>0 and total or nil end
+    text=tail:match("^, and (.+)$") or tail:match("^, (.+)$") or tail:match("^ and (.+)$") or tail:match("^ (.+)$")
+    if not text then return end
+  end
+end
+
 local function leaps(y)
   return math.floor(y/4)-math.floor(y/100)+math.floor(y/400)
 end

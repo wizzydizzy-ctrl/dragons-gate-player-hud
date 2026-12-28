@@ -119,7 +119,7 @@ This directory may contain:
 | `listed-<id>.tsv` | Optional shop listings for one character, with the shop, room number, date, item, condition, quantity and price. Up to 32 shops and 256 rows per shop. |
 | `sheet-<id>.tsv` | Local Account Info readings per character. Includes last reported rooms and times, vitals, attributes, religion, skills, gear, currency, spells, runes, teller balances, inspected boxes and up to 25 recent deposits or withdrawals per bank room. History off stops new detail saves. No raw game lines, account logins or credentials are saved here. |
 | `character-roster.tsv` | Characters seen on this profile. Only character names, race and class are saved. The roster stores no account identifiers, usernames or passwords. |
-| `training-returns.tsv` | Profile-wide return reminders. Only the character’s first name, skill or death indicator and real-world return time are saved. The next welcome for that character clears the entry. |
+| `training-returns.tsv` | Profile-wide return reminders. Each entry stores the character’s first name, skill or timeout type, real-world return time and, when known, the target level and total training seconds. The next welcome for that character clears the entry. |
 | `repairs-<id>.tsv` | Local pickup reminders per character, including item name, pickup time, shop and room number. Use **Mark picked up** to clear a ready reminder. |
 | `character-<id>.tsv` | Character activity totals, visited room numbers, skill and stat gains, and the date, training skill and observed levels for up to 1,024 stat raises. |
 | `practice-<id>.tsv` | Personal skill goals, the last ten saved practice comparisons and the last twenty observed gear changes, including equipment names and slots. |

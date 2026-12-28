@@ -23,20 +23,6 @@ function Repairs.condition(name)
   end
 end
 
-local units={day=86400,hour=3600,hr=3600,min=60,minute=60,sec=1,second=1}
-local function duration(text)
-  local total,previous=0,math.huge
-  while true do
-    local number,word,tail=text:match("^(%d+) (%a+)(.*)$")
-    local scale=word and units[(word:gsub("s$",""))]
-    if not scale or scale>=previous then return end
-    total,previous=total+tonumber(number)*scale,scale
-    if total>366*86400 then return end
-    if tail=="" then return total>0 and total or nil end
-    text=tail:match("^, and (.+)$") or tail:match("^, (.+)$") or tail:match("^ and (.+)$") or tail:match("^ (.+)$")
-    if not text then return end
-  end
-end
 local function validName(name)
   return type(name)=="string" and #name<=160 and name:match("^%a[%w '%-,/%.%(%)]+$")
     and name==tidy(name) and not name:find("%. ")
@@ -57,7 +43,7 @@ local claimPrefix="You can claim your "
 local function receipt(line)
   local price,name,delay=line:match("^The smithy accepts your (%S+) and takes your (.-) to repair it%. Return in (.-) to pick it up%.$")
   if not price or not (price:match("^%d+gp%+%d+sp$") or price:match("^%d+[gs]p$")) or not validName(name) then return end
-  local seconds=duration(delay)
+  local seconds=Server.parseDuration(delay)
   local cost=(tonumber(price:match("(%d+)gp")) or 0)*100+(tonumber(price:match("(%d+)sp")) or 0)
   if seconds and cost<=999999999 then return name,seconds,cost end
 end
@@ -65,7 +51,7 @@ end
 local function claim(line)
   local name,remaining=line:match("^You can claim your (.-) in (%d+ .-)%.$")
   if not validName(name) then return end
-  local seconds=duration(remaining)
+  local seconds=Server.parseDuration(remaining)
   if seconds then return name,seconds end
 end
 
