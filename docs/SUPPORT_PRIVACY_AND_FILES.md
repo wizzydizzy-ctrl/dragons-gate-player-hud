@@ -112,6 +112,8 @@ This directory may contain:
 | Location | Purpose |
 | --- | --- |
 | `character-history.pref` | Profile-wide Character Insights history preference. |
+| `character-roster.tsv` | Characters seen on this profile. Only character names, race and class are saved. The roster stores no account identifiers, usernames or passwords. |
+| `training-returns.tsv` | Profile-wide return reminders. Only the character’s first name, skill or death indicator and real-world return time are saved. The next welcome for that character clears the entry. |
 | `repairs-<id>.tsv` | Local pickup reminders per character, including item name, pickup time, shop and room number. Use **Mark picked up** to clear a ready reminder. |
 | `character-<id>.tsv` | Character activity totals, visited room numbers, skill and stat gains, and the date, training skill and observed levels for up to 1,024 stat raises. |
 | `practice-<id>.tsv` | Personal skill goals, the last ten saved practice comparisons and the last twenty observed gear changes, including equipment names and slots. |

@@ -313,6 +313,25 @@ local function size(fs,path,limit)
   if integer(n,limit) then return n end
 end
 
+-- Index character history filenames once, without loading gameplay history.
+function Storage:characterNames()
+  local names={}
+  if directory(self,false) and type(self.fs.dir)=="function" then
+    pcall(function()
+      for leaf in self.fs.dir(self.base) do
+        local hex=leaf:match("^character%-([a-f0-9]+)%.tsv$")
+        if hex and #hex<=96 and #hex%2==0 then
+          local key=hex:gsub("..",function(h) return string.char(tonumber(h,16)) end)
+          if filename(key)==leaf and size(self.fs,self.base.."/"..leaf,MAX_BYTES) then
+            names[#names+1]=key
+          end
+        end
+      end
+    end)
+  end
+  return names
+end
+
 -- Imports only read ordinary, dated text logs under this same profile.
 -- Recheck the profile and directory before opening each file.
 function Storage:logDirectory()

@@ -1029,6 +1029,10 @@ local function startInsights(hud,name)
   end
   local first=type(name)=="string" and name:match("^%s*(%S+)")
   if not first then return end
+  if hud.roster then
+    local data=hud.adapter:getGMCP()
+    hud.roster:entered(first,data and data.Char and data.Char.Status)
+  end
   if hud.trainers then hud.trainers:start(first) end
   -- Load expenses even when the last outstanding order was collected.
   if hud.repairs then
@@ -1182,6 +1186,9 @@ end
 function Main:onCharacterExit(reason)
   if self.map_review then self.map_review:observe("flush") end
   if self.trainers then self.trainers:start(nil) end
+  if self.view and self.view.practice_visible then self.view:hidePracticePanel() end
+  if self.roster then self.roster.list=nil end
+  if self.training_returns then self.training_returns.pending=nil end
   if self.repairs then self.repairs:reset() end
   if self.collector then self.collector.snapshot.inventory=nil end
   if self.list_pins then self.list_pins:reset() end
@@ -2190,6 +2197,8 @@ function Main:start()
   self.insight_handoff=nil
   self.list_pins=require("list_pins").new(self)
   self.server_time=require("server_time").new(self.adapter)
+  self.training_returns=require("training_returns").new(self.insights.store,self.server_time)
+  self.roster=require("character_roster").new(self.insights.store)
   self.repairs=require("repairs").new(self.adapter,nil,self.server_time)
   self.repairs.onReady=function(name)
     if not self.insight_identity or not self.character_entry_started then return false end
@@ -2303,6 +2312,8 @@ function Main:start()
       report.assign_lines=self.assign:lines()
       return report
     end
+    if action=="practice_panel" then return self.insights:practicePanel() end
+    if action=="account_info" then return self.roster:report(self.training_returns,self.insight_identity) end
     if action=="character_insights" then return self:characterReport() end
     if action=="stat_import" then return self.insights:statImport(key) end
     if action=="hunt" then return self.insights:controlHunt(key) end
@@ -2566,7 +2577,13 @@ function Main:start()
   end
   self.colorizer=OutputColorizer.new(self.adapter,self.colorizer_enabled==true,self.settings.colorization); local colorizerOk,colorizerErr=self.colorizer:start(); if not colorizerOk then error(colorizerErr,0) end
   for _,name in ipairs(Events.gmcp) do local eventName=name; self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(eventName,function()
-    if eventName=="gmcp.Char.Status" and not self.insight_identity then startInsights(self) end
+    if eventName=="gmcp.Char.Status" then
+      if not self.insight_identity then startInsights(self)
+      else
+        local data=self.adapter:getGMCP()
+        self.roster:entered(self.insight_identity,data and data.Char and data.Char.Status)
+      end
+    end
     if eventName=="gmcp.Char.Vitals" then
       local data=self.adapter:getGMCP()
       local char=data and data.Char
@@ -2874,6 +2891,9 @@ function Main:start()
     -- Anchor the real clock when TIME arrives, before quiet rows are
     -- skipped. A slow or interrupted batch must not shift a pickup time.
     if self.server_time:sync(line) and self.repairs:tick(true) then self:refresh() end
+    if not self.character_entry_started then self.roster:menu(line) end
+    local saved=self.training_returns:onLine(line,self.insight_identity or self.character_entry_name)
+    if saved==false and self.adapter.reportQuickAction then self.adapter:reportQuickAction("Return times could not be saved. Check Options > Account Info.") end
     if self.quiet_refresh and self.quiet_refresh.row==line then return end
     if self.trainers.pending then pcall(self.trainers.onLine,self.trainers,line) end
     local cue=require("combat_events").cue(line)

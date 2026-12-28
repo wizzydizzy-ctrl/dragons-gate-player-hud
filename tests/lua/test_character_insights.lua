@@ -1738,3 +1738,33 @@ test("training pace follows long intervals and measures fatigue only across near
     eq(h:snapshot().training.fatigue,nil);eq(h:snapshot().training.used,0)
   end
 end)
+
+test("practice panel is read only and scoped to the active character",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  observe(h,13,12);assert(h:pin("First Aid"))
+  f.t=f.t+30;observe(h,11,10)
+  f.t=f.t+30;observe(h,10,8)
+  local d=h:practicePanel()
+  eq(d.seconds,60);eq(d.rows[1].name,"First Aid");eq(d.rows[1].minutes,2)
+  eq(d.rows[1].used,4);eq(d.rows[1].pinned,true)
+  eq(h:practicePanel().seconds,60)
+  assert(h:stop());eq(h:practicePanel(),nil)
+  assert(h:start("Beta"));observe(h,11,1)
+  eq(h:practicePanel().rows[1].pinned,false)
+end)
+
+test("roster indexes only valid names in regular profile history files",function()
+  local f=fixture()
+  f.modes[f.base]="directory"
+  f.files[f.path]="sample"
+  f.modes[f.base.."/character-626565.tsv"]="link"
+  function f.dir(dir)
+    eq(dir,f.base)
+    local names={"character-616c706861.tsv","character-626565.tsv","character-ff.tsv","character-12.tsv","levels-616c706861.tsv"}
+    local i=0
+    return function()i=i+1;return names[i]end
+  end
+  local store=Storage.new({fs=f})
+  local out=store:characterNames()
+  eq(#out,1);eq(out[1],"alpha");eq(f.opens,0)
+end)

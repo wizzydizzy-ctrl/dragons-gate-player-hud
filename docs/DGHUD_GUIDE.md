@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.35** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.36** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.35
+## What's new in v0.4.36
+
+- **Options → Account Info** lists characters across accounts used in this Mudlet profile. It shows their names, race and class when known, plus local return times for training and death timeouts. The roster saves no account usernames or passwords.
+- **Character Insights → Skills → Practice panel** puts pinned skills beside the game. Drag the header to move it. See level, uses left, pace, estimated time to train and time since reset. Click **Pinned** to show only ready skills or **Edit** to change pins.
+- Both features use readings the HUD already receives. Neither sends extra game commands.
+
+## Changes in v0.4.35
 
 - **`trainall` now trains your lowest-level skills first.** When two skills are at the same level, the lower skill number goes first. Pins and display sorting won’t change the training order.
 - Only skills with zero uses remaining qualify. Brawling and Dodging are still skipped. Use `trainallstop` to stop the queue.

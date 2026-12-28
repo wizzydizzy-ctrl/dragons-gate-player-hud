@@ -1,14 +1,28 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.35** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.36** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
 The **OPTIONS** button is at the far left of the header. The current DGHUD version is shown beside it. The menu groups related controls under **Character**, **Skills & lists**, **Display & chat**, **Maps & controls**, and **Help & updates**.
 
+## Account Info
+
+Open **Options → Account Info** to see characters across accounts used in this Mudlet profile. The roster combines the character selection lists with names already saved in Character Insights. Race and class fill in as the game reports them when you play. No account usernames or passwords are stored by the roster.
+
+**In game** marks the active character. **No recorded timer** means the HUD has no confirmed return time for that character. Each timed entry shows the skill being trained or **Death timeout**, your computer’s local return date and time, and the time left. Characters due back soonest appear first. A green **Ready** entry stays until that character enters the world again. Returning clears the timer and keeps the character on the list.
+
+DGHUD saves the real-world return time from the game’s out-of-play message after training or death. A death without a timed lockout and an instant lesson leave the list unchanged. Switching characters or restarting Mudlet keeps the list. No extra game commands are sent.
+
 ## Character Insights
 
 Open **Summary → Dashboard** to compare days, weeks, sessions and personal records. Choose **Skills → Training Assistant** to pin skills. In **Alerts**, click a mode or limit to cycle it. All alerts start off. See [Smart Alerts](HUD_SCREEN_AND_CHARACTER_DATA.md#smart-alerts).
+
+### Practice panel
+
+Open **Character Insights → Skills → Practice panel** (or **Panel** on a small screen). Pin skills in **Training Assistant**. Drag the header to move the panel. Click **Pinned** to see only confirmed ready skills, use the arrows for more pages, or choose **Edit** to change pins. The timer counts from the last practice reset.
+
+Pace and estimated time use the same recent skill readings as Training Assistant. A dash means there is too little data. Stale readings stay out of the ready filter. The panel closes on character change or reload. Your pins stay saved.
 
 ## Hunting
 

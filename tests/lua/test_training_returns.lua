@@ -1,0 +1,141 @@
+local Returns=require("training_returns")
+local Server=require("server_time")
+local notice="There you are given advanced instruction in the Shield Use skill until your return."
+local wait="It will take about 2 hrs, 30 mins (real-time) to complete your training..."
+local deadline="As this character is out-of-play until Sun Dec 27 17:55:10 2026 PST, you are being returned to the menu so you can select another..."
+local function fixture(bytes)
+  local f={data=bytes or false,at=Server.parseTimestamp("Sun Dec 27 15:25:10 2026 PST")}
+  function f:readData(key) eq(key,"training-returns.tsv"); return self.data end
+  function f:writeData(key,old,new)
+    if self:readData(key)~=old then return nil end
+    self.data=new;return true
+  end
+  function f:now() return self.at end
+  return Returns.new(f,f),f
+end
+test("training returns use exact real date, order across characters, persist and clear one at entry",function()
+  local r,f=fixture()
+  r:onLine(notice,"Ash")
+  r:onLine(wait,"Ash")
+  assert(r:onLine(deadline,"Ash"))
+  r:onLine("Dragon's Gate Menu")
+  r:onLine(notice:gsub("Shield Use","Channeling"),"Bee")
+  r:onLine("Your intelligence has increased!","Bee")
+  r:onLine(wait,"Bee")
+  assert(r:onLine(deadline:gsub("17:55:10","16:27:07"),"Bee"))
+  r=Returns.new(f,f)
+  local list,warning=r:report()
+  eq(warning,false);eq(#list,2);eq(list[1].name,"Bee");eq(list[1].skill,"Channeling")
+  eq(list[2].minutes,150);eq(list[2].skill,"Shield Use")
+  eq(list[2].due,1798422910)
+  eq(list[2].localTime,os.date("%a %b %d %Y %H:%M:%S %Z",list[2].due))
+  f.at=list[1].due
+  list=r:report()
+  eq(list[1].name,"Ash");eq(list[2].minutes,0)
+  r:onLine("Your active character is: Bee")
+  eq(#r:report(),2)
+  assert(r:onLine("Welcome to Dragon's Gate, Bee!"))
+  r=Returns.new(f,f)
+  eq(#r:report(),1);eq(r:report()[1].name,"Ash")
+end)
+test("instant lessons, unrelated lockouts, quotes, inaccurate dates and other characters cannot queue a return",function()
+  local r,f=fixture()
+  r:onLine(deadline,"Ash")
+  r:onLine(notice,"Ash")
+  r:onLine("Because you are still a relative novice in this skill the training period lasts only a few moments before you are escorted back out into the entry area.","Ash")
+  r:onLine(deadline,"Ash")
+  r:onLine(notice,"Ash");r:onLine(wait,"Ash");r:onLine(deadline,"Bee")
+  r:onLine(wait,"Ash");r:onLine(deadline:gsub("Sun Dec 27","Sat Dec 27"),"Ash")
+  r:onLine('Bee says, "'..notice..'"',"Ash");r:onLine(deadline,"Ash")
+  r:onLine(notice);r:onLine(wait);r:onLine(deadline)
+  eq(#r:report(),0);eq(f.data,false)
+end)
+test("wrapped game prompt replaces the same character's timer and preserves daylight savings",function()
+  local r,f=fixture()
+  r:onLine(wait,"Ash");assert(r:onLine(deadline,"Ash"))
+  r:onLine("\27[32m"..notice.."\27[0m","Ash")
+  r:onLine("As this character is out-of-play until Sun Mar  8", "Ash")
+  assert(r:onLine("03:25:00 2026 PDT, you are being returned to the menu so you can select another...","Ash"))
+  eq(#r:report(),1);eq(Server.format(r:report()[1].due),"Sun Mar 8 03:25:00 2026 PDT")
+end)
+test("damaged and concurrently edited training files are preserved",function()
+  for _,bytes in ipairs({"garbage",false}) do
+    local r,f=fixture(bytes)
+    if not bytes then f.data="garbage" end
+    r:onLine(notice,"Ash");eq(r:onLine(deadline,"Ash"),false)
+    eq(f.data,"garbage")
+    local list,warning=r:report()
+    eq(warning,true);eq(list[1].name,"Ash")
+  end
+end)
+
+test("only a timed death schedules a return, even when DEPART arrives much later",function()
+  local r,f=fixture()
+  r:onLine("\7You just died!","Fog")
+  eq(#r:report(),0)
+  for i=1,30 do r:onLine("","Fog") end
+  r:onLine("Unfortunately, you have died and departed from the world.","Fog")
+  r:onLine("Your deity has seen your plight.","Fog")
+  assert(r:onLine(deadline,"Fog"))
+  r:onLine(notice,"Star")
+  assert(r:onLine(deadline:gsub("17:55:10","18:28:54"),"Star"))
+  r=Returns.new(f,f)
+  local rows=r:report()
+  eq(#rows,2);eq(rows[1].name,"Fog");eq(rows[1].kind,"death");eq(rows[1].skill,nil)
+  eq(rows[2].kind,"training");eq(rows[2].skill,"Shield Use")
+  assert(r:onLine("Welcome to Dragon's Gate, Fog!"))
+  eq(#r:report(),1)
+  r:onLine('Friend says, "You just died!"',"Fog")
+  r:onLine(deadline,"Fog")
+  eq(#r:report(),1)
+end)
+
+test("instant lessons and character switches discard an unconfirmed death",function()
+  local r=fixture()
+  r:onLine("You just died!","A")
+  r:onLine(deadline,"B")
+  eq(#r:report(),0)
+  r:onLine("You just died!","A")
+  r:onLine("Dragon's Gate Menu")
+  r:onLine(deadline,"A")
+  eq(#r:report(),0)
+end)
+
+local Roster=require("character_roster")
+local function roster()
+  local store={saved=false}
+  function store:readData(k) eq(k,"character-roster.tsv");return self.saved end
+  function store:writeData(k,old,bytes)
+    if self:readData(k)~=old then return end
+    self.saved=bytes;return true
+  end
+  function store:characterNames() return {"ash"} end
+  return Roster.new(store),store
+end
+test("account info merges menus and confirmed saved characters, excluding credentials and mismatched details",function()
+  local a,store=roster()
+  local t=fixture()
+  for _,s in ipairs({"1. Stranger","You have the following characters:","","1. Bee Winter","2. Cee Light","",
+    "Which one do you want to select ? 2","You have the following characters:","1. Dee Sun","Which one do you want to select ?"}) do a:menu(s) end
+  a:entered("Bee",{name="Bee",surname="Winter",race="Human",class="Cleric",username="privateuser",password="privatesecret",account="privateowner"})
+  a:entered("Cee",{name="Bee",surname="Winter",race="Dragon",class="Bard"})
+  a:menu("You have the following characters:");a:menu("1. Invalid");a:menu("Username: privateuser");a:menu("")
+  assert(not store.saved:find("private") and not store.saved:find("Stranger") and not store.saved:find("Invalid"))
+  t:onLine(notice,"Cee");assert(t:onLine(deadline,"Cee"))
+  local b=Roster.new(store)
+  local rows,warn=b:report(t,"Bee")
+  eq(warn,false);eq(#rows,4);eq(rows[1].name,"Cee Light");eq(rows[1].skill,"Shield Use")
+  eq(rows[1].details,"— · —");eq(rows[2].name,"Ash")
+  eq(rows[3].name,"Bee Winter");eq(rows[3].details,"Human · Cleric");eq(rows[3].active,true)
+  assert(t:onLine("Welcome to Dragon's Gate, Cee!"))
+  rows=b:report(t)
+  eq(#rows,4);eq(rows[3].name,"Cee Light");eq(rows[3].minutes,nil)
+end)
+
+test("damaged character roster and concurrent profile edits remain intact",function()
+  local a,store=roster()
+  store.saved="invalid"
+  a:entered("Bee");eq(a.unsaved,true);eq(store.saved,"invalid")
+  local b=Roster.new(store)
+  b:entered("Ash");eq(b.unsaved,true);eq(store.saved,"invalid")
+end)

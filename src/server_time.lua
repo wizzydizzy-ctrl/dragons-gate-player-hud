@@ -27,7 +27,10 @@ local function parse(raw)
   s=s:gsub("^ ?%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *",""):gsub("^ *>? *","")
   s=s:gsub(" $","")
   s=s:match("^Server local time is: (.+)%.$") or s:match("^Current time is: (.+)%.$")
-  if not s then return end
+  if s then return Server.parseTimestamp(s) end
+end
+
+function Server.parseTimestamp(s)
   local wd,mon,d,h,min,sec,y,zone=s:match("^(%a%a%a) (%a%a%a) (%d%d?) (%d%d?):(%d%d):(%d%d) (%d%d%d%d) (.+)$")
   if zone~="PST" and zone~="PDT" and zone~="(pacific)" then return end
   local m

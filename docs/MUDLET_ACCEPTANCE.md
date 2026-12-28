@@ -1,6 +1,8 @@
-# DGHUD v0.4.35 manual acceptance checklist
+# DGHUD v0.4.36 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.36, replay timed training, an instant lesson and a death with and without a timeout. Check **Options → Account Info** across two character lists, with and without timers, and verify that the roster never stores account names or passwords. Check it at character selection, after switching characters and after reopening the profile. Compare local dates against the server return times. Verify Ready and clearing on entry. In **Character Insights → Skills**, open the practice panel, drag the header, resize, filter for ready skills, edit pins and switch characters. Confirm no extra game commands.
 
 For v0.4.35, test `trainall` with an offline send recorder. Check a mix of levels, equal-level skills in reverse ID order, an unavailable skill, a skill with uses remaining, Brawling and Dodging. Confirm that only eligible skills are queued, lowest level first, then lower skill ID. Change the display sort and pins and verify the same order.
 

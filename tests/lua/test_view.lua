@@ -358,6 +358,7 @@ local function fakeGeyser(glyphWidth,scrollbarWidth,measureFails)
     function item:delete() self.deleted=true end
     function item:setClickCallback(callback) self.click=callback end
     function item:setReleaseCallback(callback) self.release=callback end
+    function item:setMoveCallback(callback) self.mouseMove=callback end
     function item:setAction(callback) self.action=callback end
     function item:setToolTip(value) self.tooltip=value end
     function item:print(value) self.text=tostring(value) end
@@ -1548,7 +1549,7 @@ test("color options menu exposes current and future feature toggles",function()
   view:setColorOptions({enabled=true,notice=true,room=true,exits=false,currency=true,races=true,classes=true,portal=true,attack=true,damage=true,danger=true,recovery=true,upkeep=true,spell=true,discovery=true,illumination=true})
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(view.color_menu_visible,true); eq(view.color_menu.visible,true); eq(view.color_menu_scrim.visible,true)
-  eq(#view.option_action_order,21); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
+  eq(#view.option_action_order,22); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
   for _,key in ipairs(view.color_option_order) do eq(view.color_option_buttons[key].visible,true) end
   eq(view.color_option_buttons.room.message:find("ROOM TITLES",1,true)~=nil,true)
   eq(view.color_option_buttons.exits.message:find("OFF",1,true)~=nil,true)
@@ -1734,7 +1735,7 @@ test("main input alignment defaults off immediately after automatic main wrap",f
   local view=chatView(); local button=view.option_action_buttons.align_main_input
   eq(view.main_input_aligned,false); eq(button.option_text,"ALIGN INPUT: OFF")
   eq(button.tooltip,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."); eq(button.parent,view.options_scroll)
-  eq(table.concat(view.option_action_order,","),"character_insights,refresh_data,refresh_settings,roller_settings,skill_settings,list_pins,main_skills,combine_skills_runes,text_size,color_settings,chat_settings,visibility_status,auto_main_wrap,align_main_input,base_ui_toggle,keybindings_settings,movement_buttons,map_settings,command_help,auto_update,support")
+  eq(table.concat(view.option_action_order,","),"character_insights,account_info,refresh_data,refresh_settings,roller_settings,skill_settings,list_pins,main_skills,combine_skills_runes,text_size,color_settings,chat_settings,visibility_status,auto_main_wrap,align_main_input,base_ui_toggle,keybindings_settings,movement_buttons,map_settings,command_help,auto_update,support")
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(button.visible,true); assert(button.message:find("ALIGN INPUT: OFF",1,true))
   local wrap=view.option_action_buttons.auto_main_wrap
@@ -7419,4 +7420,76 @@ test("automatic history is scrollable, escaped and hidden when leaving refresh s
   assert(text:find("retry queued") and text:find("TAC"),text:sub(1,280))
   eq(label.y+label.height,view.options_scroll.content_height)
   view.refresh_buttons.back.click();eq(label.visible,false)
+end)
+
+test("profile training dates stay available at the menu and transition to ready without a command",function()
+  local view=chatView()
+  local rows={}
+  view:setOptionsActionCallback(function(action)
+    eq(action,"account_info")
+    return rows,false
+  end)
+  view:applyLayout(require("layout").compute(800,600))
+  view.color_toggle.click();view.option_action_buttons.account_info.click()
+  local b=view.account_buttons
+  assert(b.body.message:find("Select a character"))
+  rows={{name="Ash",skill="First Aid",minutes=62,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
+  view:updateClock({})
+  assert(b.body.message:find("Ash") and b.body.message:find("First Aid") and b.body.message:find("1h 02m left"))
+  assert(b.body.message:find("00:27:10"))
+  view:applyLayout(require("layout").compute(240,180))
+  assert(b.body.width<=view.options_scroll.width)
+  assert(view.color_menu.y+view.color_menu.height<=180)
+  rows={{name="Ash",skill="First Aid",minutes=0,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
+  view:updateClock({})
+  assert(b.body.message:find("Ready"))
+  rows={{name="Ash",kind="death",minutes=3,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
+  view:updateClock({})
+  assert(b.body.message:find("Death timeout") and not b.body.message:find("First Aid"))
+  rows={{name="Ash Rose",details="Human · Cleric",active=true},{name="Bee"}}
+  view:updateClock({})
+  assert(b.body.message:find("In game") and b.body.message:find("No recorded timer") and b.body.message:find("Human"))
+  assert(not b.body.message:find("Death timeout"))
+  b.back.click();eq(view.account_page,nil);eq(b.body.visible,false)
+  eq(view.option_action_buttons.account_info.visible,true)
+  view.option_action_buttons.account_info.click();b.close.click()
+  eq(view.color_menu_visible,false);eq(view.account_page,nil)
+end)
+
+test("practice panel reuses pins, pages, filters stale rows, moves, resizes and closes",function()
+  local v=chatView()
+  local d={rows={},seconds=61}
+  local data={active=true,enabled=true,name="Hero",session=require("character_storage").empty(),ready_now={},training=d}
+  v:setOptionsActionCallback(function(a)
+    if a=="character_insights" then return data end
+    eq(a,"practice_panel")
+    return d
+  end)
+  v:applyLayout(require("layout").compute(1100,760))
+  assert(v:showCharacterInsights("skills"))
+  v.character_panel.practicePanel.click()
+  local q=v.practice_panel
+  assert(v.practice_visible and not v.character_insights_visible)
+  assert(q.body.message:find("Waiting") and q.title.message:find("01m 01s"))
+  d.rows={{name="Other",level=1,remain=0},
+    {name="First Aid",level=2,remain=15,pinned=true,rate=60,minutes=15},
+    {name="Clawing",level=2,remain=0,pinned=true,stale=true},
+    {name="Biting",level=3,remain=0,pinned=true},
+    {name="Throwing",level=1,remain=2,pinned=true},
+    {name="Disarming",level=1,remain=3,pinned=true}}
+  v:updateClock({})
+  assert(q.body.message:find("First Aid") and q.body.message:find("~15m") and not q.body.message:find("Other"))
+  q.next.click();eq(q.pageNumber,2);assert(q.body.message:find("Disarming"))
+  q.filter.click();eq(q.pageNumber,1)
+  assert(q.body.message:find("Biting") and not q.body.message:find("Clawing") and not q.body.message:find("First Aid"))
+  q.title.click({x=1,y=2,globalX=20,globalY=100})
+  q.title.mouseMove({x=10,y=20,globalX=-5000,globalY=6000,buttons={"LeftButton"}})
+  q.title.release();eq(q.x,0);eq(q.y,q.maxY)
+  q.filter.click()
+  v:applyLayout(require("layout").compute(320,240))
+  assert(q.x+q.width<=320 and q.y+q.height<=240 and q.pages>=2)
+  v:setColorMenuVisible(true);v:updateClock({});eq(q.box.visible,false)
+  v:setColorMenuVisible(false);v:updateClock({});eq(q.box.visible,true)
+  q.edit.click();assert(not v.practice_visible and v.character_insights_visible and v.character_panel.subview=="training")
+  v.character_panel.practicePanel.click();q.close.click();eq(v.practice_visible,false)
 end)

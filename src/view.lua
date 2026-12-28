@@ -429,6 +429,10 @@ function View:selectInventorySection(section)
   if self.last_state then self:renderInventory(self.last_state) end
   return section
 end
+function View:overlayOpen()
+  return self.character_insights_visible or self.color_menu_visible or self.color_settings_visible or self.chat_settings_visible or self.keybindings_visible or self.skill_settings_visible or self.help_visible or self.feedback_visible or self.support_visible or self.roller_settings_visible or self.roller_result_alert_visible or self.latent_alert_visible or self.map_settings_visible or self.map_library_visible
+end
+
 function View:positionInventoryTabs()
   local layout=self.layout; if not layout then return end
   local visible=widgetVisible(self.inventory_output)
@@ -440,7 +444,7 @@ function View:positionInventoryTabs()
   -- taking away the last full-height item row or hiding the section controls.
   self.inventory_scroll_header_height=visible and not inHeader and height+4 or 0
   local theme=self.settings.theme
-  local overlayOpen=self.character_insights_visible or self.color_menu_visible or self.color_settings_visible or self.chat_settings_visible or self.keybindings_visible or self.skill_settings_visible or self.help_visible or self.feedback_visible or self.support_visible or self.roller_settings_visible or self.roller_result_alert_visible or self.latent_alert_visible or self.map_settings_visible or self.map_library_visible
+  local overlayOpen=self:overlayOpen()
   for index,key in ipairs(InventoryCare.keys) do
     for _,target in ipairs({{self.inventory_tabs,inHeader},{self.inventory_scroll_tabs,visible and not inHeader}}) do
       local button=target[1][key]
@@ -668,7 +672,7 @@ function View.new(settings)
     button:setClickCallback(function() return self:selectColorOption(key) end); button.option_text=text; self.color_option_buttons[key]=button
   end
   self.option_groups={
-    {title="Character","character_insights","refresh_data","refresh_settings","roller_settings"},
+    {title="Character","character_insights","account_info","refresh_data","refresh_settings","roller_settings"},
     {title="Skills & lists","skill_settings","list_pins","main_skills","combine_skills_runes"},
     {title="Display & chat","text_size","color_settings","chat_settings","visibility_status","auto_main_wrap","align_main_input","base_ui_toggle"},
     {title="Maps & controls","keybindings_settings","movement_buttons","map_settings"},
@@ -689,6 +693,7 @@ function View.new(settings)
   actionLabels.combine_skills_runes="COMBINED SKILLS / RUNES: ON"
   actionLabels.movement_buttons="MOVEMENT BUTTONS: OFF"
   actionLabels.character_insights="CHARACTER INSIGHTS"
+  actionLabels.account_info="ACCOUNT INFO…"
   actionLabels.refresh_settings="REFRESH SETTINGS…"
   self:createRefreshMenu()
   self:createPinMenu()
@@ -701,7 +706,7 @@ function View.new(settings)
       local button=label("DGHUD.Header.Options."..key,self.options_scroll)
       button.option_text=actionLabels[key]
       button:setClickCallback(function()
-        if not self.refresh_page and not self.pin_page then return self:selectOptionsAction(key) end
+        if not self.refresh_page and not self.pin_page and not self.account_page then return self:selectOptionsAction(key) end
       end)
       self.option_action_order[#self.option_action_order+1]=key
       self.option_action_buttons[key]=button
@@ -1942,6 +1947,7 @@ function View:applyLayout(layout)
     if self.last_state then self.inventory_signature=nil; self.runes_signature=nil; self.skills_signature=nil; self:renderInventory(self.last_state); self:renderRunes(self.last_state); self:renderSkills(self.last_state) end
   end
   self:applyChatWrap(layout)
+  if self.practice_visible then self:renderPracticePanel() end
   self:layoutColorMenu(layout)
   self:layoutColorSettings(layout)
   self:layoutChatSettings(layout)
@@ -2212,6 +2218,85 @@ function View:layoutPinMenu(width,row,font,raised)
 end
 
 
+-- Profile-wide, including while the game is at character selection.
+function View:showAccountInfo()
+  if not self.color_menu_visible or not self.options_action_callback or self.disposed then return end
+  if not self.account_buttons then
+    local t=self.settings.theme
+    self.account_buttons={}
+    for _,key in ipairs({"back","close","body"}) do
+      local item=label("DGHUD.Header.Training."..key,self.options_scroll,
+        "background:"..t.panel..";color:"..t.text..";border:1px solid "..t.border..";border-radius:4px;",self.geyser)
+      self.account_buttons[key]=item
+      if key~="body" then
+        item:setClickCallback(function()
+          if self.disposed or not self.color_menu_visible or not self.account_page then return end
+          if key=="close" then return self:setColorMenuVisible(false) end
+          self.account_page=nil
+          return self:layoutColorMenu(self.layout)
+        end)
+      end
+    end
+  end
+  self.account_page={}
+  return self:updateAccountInfo()
+end
+
+function View:updateAccountInfo()
+  local page=self.account_page
+  local rows,unsaved=self.options_action_callback("account_info")
+  if type(rows)~="table" then rows,unsaved={},true end
+  local changed=page.unsaved~=unsaved or not page.rows or #page.rows~=#rows
+  for i,r in ipairs(rows) do
+    local old=page.rows and page.rows[i]
+    if not old or old.name~=r.name or old.skill~=r.skill or old.minutes~=r.minutes or old.localTime~=r.localTime
+        or old.details~=r.details or old.active~=r.active then changed=true end
+  end
+  if changed then
+    page.rows,page.unsaved=rows,unsaved
+    return self:layoutColorMenu(self.layout)
+  end
+end
+
+function View:layoutAccountInfo(width,row,font,raised)
+  local page,t,b=self.account_page,self.settings.theme,self.account_buttons
+  local half=math.floor(width/2)
+  b.back:echo(View.withFont("<center>‹ OPTIONS</center>",font))
+  b.close:echo(View.withFont("<center>CLOSE</center>",font))
+  place(b.back,0,0,half-1,row-2)
+  place(b.close,half+1,0,half-1,row-2)
+  local lines,count={},0
+  local function line(text,color,bold)
+    local html,n=menuText(text,width-12,font)
+    if bold then html="<b>"..html.."</b>" end
+    lines[#lines+1]="<span style='color:"..color.."'>"..html.."</span>"
+    count=count+n
+  end
+  line("ACCOUNT INFO · "..#page.rows,t.accent,true)
+  line("Characters on this profile · Local time",t.text)
+  if page.unsaved then line("Storage unavailable. Details may be missing or unsaved.",t.hp) end
+  if #page.rows==0 and not page.unsaved then line("Select a character to populate this list.",t.text) end
+  for _,r in ipairs(page.rows) do
+    local m=r.minutes
+    line("",t.text)
+    line(r.name,t.accent,true)
+    if r.details and r.details~="— · —" then line(r.details,t.text) end
+    if m then
+      local left=m==0 and "Ready" or m<60 and m.."m left" or ("%dh %02dm left"):format(math.floor(m/60),m%60)
+      local death=r.kind=="death"
+      local label=death and "Death timeout" or r.skill=="Training" and "Training" or "Training · "..r.skill
+      line(label,m==0 and t.jade or death and "#ff9287" or t.accent,true)
+      line(r.localTime,t.text)
+      line(left,m==0 and t.jade or t.text)
+    else line(r.active and "In game" or "No recorded timer",r.active and t.jade or t.text) end
+  end
+  b.body:echo(View.withFont("<center>"..table.concat(lines,"<br>").."</center>",font))
+  local h=count*(font+6)+12
+  place(b.body,0,row,width,h)
+  for _,button in pairs(b) do raised[#raised+1]=button end
+  return row+h
+end
+
 local function refreshHistory(view,width,font,top)
   local items=view.refresh_history or {}
   local lines,count={},0
@@ -2243,7 +2328,8 @@ end
 function View:layoutColorMenu(layout)
   for _,button in pairs(self.refresh_buttons) do button:hide() end
   for _,button in pairs(self.pin_buttons) do button:hide() end
-  if not self.color_menu_visible or self.refresh_page or self.pin_page then
+  for _,button in pairs(self.account_buttons or {}) do button:hide() end
+  if not self.color_menu_visible or self.refresh_page or self.pin_page or self.account_page then
     for _,group in ipairs(self.option_groups) do group.heading:hide() end
     for _,button in pairs(self.option_action_buttons) do button:hide() end
   end
@@ -2255,13 +2341,15 @@ function View:layoutColorMenu(layout)
   local height=tonumber(layout.window_height) or 800
   local anchor=self.options_anchor or {}
   local y=(tonumber(anchor.y) or 0)+(tonumber(anchor.height) or 0)+4
-  local menuWidth=math.min(self.pin_page and 340 or self.refresh_page and 316 or 304,math.max(1,width-8))
+  local menuWidth=math.min((self.pin_page or self.account_page) and 340 or self.refresh_page and 316 or 304,math.max(1,width-8))
   local inner=math.max(12,menuWidth-28) -- reserve space for the vertical scrollbar
   local row=math.max(30,(layout.color_toggle_font or 11)+16)
   local font=math.min(13,layout.color_toggle_font or 11)
   local total=0
   local raised={self.color_menu_scrim,self.color_menu,self.color_menu_bg,self.options_scroll}
-  if self.pin_page then
+  if self.account_page then
+    total=self:layoutAccountInfo(inner,row,font,raised)
+  elseif self.pin_page then
     total=self:layoutPinMenu(inner,row,font,raised)
   elseif self.refresh_page then
     total=refreshHistory(self,inner,math.min(font,11),row*(#RefreshSettings.refreshCommands+4))
@@ -3874,6 +3962,8 @@ function View:setMapSettingsCallback(callback) self.map_settings_callback=type(c
 function View:setMapSettingsActionCallback(callback) self.map_settings_action_callback=type(callback)=="function" and callback or nil; return true end
 function View:selectOptionsAction(action)
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
+  if self.account_page then return end
+  if action=="account_info" then return self:showAccountInfo() end
   if action=="list_pins" then
     if self.refresh_page or self.pin_page then return end
     return self:showPinMenu("skills")
@@ -4006,6 +4096,7 @@ function View:setMapLibraryFilter(scope) if scope~="all" and scope~="full_map" a
 function View:selectedMapLibraryEntry() return self.map_library_selected and self.map_library_visible_catalog[self.map_library_selected] or nil end
 function View:setMapLibraryImportPending(value,combine) self.map_library_import_pending=value==true; self.map_library_combine_pending=self.map_library_import_pending and combine==true; if self.layout then self:layoutMapLibrary(self.layout) end; return true end
 function View:setColorMenuVisible(visible)
+  self.account_page=nil
   self.pin_page=nil
   self.refresh_page=false; self.refresh_save_error=false
   self.color_menu_visible=visible==true
@@ -4423,6 +4514,8 @@ function View:update(s)
   if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
 end
 function View:updateClock(clock)
+  if self.practice_visible then self:renderPracticePanel() end
+  if self.account_page and self.color_menu_visible then self:updateAccountInfo() end
   if self.refresh_page and self.color_menu_visible and clock and clock.refresh_history
       and self.refresh_history~=clock.refresh_history then
     self.refresh_history=clock.refresh_history
@@ -4492,6 +4585,7 @@ function View.validateReusable(candidate,settings)
   for _,group in ipairs(candidate.option_groups) do
     if not reusableLabel(group.heading) then return nil,"Missing options heading" end
   end
+  if not reusableLabel(candidate.option_action_buttons and candidate.option_action_buttons.account_info) then return nil,"Missing training times" end
   if not reusableLabel(candidate.option_action_buttons and candidate.option_action_buttons.list_pins)
       or type(candidate.pin_buttons)~="table" then return nil,"Missing pinned lists" end
   for _,key in ipairs(pinControls) do
@@ -4645,6 +4739,7 @@ function View:prepareForReuse(settings)
   local valid,why=View.validateReusable(self,settings); if not valid then return nil,why end
   self:bindChatSizeCallbacks()
   self.refresh_page=false; self.refresh_save_error=false
+  self:hidePracticePanel()
   self:hideCharacterInsights(); self:setAssignNotice(nil)
   self:hideRollerSettings(); self:hideRollerResultAlert()
   self.roller_alert_action_callback=nil

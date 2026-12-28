@@ -6,7 +6,7 @@ local panel={}
 local tabs={"summary","gains","ready","shopping","combat","skills","hunting","alerts"}
 local huntControls={"huntToggle","huntTime","huntReset","huntFinish","huntHistory","huntCurrent","huntClear",
   "huntCompare","huntKills","huntNet"}
-local detailControls={"overview","dashboard","day","week","totals","records","skillUses","training",
+local detailControls={"overview","dashboard","day","week","totals","records","skillUses","training","practicePanel",
   "prevPage","pageCount","nextPage","gainTotals","bySkill","importLogs","importScan","importApply","importCancel"}
 local practiceActions={"session","lifetime","interval","restart"}
 local function practicePage(page) return page=="combat" or page=="skills" end
@@ -1048,6 +1048,116 @@ function panel.attach(View,helpers)
     local ink=disabled and (t.muted or "#98a59c") or (on and t.jade or t.text)
     return "background:"..(on and "#264638" or "#141f19")..";color:"..ink..";border:1px solid "..(on and t.jade or t.border)..";border-radius:4px;"
   end
+  -- A small non-modal companion to Training Assistant. Reuse the game clock
+  -- callback and the confirmed practice readings, never issue a SKILLS read.
+  function View:hidePracticePanel()
+    self.practice_visible=false
+    local q=self.practice_panel
+    if q then q.drag=nil; q.box:hide(); q.painted=nil end
+  end
+
+  local function position(q,x,y)
+    q.x=math.floor(math.max(0,math.min(x,q.maxX)))
+    q.y=math.floor(math.max(0,math.min(y,q.maxY)))
+    q.box:move(q.x,q.y)
+  end
+
+  local function mini(view)
+    local g,t=view.geyser,view.settings.theme
+    local q={pageNumber=1}
+    q.box=g.Container:new({name="DGHUD.Practice",x=0,y=0,width=260,height=100},view.root)
+    local function visible() return not view.disposed and view.practice_visible and q.painted and not view:overlayOpen() end
+    local function control(key,click)
+      local item=label("DGHUD.Practice."..key,q.box,buttonStyle(t,false),g)
+      q[key]=item
+      if click then item:setClickCallback(function(event) if visible() then click(event) end end) end
+    end
+    local function move(n) q.pageNumber=q.pageNumber+n; view:renderPracticePanel() end
+    control("body")
+    control("title",function(e)
+      if e and e.x and e.y and require("world_embed").leftButton(e) then
+        q.drag={x=e.x,y=e.y,gx=e.globalX,gy=e.globalY,x0=q.x,y0=q.y}
+      end
+    end)
+    if q.title.setMoveCallback and q.title.setReleaseCallback then
+      q.title:setMoveCallback(function(e)
+        local d=q.drag
+        if not d or not visible() or not require("world_embed").dragHeld(e,d.left) then q.drag=nil; return end
+        if e.x and e.y then
+          position(q,d.gx and e.globalX and d.x0+e.globalX-d.gx or q.x+e.x-d.x,
+            d.gy and e.globalY and d.y0+e.globalY-d.gy or q.y+e.y-d.y)
+        end
+      end)
+      q.title:setReleaseCallback(function() q.drag=nil end)
+      if q.title.setOnLeave then q.title:setOnLeave(function() if q.drag then q.drag.left=true end end) end
+    end
+    if q.title.setToolTip then q.title:setToolTip("Drag to move. Timer since practice reset.") end
+    control("close",function() view:hidePracticePanel() end)
+    control("filter",function() q.ready=not q.ready; q.pageNumber=1; view:renderPracticePanel() end)
+    control("prev",function() move(-1) end)
+    control("next",function() move(1) end)
+    control("edit",function()
+      view:hidePracticePanel()
+      if view:showCharacterInsights("skills") then
+        view.character_panel.subview="training"
+        view:renderCharacterInsights(true)
+      end
+    end)
+    return q
+  end
+
+  function View:renderPracticePanel()
+    if not self.practice_visible or self.disposed or not self.layout then return end
+    local l,q=self.layout,self.practice_panel
+    local w=math.min(282,l.window_width-8)
+    local space=l.window_height-42
+    if self:overlayOpen() or w<206 or space<104 then
+      if q and q.painted then q.drag=nil; q.box:hide(); q.painted=nil end
+      return
+    end
+    local data=self.options_action_callback("practice_panel")
+    if not data then return self:hidePracticePanel() end
+    if not q then q=mini(self); self.practice_panel=q end
+    local t,rows=self.settings.theme,{}
+    for _,r in ipairs(data.rows) do
+      if r.pinned and (not q.ready or (r.remain==0 and not r.stale)) then rows[#rows+1]=r end
+    end
+    local size=math.min(4,math.floor((space-58)/42))
+    local first,last=paginate(q,#rows,size)
+    local lines={}
+    for i=first,last do
+      local r=rows[i]
+      local state=r.stale and "Stale" or eta(r)
+      local color=r.stale and t.muted or r.remain==0 and t.jade or t.accent
+      local pace=r.rate and string.format(" · %.1f/hr",r.rate) or ""
+      local name=r.name
+      if #name>24 then name=name:sub(1,22).."…" end
+      lines[#lines+1]="<b>"..safe(name).." · L"..r.level.."</b><br>"..r.remain.." left"..pace..
+        " · <span style='color:"..color.."'>"..state.."</span>"
+    end
+    if not lines[1] then
+      lines[1]=q.ready and "No pinned skills ready." or #data.rows==0 and "Waiting for SKILLS." or "Use Edit to pin skills."
+    end
+    local h=58+42*#lines
+    q.maxX,q.maxY=l.window_width-w,space-h
+    if not q.painted or w~=q.width or h~=q.height or l.window_width~=q.sw or l.window_height~=q.sh then
+      q.width,q.height,q.sw,q.sh=w,h,l.window_width,l.window_height
+      q.box:resize(w,h)
+      position(q,q.x or (q.maxX-(l.right or 0)-6),q.y or ((l.top or 0)+6))
+      q.box:show()
+      place(q.title,0,0,w-28,25); place(q.close,w-27,0,27,25)
+      place(q.body,0,26,w,h-53)
+      place(q.edit,0,h-26,44,26); place(q.filter,45,h-26,w-103,26)
+      place(q.prev,w-57,h-26,28,26); place(q.next,w-28,h-26,28,26)
+      q.painted=true
+    end
+    local function caption(item,text) put(item,"<center>"..text.."</center>",w<246 and 10 or 12) end
+    caption(q.title,"Practice · "..duration(data.seconds))
+    caption(q.body,table.concat(lines,"<br><br>"))
+    caption(q.filter,(q.ready and "Ready" or "Pinned").." · "..q.pageNumber.."/"..q.pages)
+    caption(q.prev,"‹"); caption(q.next,"›"); caption(q.close,"×"); caption(q.edit,"Edit")
+  end
+
   local function create(view)
     local t,g=view.settings.theme,view.geyser
     local p={cells={},scope="session",period="day",pageNumber=1}
@@ -1074,6 +1184,17 @@ function panel.attach(View,helpers)
         view:renderCharacterInsights(true)
       end)
     end
+    button("practicePanel",function()
+      if view.character_page~="skills" then return end
+      if not view.options_action_callback("practice_panel") then
+        p.warning="Enter the world to track practice."
+        return view:renderCharacterInsights()
+      end
+      view:hideCharacterInsights()
+      view.practice_visible=true
+      if view.practice_panel then view.practice_panel.ready=false;view.practice_panel.pageNumber=1 end
+      view:renderPracticePanel()
+    end)
     local function switch(subview)
       p.subview,p.pageNumber,p.warning,p.confirm=subview,1,nil,nil
       view:renderCharacterInsights(true)
@@ -1389,7 +1510,8 @@ function panel.attach(View,helpers)
       end
     elseif page=="skills" then
       button("skillUses","Skill uses",not training)
-      button("training","Training Assistant",training)
+      button("training",w<510 and "Training" or "Training Assistant",training)
+      button("practicePanel",w<510 and "Panel" or "Practice panel")
     elseif hunting then
       p.huntRunning=hunt.running==true
       button("huntCompare",w<440 and "Compare" or "Compare locations")
@@ -1458,7 +1580,7 @@ function panel.attach(View,helpers)
         if mode=="scan" then strip({"importScan"})
         elseif mode=="cancel" then strip({"importCancel"})
         elseif mode=="apply" then strip({"importCancel","importApply"}) end
-      elseif page=="skills" then strip({"skillUses","training"}) end
+      elseif page=="skills" then strip({"skillUses","training","practicePanel"}) end
       if practice then
         local span=w-36
         local col=math.floor((span-math.max(w<352 and 122 or 154,span*.31))/3)

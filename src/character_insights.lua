@@ -408,6 +408,12 @@ local function huntHistory(self,run)
   return out
 end
 
+function Insights:practicePanel()
+  if not active(self) then return end
+  advance(self)
+  return Training.snapshot(self.run,self.smart:pins(self.run.key))
+end
+
 function Insights:snapshot()
   self:tickHealing()
   advance(self)

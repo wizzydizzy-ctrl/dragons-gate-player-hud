@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.35** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.36** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.35
+## Latest changes — v0.4.36
+
+- **Options → Account Info** lists characters across accounts used in this Mudlet profile. It shows their names, race and class when known, plus local return times for training and death timeouts. The roster saves no account usernames or passwords.
+- **Character Insights → Skills → Practice panel** puts pinned skills beside the game. Drag the header to move it. See level, uses left, pace, estimated time to train and time since reset. Click **Pinned** to show only ready skills or **Edit** to change pins.
+- Both features use readings the HUD already receives. Neither sends extra game commands.
+
+## Previous changes — v0.4.35
 
 - **`trainall` now trains your lowest-level skills first.** When two skills are at the same level, the lower skill number goes first. Pins and display sorting won’t change the training order.
 - Only skills with zero uses remaining qualify. Brawling and Dodging are still skipped. Use `trainallstop` to stop the queue.
