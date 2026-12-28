@@ -94,7 +94,27 @@ function Tools:edit(key,action,a,b)
   self.plans[key]=changes
   return true
 end
+function Tools:retry()
+  local changed
+  if not self.missing and self.pref==nil then
+    local bytes=self.store:readData(notices,16)
+    if bytes==false or modes[bytes] then
+      self.missing,self.pref,self.mode=bytes==false,bytes,bytes or "off"
+      self.after=self:now()
+      changed=true
+    end
+  end
+  for key,value in pairs(self.orders) do
+    if value==false then self.orders[key]=nil;changed=true end
+  end
+  for key,plan in pairs(self.plans) do
+    if plan.bad and plan.bytes==nil then self.plans[key]=nil;changed=true end
+  end
+  return changed
+end
+
 function Tools:cycle()
+  self:retry()
   local nextMode=modes[self.mode]
   local expected=self.pref
   if self.missing then expected=false end
@@ -110,6 +130,8 @@ function Tools:ordersFor(key)
     self.orders[key]=nil
     return h.repairs.orders,h.repairs.unsaved
   end
+  local pending=h.repairs and h.repairs.pendingFor and h.repairs:pendingFor(key)
+  if pending then self.orders[key]=nil;return pending,true end
   if self.orders[key]==nil then self.orders[key]=Repairs.saved(self.store,key) or false end
   return self.orders[key] or {},self.orders[key]==false
 end
@@ -136,7 +158,7 @@ function Tools:tick()
   -- live orders supersede that cache, including changed pickup estimates.
   local loaded=false
   for _,r in ipairs(rows) do
-    check(r,r.due,r.kind=="death" and "Death timeout ended" or (r.skill and r.skill~="Training" and r.skill.." training complete" or "Training complete"))
+    check(r,r.due,r.kind=="timeout" and "Timeout ended" or r.kind=="death" and "Death timeout ended" or (r.skill and r.skill~="Training" and r.skill.." training complete" or "Training complete"))
     if r.active or self.orders[r.key]~=nil or not loaded then
       if not r.active and self.orders[r.key]==nil then loaded=true end
       for _,o in ipairs(self:ordersFor(r.key)) do

@@ -91,6 +91,16 @@ function Smart.new(options)
   return self
 end
 
+function Smart:retry()
+  if self.readable or self.expected~=nil then return end
+  local bytes=self.store:readData(FILE,LIMIT)
+  local data=decode(bytes)
+  if not data then return end
+  self.data,self.expected,self.readable=data,bytes,true
+  self:reset()
+  return true
+end
+
 function Smart:snapshot()
   return {modes=copy(self.data.modes),thresholds=copy(self.data.thresholds),
     error=not self.readable and unavailable or nil}
@@ -108,6 +118,7 @@ local function save(self,data)
 end
 
 function Smart:cycle(key)
+  self:retry()
   local data=self:snapshot()
   local mode=nextMode[data.modes[key]]
   if not mode then return nil,"Unknown alert." end
@@ -116,6 +127,7 @@ function Smart:cycle(key)
 end
 
 function Smart:threshold(key)
+  self:retry()
   local data=self:snapshot()
   local value=nextThreshold(key,data.thresholds[key])
   if not value then return nil,"This alert has no threshold." end
@@ -128,6 +140,7 @@ function Smart:pins(characterKey)
 end
 
 function Smart:pin(characterKey,name)
+  self:retry()
   local character=Storage.key(characterKey)
   name=skillName(name)
   if not character or not name then return nil,"Choose a character and a valid skill to pin." end

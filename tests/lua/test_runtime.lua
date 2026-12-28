@@ -4578,3 +4578,21 @@ test("World Map automatically searches a hidden passage and resumes the original
     assert(hud:shutdown())
   end
 end)
+
+test("Map Settings shares the Colors switch, closes the large map and defers native work until enabled",function()
+  local f=fake()
+  local cfg=require("settings").resolve(require("defaults"),{mapper={enabled=false}})
+  local hud=Main.new(f,cfg);assert(hud:start())
+  eq(f.mapInfoSuppressions,nil);eq(f.mapLabelMigrations,nil)
+  local settings=require("settings").merge({},hud.settings.mapper)
+  settings.enabled=true
+  assert(hud:configureMapper(settings))
+  eq(f.mapInfoSuppressions,1);eq(f.mapLabelMigrations,1)
+  local window={close=function(self) self.closed=true end}
+  hud.large_map_view_id=window
+  settings.enabled=false;assert(hud:configureMapper(settings))
+  eq(window.closed,true);eq(f.viewColorOptions.mapper,false)
+  eq(hud:setMapperEnabled(true),true)
+  eq(f.viewColorOptions.mapper,true);eq(f.mapLabelMigrations,1)
+  hud:shutdown()
+end)

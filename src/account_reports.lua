@@ -190,22 +190,34 @@ local function compare(q,line,t)
   end
 end
 
+function Reports.countdown(seconds,ready)
+  if not seconds then return "Waiting for TIME" end
+  if seconds<=0 then return ready end
+  if seconds<=60 then return math.ceil(seconds).."s left" end
+  local m=math.ceil(seconds/60)
+  return m<60 and m.."m left" or ("%dh %02dm left"):format(math.floor(m/60),m%60)
+end
+
 function Reports.timers(q,line,t)
   local now=q.tools:now()
   local list={}
-  local function append(r,due,label,tab)
+  local function append(r,due,label,tab,unsaved)
+    if unsaved then label=label.." · Not saved yet" end
     if q.filter=="Ready" and (not due or due>now) then return end
     list[#list+1]={r=r,due=due,label=label,target=jump(r,tab)}
-    if due and due>now then q.nextDue=math.min(q.nextDue or math.huge,os.time()+math.ceil(due-now)) end
+    if due and due>now then
+      local left=math.ceil(due-now)
+      q.nextDue=math.min(q.nextDue or math.huge,os.time()+(left<=60 and 1 or (left-1)%60+1))
+    end
   end
   for _,r in ipairs(q.rows) do
-    if r.due then append(r,r.due,r.kind=="death" and "Death timeout" or r.skill or "Training","Overview") end
+    if r.due then append(r,r.due,r.kind=="death" and "Death timeout" or r.skill or "Training","Overview",r.unsaved) end
     local orders,bad=q.tools:ordersFor(r.key)
     if bad then q.readError=true end
     for _,o in ipairs(orders) do
       local due
       if not o.pending then due=o.due end
-      append(r,due,o.name.." · "..o.shop.." #"..o.room,"Repairs")
+      append(r,due,o.name.." · "..o.shop.." #"..o.room,"Repairs",bad)
     end
   end
   table.sort(list,function(a,b)
@@ -216,9 +228,8 @@ function Reports.timers(q,line,t)
   if #list==0 then line("No matching timers","",t.muted) end
   for _,x in ipairs(list) do
     local mins=x.due and math.max(0,math.ceil((x.due-now)/60))
-    local state=not mins and "Waiting for TIME" or mins==0 and "Due" or mins<60 and mins.."m left"
-      or ("%dh %02dm left"):format(math.floor(mins/60),mins%60)
-    line("› "..x.r.name.." · "..x.label,state..(x.due and " · "..stamp(x.due) or ""),mins==0 and t.jade or nil,false,x.target)
+    local state=Reports.countdown(x.due and x.due-now,"Due")
+    line("› "..x.r.name.." · "..x.label,state..(x.due and " · "..os.date("%a %b %d %Y %H:%M:%S %Z",x.due) or ""),mins==0 and t.jade or nil,false,x.target)
   end
 end
 function Reports.links(q,line,t)

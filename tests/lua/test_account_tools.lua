@@ -104,7 +104,7 @@ test("account timers combine training, death and repairs with quiet once-only no
   q.key=nil;q.filter="Timers";q.rows[2].due=clock.time+4;q.rows[2].skill="Swimming"
   local body=draw(q)
   assert(body:find("Swimming")<body:find("Iron mail"))
-  assert(body:find("1m left"));q.filter="Ready";assert(draw(q):find("No matching"))
+  assert(body:find("4s left"));assert(body:find(os.date("%H:%M:%S %Z",clock.time+4),1,true));q.filter="Ready";assert(draw(q):find("No matching"))
   eq(q.tools.mode,"off");q.tools:tick();eq(next(store.files),nil)
   assert(q.tools:cycle());assert(q.tools:cycle());q.tools=Tools.new(h);eq(q.tools.mode,"sound")
   clock.time=clock.time+5;h.quiet_refresh={active=true};q.tools:tick();eq(#h.adapter.msgs,0)

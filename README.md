@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.40** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.41** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.40
+## Latest changes — v0.4.41
+
+- **Account Info** shows the exact local return time, including seconds and time zone. Watch the final minute count down in seconds. If the game denies entry and identifies the character, the HUD can restore or correct the deadline. An unknown reason appears as **Timeout**.
+- **Training, repairs and character records** retry temporary save failures while your profile stays open, even at the character menu. Give a **Not saved yet** warning time to clear before closing Mudlet. A damaged or externally changed file stays protected.
+- **Character History** reconnects to your current room when you switch saving back on. Fresh bank and shop reports work without leaving the room.
+- **Mapper** switches now agree. Turning the mapper off closes the large map and stops walking. Starting with it off leaves native map information and room labels alone.
+- **Preferences** can save on installations that load LuaFileSystem only as a module. Alerts and training pins can recover after temporary file access problems.
+
+## Previous changes — v0.4.40
 
 - [**Character History**](docs/TROUBLESHOOTING.md#skill-rates-with-the-mapper-off) retries temporary file access failures at the next one-minute save, even with the mapper off. Keep the profile open and leave History on while it retries.
 - If history loaded before the interruption, pending skill counts stay in memory until saving succeeds. If history could not load at login, earlier progress stays in the session totals only.

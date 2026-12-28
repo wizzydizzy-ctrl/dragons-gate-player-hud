@@ -15,6 +15,7 @@ local UNSAFE = "Could not verify the current map. Keep using the native map."
 local DIRECTIONS = {n=1, ne=2, nw=3, e=4, w=5, s=6, se=7, sw=8, up=9, down=10, ["in"]=11, out=12}
 
 local function readPackage(path)
+  local lfs=require("character_storage").filesystem()
   if lfs and lfs.symlinkattributes and lfs.symlinkattributes(path, "mode") ~= "file" then return end
   local file = io.open(path, "rb")
   if not file then return end
@@ -346,7 +347,7 @@ local function new(options)
   end
 
   function World.keep(hud)
-    return guarded(STORAGE, introduction, hud, options.fs or lfs, true)
+    return guarded(STORAGE, introduction, hud, options.fs or require("character_storage").filesystem(), true)
   end
 
   local function activate(hud, current)
@@ -371,7 +372,7 @@ local function new(options)
   end
 
   local function introduce(hud)
-    local seen, clean = introduction(hud, options.fs or lfs, false)
+    local seen, clean = introduction(hud, options.fs or require("character_storage").filesystem(), false)
     if seen ~= false then return seen, clean end
     -- Any saved edition (including renamed copies and forks) means the
     -- player already chose. Never switch away from a personal map on login.

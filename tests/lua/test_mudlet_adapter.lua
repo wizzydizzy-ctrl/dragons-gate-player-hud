@@ -506,3 +506,19 @@ test("only exact unchanged full health prompt rows can be removed with refresh o
   end
   eq(count,1)
 end)
+
+test("module-only LuaFileSystem and unavailable profile folders fail safely before opening a settings file",function()
+  local global,loaded,home=lfs,package.loaded.lfs,getMudletHomeDir
+  local module={mkdir=function() error("access denied") end}
+  lfs=nil;package.loaded.lfs=module;getMudletHomeDir=function() return "/profile" end
+  local ok,why=pcall(function()
+    eq(require("character_storage").filesystem(),module)
+    local a=require("mudlet_adapter")
+    for _,name in ipairs({"Mapper","Chat","Display","Update","Keybinding"}) do
+      local saved,message=a["save"..name.."Settings"](a,{})
+      eq(saved,nil);assert(message)
+    end
+  end)
+  lfs=global;package.loaded.lfs=loaded;getMudletHomeDir=home
+  assert(ok,why)
+end)

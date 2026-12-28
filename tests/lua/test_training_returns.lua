@@ -139,3 +139,48 @@ test("damaged character roster and concurrent profile edits remain intact",funct
   local b=Roster.new(store)
   b:entered("Ash");eq(b.unsaved,true);eq(store.saved,"invalid")
 end)
+
+local denied="Sorry, but this character is out-of-play until Sun Dec 27 17:55:10 2026 PST (1 hr from now.)  Please select an active character."
+test("menu deadline needs a matching enter choice, keeps the cause and counts down to the second",function()
+  local r,f=fixture()
+  local function attempt(name,choice)
+    r:onLine("Your active character is: "..name.." Example")
+    r:onLine("Your selection? "..choice)
+    return r:onLine(denied)
+  end
+  r:onLine(denied)
+  attempt("Ash","2")
+  eq(#r:report(),0)
+  assert(attempt("Bee","1"))
+  eq(r:report()[1].kind,"timeout")
+  r:onLine(notice,"Ash")
+  assert(r:onLine(deadline:gsub("17:55:10","16:27:07"),"Ash"))
+  local saved,_,lesson=attempt("Ash","1")
+  assert(saved);eq(lesson,nil)
+  r=Returns.new(f,f)
+  eq(r.rows.ash.skill,"Shield Use");eq(r.rows.ash.due,r.rows.bee.due)
+  function f:characterNames() return {} end
+  local roster=require("character_roster").new({readData=function() return false end,characterNames=f.characterNames})
+  f.at=r.rows.ash.due-59
+  eq(roster:report(r)[1].seconds,59)
+  f.at=f.at+1
+  eq(roster:report(r)[1].seconds,58)
+end)
+
+test("timer recovery merges unseen entries without reviving an entered character or replacing newer files",function()
+  local r,f=fixture()
+  for _,name in ipairs({"Bee","Ash"}) do r:onLine(notice,name);assert(r:onLine(deadline,name)) end
+  local initial=f.data
+  f.data=nil
+  r=Returns.new(f,f)
+  r:onLine("Welcome to Dragon's Gate, Bee!")
+  r:onLine(notice,"Cat");eq(r:onLine(deadline,"Cat"),false)
+  f.data=initial
+  assert(r:retry())
+  local other=Returns.new(f,f)
+  eq(#other:report(),2);eq(other.rows.bee,nil);assert(other.rows.ash and other.rows.cat)
+  assert(other:onLine("Welcome to Dragon's Gate, Ash!"))
+  local saved=f.data
+  eq(r:onLine("Welcome to Dragon's Gate, Cat!"),false)
+  assert(not r:retry());eq(f.data,saved)
+end)

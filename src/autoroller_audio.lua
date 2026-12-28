@@ -170,7 +170,7 @@ end
 function Audio.new(options)
   if options~=nil and type(options)~="table" then return nil,"Audio options must be a table." end
   options=options or {}
-  return setmetatable({base=options.base,fs=options.fs or rawget(_G,"lfs"),io=options.io or io,os=options.os or os,
+  return setmetatable({base=options.base,fs=options.fs or require("character_storage").filesystem(),io=options.io or io,os=options.os or os,
     playSoundFile=options.playSoundFile or rawget(_G,"playSoundFile"),stopSounds=options.stopSounds or rawget(_G,"stopSounds"),
     invokeFileDialog=options.invokeFileDialog or rawget(_G,"invokeFileDialog"),generated={}},Audio)
 end

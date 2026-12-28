@@ -264,6 +264,7 @@ function Storage.mudletApi(home,dataFolder)
   if not dataFolder:match("^[A-Za-z0-9_-]+$") then error("invalid chat data folder",0) end
   local root=home.."/"..dataFolder.."/chat"
   local function ensure(directory)
+    local lfs=require("character_storage").filesystem()
     local relative=safeRelative(directory,root,false)
     if relative==nil then return nil,"unsafe chat storage path" end
     if not lfs or type(lfs.mkdir)~="function" then return nil,"filesystem is unavailable" end
@@ -297,6 +298,7 @@ function Storage.mudletApi(home,dataFolder)
     end,
     list=function(directory)
       if safeRelative(directory,root,false)==nil then return nil,"unsafe chat storage path" end
+      local lfs=require("character_storage").filesystem()
       if not lfs or type(lfs.dir)~="function" then return nil,"filesystem is unavailable" end
       local ok,iterator,state=pcall(lfs.dir,directory)
       if not ok then return nil,tostring(iterator) end

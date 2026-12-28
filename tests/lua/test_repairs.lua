@@ -159,3 +159,33 @@ test("shop claim handles a wrapped remaining time before TIME and rejects unrela
   f.now=f.now+15;assert(r.clock:sync(line));assert(r:tick(true))
   eq(r.orders[1].due,r.clock:now()+90061-17)
 end)
+
+test("repair recovery keeps both paid orders through a failed write and character change",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line));assert(r:onLine(mail))
+  local write=f.writeData
+  f.writeData=function() return nil end
+  assert(r:onLine(wood))
+  eq(r.unsaved,true)
+  r:start("Other")
+  eq(#r.orders,0);eq(#r:pendingFor("tester"),2)
+  f.writeData=write
+  assert(r:retry())
+  eq(r:pendingFor("tester"),nil)
+  r:start("Tester");eq(#r.orders,2);eq(r.history.count,2)
+  eq(r.history.spent,706)
+end)
+test("a temporary repair read fault preserves fees and treats a claim as a correction",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line));assert(r:onLine(mail))
+  local read=f.readData
+  f.readData=function() return nil end
+  r:reset();r:start("Tester")
+  assert(r:onLine("You can claim your leather mail in 20 hours."))
+  assert(r:onLine(wood))
+  f.readData=read
+  assert(r:retry())
+  r:reset();r:start("Tester")
+  eq(#r.orders,2);eq(r.history.spent,706)
+  eq(r.orders[2].fee,556)
+end)

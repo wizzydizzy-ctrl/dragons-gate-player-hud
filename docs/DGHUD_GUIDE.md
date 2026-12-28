@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.40** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.41** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.40
+## What's new in v0.4.41
+
+- **Account Info** shows the exact local return time, including seconds and time zone. Watch the final minute count down in seconds. If the game denies entry and identifies the character, the HUD can restore or correct the deadline. An unknown reason appears as **Timeout**.
+- **Training, repairs and character records** retry temporary save failures while your profile stays open, even at the character menu. Give a **Not saved yet** warning time to clear before closing Mudlet. A damaged or externally changed file stays protected.
+- **Character History** reconnects to your current room when you switch saving back on. Fresh bank and shop reports work without leaving the room.
+- **Mapper** switches now agree. Turning the mapper off closes the large map and stops walking. Starting with it off leaves native map information and room labels alone.
+- **Preferences** can save on installations that load LuaFileSystem only as a module. Alerts and training pins can recover after temporary file access problems.
+
+## Previous changes — v0.4.40
 
 - [**Character History**](TROUBLESHOOTING.md#skill-rates-with-the-mapper-off) retries temporary file access failures at the next one-minute save, even with the mapper off. Keep the profile open and leave History on while it retries.
 - If history loaded before the interruption, pending skill counts stay in memory until saving succeeds. If history could not load at login, earlier progress stays in the session totals only.

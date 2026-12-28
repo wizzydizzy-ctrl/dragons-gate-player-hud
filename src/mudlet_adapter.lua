@@ -6,8 +6,21 @@ local function sha256Hex(payload,continueWork)
   return SHA256.hex(payload,continueWork)
 end
 local Adapter={recovery_version="1.7.0"}; Adapter.__index=Adapter
+local function settingsBase()
+  local fs=require("character_storage").filesystem()
+  if not fs or type(fs.mkdir)~="function" then return nil,"filesystem is unavailable" end
+  local base=Adapter.dataBase()
+  local ok,made=pcall(fs.mkdir,base)
+  if not ok or not made then
+    local inspect=fs.symlinkattributes or fs.attributes
+    local checked,mode=pcall(inspect,base,"mode")
+    if not checked or mode~="directory" then return nil,"could not open DGHUDData" end
+  end
+  return base
+end
 function Adapter.dataBase(home) return tostring(home or getMudletHomeDir()):gsub("[/\\]+$","").."/DGHUDData" end
 function Adapter.prepareDataDirectory(home)
+  local lfs=require("character_storage").filesystem()
   home=tostring(home or getMudletHomeDir()):gsub("[/\\]+$","")
   local target=Adapter.dataBase(home)
   local inspect=lfs and lfs.symlinkattributes
@@ -291,6 +304,7 @@ function Adapter.loadMainInputBaseline(api)
   return Adapter.parseInputLayoutBaseline(source)
 end
 function Adapter.saveMainInputBaseline(baseline,api)
+  local lfs=require("character_storage").filesystem()
   api=api or _G
   -- An existing backup always wins: live settings may already be aligned after
   -- a crash or package replacement. Never recapture those as the original.
@@ -467,11 +481,13 @@ function Adapter:createMapAdapter(api)
 end
 function Adapter:createChatStorage(visibleLimit) local home=getMudletHomeDir(); return Storage.new(Storage.mudletApi(home,"DGHUDData"),Adapter.dataBase(home).."/chat",visibleLimit) end
 function Adapter:saveMapDiagnostic(payload)
+  local lfs=require("character_storage").filesystem()
   local base=Adapter.dataBase(); lfs.mkdir(base); local directory=base.."/diagnostics"; lfs.mkdir(directory)
   local path=directory.."/mapper-"..os.date("%Y%m%d-%H%M%S")..".txt"; local file,err=io.open(path,"wb"); if not file then return nil,err end
   local ok,writeErr=file:write(tostring(payload or "")); if not ok then file:close(); return nil,writeErr end; file:close(); return path
 end
 function Adapter:saveFailureReport(report)
+  local lfs=require("character_storage").filesystem()
   local ok,payload=pcall(yajl.to_string,report); if not ok or type(payload)~="string" then return nil,"could not encode failure report" end; if #payload>16000 then return nil,"failure report exceeds the safety limit" end
   local base=Adapter.dataBase(); lfs.mkdir(base); local directory=base.."/diagnostics"; lfs.mkdir(directory); local path=directory.."/failure-"..os.date("%Y%m%d-%H%M%S")..".json"; local file,err=io.open(path,"wb"); if not file then return nil,err end
   local wrote,writeErr=file:write(payload.."\n"); if not wrote then file:close(); return nil,writeErr end; file:close(); return path
@@ -489,6 +505,7 @@ function Adapter:submitFailureReport(report,done)
   timer=tempTimer(30,function() timer=nil; finish(nil,"failure report upload timed out") end); local queued,err=postHTTP(payload,url,{["Content-Type"]="application/json",["Accept"]="application/json"}); if queued==false then cleanup(); return nil,err or "Mudlet could not start the report upload" end; return true
 end
 function Adapter:openMapDiagnosticsFolder()
+  local lfs=require("character_storage").filesystem()
   local base=Adapter.dataBase(); lfs.mkdir(base); local directory=base.."/diagnostics"; lfs.mkdir(directory)
   if type(openUrl)=="function" then pcall(openUrl,"file://"..directory) end; return directory
 end
@@ -857,11 +874,13 @@ local function mapToken(value,kind)
   return value
 end
 function Adapter:mapTransferDirectory()
+  local lfs=require("character_storage").filesystem()
   local base=Adapter.dataBase(); local directory=base.."/maps"
   for _,path in ipairs({base,directory}) do if lfs.attributes(path,"mode")~="directory" then local ok,err=lfs.mkdir(path); if not ok and lfs.attributes(path,"mode")~="directory" then return nil,"could not create map export directory "..path..": "..tostring(err) end end end
   return directory
 end
 function Adapter:mapCollectionDirectory()
+  local lfs=require("character_storage").filesystem()
   local base=Adapter.dataBase(); local directory=base.."/map-collections"
   for _,path in ipairs({base,directory}) do if lfs.attributes(path,"mode")~="directory" then local ok,err=lfs.mkdir(path); if not ok and lfs.attributes(path,"mode")~="directory" then return nil,"could not create map collection directory "..path..": "..tostring(err) end end end
   return directory
@@ -874,6 +893,7 @@ end
 -- Use the same SHA-256 as the updater. This path runs inside an atomic map
 -- transaction, so avoid multiple minutes of synchronous Lua on Windows.
 local function nativeMapDigest(path)
+  local lfs=require("character_storage").filesystem()
   if type(io.popen)~="function" or path:find("%c") then return end
   local command
   local windows=package.config:sub(1,1)=="\\"
@@ -944,6 +964,7 @@ local function nativeRoomCount()
 end
 
 function Adapter:saveMapCollection(id,stage,verifyImmediately)
+  local lfs=require("character_storage").filesystem()
   if type(saveMap)~="function" then return nil,"Mudlet saveMap support is unavailable" end
   local path,err=self:mapCollectionPath(id); if not path then return nil,err end
   local count=nativeRoomCount()
@@ -1000,6 +1021,7 @@ function Adapter:checkRoomCount(expected)
   return type(expected)=="number" and nativeRoomCount()==expected
 end
 function Adapter:verifyCollection(id,meta,proof)
+  local lfs=require("character_storage").filesystem()
   local path=self:mapCollectionPath(id)
   if not path or not meta or not meta.bytes or meta.bytes<1 or meta.bytes>20000000 or
       lfs.attributes(path,"size")~=meta.bytes then return nil,"The saved map is missing or incomplete." end
@@ -1019,6 +1041,7 @@ function Adapter:verifyCollection(id,meta,proof)
   return nil,"The saved map could not be verified. Kept the current map."
 end
 function Adapter:loadMapCollection(id)
+  local lfs=require("character_storage").filesystem()
   if type(loadMap)~="function" then return nil,"Mudlet loadMap support is unavailable" end
   local path,err=self:mapCollectionPath(id); if not path then return nil,err end
   if lfs.attributes(path,"mode")~="file" then return nil,"map collection file was not found" end
@@ -1099,17 +1122,20 @@ function Adapter:clearCurrentMap()
   local called,ok,err=pcall(deleteMap); if not called then return nil,tostring(ok) end; if ok~=true then return nil,tostring(err or "Mudlet could not clear the current map") end; return true
 end
 function Adapter:deleteMapCollection(id)
+  local lfs=require("character_storage").filesystem()
   local path,err=self:mapCollectionPath(id); if not path then return nil,err end
   if lfs.attributes(path,"mode")~="file" then return true end
   local removed,removeErr=os.remove(path); if not removed then return nil,"could not delete collection snapshot: "..tostring(removeErr) end; return true
 end
 function Adapter:stageDeleteMapCollection(id)
+  local lfs=require("character_storage").filesystem()
   local path,err=self:mapCollectionPath(id); if not path then return nil,err end; if lfs.attributes(path,"mode")~="file" then return {path=path,staged=nil} end
   local staged=path..".delete-pending"; os.remove(staged); local ok,moveErr=os.rename(path,staged); if not ok then return nil,tostring(moveErr) end; return {path=path,staged=staged}
 end
 function Adapter:rollbackDeleteMapCollection(token) if not token or not token.staged then return true end; local ok,err=os.rename(token.staged,token.path); if not ok then return nil,tostring(err) end; return true end
 function Adapter:commitDeleteMapCollection(token) if not token or not token.staged then return true end; local ok,err=os.remove(token.staged); if not ok then return nil,tostring(err) end; return true end
 function Adapter:saveMapCollectionIndex(index)
+  local lfs=require("character_storage").filesystem()
   local directory,err=self:mapCollectionDirectory(); if not directory then return nil,err end
   local ok,payload=pcall(yajl.to_string,index); if not ok or type(payload)~="string" then return nil,"could not encode map collection index" end
   local path=directory.."/collections.json"; local temporary=path..".tmp"; local file,openErr=io.open(temporary,"wb"); if not file then return nil,tostring(openErr) end
@@ -1131,6 +1157,7 @@ function Adapter:saveMapCollectionIndex(index)
   return true
 end
 function Adapter:loadMapCollectionIndex()
+  local lfs=require("character_storage").filesystem()
   local directory,err=self:mapCollectionDirectory(); if not directory then return nil,err end
   local function read(path) local file=io.open(path,"rb"); if not file then return nil end; local payload=file:read("*a"); file:close(); local ok,value=pcall(yajl.to_value,payload); if ok and type(value)=="table" then return value end end
   local path=directory.."/collections.json"; local value=read(path); if value then return value end; local backup=read(path..".bak"); if backup then return backup,"recovered map collection index from backup" end
@@ -1264,6 +1291,7 @@ end
 function Adapter:reportCommandError(message) cecho("\n<red>[DGHUD]<reset> "..tostring(message or "Command failed.").."\n"); return true end
 function Adapter:standaloneRollerPresent() return type(rawget(_G,"OGDGROLLER"))=="table" end
 function Adapter:startRollerLog(config)
+  local lfs=require("character_storage").filesystem()
   local function component(value,fallback) value=tostring(value or ""):gsub("[^%w%._%-]","_"); if value=="" or value=="." or value==".." then return fallback end; return value end
   local base=Adapter.dataBase(); lfs.mkdir(base)
   local folder=base.."/"..component(config.log_folder,"og_dg_roller"); lfs.mkdir(folder)
@@ -1308,7 +1336,7 @@ function Adapter.rollerSettingsSource(config)
 end
 function Adapter:saveRollerSettings(config)
   local source,sourceErr=Adapter.rollerSettingsSource(config); if not source then return nil,sourceErr end
-  local base=Adapter.dataBase(); lfs.mkdir(base); local temp=rollerSettingsPath()..".tmp"
+  local base,why=settingsBase(); if not base then return nil,why end; local temp=rollerSettingsPath()..".tmp"
   local file,err=io.open(temp,"wb"); if not file then return nil,err end; local wrote,writeErr=file:write(source); if not wrote then file:close(); os.remove(temp); return nil,writeErr end; local closed,closeErr=file:close(); if closed==nil then os.remove(temp); return nil,closeErr end
   local destination=rollerSettingsPath(); local backup=destination..".bak"; os.remove(backup)
   local existing=io.open(destination,"rb"); if existing then existing:close(); local moved,moveErr=os.rename(destination,backup); if not moved then os.remove(temp); return nil,moveErr end end
@@ -1340,7 +1368,7 @@ function Adapter.loadRollerSettings()
 end
 local function mapperSettingsPath() return Adapter.dataBase().."/mapper-settings.lua" end
 function Adapter:saveMapperSettings(config)
-  local base=Adapter.dataBase(); lfs.mkdir(base); local destination=mapperSettingsPath(); local temp=destination..".tmp"
+  local base,why=settingsBase(); if not base then return nil,why end; local destination=mapperSettingsPath(); local temp=destination..".tmp"
   local file,err=io.open(temp,"wb"); if not file then return nil,err end
   local function n(key,default) return tonumber(config and config[key]) or default end; local transitions=config and config.transition_submaps or {}
   local body=string.format("return { schema=2, enabled=%s, minimum_height=%g, height_percent=%g, maximum_height=%g, zoom_step=%g, zoom_min=%g, zoom_max=%g, walk_timeout=%g, special_timeout=%g, transition_submaps={gate=%s,portal=%s,door=%s,arch=%s,path=%s,other=%s} }\n",tostring(not (config and config.enabled==false)),n("minimum_height",90),n("height_percent",.4),n("maximum_height",380),n("zoom_step",2.5),n("zoom_min",3),n("zoom_max",60),n("walk_timeout",12),n("special_timeout",12),tostring(transitions.gate==true),tostring(transitions.portal==true),tostring(transitions.door==true),tostring(transitions.arch==true),tostring(transitions.path==true),tostring(transitions.other==true))
@@ -1358,7 +1386,7 @@ function Adapter.loadMapperSettings()
 end
 local function updateSettingsPath() return Adapter.dataBase().."/update-settings.lua" end
 function Adapter:saveUpdateSettings(config)
-  local base=Adapter.dataBase(); lfs.mkdir(base); local destination=updateSettingsPath(); local temp=destination..".tmp"
+  local base,why=settingsBase(); if not base then return nil,why end; local destination=updateSettingsPath(); local temp=destination..".tmp"
   local file,err=io.open(temp,"wb"); if not file then return nil,err end
   local wrote,writeErr=file:write("return { auto_apply="..tostring(type(config)=="table" and config.auto_apply==true).." }\n")
   if not wrote then file:close(); os.remove(temp); return nil,writeErr end; local closed,closeErr=file:close(); if closed==nil then os.remove(temp); return nil,closeErr end
@@ -1421,7 +1449,7 @@ function Adapter.displaySettingsSnapshot(config)
 end
 function Adapter:saveDisplaySettings(config)
   local snapshot,snapshotErr=Adapter.displaySettingsSnapshot(config); if not snapshot then return nil,snapshotErr end
-  local base=Adapter.dataBase(); lfs.mkdir(base); local destination=displaySettingsPath(); local temp=destination..".tmp"
+  local base,why=settingsBase(); if not base then return nil,why end; local destination=displaySettingsPath(); local temp=destination..".tmp"
   local file,err=io.open(temp,"wb"); if not file then return nil,err end
   local function sortSource(value)
     -- Only validated enum values are serialized; no user text becomes code.
@@ -1503,7 +1531,7 @@ function Adapter.chatSettingsSnapshot(config)
 end
 function Adapter:saveChatSettings(config)
   local snapshot,snapshotErr=Adapter.chatSettingsSnapshot(config); if not snapshot then return nil,snapshotErr end
-  local base=Adapter.dataBase(); lfs.mkdir(base); local destination=chatSettingsPath(); local temp=destination..".tmp"; local values={}
+  local base,why=settingsBase(); if not base then return nil,why end; local destination=chatSettingsPath(); local temp=destination..".tmp"; local values={}
   for _,value in ipairs(snapshot.tab_order) do values[#values+1]=string.format("%q",value) end
   local file,err=io.open(temp,"wb"); if not file then return nil,err end
   local sourceValues={}; for _,category in ipairs(chatAllSourceOrder) do if snapshot.all_sources then sourceValues[#sourceValues+1]="["..string.format("%q",category).."]="..tostring(snapshot.all_sources[category]==true) end end
@@ -1539,6 +1567,7 @@ function Adapter.loadChatSettings()
   local snapshot=Adapter.chatSettingsSnapshot(value); return snapshot
 end
 local function prepareChatSound(sounds,record,base)
+  local lfs=require("character_storage").filesystem()
   if type(sounds.wav)~="function" then return nil,"chat sound generation is unavailable" end
   local generated,wav,generationErr=pcall(sounds.wav,record.id)
   if not generated then return nil,tostring(wav) end
@@ -1616,7 +1645,7 @@ function Adapter.keybindingSettingsSnapshot(config)
 end
 function Adapter:saveKeybindingSettings(config)
   local snapshot,validationErr=Adapter.keybindingSettingsSnapshot(config); if not snapshot then return nil,validationErr end
-  local base=Adapter.dataBase(); lfs.mkdir(base); local destination=keybindingSettingsPath(); local temp=destination..".tmp"; local values={}
+  local base,why=settingsBase(); if not base then return nil,why end; local destination=keybindingSettingsPath(); local temp=destination..".tmp"; local values={}
   for _,key in ipairs(require("keybindings").order) do values[#values+1]="["..string.format("%q",key).."]="..string.format("%q",snapshot.commands[key]) end
   local file,err=io.open(temp,"wb"); if not file then return nil,err end
   local wrote,writeErr=file:write("return { enabled="..tostring(snapshot.enabled)..", commands={"..table.concat(values,",").."} }\n"); if not wrote then file:close(); os.remove(temp); return nil,writeErr end
@@ -1915,6 +1944,7 @@ function Adapter:ensureRecoveryPackage()
   local queued=downloadFile(path,url); if queued==false then finish("Companion download could not start."); return nil,"recovery companion download could not start" end; return true
 end
 function Adapter:checkLatestAsync(updater,done)
+  local lfs=require("character_storage").filesystem()
   local settings=updater.settings; local github=settings.github or {}; local policy=settings.update or {}
   if github.owner=="GITHUB_OWNER" or not tostring(github.owner):match("^[%w_.-]+$") or not tostring(github.repository):match("^[%w_.-]+$") then return nil,"configure the GitHub owner and repository first" end
   local base=Adapter.updateBase(getMudletHomeDir()); local staging=base.."/staging"; lfs.mkdir(base); lfs.mkdir(staging)
@@ -1936,6 +1966,7 @@ function Adapter:checkLatestAsync(updater,done)
   return true
 end
 function Adapter:startUpdate(updater,done,validatedManifest,validatedManifestRaw)
+  local lfs=require("character_storage").filesystem()
   local settings=updater.settings; local github=settings.github or {}; local policy=settings.update or {}
   if github.owner=="GITHUB_OWNER" or not tostring(github.owner):match("^[%w_.-]+$") or not tostring(github.repository):match("^[%w_.-]+$") then return nil,"configure the GitHub owner and repository first" end
   local base=Adapter.updateBase(getMudletHomeDir()); local staging=base.."/staging"; lfs.mkdir(base); lfs.mkdir(staging)

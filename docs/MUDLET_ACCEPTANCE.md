@@ -1,6 +1,8 @@
-# DGHUD v0.4.40 manual acceptance checklist
+# DGHUD v0.4.41 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.41, toggle the mapper from both panels and confirm the large map closes. Check the final seconds in Account Info. Simulate a failed timer and repair save, switch characters and restore access. Reopen the profile and check both records. Turn History off and on at a bank and confirm a fresh teller report works without movement.
 
 For v0.4.40, leave the mapper off and History on. Simulate a temporary backup check failure after a successful skill save. Restore access, wait for the next save and verify the exact lifetime count after restart. Repeat with a failed initial file check and confirm that the prior history returns without adding session-only progress. Check that History stays off if previously disabled.
 

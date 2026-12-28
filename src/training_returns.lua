@@ -32,13 +32,13 @@ function Returns.new(store,clock)
   local bytes=store:readData(file,limit)
   local rows=decode(bytes)
   return setmetatable({store=store,clock=clock,rows=rows or {},expected=rows and bytes,
-    unsaved=not rows},Returns)
+    unsaved=not rows,retryRead=bytes==nil,removed={}},Returns)
 end
 
 function Returns:save()
   self.revision=(self.revision or 0)+1
   local bytes=encode(self.rows)
-  if self.expected~=nil and self.store:writeData(file,self.expected,bytes,limit) then
+  if self.expected==bytes or (self.expected~=nil and self.store:writeData(file,self.expected,bytes,limit)) then
     self.expected,self.unsaved=bytes,false
     return true
   end
@@ -46,19 +46,75 @@ function Returns:save()
   return false
 end
 
+-- A missing baseline is different from a known file whose write failed.
+-- Only merge after an unreadable initial check. Known files still use CAS.
+function Returns:retry()
+  if not self.unsaved then return end
+  if self.retryRead then
+    local bytes=self.store:readData(file,limit)
+    local saved=decode(bytes)
+    if not saved then return end
+    local changed=next(self.rows) or next(self.removed)
+    for key in pairs(self.removed) do saved[key]=nil end
+    for key,row in pairs(self.rows) do
+      if row.reconciled and saved[key] then row.skill=saved[key].skill end
+      saved[key]=row
+    end
+    self.rows,self.expected,self.retryRead,self.removed=saved,bytes,false,{}
+    if not changed then
+      self.unsaved=false
+      self.revision=(self.revision or 0)+1
+      return true
+    end
+  end
+  if self.expected~=nil then return self:save() end
+end
+
 function Returns:now()
   return self.clock:now() or os.time()
 end
 
 function Returns:onLine(raw,character)
-  if type(raw)~="string" or #raw>512 then return end
-  if not self.pending and not raw:find("given advanced",1,true) and not raw:find("your training",1,true)
+  if type(raw)~="string" or #raw>512 then self.menu=nil;return end
+  if not self.pending and not self.menu and not raw:find("Your active character is:",1,true) and not raw:find("given advanced",1,true) and not raw:find("your training",1,true)
       and not raw:find("Welcome to Dragon",1,true) and not raw:find("died",1,true) then return end
   local line=raw:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""):gsub("%s+"," "):gsub("^ *>? *",""):gsub(" $","")
+  -- Only trust the immediately preceding menu identity and enter choice.
+  -- A denial alone says nothing about the cause of the timeout.
+  if not character then
+    local first=line:match("^Your active character is: (%S+)")
+    local menu=self.menu
+    if Storage.key(first) then
+      self.menu={name=first,expiry=os.time()+60}
+      self.pending=nil
+      return
+    elseif menu and os.time()<=menu.expiry then
+      if line=="" then return end
+      if not menu.selected and line=="Your selection? 1" then
+        menu.selected=true
+        menu.expiry=os.time()+15
+        return
+      end
+      self.menu=nil
+      local stamp=menu.selected and line:match("^Sorry, but this character is out%-of%-play until (.-) %(")
+      local due=stamp and Server.parseTimestamp(stamp)
+      if due then
+        local key=Storage.key(menu.name)
+        local old=self.rows[key]
+        if old and old.due==due then return end
+        local row=old or {name=menu.name,skill="Timeout",reconciled=true}
+        row.due=due
+        self.rows[key]=row
+        return self:save()
+      end
+    end
+  end
+  self.menu=nil
   local welcome=line:match("^Welcome to Dragon's Gate, ([^ !]+).*!$")
   if welcome then
     self.pending=nil
     local key=Storage.key(welcome)
+    if key and self.retryRead then self.removed[key]=true end
     if self.rows[key] then self.rows[key]=nil; return self:save() end
     return
   end
@@ -101,7 +157,7 @@ end
 function Returns:report()
   local now,rows=self:now(),{}
   for _,r in pairs(self.rows) do
-    rows[#rows+1]={name=r.name,skill=r.skill,kind=r.skill and "training" or "death",due=r.due,localTime=os.date("%a %b %d %Y %H:%M:%S %Z",r.due),
+    rows[#rows+1]={name=r.name,skill=r.skill,kind=r.skill=="Timeout" and "timeout" or r.skill and "training" or "death",seconds=math.max(0,math.ceil(r.due-now)),due=r.due,unsaved=self.unsaved,localTime=os.date("%a %b %d %Y %H:%M:%S %Z",r.due),
       minutes=math.max(0,math.ceil((r.due-now)/60))}
   end
   table.sort(rows,function(a,b)

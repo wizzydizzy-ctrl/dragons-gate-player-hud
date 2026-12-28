@@ -48,24 +48,33 @@ local function loadSheet(store,key)
   local file=Storage.filename(key,"sheet-")
   local bytes=store:readData(file,LIMIT)
   local parts=decode(key,bytes)
-  return {key=key,file=file,expected=parts and bytes,parts=parts or {},unsaved=not parts,revision=0}
+  return {key=key,file=file,expected=parts and bytes,parts=parts or {},unsaved=not parts,retryRead=bytes==nil,revision=0}
 end
 function Sheet.new(store,enabled)
-  return setmetatable({store=store,enabled=enabled~=false},Sheet)
+  return setmetatable({store=store,enabled=enabled~=false,waiting={}},Sheet)
 end
 
-function Sheet:setSaving(enabled)
+function Sheet:setSaving(enabled,liveRoom)
   if enabled==self.enabled then return end
   self.enabled=enabled
   self.offline=nil
   if self.active then self.active.stock=nil end
   -- Never backfill readings collected during a History-off interval.
-  if self.active and enabled then self.active=loadSheet(self.store,self.active.key) end
+  if not enabled then self.waiting={} end
+  if self.active and enabled then
+    local room=self.active.roomInfo
+    -- While paused, discard the old room on movement. Restore only a
+    -- current GMCP reading confirmed by the controller for this character.
+    if liveRoom and tonumber(liveRoom.num)==self.active.observedRoom then room=liveRoom end
+    self.active=loadSheet(self.store,self.active.key)
+    if room then self:room(room,true) end
+  end
 end
 
 function Sheet:read(key)
   if not key or Storage.key(key)~=key then return end
   if self.active and self.active.key==key then return self.active end
+  if self.waiting[key] then return self.waiting[key] end
   if not self.offline or self.offline.key~=key then self.offline=loadSheet(self.store,key) end
   return self.offline
 end
@@ -74,7 +83,10 @@ function Sheet:start(name)
   local key=Storage.key(name)
   if self.active and self.active.key==key then return end
   self:finish(true)
-  if key then self.active=loadSheet(self.store,key) end
+  if key then
+    self.active=self.waiting[key] or loadSheet(self.store,key)
+    self.waiting[key]=nil
+  end
 end
 
 local function replace(s,k,rows)
@@ -95,13 +107,12 @@ local function replace(s,k,rows)
   if not same then s.due=math.min(s.due,now+4) end
 end
 
-function Sheet:flush(force)
-  local s=self.active
+local function flush(self,s,force)
   if not self.enabled or not s or not s.touched or (not force and (not s.due or s.due>os.time())) then return end
   s.due=nil
   if s.expected==nil then return end
   local bytes=encode(s.key,s.parts)
-  if bytes==s.expected or (#bytes<=LIMIT and self.store:writeData(s.file,s.expected,bytes,LIMIT)) then
+  if bytes==s.expected or (#bytes<=LIMIT and decode(s.key,bytes) and self.store:writeData(s.file,s.expected,bytes,LIMIT)) then
     s.expected,s.touched,s.unsaved=bytes,nil,false
   else
     s.unsaved=true
@@ -109,24 +120,67 @@ function Sheet:flush(force)
   end
 end
 
+function Sheet:flush(force)
+  flush(self,self.active,force)
+end
+
+local function retry(self,s)
+  if not s or not s.unsaved then return end
+  if s.retryRead then
+    local bytes=self.store:readData(s.file,LIMIT)
+    local parts=decode(s.key,bytes)
+    if not parts then return end
+    -- Keep unrelated saved sections, but never revive transfers superseded
+    -- by a newer complete box inspection.
+    for k,part in pairs(parts) do
+      local room=k:match("^moves(%d+)$")
+      local box=room and s.parts["box"..room]
+      local localPart=s.parts[k]
+      if not (box and box.at>=part.at) and (not localPart or localPart.at<part.at) then
+        s.parts[k]=part
+      end
+    end
+    s.retryRead,s.expected,s.unsaved=nil,bytes,false
+    s.revision=s.revision+1
+  end
+  if s.expected~=nil then flush(self,s,true) end
+  return not s.unsaved
+end
+
+function Sheet:retry()
+  if not self.enabled then return end
+  local changed=retry(self,self.active)
+  if self.offline and self.offline.retryRead then self.offline=nil;changed=true end
+  for key,s in pairs(self.waiting) do
+    if retry(self,s) then self.waiting[key]=nil;changed=true end
+  end
+  return changed
+end
+
 function Sheet:finish(exiting)
   local s=self.active
   if exiting and s then replace(s,"exit",{{s.location or "Room not reported",""}}) end
   self:flush(true)
+  if self.enabled and s and s.touched and s.unsaved then
+    s.bank,s.stock,s.roomInfo,s.location=nil,nil,nil,nil
+    self.waiting[s.key]=s
+  end
   self.active,self.offline=nil,nil
 end
 
-function Sheet:room(info)
+function Sheet:room(info,restoreObserver)
   local s=self.active
   local n=info and tonumber(info.num)
   if not s or not n or n<=0 or n>999999999 or n%1~=0 then
     if s then
-      s.bank,s.location=nil,nil
+      s.bank,s.location,s.roomInfo,s.observedRoom=nil,nil,nil,nil
       if s.stock then s.stock.pending=nil end
     end
     return
   end
   local name=cell(info.name) and info.name:gsub("%s+$","") or ""
+  s.observedRoom=n
+  s.roomInfo=self.enabled and {num=n,name=name} or nil
   local location=(name~="" and name.."  " or "").."#"..n
   if not s.bank or location~=s.location then
     if s.stock then s.stock.pending=nil end
@@ -148,7 +202,7 @@ function Sheet:room(info)
       end
     end)
   end
-  replace(s,"room",{{location,""}})
+  if not restoreObserver then replace(s,"room",{{location,""}}) end
 end
 function Sheet:stock(s)
   if not s.stock then s.stock=require("shop_stock").new(self.store,s.key,self.enabled) end

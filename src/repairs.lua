@@ -141,9 +141,14 @@ local function decode(leaf,bytes)
   if bytes==encode(leaf,orders,h) then return orders,h or history() end
 end
 function Repairs.new(adapter,store,clock)
-  return setmetatable({adapter=adapter,store=store or Storage.new(),clock=clock or Server.new(adapter),orders={},history=history()},Repairs)
+  return setmetatable({adapter=adapter,store=store or Storage.new(),clock=clock or Server.new(adapter),orders={},history=history(),waiting={}},Repairs)
 end
 function Repairs:reset()
+  if self.leaf and self.unsaved and (self.expected~=nil or self.retryRead) then
+    self.waiting[self.leaf]={leaf=self.leaf,store=self.store,expected=self.expected,
+      orders=self.orders,history=self.history,unsaved=true,retryRead=self.retryRead}
+  end
+  self.retryRead=nil
   self.leaf,self.expected,self.unsaved,self.partial,self.nextDue=nil,nil,nil,nil,nil
   self.orders,self.history={},history()
 end
@@ -161,20 +166,80 @@ function Repairs:start(name)
   self:reset()
   if not leaf then return end
   self.leaf=leaf
-  local bytes=self.store:readData(leaf,LIMIT)
-  local orders,h=decode(leaf,bytes)
-  if orders then self.orders,self.history,self.expected=orders,h,bytes else self.unsaved=true end
+  local pending=self.waiting[leaf]
+  if pending and pending.expected~=nil then
+    local current=self.store:readData(leaf,LIMIT)
+    if current~=nil and current~=pending.expected then
+      -- An external replacement wins on reopen. Never attach a stale queue.
+      self.waiting[leaf],pending=nil,nil
+    end
+  end
+  if pending then
+    self.orders,self.history,self.expected=pending.orders,pending.history,pending.expected
+    self.retryRead,self.unsaved,self.waiting[leaf]=pending.retryRead,true,nil
+  else
+    local bytes=self.store:readData(leaf,LIMIT)
+    local orders,h=decode(leaf,bytes)
+    if orders then self.orders,self.history,self.expected=orders,h,bytes
+    else self.unsaved,self.retryRead=true,bytes==nil end
+  end
   if #self.orders>0 then self.nextDue=0; self:tick() end
 end
 local function save(self)
   if self.expected==nil then return end
   local bytes=encode(self.leaf,self.orders,self.history)
-  if self.store:writeData(self.leaf,self.expected,bytes,LIMIT) then
+  if self.expected==bytes or (#bytes<=LIMIT and decode(self.leaf,bytes)
+      and self.store:writeData(self.leaf,self.expected,bytes,LIMIT)) then
     self.expected=bytes
     self.unsaved=nil
   else self.unsaved=true end
 end
+
+function Repairs:pendingFor(key)
+  local pending=self.waiting[Storage.filename(key,"repairs-")]
+  return pending and pending.orders
+end
+
 local function sooner(a,b) return a.due<b.due end
+local function recover(record)
+  if not record.unsaved then return end
+  if record.retryRead then
+    local bytes=record.store:readData(record.leaf,LIMIT)
+    local saved,h=decode(record.leaf,bytes)
+    if not saved then return end
+    local changed=#record.orders>0 or record.history.count>0
+    for _,o in ipairs(record.orders) do
+      -- A claim is a correction. Two paid receipts can be identical.
+      local prior=o.claimOnly and matchingOrder(saved,o.name,o,o.due)
+      if prior then
+        prior.due,prior.pending=o.due,o.pending
+        prior.notified=o.notified or prior.notified
+      else
+        if #saved>=MAX_ORDERS then return end
+        saved[#saved+1]=o
+      end
+    end
+    h.spent,h.count=h.spent+record.history.spent,h.count+record.history.count
+    for name,count in pairs(record.history.items) do
+      if not h.items[name] and h.distinct<128 then h.items[name]=0;h.distinct=h.distinct+1 end
+      if h.items[name] then h.items[name]=h.items[name]+count end
+    end
+    table.sort(saved,sooner)
+    record.orders,record.history,record.expected,record.retryRead=saved,h,bytes,nil
+    record.nextDue=0
+    if not changed then record.unsaved=nil;return true end
+  end
+  if record.expected~=nil then save(record) end
+  return not record.unsaved
+end
+
+function Repairs:retry()
+  local changed=recover(self)
+  for leaf,record in pairs(self.waiting) do
+    if recover(record) then self.waiting[leaf]=nil;changed=true end
+  end
+  return changed
+end
 function Repairs:tick(resync)
   if #self.orders==0 or (not self.nextDue and not resync) then return false end
   local now=self.clock:now()
@@ -238,7 +303,7 @@ function Repairs:onLine(raw)
   local order=part.claim and matchingOrder(self.orders,name,part,due)
   if not order then
     if #self.orders>=MAX_ORDERS then return end
-    order={name=name,room=part.room,shop=part.shop,fee=fee}
+    order={name=name,room=part.room,shop=part.shop,fee=fee,claimOnly=part.claim}
     if fee then
       local h,key=self.history,name:lower()
       h.count,h.spent=h.count+1,h.spent+fee

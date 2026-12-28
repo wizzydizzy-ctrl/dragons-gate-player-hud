@@ -4139,7 +4139,8 @@ function View:saveMapSettings()
       self.map_settings_draft[entry[3]]=named
     end
   end
-  local called,ok,err,config=pcall(self.map_settings_callback,self:mapSettingsValues()); if not called then err="Could not save mapper settings: "..tostring(ok); ok=nil end; if not ok then self.map_settings_error=err; self:renderMapSettings(false); return nil,err end; self:hideMapSettings(); return true,config
+  local called,ok,err,config=pcall(self.map_settings_callback,self:mapSettingsValues()); if not called then err="Could not save mapper settings: "..tostring(ok); ok=nil end; if not ok then self.map_settings_error=err; self:renderMapSettings(false); return nil,err end; if type(config)=="table" then self:setColorOptions({mapper=config.enabled~=false}) end
+  self:hideMapSettings(); return true,config
 end
 function View:hideRollerSettings()
   self:hideRollInsights()

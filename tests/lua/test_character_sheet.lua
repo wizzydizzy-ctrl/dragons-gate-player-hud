@@ -182,3 +182,28 @@ test("turning off Insights history keeps readings session only and never backfil
   eq(r.parts.combat.rows[1][2],"30 / 45")
   assert(not r.expected:find("Private room"))
 end)
+
+test("History resume restores room observers without replaying a disabled balance or sharing it across characters",function()
+  local s,store=fixture()
+  local function balance(n)
+    s:line("You approach a teller and quietly request an account balance...")
+    s:line('The teller whispers to you, "You have an account balance of '..n..' silver."')
+  end
+  s:room({num=172,name="Bank"})
+  s:setSaving(false);balance(800);s:setSaving(true)
+  eq(s.active.parts.balance172,nil)
+  balance(123);assert(s.active.parts.balance172)
+  s:start("Other");balance(444);eq(s.active.parts.balance172,nil)
+  eq(s:read("ash").parts.exit.rows[1][1],"Bank  #172")
+end)
+test("unreadable sheets merge recovered observations after switching characters",function()
+  local s,store=fixture()
+  s:vitals({gold=3,silver=5});s:finish(false)
+  local read=store.readData
+  store.readData=function() return nil end
+  s:start("Ash");s:room({num=42,name="Crossroads"})
+  s:start("Other");store.readData=read
+  assert(s:retry())
+  local saved=Sheet.new(store):read("ash")
+  assert(saved.parts.wallet);eq(saved.parts.exit.rows[1][1],"Crossroads  #42")
+end)

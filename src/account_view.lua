@@ -23,9 +23,9 @@ end
 local function timer(r)
   local m=r.minutes
   if not m then return r.active and "In game" or "No recorded timer" end
-  local label=r.kind=="death" and "Death timeout" or r.skill=="Training" and "Training" or "Training · "..(r.skill or "")
-  local left=m==0 and "Ready" or m<60 and m.."m left" or ("%dh %02dm left"):format(math.floor(m/60),m%60)
-  return label.."  ·  "..left,r.localTime
+  local label=r.kind=="timeout" and "Timeout" or r.kind=="death" and "Death timeout" or r.skill=="Training" and "Training" or "Training · "..(r.skill or "")
+  local left=Reports.countdown(r.seconds or m*60,"Ready")
+  return label.."  ·  "..left..(r.unsaved and " · Not saved yet" or ""),r.localTime
 end
 
 local function lifetime(page,line,t)
@@ -60,7 +60,7 @@ local function details(page,line,t)
     block(key,title..(part and "  ·  "..#part.rows or ""),"Waiting for "..cmd)
   end
   local tab=page.tab
-  if page.sheetError then line("Storage unavailable","Some readings may be missing or unsaved.",t.hp) end
+  if page.sheetError then line("Not saved yet","Some readings may be missing.",t.hp) end
   if tab=="Overview" then
     local r=page.selected
     local state,due=timer(r)
@@ -161,11 +161,11 @@ local function details(page,line,t)
       block("box"..id,"Box last inspected","No confirmed inspection")
     end
   elseif tab=="Repairs" then
-    if page.repairError then line("Unable to read repairs","Existing records preserved.",t.hp) end
+    if page.repairError then line("Repairs · Not saved yet","Existing records preserved.",t.hp) end
     if not page.repairError and #page.orders==0 then line("No outstanding repairs recorded","",t.muted) end
     for _,o in ipairs(page.orders) do
       local ready=not o.pending and o.due<=os.time()
-      line(o.name,o.pending and "Awaiting server time" or (ready and "Ready  ·  " or "Pickup  ·  ")..stamp(o.due),
+      line(o.name,o.pending and "Awaiting server time" or (ready and "Ready  ·  " or "Pickup  ·  ")..os.date("%a %b %d %Y %H:%M:%S %Z",o.due),
         ready and t.jade or t.accent,true)
       if page.tools then Reports.place(page,line,t,"repair shop",o) end
       line(o.shop,"Room #"..o.room..(o.fee and "  ·  "..o.fee.." silver" or ""))
@@ -426,7 +426,7 @@ function Panel.attach(View,label,place,wrap,input)
       y=y+height+(key and 4 or 1)
     end
     if q.saving==false then line("History is off","New details stay in this session.",t.accent) end
-    if q.unsaved then line("Storage unavailable","Some details may be missing or unsaved.",t.hp) end
+    if q.unsaved then line("Not saved yet","Keep Mudlet open while checking DGHUDData.",t.hp) end
     if q.message then line(q.message,"",t.accent,true) end
     if Reports.draw(q,line,t) then
       -- Account reports provide their own headings and actions.

@@ -40,16 +40,30 @@ end
 function Roster.new(store)
   local bytes=store:readData(file,limit)
   local rows=read(bytes)
-  return setmetatable({store=store,rows=rows or {},expected=rows and bytes,unsaved=not rows},Roster)
+  return setmetatable({store=store,rows=rows or {},expected=rows and bytes,unsaved=not rows,retryRead=bytes==nil},Roster)
 end
 function Roster:save()
   self.cache=nil
   local bytes=encode(self.rows)
-  if bytes==self.expected then return end
+  if bytes==self.expected then self.unsaved=false;return end
   if self.expected~=nil and self.store:writeData(file,self.expected,bytes,limit) then
     self.expected,self.unsaved=bytes,false
   else self.unsaved=true end
 end
+function Roster:retry()
+  if not self.unsaved then return end
+  if self.retryRead then
+    local bytes=self.store:readData(file,limit)
+    local saved=read(bytes)
+    if not saved then return end
+    for _,row in pairs(self.rows) do merge(saved,row.display,row.race,row.class) end
+    self.rows,self.expected,self.retryRead=saved,bytes,false
+    self.cache,self.indexed=nil,nil
+    if not next(saved) then self.unsaved=false;return true end
+  end
+  if self.expected~=nil then self:save();return not self.unsaved end
+end
+
 function Roster:entered(first,status)
   if not field(first) then return end
   self.list=nil
@@ -97,7 +111,8 @@ function Roster:report(returns,active)
   local rows,warn=returns:report()
   local expires=now+60
   for _,r in ipairs(rows) do
-    if r.due and r.minutes>0 then expires=math.min(expires,r.due-60*(r.minutes-1)) end
+    if r.seconds and r.seconds>0 and r.seconds<=60 then expires=math.min(expires,now+1)
+    elseif r.due and r.minutes>0 then expires=math.min(expires,r.due-60*(r.minutes-1)) end
   end
   local known,others={},{}
   local function details(r,key,profile)

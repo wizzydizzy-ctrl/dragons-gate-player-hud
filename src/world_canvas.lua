@@ -44,6 +44,7 @@ local function paint(v,pointer)
   local key=tostring({}):gsub("[^%w]","")
   local path=getMudletHomeDir().."/DGHUDData/.world-"..key.."-"..v.serial..".svg"
   v.serial=v.serial+1
+  local lfs=require("character_storage").filesystem()
   if lfs and lfs.symlinkattributes and lfs.symlinkattributes(path,"mode") then return nil,"Busy map image." end
   local out=io.open(path,"wb")
   if not out then return nil,"Cannot save the map drawing." end

@@ -545,7 +545,48 @@ function Main:setCombatCue(text)
   end
 end
 
+-- This also runs at the character menu, independently of History, map
+-- visibility and game polling. Each file keeps its own guarded baseline.
+function Main:retryProfileData(force)
+  local now=os.time()
+  if not force and self.storageCheck and now>=self.storageCheck and now-self.storageCheck<60 then return end
+  self.storageCheck=now
+  local changed=false
+  local function retry(record)
+    if not record or not record.retry then return end
+    local ok,result=pcall(record.retry,record)
+    if ok and result then changed=true;return true end
+  end
+  retry(self.training_returns)
+  retry(self.roster)
+  retry(self.sheets)
+  if retry(self.repairs) and self.accountTools then self.accountTools.orders={} end
+  retry(self.accountTools)
+  local alerts=retry(self.insights and self.insights.smart)
+  if self.list_pins and (alerts or self.list_pins.error) then self.list_pins:reset();changed=true end
+  if changed then
+    if self.sheets then self.sheets.offline=nil end
+    if self.roster then self.roster.cache=nil end
+    if self.view and self.view.account_page then self.view.account_page.savedParts=nil end
+    if not force and self.started then self:refresh() end
+  end
+end
+
+function Main:syncSheetSaving()
+  local enabled=self.insights.enabled
+  local sheet=self.sheets.active
+  local room
+  if enabled and not self.sheets.enabled and sheet and self.character_entry_started then
+    local g=self.adapter:getGMCP()
+    local status=g and g.Char and g.Char.Status
+    if status and status.name==self.insight_identity and type(status.name)=="string"
+        and status.name:lower()==sheet.key then room=g.Room and g.Room.Info end
+  end
+  self.sheets:setSaving(enabled,room)
+end
+
 function Main:refreshClock()
+  self:retryProfileData()
   if self.sheets then self.sheets:flush() end
   if self.accountTools then self.accountTools:tick() end
   if self.cue_expiry and self.adapter:epoch()>=self.cue_expiry then self:setCombatCue(nil) end
@@ -564,7 +605,7 @@ function Main:refreshClock()
       local was=self.insights.enabled
       self.insights:checkpoint()
       if was~=self.insights.enabled then
-        if self.sheets then self.sheets:setSaving(self.insights.enabled) end
+        if self.sheets then self:syncSheetSaving() end
         if self.shopping then self.shopping:syncSaving() end
       end
       if self.shopping then self.shopping:checkpoint() end
@@ -1217,7 +1258,7 @@ function Main:onCharacterExit(reason)
   if self.trainers then self.trainers:start(nil) end
   if self.view and self.view.practice_visible then self.view:hidePracticePanel() end
   if self.roster then self.roster.list=nil end
-  if self.training_returns then self.training_returns.pending=nil end
+  if self.training_returns then self.training_returns.pending,self.training_returns.menu=nil,nil end
   if self.repairs then self.repairs:reset() end
   if self.collector then self.collector.snapshot.inventory=nil end
   if self.list_pins then self.list_pins:reset() end
@@ -1539,6 +1580,20 @@ function Main:syncMapSpecialLines(force)
   self.special_lines_error=nil
   return true
 end
+function Main:prepareNativeMapper()
+  if self.native_mapper_prepared or not self:mapperEnabled() or not self.map then return end
+  self.native_mapper_prepared=true
+  if self.adapter.suppressDefaultMapInfo then
+    local infoOk,infoResult,infoErr=pcall(self.adapter.suppressDefaultMapInfo,self.adapter)
+    if not infoOk then self:mapperStatus("warning","Map information cleanup failed: "..tostring(infoResult),true)
+    elseif infoResult==nil then self:mapperStatus("warning","Map information cleanup failed: "..tostring(infoErr),true) end
+  end
+  if not self.map_collection_unsafe and type(self.map.migrateLegacyRoomNames)=="function" then
+    local cleanupOk,cleanupResult,cleanupErr=pcall(self.map.migrateLegacyRoomNames,self.map)
+    if not cleanupOk then self:mapperStatus("warning","Map label cleanup failed: "..tostring(cleanupResult),true)
+    elseif cleanupResult==nil then self:mapperStatus("warning","Map label cleanup failed: "..tostring(cleanupErr),true) end
+  end
+end
 function Main:setMapperEnabled(enabled)
   enabled=enabled==true
   local wasEnabled=self:mapperEnabled()
@@ -1548,19 +1603,28 @@ function Main:setMapperEnabled(enabled)
   self.settings.mapper=type(self.settings.mapper)=="table" and self.settings.mapper or {}; self.settings.mapper.enabled=enabled
   local root=rawget(_G,"DGHUD")
   if root then root.user_settings=type(root.user_settings)=="table" and root.user_settings or {}; root.user_settings.mapper=type(root.user_settings.mapper)=="table" and root.user_settings.mapper or {}; root.user_settings.mapper.enabled=enabled end
+  self:applyMapperEnabled(wasEnabled)
+  return self:mapperEnabled()
+end
+
+function Main:applyMapperEnabled(wasEnabled)
+  local enabled=self:mapperEnabled()
   if not enabled then
     self:closeLargeMap()
+    if self.world_runtime then require("world_embed").close(self) end
     self:callSpecialTransition("cancel","disabled")
     if self.automapper then self.automapper:onWrongDirection() end
     if self.walker and (self.walker:active() or self.walker.last_interruption) then self.walker:stop("mapper disabled") end
     self:removeMapClickHook()
-  else
-    self:installMapClickHook()
+  elseif not wasEnabled then
+    if self.deferred_restore then self.deferred_restore() end
+    enabled=self:mapperEnabled()
+    if enabled then self:prepareNativeMapper();self:installMapClickHook() end
     local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info
-    if self.automapper and info then local ok=self:callAutomapper("onRoom",info); if ok and tonumber(info.num) then self.managed_rooms[tonumber(info.num)]=true end end
+    if enabled and self.automapper and info then local ok=self:callAutomapper("onRoom",info); if ok and tonumber(info.num) then self.managed_rooms[tonumber(info.num)]=true end end
   end
   if self.view and self.view.setColorOptions then local options=colorOptions(self.colorizer and self.colorizer:status() or {}); options.mapper=enabled; self.view:setColorOptions(options) end
-  self:applyResponsiveLayout(); self:refresh(); return enabled
+  self:applyResponsiveLayout(); self:refresh()
 end
 function Main:configureMapper(values)
   values=type(values)=="table" and values or {}; local wasEnabled=self:mapperEnabled(); local candidate={}; for k,v in pairs(self.settings.mapper or {}) do candidate[k]=v end
@@ -1580,9 +1644,8 @@ function Main:configureMapper(values)
   end
   if self.special_transition then self.special_transition.timeout_seconds=candidate.special_timeout end
   if self.walker then self.walker.timeout_seconds=candidate.walk_timeout end
-  if wasEnabled and not candidate.enabled then self:callSpecialTransition("cancel","disabled"); if self.automapper then self.automapper:onWrongDirection() end; if self.walker and (self.walker:active() or self.walker.last_interruption) then self.walker:stop("mapper disabled") end; self:removeMapClickHook()
-  elseif not wasEnabled and candidate.enabled then self:installMapClickHook(); local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; if self.automapper and info then self:callAutomapper("onRoom",info) end end
-  self:applyResponsiveLayout(); self:refresh(); return true,nil,candidate
+  self:applyMapperEnabled(wasEnabled)
+  return true,nil,candidate
 end
 function Main:mapperStatus(kind,message,isError)
   self.last_mapper_status=tostring(message or kind or "none")
@@ -2093,16 +2156,7 @@ function Main:start()
       self.adapter:reportCommandError("The saved map list could not be read. Your files are unchanged. Open the native map to check it.")
     end
   end
-  if self.adapter.suppressDefaultMapInfo then
-    local infoOk,infoResult,infoErr=pcall(self.adapter.suppressDefaultMapInfo,self.adapter)
-    if not infoOk then self:mapperStatus("warning","Map information cleanup failed: "..tostring(infoResult),true)
-    elseif infoResult==nil then self:mapperStatus("warning","Map information cleanup failed: "..tostring(infoErr),true) end
-  end
-  if not self.map_collection_unsafe and type(self.map.migrateLegacyRoomNames)=="function" then
-    local cleanupOk,cleanupResult,cleanupErr=pcall(self.map.migrateLegacyRoomNames,self.map)
-    if not cleanupOk then self:mapperStatus("warning","Map label cleanup failed: "..tostring(cleanupResult),true)
-    elseif cleanupResult==nil then self:mapperStatus("warning","Map label cleanup failed: "..tostring(cleanupErr),true) end
-  end
+  self:prepareNativeMapper()
   local mapperSettings=self.settings.mapper or {}
   self.world_runtime=self.settings.developer_build~=nil or self.settings.world_map==true
   local factory=self.createAutomapper or function(_,model,adapter,status,policies)
@@ -2392,7 +2446,8 @@ function Main:start()
         end
         sheet.checked=true
       end
-      return sheet,sheet.orders,not sheet.orders,nil,self.insights.enabled and sheet.progress or nil
+      local pending=self.repairs:pendingFor(key)
+      return sheet,pending or sheet.orders,pending~=nil or not sheet.orders,nil,self.insights.enabled and sheet.progress or nil
     end
     if action=="character_insights" then return self:characterReport() end
     if action=="stat_import" then return self.insights:statImport(key) end
@@ -2424,7 +2479,7 @@ function Main:start()
       local was=self.insights.enabled
       if self.shopping and was and not key then self.shopping:checkpoint() end
       local ok,err=self.insights:setEnabled(key)
-      self.sheets:setSaving(self.insights.enabled)
+      self:syncSheetSaving()
       if self.shopping and was~=self.insights.enabled then self.shopping:syncSaving() end
       return ok,err
     end
@@ -2683,6 +2738,7 @@ function Main:start()
   end) end
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysExitEvent",function()
     if self.sheets then self.sheets:finish(true) end
+    self:retryProfileData(true)
     if self.quiet_refresh then self.quiet_refresh:reset() end
     if self.rune_learning then self.rune_learning:reset() end
     if self.shopping then self.shopping:close(); self.shopping=nil end
@@ -2696,6 +2752,8 @@ function Main:start()
   if self.world_runtime and trackedCollection(active) then
     local function restoreChart()
       if not self.started then return end
+      if not self:mapperEnabled() then self.deferred_restore=restoreChart;return end
+      self.deferred_restore=nil
       local called,restored,err=pcall(self.restoreActiveChart,self)
       if not called or not restored then
         self.map_collection_unsafe=true
@@ -2961,6 +3019,7 @@ function Main:start()
   local data=self.adapter:getGMCP(); if self:mapperEnabled() and data and data.Room and data.Room.Info then local mapped=self.automapper:onRoom(data.Room.Info); if mapped and tonumber(data.Room.Info.num) then self.managed_rooms[tonumber(data.Room.Info.num)]=true end end; self:refresh(); self:scheduleRoundtimeTick(); self:scheduleClockTick(); self:scheduleKeybindingRetry()
   local chatStarted,chatErr=self:startChat(); if not chatStarted then error(chatErr,0) end
   self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
+    if not self:mapperEnabled() then return end
     if self.world_runtime then
       local outcome,_,rejectedCommand=self:callAutomapper("onLine",line)
       if rejectedCommand then self.map_review:observe("failed",rejectedCommand) end
@@ -3038,6 +3097,8 @@ function Main:restoreMainInputAlignment()
 end
 function Main:shutdown()
   if self.sheets then self.sheets:finish(false) end
+  self:retryProfileData(true)
+  self.native_mapper_prepared,self.deferred_restore,self.storageCheck=nil,nil,nil
   if self.map_review then self.map_review:observe("flush") end
   if self.quiet_refresh then self.quiet_refresh:reset(); self.quiet_refresh=nil end
   if self.rune_learning then self.rune_learning:reset(); self.rune_learning=nil end

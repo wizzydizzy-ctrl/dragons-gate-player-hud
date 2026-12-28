@@ -265,6 +265,14 @@ local function normalize(home,separator)
   return home
 end
 
+-- Some Mudlet installations expose LuaFileSystem only via require.
+-- Resolve per use so loading a package never changes the global environment.
+function Storage.filesystem()
+  local fs=rawget(_G,"lfs")
+  if type(fs)~="table" then fs=call(require,"lfs") end
+  if type(fs)=="table" then return fs end
+end
+
 function Storage.new(options)
   options=options or {}
   -- Load the profile filesystem directly even when no map package has run.
