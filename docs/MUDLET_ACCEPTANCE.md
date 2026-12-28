@@ -1,6 +1,8 @@
-# DGHUD v0.4.36 manual acceptance checklist
+# DGHUD v0.4.37 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.37 Account Info, replay known characters with different gear, vitals, spells and bank boxes. Switch characters from a detail tab. Verify that each character retains separate readings through a restart, and that an empty inspected box clears only its own branch. Check that a partial list, unrelated container, staff skill lookup or mismatched status cannot replace the active character’s readings. Verify session-only behavior with History off and check that opening the popup sends no commands.
 
 For v0.4.36, replay timed training, an instant lesson and a death with and without a timeout. Check **Options → Account Info** across two character lists, with and without timers, and verify that the roster never stores account names or passwords. Check it at character selection, after switching characters and after reopening the profile. Compare local dates against the server return times. Verify Ready and clearing on entry. In **Character Insights → Skills**, open the practice panel, drag the header, resize, filter for ready skills, edit pins and switch characters. Confirm no extra game commands.
 

@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.36** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.37** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -13,6 +13,27 @@ Open **Options → Account Info** to see characters across accounts used in this
 **In game** marks the active character. **No recorded timer** means the HUD has no confirmed return time for that character. Each timed entry shows the skill being trained or **Death timeout**, your computer’s local return date and time, and the time left. Characters due back soonest appear first. A green **Ready** entry stays until that character enters the world again. Returning clears the timer and keeps the character on the list.
 
 DGHUD saves the real-world return time from the game’s out-of-play message after training or death. A death without a timed lockout and an instant lesson leave the list unchanged. Switching characters or restarting Mudlet keeps the list. No extra game commands are sent.
+
+### Looking up a character while offline
+
+Select a name to open the character’s saved details in a popup like Character Insights. **Previous** and **Next** change characters and keep the same tab open. **List** returns to the roster. Use **Timers** to see all timed returns or **Ready** to see expired timers.
+
+| Tab | What to look for |
+| --- | --- |
+| Overview | Last exit, room name and number when known, coins on hand, vitals, food, water, stance, combat ratings, religion, attributes and recorded lifetime totals. |
+| Skills | The last observed levels and uses left. Green marks zero uses. Some skills cannot be trained yet. |
+| Inventory | Equipped and carried items, slots, weight and damaged or broken gear. |
+| Magic | Prepared spells, aliases, casts and rune weaves. |
+| Banks | Each teller balance by room, the last box inspection and up to 25 later transfers. |
+| Repairs | Outstanding orders, pickup times in local time and shop locations. |
+
+The HUD saves confirmed readings as you play. **Waiting for** means that report has not been seen yet. An empty report replaces the previous list. A character you have not played since this feature was installed may show only timers and existing history. Run the usual commands while playing that character to fill gaps, including `SKILLS`, `INVENTORY`, `INFO RUNESPELLS` and `INFO MAGICK`. A disconnect can leave only the last observed room. Check the local dates before relying on older readings.
+
+On **Banks**, select a room to see only that branch’s readings. **‹ Banks** returns to the branch list. Spur and Treehaven may share a box. Compare the inspection dates before relying on the contents. Rathan and all other locations keep their own records, even if their room names are identical.
+
+At a bank, ask the teller for your balance or make a transaction. Request your safety deposit box, open it and use `look in box`. Inspect it again after moving items for the latest complete list. Transfers are shown separately until the next inspection. Branches may share a balance, so adding the figures can overstate your savings.
+
+**Character Insights → History** controls saving new character details. With History off, new readings stay in that session and previously saved details remain on disk. The profile roster and existing return and repair reminders work independently. Anyone with access to this Mudlet profile can see its saved characters. Characters sharing a first name use the same record.
 
 ## Character Insights
 

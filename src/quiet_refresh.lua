@@ -384,7 +384,11 @@ local function publish(h,batch,key,lines)
     s:onOutgoing(key)
     for _,line in ipairs(lines) do s:onLine(line) end
     s:onLine(">")
-    if s.items then h.spells.items=s.items; return true end
+    if s.items then
+      h.spells.items=s.items
+      if h.sheets then h.sheets:capture("spells",s) end
+      return true
+    end
   else
     -- A confirmed next report or rune footer ends the previous section.
     -- This sentinel is local parser input only. It never sends an Enter.

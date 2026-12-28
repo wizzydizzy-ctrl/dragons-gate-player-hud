@@ -75,6 +75,9 @@ function Parser.parseInventory(lines)
     end
     weight=tonumber(weight)
     if name and weight then result.items[#result.items+1]={name=name,weight=weight,section=section,location=location} end
+    local silver,gold=trim(line):match("^You have (%d+) silver pieces? and (%d+) gold pieces?%.$")
+    if silver then result.silver,result.gold=tonumber(silver),tonumber(gold) end
+    if section and not name and line:find("lbs?%]") then result.incomplete=true end
     local total=line:match("^Your inventory totals ([%d%.]+) lbs?%.$")
     if total then result.total_weight=tonumber(total); return result end
   end

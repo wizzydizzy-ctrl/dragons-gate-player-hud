@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.36'
+EXPECTED_VERSION='0.4.37'
 class BuildTest(unittest.TestCase):
     def test_packed_comments_leave_literals_and_source_lines_intact(self):
         import runpy
@@ -14,6 +14,12 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(package('  if a then\n\treturn "   keep   "\n  end'), 'if a then\nreturn "   keep   "\nend')
         for literal in ('[=[\n-- literal\n]=]', '"abc\\\n-- part"', '"abc\\z\n-- part"'):
             self.assertEqual(package('return '+literal), 'return '+literal)
+
+        pattern = '  return "\\27%[[%d;]*m"'
+        self.assertEqual(package(pattern),pattern.lstrip())
+        for block in ("[=[  \n  hi\n]=]", "--[[\n  hi\n]]"):
+            code=pattern+'\n  '+block
+            self.assertEqual(package(code),code)
 
     def run_lua(self, source, cwd):
         completed=subprocess.run(['lua','-'],input=source,text=True,cwd=cwd,capture_output=True)
@@ -140,7 +146,7 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(manifest['view_schema'],5)
             self.assertRegex(manifest['view_contract'],r'^[0-9a-f]{64}$')
             expected_contract=hashlib.sha256()
-            for filename in ('view.lua','inventory_care_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
+            for filename in ('view.lua','inventory_care_view.lua','account_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
                 payload=(ROOT/'src'/filename).read_bytes()
                 expected_contract.update(filename.encode('utf-8')+b'\0')
                 expected_contract.update(len(payload).to_bytes(8,'big'))
@@ -164,7 +170,7 @@ class BuildTest(unittest.TestCase):
                 self.assertIn('package.preload["layout"]',runtime)
                 self.assertIn('package.preload["chat_controller"]',runtime)
                 self.assertIn('package.preload["chat_size"]',runtime)
-                for module in ('repairs','server_time','inventory_care_view'):
+                for module in ('repairs','server_time','inventory_care_view','character_sheet','bank_observer','account_view'):
                     self.assertIn(f'package.preload["{module}"]',runtime)
                 self.assertIn('package.preload["wealth_display"]',runtime)
                 self.assertNotIn('&lt;/green&gt;',xml)

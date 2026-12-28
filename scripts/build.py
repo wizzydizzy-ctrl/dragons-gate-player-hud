@@ -28,9 +28,9 @@ MODULES.append('chat_size')
 MODULES.append('wealth_display')
 MODULES.extend(('world_map', 'world_drawing', 'world_canvas', 'world_large', 'world_picker'))
 MODULES.extend(('world_import','world_mapper','world_walker','world_label_layout','world_places','world_preview','world_window','world_embed'))
-MODULES.extend(('tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','practice_records','skill_outcomes','stance_insights','combat_details','insight_details_view','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','character_roster','training_returns','repairs','inventory_care_view'))
+MODULES.extend(('tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','practice_records','skill_outcomes','stance_insights','combat_details','insight_details_view','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','character_roster','training_returns','character_sheet','bank_observer','account_view','repairs','inventory_care_view'))
 MODULES.extend(('trainer_advisor','map_review'))
-VIEW_CONTRACT_FILES=('view.lua','inventory_care_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
+VIEW_CONTRACT_FILES=('view.lua','inventory_care_view.lua','account_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
 def view_contract():
     digest=hashlib.sha256()
     for name in VIEW_CONTRACT_FILES:
@@ -46,7 +46,11 @@ def recovery_script_node(code):
 def package_module(code):
     # Preserve line numbers and literal text. Do not touch a module with
     # long brackets, a continued string or a whitespace escape.
-    if re.search(r'\[=*\[|\\\r?\n|\\z', code):
+    if re.search(r'\\\r?\n|\\z', code):
+        return code
+    # A bracket pair inside a quoted Lua pattern is ordinary text.
+    tokens = r"""--\[=*\[|--[^\r\n]*|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\[=*\["""
+    if any(t[0].startswith(('[', '--[')) for t in re.finditer(tokens, code)):
         return code
     # Drop indentation only under the same single-line literal guard.
     # Keep every newline so runtime errors still refer to the same line.

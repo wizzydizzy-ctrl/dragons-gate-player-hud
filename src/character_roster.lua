@@ -21,10 +21,12 @@ local function merge(all,name,race,class)
   local key=Storage.key(name:match("^%S+"))
   if not key then return end
   local row=all[key] or {}
+  local display,oldRace,oldClass=row.display,row.race,row.class
   if not row.display or name:find(" ",1,true) then row.display=name end
   row.race=field(race) or row.race
   row.class=field(class) or row.class
   all[key]=row
+  return display~=row.display or oldRace~=row.race or oldClass~=row.class
 end
 local function read(bytes)
   local all={}
@@ -41,6 +43,7 @@ function Roster.new(store)
   return setmetatable({store=store,rows=rows or {},expected=rows and bytes,unsaved=not rows},Roster)
 end
 function Roster:save()
+  self.cache=nil
   local bytes=encode(self.rows)
   if bytes==self.expected then return end
   if self.expected~=nil and self.store:writeData(file,self.expected,bytes,limit) then
@@ -50,11 +53,12 @@ end
 function Roster:entered(first,status)
   if not field(first) then return end
   self.list=nil
+  local changed
   if type(status)=="table" and Storage.key(status.name)==Storage.key(first) then
     local name=field(status.surname) and (first.." "..status.surname) or first
-    merge(self.rows,field(name) or first,status.race,status.class)
-  else merge(self.rows,first) end
-  self:save()
+    changed=merge(self.rows,field(name) or first,status.race,status.class)
+  else changed=merge(self.rows,first) end
+  if changed then self:save() end
 end
 
 -- The account may change between visits to the character selection menu.
@@ -86,9 +90,18 @@ function Roster:report(returns,active)
       if not self.rows[name] then merge(self.rows,(name:gsub("^%l",string.upper))) end
     end
   end
+  local now=returns.now and returns:now() or os.time()
+  local c=self.cache
+  if c and c.returns==returns and c.revision==returns.revision and c.active==active
+      and now>=c.at and now<c.expires then return c.rows,c.warn end
   local rows,warn=returns:report()
+  local expires=now+60
+  for _,r in ipairs(rows) do
+    if r.due and r.minutes>0 then expires=math.min(expires,r.due-60*(r.minutes-1)) end
+  end
   local known,others={},{}
   local function details(r,key,profile)
+    r.key=key
     r.active=key==Storage.key(active)
     if profile then
       r.name=profile.display
@@ -109,6 +122,7 @@ function Roster:report(returns,active)
   end
   table.sort(others,function(a,b) return a.name<b.name end)
   for _,r in ipairs(others) do rows[#rows+1]=r end
+  self.cache={at=now,expires=expires,returns=returns,revision=returns.revision,active=active,rows=rows,warn=warn or self.unsaved}
   return rows,warn or self.unsaved
 end
 return Roster

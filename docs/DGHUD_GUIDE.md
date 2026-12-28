@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.36** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.37** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,14 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.36
+## What's new in v0.4.37
+
+- [**Options → Account Info**](OPTIONS_AND_DISPLAY.md#account-info) opens a character browser. Choose a name, then use **Previous** and **Next** to compare characters on the same tab, even while they’re offline.
+- Check the last reported room, coins, vitals, training and death timers, lifetime totals, skills, equipped and carried gear, repairs, spells and runes.
+- **Banks** keeps each room’s balance, box inspection and subsequent transfers separate. Spur and Treehaven may share a box. Check the dates before relying on older readings. Rathan has its own record. Use `look in box` after opening a box from the teller.
+- Details fill in as you play. **Character Insights → History** controls saving new readings. The HUD sends no extra commands for Account Info and saves no account usernames or passwords.
+
+## Changes in v0.4.36
 
 - **Options → Account Info** lists characters across accounts used in this Mudlet profile. It shows their names, race and class when known, plus local return times for training and death timeouts. The roster saves no account usernames or passwords.
 - **Character Insights → Skills → Practice panel** puts pinned skills beside the game. Drag the header to move it. See level, uses left, pace, estimated time to train and time since reset. Click **Pinned** to show only ready skills or **Edit** to change pins.

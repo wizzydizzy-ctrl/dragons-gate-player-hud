@@ -1071,6 +1071,30 @@ local quietLines={
   " armor       aura        burst       chant       fist        shield     "," strike     ","",
   "See INFO RUNESPELLS for memorized corridors."
 }
+test("account sheets consume only the completed character refresh and scoped room and vitals events without sending commands",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    f:login()
+    for _,line in ipairs(quietLines) do f:input(line) end
+    local a=hud.sheets.active.parts
+    eq(#a.skills.rows,2);eq(#a.spells.rows,2);eq(#a.runes.rows,2)
+    eq(#a.gear.rows,1);eq(#a.pack.rows,1);eq(a.wallet.rows[1][2],"0 gold  ·  59 silver")
+    eq(a.stance.rows[1][2],"Aggressive");eq(#a.attributes.rows,11);eq(a.faith.rows[3][2],"40000")
+    f.gmcp={Char={Status={name="Other"},Vitals={hp=1,hp_max=100}},Room={Info={name="Bank",num=66}}}
+    f:event("gmcp.Char.Vitals");eq(a.hp.rows[1][2],"213 / 213")
+    f.gmcp.Char.Status.name="Tester";f:event("gmcp.Char.Vitals");eq(a.hp.rows[1][2],"1 / 100")
+    f:event("gmcp.Room.Info");eq(a.room.rows[1][1],"Bank  #66")
+    f:input("You approach a teller and quietly request your safety deposit box...")
+    f:input("The teller hands you a closed steel box.")
+    f:event("sysDataSendRequest","l in box")
+    f:input("Inside the open steel box you see a blue cloak.")
+    eq(a.box66.rows[2][1],"a blue cloak")
+    eq(table.concat(f.quiet,","),refreshCommands);eq(table.concat(f.sent,","),"who all")
+    f:input("Dragon's Gate Menu")
+    eq(hud.sheets.active,nil);eq(a.exit.rows[1][1],"Bank  #66")
+    hud:shutdown()
+  end)
+end)
 test("quiet login and refresh batch all ten reads once and preserve unrelated lines",function()
   for _,mode in ipairs({"plain","no blanks","prompts"}) do
     withRoot(function()

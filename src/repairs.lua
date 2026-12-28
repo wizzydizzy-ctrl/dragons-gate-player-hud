@@ -147,6 +147,14 @@ function Repairs:reset()
   self.leaf,self.expected,self.unsaved,self.partial,self.nextDue=nil,nil,nil,nil,nil
   self.orders,self.history={},history()
 end
+-- Reading another character must never start a timer or consume a notice.
+function Repairs.saved(store,key)
+  local leaf=Storage.filename(key,"repairs-")
+  if not leaf then return end
+  local bytes=store:readData(leaf,LIMIT)
+  local orders=decode(leaf,bytes)
+  return orders,bytes~=false
+end
 function Repairs:start(name)
   local leaf=Storage.filename(Storage.key(name),"repairs-")
   if leaf==self.leaf then return end

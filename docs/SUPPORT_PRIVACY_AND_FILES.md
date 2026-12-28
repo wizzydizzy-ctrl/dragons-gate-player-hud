@@ -112,6 +112,7 @@ This directory may contain:
 | Location | Purpose |
 | --- | --- |
 | `character-history.pref` | Profile-wide Character Insights history preference. |
+| `sheet-<id>.tsv` | Local Account Info readings per character. Includes last reported rooms and times, vitals, attributes, religion, skills, gear, currency, spells, runes, teller balances, inspected boxes and up to 25 recent transfers per bank room. History off stops new detail saves. No raw game lines, account logins or credentials are saved here. |
 | `character-roster.tsv` | Characters seen on this profile. Only character names, race and class are saved. The roster stores no account identifiers, usernames or passwords. |
 | `training-returns.tsv` | Profile-wide return reminders. Only the character’s first name, skill or death indicator and real-world return time are saved. The next welcome for that character clears the entry. |
 | `repairs-<id>.tsv` | Local pickup reminders per character, including item name, pickup time, shop and room number. Use **Mark picked up** to clear a ready reminder. |

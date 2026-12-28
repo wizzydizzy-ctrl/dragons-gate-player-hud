@@ -36,6 +36,7 @@ function Returns.new(store,clock)
 end
 
 function Returns:save()
+  self.revision=(self.revision or 0)+1
   local bytes=encode(self.rows)
   if self.expected~=nil and self.store:writeData(file,self.expected,bytes,limit) then
     self.expected,self.unsaved=bytes,false

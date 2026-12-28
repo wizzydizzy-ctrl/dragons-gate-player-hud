@@ -7422,38 +7422,79 @@ test("automatic history is scrollable, escaped and hidden when leaving refresh s
   view.refresh_buttons.back.click();eq(label.visible,false)
 end)
 
-test("profile training dates stay available at the menu and transition to ready without a command",function()
+test("account popup keeps timers, changes character on the same tab and lays out in a narrow profile",function()
   local view=chatView()
   local rows={}
-  view:setOptionsActionCallback(function(action)
-    eq(action,"account_info")
-    return rows,false
+  local ash={parts={skills={at=os.time(),rows={{"Shield Use","Lv 4  ·  0 left"}}}}}
+  local bee={parts={}}
+  view:setOptionsActionCallback(function(action,key)
+    if action=="account_info" then return rows,false end
+    eq(action,"account_sheet")
+    return key=="ash" and ash or bee,{},false,nil,key=="ash" and
+      {seconds=3720,skill_gains=2,attribute_gains=1,kills=16,deaths=0,unique_rooms=44} or nil
   end)
   view:applyLayout(require("layout").compute(800,600))
   view.color_toggle.click();view.option_action_buttons.account_info.click()
   local b=view.account_buttons
-  assert(b.body.message:find("Select a character"))
-  rows={{name="Ash",skill="First Aid",minutes=62,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
+  local function text()
+    local body=""
+    for _,c in ipairs(b.cells) do
+      for _,v in ipairs({c.left,c.right}) do if v.visible then body=body.." "..v.message end end
+    end
+    return body
+  end
+  assert(text():find("Select a character"));eq(view.color_menu_visible,false);assert(view:overlayOpen())
+  rows={{key="ash",name="Ash",skill="First Aid",minutes=62,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
   view:updateClock({})
-  assert(b.body.message:find("Ash") and b.body.message:find("First Aid") and b.body.message:find("1h 02m left"))
-  assert(b.body.message:find("00:27:10"))
+  assert(text():find("Ash") and text():find("First Aid") and text():find("1h 02m left"))
+  assert(text():find("00:27:10"))
   view:applyLayout(require("layout").compute(240,180))
-  assert(b.body.width<=view.options_scroll.width)
-  assert(view.color_menu.y+view.color_menu.height<=180)
-  rows={{name="Ash",skill="First Aid",minutes=0,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
+  assert(b.box.width<=240 and b.list.y+b.list.height<=b.box.height)
+  rows={{key="ash",name="Ash",skill="First Aid",minutes=0,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
   view:updateClock({})
-  assert(b.body.message:find("Ready"))
-  rows={{name="Ash",kind="death",minutes=3,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
+  assert(text():find("Ready"))
+  rows={{key="ash",name="Ash",kind="death",minutes=3,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
   view:updateClock({})
-  assert(b.body.message:find("Death timeout") and not b.body.message:find("First Aid"))
-  rows={{name="Ash Rose",details="Human · Cleric",active=true},{name="Bee"}}
-  view:updateClock({})
-  assert(b.body.message:find("In game") and b.body.message:find("No recorded timer") and b.body.message:find("Human"))
-  assert(not b.body.message:find("Death timeout"))
-  b.back.click();eq(view.account_page,nil);eq(b.body.visible,false)
+  assert(text():find("Death timeout") and not text():find("First Aid"))
+  b.Ready.click();assert(text():find("No matching timers"))
+  b.Timers.click();assert(text():find("Death timeout"))
+  view:applyLayout(require("layout").compute(800,600))
+  rows={{key="ash",name="Ash Rose",details="Human · Cleric",active=true},{key="bee",name="Bee"}}
+  b.All.click()
+  assert(text():find("In game") and text():find("No recorded timer") and text():find("Human"))
+  assert(not text():find("Death timeout"))
+  b.cells[2].left.click();eq(view.account_page.key,"ash")
+  assert(text():find("1h 02m") and text():find("16 / 0"))
+  b.Skills.click();assert(text():find("Shield Use"));b.next.click();eq(view.account_page.key,"bee")
+  assert(text():find("Waiting for SKILLS") and not text():find("Shield Use"))
+  b.prev.click();assert(text():find("Shield Use"))
+  b.Magic.click();assert(text():find("INFO RUNESPELLS"))
+  b.Inventory.click();assert(text():find("Waiting for INVENTORY"))
+  b.Repairs.click();assert(text():find("No outstanding repairs"))
+  local function branch(room,label,item,coins)
+    ash.parts["box"..room]={at=os.time(),rows={{label,"1 item"},{item,""}}}
+    ash.parts["balance"..room]={at=os.time(),rows={{label,coins.." silver"}}}
+  end
+  branch("1453","Bank  #1453","Spur shield",10)
+  branch("2807","Treehaven Bank  #2807","Silver ring",22)
+  branch("5649","Bank, Rathan  #5649","Amber stone",23)
+  branch("141","Bank  #141","Blue stone",71)
+  b.Banks.click();assert(text():find("LOOK IN BOX") and text():find("Spur") and text():find("#141"))
+  local function bank(id)
+    for _,c in ipairs(b.cells) do if c.key==id then c.left.click();return end end
+    error("missing bank")
+  end
+  bank("5649");assert(text():find("Amber stone") and not text():find("Spur") and not text():find("Silver ring"))
+  b.back.click();bank("1453");assert(text():find("Spur shield") and text():find("Possible shared box") and not text():find("Amber stone"))
+  b.back.click();bank("2807");assert(text():find("Silver ring") and not text():find("Spur shield"))
+  b.next.click();assert(text():find("No readings yet") and not text():find("Silver ring"))
+  b.prev.click();eq(view.account_page.bank,nil)
+  b.back.click();eq(view.account_page.key,nil)
+  b.back.click();eq(view.account_page,nil);eq(b.box.visible,false)
   eq(view.option_action_buttons.account_info.visible,true)
   view.option_action_buttons.account_info.click();b.close.click()
   eq(view.color_menu_visible,false);eq(view.account_page,nil)
+  b.cells[2].left.click();eq(view.account_page,nil)
 end)
 
 test("practice panel reuses pins, pages, filters stale rows, moves, resizes and closes",function()

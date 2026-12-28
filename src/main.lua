@@ -545,6 +545,7 @@ function Main:setCombatCue(text)
 end
 
 function Main:refreshClock()
+  if self.sheets then self.sheets:flush() end
   if self.cue_expiry and self.adapter:epoch()>=self.cue_expiry then self:setCombatCue(nil) end
   self:flushSmartAlerts()
   if self.quiet_refresh then self.quiet_refresh:tick() end
@@ -1054,6 +1055,7 @@ local function startInsights(hud,name)
       if room then hud.insights.run.hunt:location(room.num,room.name) end
     end
   end
+  if hud.sheets then hud.sheets:start(first) end
   hud.insight_identity=first
   hud.insight_checkpoint=os.time()+60
 end
@@ -1167,6 +1169,15 @@ function Main:onCharacterEntry(name)
   -- the posture variables that the existing tracker just handed back to us.
   if name~="" then resetTemporaryStatus(self) end
   startInsights(self,name)
+  if name=="" and self.sheets and self.insight_identity then
+    -- Only a reload in an already active session can reuse the GMCP cache.
+    local g=self.adapter:getGMCP()
+    local status=g and g.Char and g.Char.Status
+    if status and status.name==self.insight_identity then
+      self.sheets:room(g.Room and g.Room.Info)
+      self.sheets:vitals(g.Char.Vitals)
+    end
+  end
   self.roundtime_character=self.character_entry_name or self.roundtime_character
   if self.chat then self.chat:syncCharacter() end
   local function refreshCommands()
@@ -1184,6 +1195,7 @@ function Main:onCharacterEntry(name)
   return ok,err
 end
 function Main:onCharacterExit(reason)
+  if self.sheets then self.sheets:finish(true) end
   if self.map_review then self.map_review:observe("flush") end
   if self.trainers then self.trainers:start(nil) end
   if self.view and self.view.practice_visible then self.view:hidePracticePanel() end
@@ -2170,6 +2182,7 @@ function Main:start()
   self:presentMapCollections()
   self.assign=require("assign_assistant").new()
   self.spells=require("prepared_spells").new(self.adapter,function()
+    if self.sheets and self.spells.items then self.sheets:capture("spells",self.spells) end
     if self.quiet_refresh then self.quiet_refresh:recordManual("spells") end
     if self.started then self:refresh() end
   end)
@@ -2199,6 +2212,7 @@ function Main:start()
   self.server_time=require("server_time").new(self.adapter)
   self.training_returns=require("training_returns").new(self.insights.store,self.server_time)
   self.roster=require("character_roster").new(self.insights.store)
+  self.sheets=require("character_sheet").new(self.insights.store,self.insights.enabled)
   self.repairs=require("repairs").new(self.adapter,nil,self.server_time)
   self.repairs.onReady=function(name)
     if not self.insight_identity or not self.character_entry_started then return false end
@@ -2214,7 +2228,10 @@ function Main:start()
   self.tactical.identity=selfIdentity
   self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
   self.needs=NeedsTracker.new(self.adapter,function(status)
-    if self.insight_identity and status then self.insights.smart:needs(status.hunger,status.thirst) end
+    if self.insight_identity and status then
+      self.sheets:needs(status)
+      self.insights.smart:needs(status.hunger,status.thirst)
+    end
     if self.started then self:refresh() end
   end,selfIdentity)
   self.visibility=VisibilityTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
@@ -2313,7 +2330,31 @@ function Main:start()
       return report
     end
     if action=="practice_panel" then return self.insights:practicePanel() end
-    if action=="account_info" then return self.roster:report(self.training_returns,self.insight_identity) end
+    if action=="account_info" then
+      local rows,warn=self.roster:report(self.training_returns,self.insight_identity)
+      return rows,warn,self.sheets.enabled
+    end
+    if action=="account_sheet" then
+      local sheet=self.sheets:read(key)
+      if not sheet then return end
+      if sheet==self.sheets.active then
+        local run=self.insights.run
+        return sheet,self.repairs.orders,self.repairs.unsaved,self.repairs.expected,
+          self.insights.enabled and run and run.key==key and run.lifetime or nil
+      end
+      if not sheet.checked then
+        sheet.orders=require("repairs").saved(self.insights.store,key)
+        if self.insights.enabled then
+          local data,bytes=self.insights.store:load(key)
+          if data and bytes then
+            sheet.progress={seconds=data.seconds,kills=data.kills,deaths=data.deaths,
+              skill_gains=data.skill_gains,attribute_gains=data.attribute_gains,unique_rooms=data.unique_rooms}
+          end
+        end
+        sheet.checked=true
+      end
+      return sheet,sheet.orders,not sheet.orders,nil,self.insights.enabled and sheet.progress or nil
+    end
     if action=="character_insights" then return self:characterReport() end
     if action=="stat_import" then return self.insights:statImport(key) end
     if action=="hunt" then return self.insights:controlHunt(key) end
@@ -2344,6 +2385,7 @@ function Main:start()
       local was=self.insights.enabled
       if self.shopping and was and not key then self.shopping:checkpoint() end
       local ok,err=self.insights:setEnabled(key)
+      self.sheets:setSaving(self.insights.enabled)
       if self.shopping and was~=self.insights.enabled then self.shopping:syncSaving() end
       return ok,err
     end
@@ -2488,6 +2530,7 @@ function Main:start()
     if self.quiet_refresh and key~="runes" then self.quiet_refresh:recordManual(key,parsed) end
     if key=="stat" and parsed and parsed.posture_message then self.posture:onLine(parsed.posture_message) end
     if self.insight_identity and parsed then
+      self.sheets:capture(key,parsed)
       if key=="stat" and parsed.stance and self.insights.onStance then self.insights:onStance(parsed.stance) end
       if key=="skills" then self.insights:onSkills(parsed.items)
       elseif key=="runes" then self.insights.smart:runes(parsed.items)
@@ -2591,6 +2634,7 @@ function Main:start()
       if self.insight_identity then
         local name=char and char.Status and char.Status.name
         local matches=type(name)=="string" and name:lower():match("^%s*(%S+)")==self.insight_identity:lower()
+        if matches then self.sheets:vitals(vitals) end
         self.insights:onVitals(matches and vitals or nil)
       end
       self:onRoundtime(vitals and vitals.roundtime,"gmcp")
@@ -2599,6 +2643,7 @@ function Main:start()
     self:refresh()
   end) end
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent("sysExitEvent",function()
+    if self.sheets then self.sheets:finish(true) end
     if self.quiet_refresh then self.quiet_refresh:reset() end
     if self.rune_learning then self.rune_learning:reset() end
     if self.shopping then self.shopping:close(); self.shopping=nil end
@@ -2629,6 +2674,7 @@ function Main:start()
   end
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.room,function()
     local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info; local ok,err
+    self.sheets:room(info)
     local arrived=info and tonumber(info.num)
     if arrived then
       if self.cue_room~=arrived then self:setCombatCue(nil); self.cue_room=arrived end
@@ -2673,6 +2719,7 @@ function Main:start()
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
     if self.quiet_refresh and self.quiet_refresh:owned(command) then return end
     self.posture:onOutgoing(command)
+    self.sheets:outgoing(command)
     self.trainers:onOutgoing(command)
     self.tactical:onOutgoing(command)
     self.rune_learning:outgoing(command)
@@ -2891,7 +2938,8 @@ function Main:start()
     -- Anchor the real clock when TIME arrives, before quiet rows are
     -- skipped. A slow or interrupted batch must not shift a pickup time.
     if self.server_time:sync(line) and self.repairs:tick(true) then self:refresh() end
-    if not self.character_entry_started then self.roster:menu(line) end
+    if not self.character_entry_started then self.roster:menu(line)
+    else self.sheets:line(line) end
     local saved=self.training_returns:onLine(line,self.insight_identity or self.character_entry_name)
     if saved==false and self.adapter.reportQuickAction then self.adapter:reportQuickAction("Return times could not be saved. Check Options > Account Info.") end
     if self.quiet_refresh and self.quiet_refresh.row==line then return end
@@ -2947,6 +2995,7 @@ function Main:restoreMainInputAlignment()
   return restored,err
 end
 function Main:shutdown()
+  if self.sheets then self.sheets:finish(false) end
   if self.map_review then self.map_review:observe("flush") end
   if self.quiet_refresh then self.quiet_refresh:reset(); self.quiet_refresh=nil end
   if self.rune_learning then self.rune_learning:reset(); self.rune_learning=nil end
