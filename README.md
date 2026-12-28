@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.39** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.40** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.39
+## Latest changes — v0.4.40
+
+- [**Character History**](docs/TROUBLESHOOTING.md#skill-rates-with-the-mapper-off) retries temporary file access failures at the next one-minute save, even with the mapper off. Keep the profile open and leave History on while it retries.
+- If history loaded before the interruption, pending skill counts stay in memory until saving succeeds. If history could not load at login, earlier progress stays in the session totals only.
+- **History paused** now gives a more specific reason, including when the HUD cannot check a backup or temporary file.
+
+## Previous changes — v0.4.39
 
 - **Character History** now loads its file tools independently of the mapper. Keep the map off and History on to save skill progress. If a save fails, the message gives a more specific next step.
 - [**Character Insights → Combat**](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#combat-measurements) adds Psionics, Efficiency, Maintenance and Records. Review PSI costs and concentration failures, compare damage and healing per second of roundtime, and track repairs and personal bests.

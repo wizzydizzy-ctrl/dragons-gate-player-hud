@@ -1,6 +1,8 @@
-# DGHUD v0.4.39 manual acceptance checklist
+# DGHUD v0.4.40 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.40, leave the mapper off and History on. Simulate a temporary backup check failure after a successful skill save. Restore access, wait for the next save and verify the exact lifetime count after restart. Repeat with a failed initial file check and confirm that the prior history returns without adding session-only progress. Check that History stays off if previously disabled.
 
 For v0.4.39, switch the mapper off and leave History on. Record two skill reports with fewer uses remaining at the same level. Reopen the profile and check Lifetime and the saved session. Test all four refresh profiles and each single-report indicator, including with automatic refresh off. Open all four new Combat detail views. Preview a marked fall in both maps, check confirmation and avoidance, and verify an unexpected move stops walking. Confirm a delayed training notice reports the local return time once.
 

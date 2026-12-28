@@ -1965,3 +1965,64 @@ test("unverifiable history files and opt-outs stay protected with explicit local
     eq(f.files[f.pref],"off\n");eq(f.writes,0)
   end
 end)
+
+test("History pinpoints ambiguous folder and work-file checks and retries loaded progress once",function()
+  for _,where in ipairs({"folder","settings backup","settings temporary file","history backup","history temporary file"}) do
+    local f=fixture(true)
+    local h=f:new();assert(h:start("Alpha"))
+    local function skills(n) h:onSkills({{name="First Aid",level=4,remain=n}}) end
+    skills(42);f.t=160;skills(40);assert(h:checkpoint())
+    local original=assert(f.files[f.path])
+    f.denied=where=="folder" and f.base or (where:match("^settings") and f.pref or f.path)
+      ..(where:match("backup$") and ".bak" or ".tmp")
+    f.t=220;skills(36)
+    local ok,why=h:checkpoint()
+    eq(ok,nil);assert(why:find(where,1,true) and not why:find(f.home,1,true),why)
+    eq(f.files[f.path],original);eq(h:snapshot().practice.lifetime.uses["First Aid"],6)
+    f.denied=nil;f.t=280;assert(h:checkpoint());eq(h:snapshot().error,nil)
+    assert(h:stop());h=f:new();assert(h:start("Alpha"))
+    eq(h:snapshot().practice.lifetime.uses["First Aid"],6)
+  end
+end)
+
+test("History recovers a blocked initial read without reloading or backfilling the paused interval",function()
+  for _,where in ipairs({"folder","settings","primary backup","primary temporary"}) do
+    local f=fixture()
+    local original=seed(f)
+    f.denied=({folder=f.base,settings=f.pref..".bak",["primary backup"]=f.path..".bak",
+      ["primary temporary"]=f.path..".tmp"})[where]
+    local h=f:new();eq(h:start("Alpha"),nil)
+    local function skills(n) h:onSkills({{name="First Aid",level=4,remain=n}}) end
+    skills(42);f.t=165;skills(36);assert(h:onLine(ready));eq(h:checkpoint(),nil)
+    eq(h:snapshot().practice.lifetime,nil);eq(f.files[f.path],original)
+    f.denied=nil;f.t=225;assert(h:checkpoint())
+    local x=h:snapshot()
+    eq(x.error,nil);eq(x.enabled,true);eq(x.session.train_ready,1);eq(x.lifetime.train_ready,0)
+    eq(x.lifetime.skill_gains,1);eq(x.practice.session.uses["First Aid"],6)
+    eq(x.practice.lifetime.uses["First Aid"],nil);eq(f.files[f.path],original)
+    skills(35);f.t=285;skills(32)
+    assert(h:checkpoint());assert(h:stop())
+    h=f:new();assert(h:start("Alpha"));x=h:snapshot()
+    eq(x.lifetime.skill_gains,1);eq(x.practice.lifetime.uses["First Aid"],3)
+    eq(x.lifetime.seconds,65);eq(x.journal.lifetime.session[1].uses,3)
+  end
+end)
+
+test("History recovery cannot undo an opt-out or ignore a replacement backup",function()
+  for _,case in ipairs({"existing","later","explicit","failed off","backup","link"}) do
+    local f=fixture();local original=seed(f)
+    if case=="existing" then f.files[f.pref]="off\n" end
+    f.denied=f.base
+    local h=f:new();eq(h:start("Alpha"),nil);eq(h.enabled,false)
+    if case=="failed off" then eq(h:setEnabled(false),nil) end
+    f.denied=nil
+    if case=="explicit" then assert(h:setEnabled(false))
+    elseif case=="later" then f.files[f.pref]="off\n"
+    elseif case=="backup" then f.files[f.pref..".bak"]="off\n"
+    elseif case=="link" then f.modes[f.base]="link" end
+    local writes=f.changes
+    f.t=165;assert(h:onLine(ready));h:checkpoint();f.t=225;h:checkpoint()
+    eq(h.enabled,false);eq(h:snapshot().practice.lifetime,nil);eq(f.changes,writes)
+    eq(f.files[f.path],original)
+  end
+end)

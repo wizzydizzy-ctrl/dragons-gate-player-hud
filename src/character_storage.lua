@@ -305,19 +305,34 @@ local function mode(fs,path)
   end
 end
 
+-- Never print OS error text. It can contain the profile and character paths.
+-- Only an inconclusive inspection can be retried at a later checkpoint.
+local function unavailable(s,what,kind)
+  if kind then
+    s.problem="History paused. Unexpected "..what..". Keep it and contact support."
+  else
+    s.retryRead=true
+    s.problem="History paused. Can't check "..what..". Will retry."
+  end
+end
+
 local function directory(s,create)
+  s.retryRead=nil
   s.problem="History paused. Reopen the same Mudlet profile and try again."
   if not s.home or (s.getter and normalize(call(s.getter),s.separator)~=s.home) then return end
-  s.problem="History paused. Check access to your Mudlet profile folder."
-  for _,parent in ipairs(s.parents) do if mode(s.fs,parent)~="directory" then return end end
-  s.problem="History paused. Check access to the DGHUDData folder."
+  for _,parent in ipairs(s.parents) do
+    local kind=mode(s.fs,parent)
+    if kind~="directory" then unavailable(s,"profile folder",kind);return end
+  end
   local kind=mode(s.fs,s.base)
   if kind=="missing" then
     if not create then s.problem=nil;return false end
     call(s.fs.mkdir,s.base)
     kind=mode(s.fs,s.base)
+    if kind=="missing" then s.problem="History paused. Couldn't create DGHUDData. Check folder permissions.";return end
   end
   if kind=="directory" then s.problem=nil;return true end
+  unavailable(s,"DGHUDData folder",kind)
 end
 
 -- Some builds provide file metadata only via attributes. Never follow a
@@ -397,8 +412,13 @@ local function current(s,leaf,limit)
   local path=s.base.."/"..leaf
   local backup,temp=mode(s.fs,path..".bak"),mode(s.fs,path..".tmp")
   if backup~="missing" or temp~="missing" then
-    s.problem=(backup=="file" or temp=="file") and "History save interrupted. Keep the files and contact support."
-      or "History paused. Check access to the DGHUDData folder."
+    if backup=="file" or temp=="file" then
+      s.problem="History save interrupted. Keep the files and contact support."
+    else
+      local name=leaf==PREF and "settings " or "history "
+      if backup~="missing" then unavailable(s,name.."backup",backup)
+      else unavailable(s,name.."temporary file",temp) end
+    end
     return
   end
   local bytes=read(s.fs,path,limit)
@@ -410,7 +430,9 @@ local function replace(s,leaf,expected,bytes,limit)
   if not leaf or not bytes or #bytes>limit or expected==nil then return nil,UNSAFE end
   if not directory(s,true) then return nil,s.problem or UNSAFE end
   local fs,path=s.fs,s.base.."/"..leaf
-  if current(s,leaf,limit)~=expected then return nil,CHANGED end
+  local before=current(s,leaf,limit)
+  if before==nil then return nil,s.problem or UNSAFE end
+  if before~=expected then return nil,CHANGED end
   local temp,backup=path..".tmp",path..".bak"
   local file=call(fs.open,temp,"wb")
   if not file then return nil,FAILED end
@@ -455,7 +477,7 @@ function Storage:preference()
   local value=current(self,PREF,8)
   if value==false or value=="on\n" then return true end
   if value=="off\n" then return false end
-  return nil,self.problem or "History setting unreadable. Keep the file and contact support."
+  return nil,self.problem or "History setting unreadable. Keep the file and contact support.",self.retryRead
 end
 
 function Storage:setPreference(enabled)
@@ -469,7 +491,7 @@ end
 
 function Storage:load(key)
   local bytes=current(self,filename(key),MAX_BYTES)
-  if bytes==nil then return nil,self.problem or UNSAFE end
+  if bytes==nil then return nil,self.problem or UNSAFE,self.retryRead end
   local data=decode(bytes)
   if not data then return nil,DAMAGED end
   return data,bytes

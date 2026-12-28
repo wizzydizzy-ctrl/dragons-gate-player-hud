@@ -66,8 +66,8 @@ end
 function Insights.new(options)
   options=options or {}
   local store=Storage.new(options)
-  local enabled,err=store:preference()
-  return setmetatable({store=store,history=History.new(options),smart=Smart.new(options),enabled=enabled==true,preferenceError=err,
+  local enabled,err,retry=store:preference()
+  return setmetatable({retryPreference=retry,store=store,history=History.new(options),smart=Smart.new(options),enabled=enabled==true,preferenceError=err,
     trainingPeriod=options.trainingPeriod,
     clock=options.clock or os.time,healClock=options.healClock or options.clock or os.time,
     pending=options.handoff,lease={},adapter=options.adapter},Insights)
@@ -75,16 +75,16 @@ end
 
 local function loadLifetime(self)
   local run=self.run
-  run.lifetime,run.expected,run.dirty,run.error=nil,nil,false,nil
+  run.lifetime,run.expected,run.dirty,run.error,run.retryRead=nil,nil,false,nil,nil
   run.lifetimeSamples={}
   run.huntHistory=nil
   if not self.enabled then return end
-  local data,bytes=self.store:load(run.key)
+  local data,bytes,retry=self.store:load(run.key)
   if data then
     run.lifetime,run.expected=data,bytes
     local history,err=self.history:load(run.key)
     run.huntHistory=history or {entries={},error=err}
-  else run.error=bytes end
+  else run.error,run.retryRead=bytes,retry end
 end
 
 local function result(self)
@@ -112,6 +112,7 @@ function Insights:start(name)
     old.lease=self.lease
     -- A failed opt-out must not quietly resume writes on a package reload.
     if token.unsavedOptOut then
+      self.retryPreference=nil
       self.enabled=false
       self.preferenceError="History is off for this session. Could not save that preference."
     end
@@ -151,11 +152,35 @@ function Insights:start(name)
   return result(self)
 end
 
-function Insights:checkpoint()
+-- A failed initial read has no lifetime baseline to save. Retry the read
+-- on the existing timer, never by toggling History or replacing pending data.
+local function resumeRead(self,run)
+  if run.lifetime or not (self.retryPreference or run.retryRead) then return end
+  local enabled,err,retry=self.store:preference()
+  if enabled==nil then
+    if self.retryPreference then self.preferenceError,self.retryPreference=err,retry
+    else run.error,run.retryRead=err,retry end
+    return
+  end
+  self.enabled,self.preferenceError,self.retryPreference=enabled,nil,nil
+  loadLifetime(self)
+  if not run.lifetime then return end
+  -- Preserve session observations. Start saved deltas from this point only.
+  local prior=run.journal
+  run.journal=nil
+  Journal.start(run,self.store)
+  run.journal.session,run.journal.interval=prior.session,prior.interval
+  Records.open(run,self.store)
+  Levels.open(run,self.store)
+  Stances.open(run,self.store)
+end
+
+function Insights:checkpoint(closing)
   if not active(self) then return true end
   self:tickHealing()
   advance(self)
   local run=self.run
+  if not closing then resumeRead(self,run) end
   local ok,err=Records.flush(run,self.store)
   local saved,why=Stances.flush(run,self.store)
   if not saved then ok,err=nil,why end
@@ -202,7 +227,7 @@ function Insights:stop()
     advance(self)
     Journal.stop(self.run,self.last)
   end
-  local ok,err=self:checkpoint()
+  local ok,err=self:checkpoint(true)
   self.run.hunt:control("off")
   self.running,self.last=false,nil
   return ok,err
@@ -214,7 +239,7 @@ function Insights:handoff()
   self.transferring=true
   advance(self)
   return {home=self.store.home,run=self.run,lease=self.lease,hunt=self.run.hunt:snapshot(),
-    unsavedOptOut=not self.enabled and self.preferenceError~=nil}
+    unsavedOptOut=not self.enabled and not self.retryPreference and self.preferenceError~=nil}
 end
 
 function Insights:setEnabled(value)
@@ -222,6 +247,7 @@ function Insights:setEnabled(value)
   if value==self.enabled and not self.preferenceError then return result(self) end
   advance(self)
   cancelImport(self)
+  self.retryPreference=nil
   local ok,err=self.store:setPreference(value)
   self.preferenceError=err
   -- Disabling takes effect in memory even if the preference cannot be saved.

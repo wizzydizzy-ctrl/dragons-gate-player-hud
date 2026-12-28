@@ -561,7 +561,12 @@ function Main:refreshClock()
     self.insights:tickHealing()
     if now>=(self.insight_checkpoint or 0) then
       self.insight_checkpoint=now+60
+      local was=self.insights.enabled
       self.insights:checkpoint()
+      if was~=self.insights.enabled then
+        if self.sheets then self.sheets:setSaving(self.insights.enabled) end
+        if self.shopping then self.shopping:syncSaving() end
+      end
       if self.shopping then self.shopping:checkpoint() end
     end
     if self.view and self.view.character_insights_visible then self.view:renderCharacterInsights() end

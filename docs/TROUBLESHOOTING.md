@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.39** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.40** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -10,7 +10,13 @@ Start with the smallest action that matches the problem. A data refresh is safer
 
 **Character Insights** can save skill progress with the mapper disabled. In **Character Insights → Summary**, turn **History** on. Run `skills`, practice a skill, then run `skills` again. The HUD counts the decrease in uses left at the same skill level. After the next login, check **Lifetime**. The session counter starts over at login.
 
-If the HUD reports a folder problem, check whether Mudlet can write to the current profile and its `DGHUDData` folder. Leave existing files in place, especially after an interrupted save. Session counters can still work while saving is paused. If the warning persists, share the exact message, your operating system and Mudlet version with support. No account information or profile archive is needed.
+If you see **History paused**, leave the profile open and keep the mapper in your preferred state. The HUD checks again at the next one-minute save when it cannot inspect the data folder or a backup or temporary file. Leave History on if it was already on. Switching it off can discard unsaved progress.
+
+- If lifetime history was already loaded, the HUD keeps pending skill counts in memory and retries the save. Check the **Lifetime** column and whether the warning clears.
+- If history never loaded, the session counters still work. After access returns, saved skill rates start from the next confirmed skill reading. Earlier session-only progress stays separate.
+- If the warning mentions an interrupted save, keep the existing files in place. Never delete the data folder to clear a warning.
+
+If the warning persists, share the exact message, operating system and Mudlet version with support. No account information, folder path or profile archive is needed.
 
 ## Quick decision guide
 
