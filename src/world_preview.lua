@@ -12,11 +12,25 @@ local singleCommand = require("world_walker").validCommand
 
 local commandKey = Chart.commandKey
 
+function Preview.avoid(hud)
+  return hud.settings and hud.settings.display and hud.settings.display.avoid_falls==true
+end
+local function marked(map,id)
+  local api=map and map.api
+  if not api or not api.getRoomUserData then return false end
+  local text=api.getRoomUserData(id,"dghud.chart.detail")
+  return type(text)=="string" and text:find("Fall risk",1,true)~=nil
+end
+function Preview.risk(map,rooms,skipOrigin)
+  for i,id in ipairs(rooms or {}) do if (not skipOrigin or i>1) and marked(map,id) then return id end end
+end
 -- Breadth-first search over persisted exits. Keep one predecessor per room,
 -- never change exit weights or locks, and exclude only the specified move.
-local function detour(map, origin, destination, from, blocked)
-  from, blocked = roomID(from), commandKey(blocked)
-  if not from or not blocked or not map:isOwned(from) then return nil, "invalid blocked exit" end
+local function detour(map, origin, destination, from, blocked, avoid)
+  if from or blocked or not avoid then
+    from, blocked = roomID(from), commandKey(blocked)
+    if not from or not blocked or not map:isOwned(from) then return nil, "invalid blocked exit" end
+  end
   local api = map.api
   if not api or not api.getRoomExits or not api.getSpecialExits or not map.validateRouteStep then
     return nil, "alternate route search is unavailable"
@@ -29,6 +43,7 @@ local function detour(map, origin, destination, from, blocked)
     local function visit(command, target)
       local to, key = roomID(target), commandKey(command)
       if not to or parent[to] or not key or (id == from and key == blocked) then return end
+      if avoid and marked(map,to) then return end
       if map:isOwned(to) and Chart.validateStep(map, id, to, command) == true then
         parent[to], moves[to] = id, command
         queue[#queue + 1] = to
@@ -61,7 +76,7 @@ end
 local function route(hud, origin, destination, alternate, from, blocked)
   local raw, err
   if alternate then
-    raw, err = detour(hud.map, origin, destination, from, blocked)
+    raw, err = detour(hud.map, origin, destination, from, blocked, Preview.avoid(hud))
   else
     raw, err = hud.map:route(origin, destination)
   end
@@ -72,6 +87,10 @@ local function route(hud, origin, destination, alternate, from, blocked)
   end
   local shaped, shapeErr = hud:routeShape(origin, destination, raw)
   if not shaped then return nil, shapeErr or "invalid map route" end
+  if not alternate and Preview.avoid(hud) and Preview.risk(hud.map,shaped.rooms,true) then
+    shaped,err=detour(hud.map,origin,destination,nil,nil,true)
+    if not shaped then return nil,"No route avoiding marked falls" end
+  end
   local steps = #shaped.commands
   if steps == 0 or #shaped.rooms ~= steps + 1 or roomID(shaped.rooms[1]) ~= origin
       or roomID(shaped.rooms[steps + 1]) ~= destination then return nil, "invalid map route" end

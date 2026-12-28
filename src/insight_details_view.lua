@@ -181,6 +181,7 @@ end
 function M.show(data,p,add,action)
   local book=data.outcomes
   if not book or p.extra then return false end
+  if require("journal_view").draw(data,p,add,action) then return true end
   local scope=book[p.scope]
   local detail=data.records and data.records.details and data.records.details[p.scope]
   if p.metric=="armor" and not detail then p.metric=nil end

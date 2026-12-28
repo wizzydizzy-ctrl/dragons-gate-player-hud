@@ -286,6 +286,29 @@ local approach="You step forward and speak with a trainer..."
 local rankLimit="We can only train through rank 5 in any skill we offer here."
 local unavailable="We do not offer that skill here."
 local combat="You cannot do that while in combat!"
+test("a confirmed timed lesson cancels the unsent queue and records the correct time",function()
+  local q,f,c=fixture()
+  assert(q:start("trainall"))
+  c:reply(skills({"Shield Use",0,1},{"Quickdraw",0,2},{"Channeling",0,3}))
+  f:advance(1)
+  q:onLine(instruction("Shield Use"))
+  local timer=f.history[f.nextTimer].callback
+  assert(not q:timedLesson({name="Hero",due=123}))
+  assert(q:timedLesson({skill="Shield Use",due=1798426510}))
+  eq(q:busy(),false)
+  assert(f.notices[3]:find("2 unattempted",1,true))
+  assert(f.notices[3]:find(os.date("%I:%M:%S %p %Z",1798426510),1,true))
+  timer();f:advance(30);eq(f:actions(),"train raise 7")
+end)
+test("the last queued lesson can report its return time after the success receipt",function()
+  local q,f,c=fixture()
+  assert(q:start("trainall"));c:reply(skills({"Shield Use",0,1}))
+  f:advance(1);q:onLine(instruction("Shield Use"));eq(q:busy(),false)
+  local stamp={skill="Shield Use",due=1798426510}
+  assert(q:timedLesson(stamp));assert(not q:timedLesson(stamp))
+  assert(f.notices[#f.notices]:find("Return after",1,true))
+  eq(f:actions(),"train raise 7")
+end)
 test("trainall matches delayed and out-of-order named replies once, including old skill names",function()
   local q,f,c=fixture()
   assert(q:start("trainall")); c:reply(skills({"Piercing Weapons",0,2},{"Shield Use",0,4},{"Quickdraw",0,3}))

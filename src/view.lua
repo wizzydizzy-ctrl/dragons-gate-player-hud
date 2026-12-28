@@ -17,7 +17,14 @@ local RefreshSettings=require("settings")
 local View={}; View.__index=View
 local mainInputAlignmentTooltip="Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."
 function View.withFont(text,size) return "<span style='font-size:"..tonumber(size).."px'>"..text.."</span>" end
-function View.raiseCards(cards) for _,card in ipairs(cards or {}) do if card and card.raise then card:raise() end end end
+function View.raiseCards(cards)
+  for _,card in ipairs(cards or {}) do
+    if card and card.raise then
+      card:raise()
+      if card.report_indicator then card.report_indicator:raise() end
+    end
+  end
+end
 function View.monospaceFont(available)
   available=type(available)=="table" and available or {}
   for _,name in ipairs({"DejaVu Sans Mono","Liberation Mono","Consolas","Menlo","Monaco","Courier New","Courier","Monospace"}) do if available[name] then return name end end
@@ -433,6 +440,35 @@ function View:overlayOpen()
   return self.account_page~=nil or self.character_insights_visible or self.color_menu_visible or self.color_settings_visible or self.chat_settings_visible or self.keybindings_visible or self.skill_settings_visible or self.help_visible or self.feedback_visible or self.support_visible or self.roller_settings_visible or self.roller_result_alert_visible or self.latent_alert_visible or self.map_settings_visible or self.map_library_visible
 end
 
+-- A narrow, separate hit target keeps switching tabs local and command-free.
+local markerColors={Unknown="#88928f",Stale="#edb95a",Failed="#ff7068",Checking="#77baff",Fresh="#65cf92"}
+local function paintMarker(v,m)
+  local row=(v.report_health or {})[m.tab] or {}
+  local state=row.state or "Unknown"
+  local age=row.age
+  local caption=m.tab.." · "..state..(age and (" · "..(age<60 and age.."s" or math.floor(age/60).."m").." since last confirmation") or "").." · Click to refresh this report"
+  if m.caption==caption then return end
+  m.caption=caption
+  m.widget:setStyleSheet("background:"..markerColors[state]..";border:none;border-radius:2px;")
+  if m.widget.setToolTip then m.widget:setToolTip(caption) end
+end
+local function indicator(v,button,tab,height)
+  if not button or not button.name or not v.geyser then return end
+  v.report_marks=v.report_marks or {}
+  local m=v.report_marks[button]
+  if not m then
+    local dot=label(button.name..".Freshness",button,nil,v.geyser)
+    m={widget=dot,tab=tab}
+    button.report_indicator=dot
+    v.report_marks[button]=m
+    dot:setClickCallback(function()
+      if v.disposed or not v.root or v:overlayOpen() or not v.options_action_callback then return end
+      return v.options_action_callback("refresh_one",tab)
+    end)
+  end
+  place(m.widget,0,2,6,math.max(5,height-4))
+  paintMarker(v,m)
+end
 function View:positionInventoryTabs()
   local layout=self.layout; if not layout then return end
   local visible=widgetVisible(self.inventory_output)
@@ -455,10 +491,11 @@ function View:positionInventoryTabs()
         local text,font=InventoryCare.tab(key,buttonWidth,layout.list_font)
         if button.setFontSize then button:setFontSize(font) end
         button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
+        if index==1 then indicator(self,button,"inventory",height) end
         if button.setToolTip then button:setToolTip(InventoryCare.tabs[key][4]) end
         -- Header labels are native main-window siblings. A data refresh must
         -- not lift them above an open settings overlay.
-        if not overlayOpen then button:raise() end
+        if not overlayOpen then View.raiseCards({button}) end
       else button:hide() end
     end
   end
@@ -675,7 +712,7 @@ function View.new(settings)
     {title="Character","character_insights","account_info","refresh_data","refresh_settings","roller_settings"},
     {title="Skills & lists","skill_settings","list_pins","main_skills","combine_skills_runes"},
     {title="Display & chat","text_size","color_settings","chat_settings","visibility_status","auto_main_wrap","align_main_input","base_ui_toggle"},
-    {title="Maps & controls","keybindings_settings","movement_buttons","map_settings"},
+    {title="Maps & controls","keybindings_settings","movement_buttons","avoid_falls","map_settings"},
     {title="Help & updates","command_help","auto_update","support"},
   }
   local actionLabels={command_help="HELP & COMMANDS…",refresh_data="REFRESH CHARACTER DATA",auto_update="AUTOMATIC UPDATES: OFF",base_ui_toggle="MUDLET UI: UNAVAILABLE",text_size="HUD TEXT: NORMAL",auto_main_wrap="AUTO MAIN WRAP: ON",align_main_input="ALIGN INPUT: OFF",chat_settings="CHAT SETTINGS…",keybindings_settings="KEYBINDINGS…",color_settings="COLOR SETTINGS…",map_settings="MAP SETTINGS…",roller_settings="AUTOROLLER…",support="SUPPORT…"}
@@ -691,6 +728,7 @@ function View.new(settings)
   actionLabels.skill_settings="SKILLS & RUNES…"
   actionLabels.list_pins="PINNED LISTS…"
   actionLabels.combine_skills_runes="COMBINED SKILLS / RUNES: ON"
+  actionLabels.avoid_falls="AVOID FALL RISKS: "..(self.settings.display and self.settings.display.avoid_falls and "ON" or "OFF")
   actionLabels.movement_buttons="MOVEMENT BUTTONS: OFF"
   actionLabels.character_insights="CHARACTER INSIGHTS"
   actionLabels.account_info="ACCOUNT INFO…"
@@ -881,15 +919,15 @@ function View.new(settings)
     setMapFloorControlsVisible(false)
   elseif self.settings.developer_build and type(setProfileStyleSheet)=="function" then
     -- Mudlet 5.1 groups the two floor buttons separately from the area picker.
-    self.floor_controls_styled=pcall(setProfileStyleSheet,[[
-      #MainFrame QWidget#widget_panControls,
-      #MainFrame QToolButton#toolButton_shiftZup,
-      #MainFrame QToolButton#toolButton_shiftZdown {
-        min-width: 0px; max-width: 0px;
-        min-height: 0px; max-height: 0px;
-        border: none; margin: 0px; padding: 0px;
-      }
-    ]])
+    self.floor_controls_styled=pcall(setProfileStyleSheet,
+      "      #MainFrame QWidget#widget_panControls,\n"..
+      "      #MainFrame QToolButton#toolButton_shiftZup,\n"..
+      "      #MainFrame QToolButton#toolButton_shiftZdown {\n"..
+      "        min-width: 0px; max-width: 0px;\n"..
+      "        min-height: 0px; max-height: 0px;\n"..
+      "        border: none; margin: 0px; padding: 0px;\n"..
+      "      }\n"..
+      "    ")
   end
   local mapButtonStyle="background:#17231c;border:1px solid #385044;border-radius:4px;color:"..t.jade..";font-weight:700;"
   self.map_zoom_out=label("DGHUD.Mapper.ZoomOut",self.mapper_frame,mapButtonStyle)
@@ -1357,6 +1395,7 @@ local function listTabs(view,buttons,keys,active,x,y,width,height,gap)
     x=x+w+gap
     button:setStyleSheet("background:"..(selected and "#193024" or "#111713")..";border:1px solid "..(selected and theme.jade or theme.border)..";border-radius:4px;color:"..(selected and theme.jade or theme.muted)..";font-weight:700;font-size:"..font.."px;")
     button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
+    indicator(view,button,key,height)
   end
 end
 
@@ -2010,6 +2049,7 @@ function View:createRefreshMenu()
         self.refresh_save_error=not ok or type(result)~="table"
         if not self.refresh_save_error then
           local display=self.settings.display or {}
+          display.refresh_profile=RefreshSettings.profile(result.refresh_profile)
           display.smart_refresh=result.smart_refresh==true
           display.auto_refresh_seconds=result.auto_refresh_seconds
           display.auto_refresh_sections=RefreshSettings.refreshSections(result.auto_refresh_sections)
@@ -2020,7 +2060,7 @@ function View:createRefreshMenu()
       return not self.refresh_save_error
     end)
   end
-  control("back"); control("hint"); control("smart")
+  control("back"); control("hint"); control("smart"); control("profile")
   for _,seconds in ipairs(RefreshSettings.refreshIntervals) do control(seconds) end
   for _,command in ipairs(RefreshSettings.refreshCommands) do control(command) end
 end
@@ -2054,6 +2094,11 @@ function View:layoutRefreshMenu(width,row,font)
   end
   local smart=display.smart_refresh==true
   show("smart","Smart refresh &nbsp; "..(smart and "ON" or "OFF"),(#RefreshSettings.refreshCommands+3)*row,0,width,smart)
+  local name=RefreshSettings.profile(display.refresh_profile)
+  show("profile","Profile · "..name.."  ›",(#RefreshSettings.refreshCommands+4)*row,0,width,name~="Normal")
+  if self.refresh_buttons.profile.setToolTip then
+    self.refresh_buttons.profile:setToolTip("Cycle Normal, Practice, Hunting, Minimal. Slows stable reports only. Your interval and section switches stay in effect.")
+  end
   if self.refresh_buttons.smart.setToolTip then
     self.refresh_buttons.smart:setToolTip("Reuse recent readings, check skill and target changes when idle, and check religion and prepared spells less often. Full refresh always checks everything.")
   end
@@ -2274,7 +2319,7 @@ function View:layoutColorMenu(layout)
   if self.pin_page then
     total=self:layoutPinMenu(inner,row,font,raised)
   elseif self.refresh_page then
-    total=refreshHistory(self,inner,math.min(font,11),row*(#RefreshSettings.refreshCommands+4))
+    total=refreshHistory(self,inner,math.min(font,11),row*(#RefreshSettings.refreshCommands+5))
   else
     self.option_inner=inner
     self:renderColorOptions()
@@ -3885,6 +3930,14 @@ function View:setMapSettingsActionCallback(callback) self.map_settings_action_ca
 function View:selectOptionsAction(action)
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
   if self.account_page then return end
+  if action=="avoid_falls" and self.options_action_callback then
+    local saved=self.options_action_callback("auto_refresh",action)
+    if not saved then return nil,"Could not save route settings." end
+    self.settings.display.avoid_falls=saved.avoid_falls
+    self.option_action_buttons.avoid_falls.option_text="AVOID FALL RISKS: "..(saved.avoid_falls and "ON" or "OFF")
+    self:renderColorOptions()
+    return true
+  end
   if action=="account_info" then return self:showAccountInfo() end
   if action=="list_pins" then
     if self.refresh_page or self.pin_page then return end
@@ -4436,6 +4489,10 @@ function View:update(s)
   if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
 end
 function View:updateClock(clock)
+  if clock and clock.sidebar_health then
+    self.report_health=clock.sidebar_health
+    for _,m in pairs(self.report_marks or {}) do paintMarker(self,m) end
+  end
   if self.practice_visible then self:renderPracticePanel() end
   if self.account_page then self:updateAccountInfo() end
   if self.refresh_page and self.color_menu_visible and clock and clock.refresh_history

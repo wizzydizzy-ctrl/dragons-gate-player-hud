@@ -237,3 +237,26 @@ test("shop route preview requires a matching owned room and never moves or chang
     eq(opened,1)
   end)
 end)
+
+test("avoid fall risks previews the safe branch or refuses a hazardous only route",function()
+  withGlobals(function()
+    local exits={[1]={north=2,east=3},[2]={north=4},[3]={north=4},[4]={south=2}}
+    local hud=fixture(function(a,b)
+      _G.speedWalkPath={2,b};_G.speedWalkDir=a==1 and {"n","n"} or {"s","s"}
+      return true
+    end,exits)
+    local old=hud.map.api.getRoomUserData
+    hud.map.api.getRoomUserData=function(id,key)
+      if key=="dghud.chart.detail" and id==2 then return "Cliff · Fall risk" end
+      return old(id,key)
+    end
+    local route=assert(Preview.compute(hud,4))
+    eq(Preview.risk(hud.map,route.rooms),2)
+    hud.settings={display={avoid_falls=true}}
+    route=assert(Preview.compute(hud,4))
+    eq(table.concat(route.rooms,","),"1,3,4")
+    eq(Preview.risk(hud.map,route.rooms),nil)
+    exits[1].east=nil
+    eq(Preview.compute(hud,4),nil)
+  end)
+end)

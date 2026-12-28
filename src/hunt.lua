@@ -376,4 +376,5 @@ function Hunt:line(line,t,event,target,confirmed)
   end
 end
 
+Hunt.observeLoot=loot
 return Hunt

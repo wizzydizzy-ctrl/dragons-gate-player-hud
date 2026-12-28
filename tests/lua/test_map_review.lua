@@ -113,6 +113,8 @@ test("review counts distinct rejected sends and only reports a confirmed alterna
   has(h:show(),"Repeated failures (0)")
   h:send("n"); h:wrong("north")
   has(h:show(),"#11  n failed 2 times")
+  assert(h.review:observe("risk",{rooms={11,12},commands={"north"}})=="#11 n failed 2 times")
+  assert(not h.review:observe("risk",{rooms={11,13},commands={"north"}}))
   h:send("swim n"); h:room(11); lacks(h:show(),"reached")
   h:room(12); h:reload()
   has(h:show(),"swim n reached #12")

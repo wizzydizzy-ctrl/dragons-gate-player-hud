@@ -330,7 +330,10 @@ test("a drop in the route is shown on preview without automatically moving",func
   fixture(function(h,v,e)
     v.known[1].detail="Fall risk · Sign"
     v:receive("preview 2\n")
-    eq(v.preview.drop,1);eq(e.warning,true);eq(e.action,"walk")
+    eq(v.preview.drop,1);eq(e.warning,true);eq(e.action,"confirm")
+    v:receive("walk 2\n");eq(#h.walks,0)
+    v:receive("confirm 2\n");eq(#h.walks,1)
+    h.walks={};h.moving=false
     assert(e.note:find("Fall risk #1",1,true));eq(#h.walks,0)
     v.known[1].detail="Sign"
     v:receive("preview 2\n")

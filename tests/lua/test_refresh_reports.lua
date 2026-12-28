@@ -453,6 +453,22 @@ local function clocked(...)
   return h,q
 end
 
+test("one-click reports read each complete section and keep automatic refresh off",function()
+  for tab,i in pairs({skills=1,tactical=2,inventory=4,spells=8,runes=9}) do
+    local h,q=clocked()
+    h.settings.display.auto_refresh_seconds=0
+    q:settingsChanged()
+    assert(q:single(tab))
+    eq(#h.sent,1);eq(h.sent[1],commands[i==9 and 10 or i])
+    eq(q:indicators()[tab].state,"Checking")
+    h:reply(sections[i][2])
+    if q.active then h:reply({">"}) end
+    eq(q.active,nil)
+    eq(q:indicators()[tab].state,"Fresh")
+    eq(q.due,nil)
+  end
+end)
+
 test("crowded TAC ranks refresh once with exact counts before or after wrapping",function()
   local front="Standing in front of you at 1 UDs, is:"
   for _,same in ipairs({true,false}) do

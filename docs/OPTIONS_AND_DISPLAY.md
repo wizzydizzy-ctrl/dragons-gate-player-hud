@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.38** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.39** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -49,7 +49,7 @@ At a bank, ask the teller for your balance or make a transaction. Request your s
 
 For a shared safety deposit box, select a character and open **Banks → [branch] → Choose a shared box**. Choose another branch only if you know it serves that same box for this character. **Find** uses the latest inspection from the group. Each branch keeps its own original records and balance. **Separate this box** undoes the grouping. If the box changed, inspect it again for an accurate list.
 
-Select a character, then click **Goals, gear, shops & hunts** between **Previous** and **Next**. On smaller screens the button says **Tools**. Choose **Details** to return.
+Select a character, then click **Goals, gear, shops, hunts & sessions** between **Previous** and **Next**. On smaller screens the button says **Tools**. Choose **Details** to return.
 
 | Tab | How to use it |
 | --- | --- |
@@ -57,10 +57,15 @@ Select a character, then click **Goals, gear, shops & hunts** between **Previous
 | Gear | Choose two items from the same inventory. Compare weight, slot and damage labels. Where available, the active character also sees session accuracy, damage dealt or damage taken. Identically named items share combat samples. |
 | Shops | Request `shop list` or `shop list all` at a shop. Search for an item to see observed unit prices in silver, lowest first for that item. **Listed** shows stock at the time of the visit. **Paid** comes from purchase receipts. Turn on **Save listings** with **History** enabled to remember future listings for this character. |
 | Hunts | Click **Sort** to rank saved hunts by net silver per hour or the share completed without dying. Routes are grouped by starting room and kept separate from single-room hunts. Older records without death counts are excluded from the survival calculation. Check the sample size before relying on a ranking. |
+| Sessions | Review the last 20 completed sessions for this character. Each entry shows the local end time, elapsed time, kills, deaths, damage, recorded spending and income in silver, skill uses, gains, stat increases, heals and equipment condition changes. |
 
 **Preview route** is available for the character you are playing at supported saved locations. It checks the room number and name against the current World Map, then shows a route if one is available. Previewing a route never starts a walk. Searches and goals entered in the popup stay local.
 
 ## Character Insights
+
+You can leave the mapper off. To track skill use rates, turn **History** on in the Insights summary and let the HUD see two complete personal `skills` reports at the same level. Use **Lifetime** after signing back in.
+
+Open **Combat** and select **Psionics**, **Efficiency**, **Maintenance** or **Records**. [See how the HUD calculates each value](HUD_SCREEN_AND_CHARACTER_DATA.md#combat-measurements).
 
 Open **Summary → Dashboard** to compare days, weeks, sessions and personal records. Choose **Skills → Training Assistant** to pin skills. In **Alerts**, click a mode or limit to cycle it. All alerts start off. See [Smart Alerts](HUD_SCREEN_AND_CHARACTER_DATA.md#smart-alerts).
 
@@ -131,6 +136,19 @@ Background checks skip these notices. DGHUD hides extra `>` prompts it can match
 **REFRESH CHARACTER DATA** and `dghud refresh` run the same [quiet group of commands](DGHUD_GUIDE.md#what-happens-after-character-login) as character login. Neither reinstalls the HUD or repeats the login roster. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
 ## Refresh Settings
+
+Click **Profile** to cycle through four schedules. The default **Normal** keeps your existing interval. Each schedule respects disabled reports and **OFF**. Login and **Refresh Character Data** still request the full set. Only login sends a visible `who all`.
+
+| Profile | Reports checked at the selected interval | Less frequent reports |
+| --- | --- | --- |
+| Normal | All enabled reports | None unless Smart refresh can reuse a recent result |
+| Practice | Skills, Tactical, Combat status and Roundtime | Inventory and Character every 3 minutes. Religion, spells, Game Time and runes every 5 minutes |
+| Hunting | Tactical, Combat status, Inventory, Roundtime and runes | Skills every 2 minutes, Character every 3 minutes, Religion, spells and Game Time every 5 minutes |
+| Minimal | Uses longer intervals for all reports | Skills every 2 minutes and other reports every 5 minutes |
+
+The HUD checks each report on the next scheduled tick after its wait. A longer interval you chose still applies. A busy character, a recent manual reading or Smart refresh can change the timing. A game event or a failed read can trigger a separate check.
+
+**Sidebar indicators** sit on the left edge of the Skills, Tactical, Runes and Spells tabs and the first inventory tab. Green means confirmed, amber means overdue or stale, red means a check failed, blue means checking and gray means no reading yet. Hover for the age. Click the colored edge to request just that report, even with automatic checks off. The rest of the tab still switches views.
 
 Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
 

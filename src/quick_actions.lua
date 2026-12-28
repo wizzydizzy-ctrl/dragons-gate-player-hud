@@ -198,7 +198,26 @@ function QuickActions:_stop(message,finished)
   end
   return true
 end
+-- Only an explicit, timed training receipt can consume this queue.
+function QuickActions:timedLesson(row)
+  local op=self.current
+  local training=op and op.name=="trainall" and op.training
+  if not row or not row.skill or not row.due then return false end
+  local pending=self.last_lesson
+  self.last_lesson=nil
+  if not training and (op or not pending or pending.expires<os.time()
+      or pending.id~=SkillSort.skillId(row.skill)) then return false end
+  if training and training.sent<1 then return false end
+  local left=training and math.max(0,#op.queue-training.sent) or 0
+  local label=row.skill=="Training" and "Training" or row.skill.." training"
+  local msg=label.." started. Return after "..os.date("%a %b %d %I:%M:%S %p %Z",row.due).."."
+  if left>0 then msg=msg.." "..left.." unattempted. Recheck skills on return." end
+  if not op then self:_notify(msg); return true end
+  op.training=nil -- an out-of-play notice can precede the skill receipt
+  return self:_stop(msg,true)
+end
 function QuickActions:cancel(reason)
+  self.last_lesson=nil
   return self:_stop(self.current and stoppedMessage(self.current.name,reason) or "Shortcut stopped.")
 end
 function QuickActions:endVisit(refused)
@@ -237,6 +256,7 @@ function QuickActions:_markedCall(command,fn,owner,...)
   return ok,result,err
 end
 function QuickActions:onOutgoing(command)
+  if command~="" and not self.sending then self.last_lesson=nil end
   local operation=self.current
   if not operation then return true end
   if command=="" then return true end -- Collector's delayed empty prompt nudge.
@@ -299,6 +319,7 @@ function QuickActions:onLine(raw)
   local position=id and t.pending[id]
   if position then
     t.pending[id]=nil
+    self.last_lesson={id=id,expires=os.time()+15}
     t.success=t.success+1
   elseif refusals[line] or line:match("^You must specify a valid skill number between %d+ and %d+%.$")
       or line:match("^You don't have the %d+[gs]p it takes for additional training in that skill!$")
@@ -422,6 +443,7 @@ function QuickActions:_accept(operation)
   return self:_schedule(operation)
 end
 function QuickActions:start(name)
+  self.last_lesson=nil
   if self.closed then return nil,"Shortcuts are unavailable because the HUD has closed." end
   if type(name)~="string" or not REQUESTS[name] then
     return nil,"Unknown shortcut. Use shoprenew, shoprenewall, shoprenewmissing or trainall."

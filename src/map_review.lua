@@ -225,6 +225,25 @@ function events.arrived(self,t)
   if changed or self.dirty%24==0 then flush(self) end
 end
 
+function events.risk(self,route)
+  local data=active(self,scope(self))
+  if not data or #data.failures==0 then return end
+  local byRoom={}
+  for _,f in ipairs(data.failures) do
+    if f.count>=2 and f.to then
+      byRoom[f.id]=byRoom[f.id] or {}
+      byRoom[f.id][f.cmd]=f
+    end
+  end
+  for i,command in ipairs(route.commands) do
+    local at=byRoom[route.rooms[i]]
+    local f=at and at[move(command)]
+    if f and f.to==route.rooms[i+1] then
+      return "#"..f.id.." "..f.cmd.." failed "..f.count.." times"
+    end
+  end
+end
+
 function events.flush(self)
   self.attempt=nil
   return flush(self)

@@ -296,7 +296,7 @@ function Large:notice(data)
   if data.op=="preview" and data.route then
     self.selected=data.destination
     self.action=data.warning and "confirm" or "walk"
-    self.message=data.warning and "Check the return route" or "Route to #"..data.destination
+    self.message=data.drop and "Fall risk · confirm crossing" or data.warning and "Check the return route" or "Route to #"..data.destination
     if data.drop then self.warning=true end
   elseif data.kind=="walking" or data.kind=="paused" or data.kind=="step" then
     self.action="stop"

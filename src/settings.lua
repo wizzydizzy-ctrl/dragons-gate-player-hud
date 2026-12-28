@@ -7,6 +7,24 @@ local Settings={CURRENT_SCHEMA=1}
 -- string as a command or pass through extra keys from the preferences file.
 Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","time","info magick"}
 Settings.refreshIntervals={15,30,60,120,240,0}
+local profiles={Normal="Practice",Practice="Hunting",Hunting="Minimal",Minimal="Normal"}
+function Settings.profile(value)
+  return profiles[value] and value or "Normal"
+end
+function Settings.nextProfile(value) return profiles[Settings.profile(value)] end
+-- Commands keep their own switches. Presets only slow down stable reports.
+function Settings.cadence(mode,key,period)
+  if period==0 then return 0 end
+  local minimum
+  if mode=="Practice" then
+    minimum=({inventory=180,info=180,["info religion"]=300,["info runespells"]=300,time=300,["info magick"]=300})[key]
+  elseif mode=="Hunting" then
+    minimum=({skill=120,info=180,["info religion"]=300,["info runespells"]=300,time=300})[key]
+  elseif mode=="Minimal" then
+    minimum=key=="skill" and 120 or 300
+  end
+  return math.max(period,minimum or period)
+end
 function Settings.refreshSeconds(value)
   for _,seconds in ipairs(Settings.refreshIntervals) do if value==seconds then return seconds end end
   return 60
@@ -95,6 +113,8 @@ function Settings.resolve(defaults,input)
     if type(resolved.display[key])~="boolean" then resolved.display[key]=true end
   end
   resolved.display.movement_buttons=resolved.display.movement_buttons==true
+  resolved.display.refresh_profile=Settings.profile(resolved.display.refresh_profile)
+  resolved.display.avoid_falls=resolved.display.avoid_falls==true
   resolved.display.smart_refresh=resolved.display.smart_refresh==true
   resolved.display.auto_refresh_seconds=Settings.refreshSeconds(resolved.display.auto_refresh_seconds)
   resolved.display.auto_refresh_sections=Settings.refreshSections(resolved.display.auto_refresh_sections)

@@ -126,6 +126,7 @@ This directory may contain:
 | `stances-<id>.tsv` | Time, combat totals and skill uses by stance for this character. |
 | `levels-<id>.tsv` | Shield hits and full and partial block counts by Shield Use level and stance. Per-level and per-stance attempts, outcomes, delay and healing totals for First Aid, Channeling and Turn Undead. Known undead types have separate counters. |
 | `hunt-<id>.tsv` | Up to ten saved hunts per character, including observed skill uses, gear condition changes and personal hunting records. |
+| `journal-<id>.tsv` | Character History saves up to 20 session summaries, character records, PSI ability codes, skill levels, stances, combat totals, known creature types and equipment wear and repair totals. This local file excludes raw commands, target arguments, chat, account names and passwords. |
 | `shopping-<id>.tsv` | Shopping totals and optional detailed receipts for one character. |
 | `chat/profile/` | Dated local chat history. |
 | `map-collections/` | Named local map collection snapshots and index data. |

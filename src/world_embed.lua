@@ -135,7 +135,7 @@ function Embed:notice(data)
     if v.preview.swims and not data.warning then prefix="Swim · "..prefix end
     if v.preview.drop then
       self.warning=true
-      prefix=data.warning and "Drop · "..prefix or "Fall risk"
+      prefix="Fall risk #"..v.preview.drop
     end
     self.message=prefix..(data.warning and " · Walk anyway?" or " · Walk ▶")
   elseif data.kind=="walking" or data.kind=="paused" or data.kind=="step" then

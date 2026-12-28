@@ -518,6 +518,7 @@ function Main:clockDisplay()
   local status=self.view and self.view.refresh_page and self.quiet_refresh and self.quiet_refresh:status()
   return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—",auto_refresh=status,
     refresh_history=status and self.quiet_refresh.history and self.quiet_refresh:history(),
+    sidebar_health=self.quiet_refresh and self.quiet_refresh.indicators and self.quiet_refresh:indicators(),
     section_ages=status and self.quiet_refresh:sectionAges()}
 end
 -- Defer printing until after the trigger has finished hiding its own row.
@@ -632,6 +633,7 @@ function Main:displayPreferences(overrides)
     main_skills=self:mainSkillsEnabled(),skill_filter=self:skillFilterEnabled(),visibility_status=display.visibility_status~=false,
     shoprenew=self:quickActionEnabled("shoprenew"),shoprenewall=self:quickActionEnabled("shoprenewall"),shoprenewmissing=self:quickActionEnabled("shoprenewmissing"),trainall=self:quickActionEnabled("trainall"),
     movement_buttons=display.movement_buttons==true,
+    refresh_profile=Settings.profile(display.refresh_profile),avoid_falls=display.avoid_falls==true,
     smart_refresh=display.smart_refresh==true,
     auto_refresh_seconds=Settings.refreshSeconds(display.auto_refresh_seconds),
     auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections),
@@ -645,6 +647,8 @@ function Main:changeAutoRefresh(key)
   local candidate=self:displayPreferences()
   if type(key)=="number" and Settings.refreshSeconds(key)==key then
     candidate.auto_refresh_seconds=key
+  elseif key=="profile" then candidate.refresh_profile=Settings.nextProfile(candidate.refresh_profile)
+  elseif key=="avoid_falls" then candidate.avoid_falls=not candidate.avoid_falls
   elseif key=="smart" then
     candidate.smart_refresh=not candidate.smart_refresh
   elseif candidate.auto_refresh_sections[key]~=nil then
@@ -653,6 +657,7 @@ function Main:changeAutoRefresh(key)
   local ok,saved=pcall(self.adapter.saveDisplaySettings,self.adapter,candidate)
   if not ok or not saved then return nil,"Could not save refresh settings." end
   local display=self.settings.display
+  display.refresh_profile,display.avoid_falls=candidate.refresh_profile,candidate.avoid_falls
   display.smart_refresh=candidate.smart_refresh
   display.auto_refresh_seconds=candidate.auto_refresh_seconds
   display.auto_refresh_sections=candidate.auto_refresh_sections
@@ -660,11 +665,13 @@ function Main:changeAutoRefresh(key)
   if root then
     root.user_settings=root.user_settings or {}
     root.user_settings.display=root.user_settings.display or {}
+    root.user_settings.display.refresh_profile=display.refresh_profile
+    root.user_settings.display.avoid_falls=display.avoid_falls
     root.user_settings.display.smart_refresh=display.smart_refresh
     root.user_settings.display.auto_refresh_seconds=display.auto_refresh_seconds
     root.user_settings.display.auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections)
   end
-  if self.quiet_refresh then self.quiet_refresh:settingsChanged() end
+  if self.quiet_refresh and key~="avoid_falls" then self.quiet_refresh:settingsChanged() end
   return candidate
 end
 function Main:skillSettings()
@@ -1071,6 +1078,7 @@ function Main:onShopLine(line)
     local gold,silver
     result,gold,silver=self.shopping:feed(line)
     if result and self.insight_identity and self.insights.run then
+      require("journal").money(self.insights.run,result,gold,silver)
       self.insights.run.hunt:transaction(result,gold,silver)
     end
     if (result=="buy" or result=="sell" or result=="renew") and self.map and self.map.currentTransferScope then
@@ -1469,6 +1477,7 @@ function Main:onRoundtime(value,metadata)
   if source=="delay" then self.roundtime_display=self.roundtime:sync(value)
   elseif source=="text" then self.roundtime_display=self.roundtime:text(value)
   else self.roundtime_display=self.roundtime:gmcp(value) end
+  if self.insights and self.insights.onRoundtime then self.insights:onRoundtime(self.roundtime_display) end
   if source=="text" and self.roundtime_check then self.roundtime_check:onDelay(value) end
   if self.roundtime_display==0 and self.roundtime_timer then self.adapter:cancelTimer(self.roundtime_timer); self.roundtime_timer=nil end
   if self.walker then self.walker:onRoundtime(self.roundtime_display) end
@@ -1982,7 +1991,7 @@ function Main:routeShape(fromID,toID,route)
   if tonumber(rooms[1])~=tonumber(fromID) or tonumber(rooms[#rooms])~=tonumber(toID) then return nil,"map route endpoints do not match" end
   return {rooms=rooms,commands=copiedCommands}
 end
-function Main:walkTo(destination,providedRoute)
+function Main:walkTo(destination,providedRoute,acceptedFall)
   if not self:mapperEnabled() then return nil,"mapper is disabled" end
   destination=tonumber(destination)
   if not destination or destination<=0 or destination%1~=0 then return nil,"destination room must be a positive integer" end
@@ -1994,6 +2003,20 @@ function Main:walkTo(destination,providedRoute)
   local route,routeErr=providedRoute,nil; if not route then route,routeErr=self.map:route(current,destination) end
   if not route then return nil,routeErr or "route unavailable" end
   local shaped,shapeErr=self:routeShape(current,destination,route); if not shaped then return nil,shapeErr end
+  if self.world_runtime then
+    local preview=require("world_preview")
+    local risk=preview.risk(self.map,shaped.rooms)
+    if risk and preview.avoid(self) and preview.risk(self.map,shaped.rooms,true) then
+      local safe,why=preview.compute(self,destination)
+      if not safe then return nil,why end
+      shaped={rooms=safe.rooms,commands=safe.commands}
+      risk=preview.risk(self.map,shaped.rooms)
+      if risk and preview.risk(self.map,shaped.rooms,true) then return nil,"No route avoiding marked falls." end
+    end
+    if risk and risk~=acceptedFall then
+      return nil,"Fall risk #"..risk..". Preview and confirm the route on the map."
+    end
+  end
   local ok,err=self.walker:start(shaped,destination); if not ok then return nil,err end
   return true
 end
@@ -2317,6 +2340,11 @@ function Main:start()
       return false
     end
     if action=="refresh_data" then return self:refreshCharacterData() end
+    if action=="refresh_one" then
+      local ok,err=self.quiet_refresh:single(key)
+      if not ok and self.adapter.reportQuickAction then self.adapter:reportQuickAction(err or "Report unavailable.") end
+      return ok,err
+    end
     if action=="auto_refresh" then return self:changeAutoRefresh(key) end
     if action=="chat_clear_visible" then return self:clearVisibleChat() end
     if action=="chat_clear_saved" then return self:clearSavedChat(true) end
@@ -2694,7 +2722,8 @@ function Main:start()
       end
     end
     if self.world_runtime and self.walker:active() and arrived and arrived~=self.walker.origin and arrived~=self.walker.expected then
-      self.walker:onRoom(arrived)
+      if self.walker.expected and self.map_review then self.map_review:observe("failed") end
+      self.walker:onRoom(arrived,true)
       self.automapper:onWrongDirection()
     end
     if self:mapperEnabled() then
@@ -2946,7 +2975,8 @@ function Main:start()
     if self.server_time:sync(line) and self.repairs:tick(true) then self:refresh() end
     if not self.character_entry_started then self.roster:menu(line)
     else self.sheets:line(line) end
-    local saved=self.training_returns:onLine(line,self.insight_identity or self.character_entry_name)
+    local saved,_,lesson=self.training_returns:onLine(line,self.insight_identity or self.character_entry_name)
+    if lesson and lesson.skill and self.quick_actions then self.quick_actions:timedLesson(lesson) end
     if saved==false and self.adapter.reportQuickAction then self.adapter:reportQuickAction("Return times could not be saved. Check Options > Account Info.") end
     if self.quiet_refresh and self.quiet_refresh.row==line then return end
     if self.trainers.pending then pcall(self.trainers.onLine,self.trainers,line) end
@@ -2957,8 +2987,9 @@ function Main:start()
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
     if self.quick_actions and self.quick_actions:busy() then pcall(self.quick_actions.onLine,self.quick_actions,line) end
     pcall(self.onShopLine,self,line)
-    local checked,accepted,newRepair=pcall(self.repairs.onLine,self.repairs,line)
+    local checked,accepted,newRepair,repairOrder=pcall(self.repairs.onLine,self.repairs,line)
     if checked and accepted then
+      if newRepair and self.insights and self.insight_identity then require("journal").repair(self.insights.run,repairOrder) end
       if self.quiet_refresh and newRepair then self.quiet_refresh:onEvent("inventory") end
       self:refresh()
     end

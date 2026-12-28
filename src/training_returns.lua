@@ -92,8 +92,10 @@ function Returns:onLine(raw,character)
   self.pending=nil
   local due=Server.parseTimestamp(stamp)
   if not due then return end
-  self.rows[key]={name=p.name,skill=p.skill,due=due}
-  return self:save()
+  local confirmed={name=p.name,skill=p.skill,due=due}
+  self.rows[key]=confirmed
+  local ok,err=self:save()
+  return ok,err,confirmed
 end
 
 function Returns:report()

@@ -78,7 +78,7 @@ local function sample(a)
   if a.drop and a.session then
     tally(a,"fatigue",a.drop)
     tally(a,"drops")
-    a.drop=nil
+    a.sampled,a.drop=a.drop,nil
   end
 end
 
@@ -213,7 +213,11 @@ end
 local function consume(self,s,e,bundle,t)
   local kind,target,name=opener(s)
   if kind then
-    if kind=="incoming" then self:interrupt() else beginAttack(self,name,t) end
+    if kind=="incoming" then self:interrupt()
+    else
+      beginAttack(self,name,t)
+      if self.attack then self.attack.opponent=target end
+    end
     self.pending={kind=kind,target=target,left=10}
     return
   end

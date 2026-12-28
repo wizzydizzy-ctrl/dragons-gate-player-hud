@@ -451,7 +451,7 @@ local function hunts(q,line,t)
   end
 end
 local render={Find=finder,Wealth=wealth,Compare=compare,Timers=Reports.timers,Ready=Reports.timers,
-  Goals=goals,Gear=gear,Shops=shops,Hunts=hunts}
+  Goals=goals,Gear=gear,Shops=shops,Hunts=hunts,Sessions=require("journal_view").sessions}
 function Reports.draw(q,line,t)
   local fn=render[q.key and q.tab or q.filter]
   if not q.tools or not fn then return end

@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.38** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.39** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,16 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.38
+## What's new in v0.4.39
+
+- **Character History** now loads its file tools independently of the mapper. Keep the map off and History on to save skill progress. If a save fails, the message gives a more specific next step.
+- [**Character Insights → Combat**](HUD_SCREEN_AND_CHARACTER_DATA.md#combat-measurements) adds Psionics, Efficiency, Maintenance and Records. Review PSI costs and concentration failures, compare damage and healing per second of roundtime, and track repairs and personal bests.
+- **Account Info → select a character → Tools → Sessions** shows up to 20 completed sessions per character. With History on, you can look back at skill use, kills, healing and net silver from recorded transactions.
+- [**Options → Refresh Settings → Profile**](OPTIONS_AND_DISPLAY.md#refresh-settings) offers Normal, Practice, Hunting and Minimal. Your existing interval and disabled reports are preserved. Hover over a sidebar indicator to see when that report last updated, or click it to refresh just that report.
+- **Map safety** adds confirmation for marked fall risks, an optional **Avoid Fall Risks** setting and warnings for repeatedly failed exits. After an unexpected move, the walk stops and keeps your destination for review.
+- **Timed training** shows the local return time and how many skills were still waiting when the game interrupted `trainall`. Training stays paused until you choose to start again.
+
+## Changes in v0.4.38
 
 - [**Options → Account Info → Find**](OPTIONS_AND_DISPLAY.md#account-tools) searches dated records for equipped and carried items, bank boxes and repairs. Select a result to see the original record.
 - **Timers** now includes training, death timeouts and repair pickups. Choose visual or sound alerts if you want a reminder while your profile is open.

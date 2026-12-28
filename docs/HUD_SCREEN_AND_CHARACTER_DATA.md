@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.38 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.39 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -38,6 +38,17 @@ Click a tab to see the latest captured list. Switching tabs sends no game comman
 Short windows use compact tabs, labeled **INV**, **RUN**, **SPL**, **SKL** and **TAC** when space is tight. Scroll to see long names and additional rows. In the shortest layouts the Inventory totals scroll with the items. Enlarge the pane if there is too little space for the tabs. Each Mudlet MultiView pane adjusts independently.
 
 ## Character Insights
+
+### Combat measurements
+
+Under **Character Insights → Combat**, click a heading to open its details. Click it again to return. **Session**, **Since Reset** and **Lifetime** select the period for measurements. **Records** compares the character's history and current session.
+
+- **Psionics** groups attempts by ability, Psionics level and stance. Focus rate divides paid casts by paid casts plus explicit concentration failures. Dead targets and unresolved attempts stay separate. Overlapping casts can remain unresolved. Spending PSI alone gives no hit or damage information.
+- **Efficiency** pairs measured damage with an attack delay or a nearby fatigue drop. Healing per roundtime second uses matched self-heal estimates and delays. Time in roundtime counts overlapping seconds once. Low-energy recovery measures the time to the first observed fatigue gain within 90 seconds of an insufficient-energy message. Skill uses per 100 attacks can include practice outside combat. Weapon results are grouped by stance and recognized creature. Unknown targets appear as **Other**.
+- **Maintenance** shows confirmed repair counts and fees. After three observed changes from intact to damaged or broken in the same slot, the HUD estimates remaining hits from the average incoming hits before damage. An inventory gap longer than five minutes interrupts a reading. Treat estimates as a reminder to check gear.
+- **Records** shows the highest measured damage, largest uncapped self-heal estimate, best net hunt, fastest observed skill progress and longest survival in signed-in time. Block percentage includes full and partial shield blocks, excludes misses and requires 25 incoming hits in one session. Skill pace requires five uses of that skill over a session of at least one minute.
+
+With **History** on, open **Account Info**, select the character, then **Tools → Sessions** to review completed sessions. A HUD update in the middle of play continues the same session. Net silver uses observed pickups and sales minus priced expenses. An unreadable receipt or missing observation can leave a gap. The HUD cannot reconstruct sessions from before tracking started.
 
 Choose **Options → Character Insights** or enter `dghud insights`. **Summary** compares the current session and lifetime in this profile. **Gains** breaks improvements down by skill and stat. Room visits count arrivals and distinguish different rooms. Fumbles count messages you saw, since the game may omit the attacker. Kills, deaths and knockouts depend on recognizable game messages.
 

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.38. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.39. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -50,10 +50,16 @@ If a backup fails verification, keep the current map open. You can still browse 
    - On either DGHUD map, drag the map itself to pan. Use a mouse wheel or scroll up and down with two fingers on a trackpad to zoom. Scrolling sideways pans horizontally. Use **Recenter** or **◎** to follow your character again.
 2. Search by room name, room number or service. Try `bank` and press Enter. **Icon legend** filters the list by symbol. **Areas** lets you browse another area.
 3. Hover over a room to see its details. Click a destination to preview the route, distance and special commands from your current room. Short marks on a room show exits with unknown destinations.
-4. Check the return warning before choosing **Walk**. **Walk anyway?** means DGHUD could not confirm a route back. A mapped return can still be blocked in the game.
+4. Check the return warning before choosing **Walk**. **Walk anyway?** asks you to confirm a marked fall risk or a route without a confirmed return. A mapped return can still be blocked in the game.
 5. Click **Stop** or enter `walkstop` to cancel. If the HUD offers **Find detour**, check the alternate path before starting again.
 
 A single click previews a route on an active map. Double-clicking a selected room can start a walk. Use **Preview World Map** for browsing with movement disabled. The game must report your location before the HUD can plan a walk from it.
+
+### Falls and interrupted walks
+
+Check the room number in the fall warning. A marked crossing needs a separate confirmation even if the map has a return route. Turn on **Options → Avoid Fall Risks** to look for a route around marked rooms. If none exists, the HUD stays put. This setting starts off. It cannot detect unmarked hazards.
+
+An unexpected arrival stops the walk and keeps the destination. Wait for the game to confirm the new room, then review **Retry route** or **Find detour**. The HUD never resumes automatically after a fall. A preview can show an exit that failed at least twice on this map. Use `dghud map review failures` to check the list.
 
 ### Hidden passages
 

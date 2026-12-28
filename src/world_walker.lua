@@ -453,7 +453,7 @@ local function rememberPassage(self, blocked, to)
   end
 end
 
-function Walker:onRoom(value)
+function Walker:onRoom(value,rememberDestination)
   local actual = roomID(value)
   if not self.route then
     -- A late arrival or manual crossing only updates recovery state. Never
@@ -478,6 +478,9 @@ function Walker:onRoom(value)
     return true
   end
   if actual == self.origin then return true end
+  if rememberDestination and actual and self.expected and self.sent_command and actual~=self.expected then
+    return interrupt(self,"unexpected room "..actual,"location")
+  end
   if not self.expected or actual ~= self.expected then return abort(self, "unexpected room " .. tostring(value)) end
 
   if actual == self.destination and self.index == #self.route.commands then

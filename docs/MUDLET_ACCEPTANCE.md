@@ -1,6 +1,8 @@
-# DGHUD v0.4.38 manual acceptance checklist
+# DGHUD v0.4.39 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.39, switch the mapper off and leave History on. Record two skill reports with fewer uses remaining at the same level. Reopen the profile and check Lifetime and the saved session. Test all four refresh profiles and each single-report indicator, including with automatic refresh off. Open all four new Combat detail views. Preview a marked fall in both maps, check confirmation and avoidance, and verify an unexpected move stops walking. Confirm a delayed training notice reports the local return time once.
 
 For v0.4.38, open Account Info and search for a shared item name. Check dated sources, per-character box groups and independent teller balances. Verify goal changes, gear comparisons, shop prices, hunt rankings and a single alert per deadline. Check that offline records cannot preview a route and active previews never start a walk. Confirm Find and goal inputs stay local. Test with History off and after reopening the profile.
 

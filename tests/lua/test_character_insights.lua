@@ -188,7 +188,9 @@ test("Character Insights handles room revisits, GMCP resends, session unions and
   f.t=110; eq(h:snapshot().session.seconds,10)
   f.t=105; eq(h:snapshot().session.seconds,10)
   f.t=112; assert(h:checkpoint()); local writes=f.writes
-  assert(h:checkpoint()); assert(h:stop()); eq(f.writes,writes)
+  assert(h:checkpoint()); eq(f.writes,writes)
+  assert(h:stop()); eq(f.writes,writes+1) -- the completed session is recorded only on exit
+  eq(require("journal").saved(h.store,"alpha")[1].seconds,12)
   f.t=500; assert(h:start("Alpha")); assert(h:onRoom(200)); assert(h:onRoom(300))
   local x=h:snapshot()
   eq(x.lifetime.seconds,12); eq(x.session.visits,2); eq(x.session.unique_rooms,2)
@@ -335,7 +337,7 @@ test("Character Insights uses mode-only inspections, guarded ancestors and no li
   local f=fixture(true); seed(f); local h=f:new(); assert(h:start("Alpha"))
   assert(h:onLine(ready)); assert(h:checkpoint()); eq(h:snapshot().lifetime.train_ready,1)
   assert(h:start("O'Neil-Smith")); assert(h:onLine(fumble)); assert(h:stop())
-  for path in pairs(f.files) do assert(path:match("character%-%x+%.tsv$")) end
+  for path in pairs(f.files) do assert(path:match("character%-%x+%.tsv$") or path:match("journal%-%x+%.tsv$")) end
 end)
 
 test("Character Insights refuses live profile changes, parent replacement and stale writer collisions",function()
@@ -1767,4 +1769,199 @@ test("roster indexes only valid names in regular profile history files",function
   local store=Storage.new({fs=f})
   local out=store:characterNames()
   eq(#out,1);eq(out[1],"alpha");eq(f.opens,0)
+end)
+
+local Journal=require("journal")
+test("psi command results keep skill and stance, avoid target data and never manufacture damage",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onSkills({{name="Psionics",level=6,remain=90}})
+  h:onStance("Frenzied")
+  local function cast(reply)
+    h:onOutgoing("PSI DART AT secretname")
+    h:onLine(reply)
+  end
+  cast("You expend 4 psi points.")
+  cast("The dead make poor targets.")
+  cast("You fail to focus your concentration properly.")
+  cast('Anyone says, "You expend 4 psi points."')
+  f.t=f.t+8;h:onLine("You expend 4 psi points.")
+  h:onOutgoing("psi dart at target");h:onOutgoing("psi conf at target");h:onLine("You expend 2 psi points.")
+  local key="DART · Lv 6 · Frenzied"
+  local snap=h:snapshot()
+  local a=snap.journal.session.psi[key]
+  eq(a.tries,5);eq(a.paid,1);eq(a.cost,4);eq(a.fail,1);eq(a.dead,1)
+  eq(snap.practice.session.damage,0);eq(snap.practice.session.hits,0)
+  assert(h:restartPractice());eq(next(h:snapshot().journal.interval.psi),nil)
+  assert(h:stop())
+  for _,bytes in pairs(f.files) do assert(not bytes:find("secretname",1,true)) end
+  assert(h:start("Alpha"));eq(h:snapshot().journal.lifetime.psi[key].cost,4)
+  assert(h:start("Other"));eq(next(h:snapshot().journal.lifetime.psi),nil)
+end)
+test("paired damage, matched fatigue and roundtime overlap count once and keep anonymous matchups",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onStance("Normal")
+  h:onVitals({fatigue=50,fatigue_max=50})
+  h:onLine("You swing your tin mace at the ork!")
+  h:onLine("The swing is a good blow to the head for 16 damage!")
+  h:onLine("[4 sec. delay]")
+  h:onVitals({fatigue=48,fatigue_max=50})
+  h:onRoundtime(4);f.t=101;h:onRoundtime(3);f.t=106;h:onRoundtime(0)
+  h:onLine("You swing your tin mace at Secretname!")
+  h:onLine("The swing misses.")
+  h:onLine("[2 sec. delay]")
+  local snap=h:snapshot()
+  local a=snap.journal.session
+  eq(a.match["tin mace · Normal · ork"].damage,16)
+  eq(a.match["tin mace · Normal · Other"].misses,1)
+  eq(a.efficiency.all.timed,16);eq(a.efficiency.all.seconds,6);eq(a.efficiency.all.wait,4)
+  eq(a.efficiency.all.paired,16);eq(a.efficiency.all.fatigue,2);eq(snap.journal.best.damage,16)
+  for _,metric in ipairs({"psi","records","efficiency","wear"}) do
+    for _,scope in ipairs({"session","lifetime","interval"}) do
+      local result={}
+      local function add(...) result[#result+1]={...};return result[#result] end
+      assert(require("journal_view").draw(snap,{metric=metric,scope=scope},add,function(...) return {...} end))
+      assert(#result>2)
+    end
+  end
+  assert(h:stop())
+  assert(not f.files[f.base.."/journal-616c706861.tsv"]:lower():find("secretname",1,true))
+end)
+test("finished sessions survive reloads with personal records, net receipts and thresholded comparisons",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onSkills({{name="First Aid",remain=12,level=2}})
+  f.t=180;h:onSkills({{name="First Aid",remain=4,level=2}})
+  Journal.event(h.run,{shieldHits=24,shieldPartial=10,shieldFull=5,aidTotal=12,aidSuccess=1,aidMax=12})
+  eq(h:snapshot().journal.best.contacts,nil)
+  Journal.event(h.run,{shieldHits=1,shieldPartial=1})
+  h:onLine("You pick up 4 silver coins.")
+  h:onLine("Your intelligence has increased!")
+  h:onLine("You just died!")
+  Journal.money(h.run,"sell",1,0);Journal.money(h.run,"buy",0,13)
+  Journal.repair(h.run,{name="Leather Mail",fee=7})
+  Journal.hunt(h.run,{gold=0,silver=10,sold=2,spent=40})
+  local token=h:handoff()
+  assert(h:stop())
+  local b=f:new(token);assert(b:start("Alpha"))
+  eq(#Journal.saved(b.store,"alpha"),0)
+  assert(b:stop());assert(b:stop())
+  local previous=Journal.saved(b.store,"alpha")
+  eq(#previous,1)
+  local row=previous[1]
+  eq(row.seconds,80);eq(row.uses,8);eq(row.gross,104);eq(row.spent,20);eq(row.hp,12)
+  eq(row.healed,1);eq(row.raises,1);eq(row.deaths,1)
+  assert(b:start("Alpha"))
+  local record=b:snapshot().journal.best
+  eq(record.blocks,16);eq(record.contacts,25);eq(record.paceID,42)
+  eq(record.streak,80);eq(record.current,0);eq(record.heal,12);eq(record.loss,28)
+  local lines={}
+  require("journal_view").sessions({key="alpha",tools={store=b.store,h={insights=b}}},function(k,v) lines[#lines+1]=k..tostring(v) end,{})
+  assert(table.concat(lines," "):find("Net 84 sp"))
+end)
+test("wear estimates require repeated intact-to-damaged observations for the same equipped slot",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local function gear(cond)
+    h:onInventory({{section="equipped",name="A "..cond.."leather mail",location="body armor"}})
+  end
+  gear("")
+  for cycle=1,3 do
+    f.t=f.t+10;h.run.session.practice.takenHits=cycle*5;gear("damaged ");gear("damaged ");gear("")
+  end
+  local snap=h:snapshot()
+  local g=snap.journal.session.gear["leather mail"]
+  eq(g.cycles,3);eq(g.hits,15);eq(g.seconds,30)
+  local hits
+  require("journal_view").draw(snap,{metric="wear",scope="session"},function(k,val)
+    if k=="Estimated hits left" then hits=val end
+    return {}
+  end,function()return {}end)
+  eq(hits,"~5")
+  f.t=f.t+301;gear("broken ")
+  eq(h:snapshot().journal.summary.damaged,3)
+end)
+test("journal history is bounded, skips opt-out time and never replaces an unreadable file",function()
+  local f=fixture();local h=f:new();local path=f.base.."/journal-616c706861.tsv"
+  assert(h:start("Alpha"));assert(h:setEnabled(false))
+  h:onLine("Your strength has increased!")
+  h:onLine("You pick up 99 gold coins.")
+  h:onSkills({{name="First Aid",level=4,remain=50}})
+  f.t=300;assert(h:setEnabled(true))
+  h:onSkills({{name="First Aid",level=4,remain=10}})
+  f.t=310;assert(h:stop())
+  local row=Journal.saved(h.store,"alpha")[1]
+  eq(row.raises,0);eq(row.gross,0);eq(row.seconds,10);eq(row.uses,0)
+  for i=1,21 do assert(h:start("Alpha"));f.t=f.t+1;assert(h:stop()) end
+  local list=Journal.saved(h.store,"alpha");eq(#list,20);eq(list[1].ended,331);eq(list[20].ended,312)
+  f.files[path]="truncated"
+  assert(h:start("Alpha"));f.t=400;assert(h:snapshot().journal.error);assert(h:stop())
+  eq(f.files[path],"truncated")
+end)
+
+test("confirmed low-energy recovery counts elapsed time once and discards interrupted or stale waits",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  local warning="You try, but find you don't have enough energy to do that!"
+  local function read(n) h:onVitals({fatigue=n,fatigue_max=80}) end
+  read(2);h:onLine(warning);f.t=104;h:onLine(warning);f.t=106;read(7);read(10)
+  h:onLine(warning);f.t=210;read(12)
+  h:onLine(warning);f.t=212;read(10);read(12)
+  local r=h:snapshot().journal.session.efficiency.all
+  eq(r.waits,1);eq(r.recovery,6)
+end)
+
+test("character history saves skill rates with no map on Windows builds that return textual errno",function()
+  for _,case in ipairs({"number","path","alternate"}) do
+    local f=fixture(true)
+    local inspect=f.symlinkattributes
+    function f.symlinkattributes(path,key)
+      local value,why,code=inspect(path,key)
+      if code==2 and case=="number" then return nil,"missing","2" end
+      if code==2 and case=="path" then return nil,"The system cannot find the path specified. " end
+      if case=="alternate" and key~="mode" then return nil,"unsupported" end
+      return value,why,code
+    end
+    function f.attributes(path,key) return inspect(path,key) end
+    local h=f:new()
+    assert(h:start("Alpha"))
+    h:onSkills({{name="First Aid",level=3,remain=8}})
+    f.t=220;h:onSkills({{name="First Aid",level=3,remain=2}})
+    assert(h:stop())
+    local nextHUD=f:new();assert(nextHUD:start("Alpha"))
+    local p=nextHUD:snapshot().practice.lifetime
+    eq(p.seconds,120);eq(p.uses["First Aid"],6)
+    if case=="alternate" then
+      f.links[f.path]=2
+      local a=f:new()
+      local ok,msg=a:start("Alpha");eq(ok,nil);assert(msg:find("file"))
+      a:onLine(gain);local writes=f.writes;eq(a:checkpoint(),nil);eq(f.writes,writes)
+    end
+  end
+end)
+test("character history resolves a module-only LuaFileSystem without starting a mapper",function()
+  local f=fixture()
+  local lfs,module,home=_G.lfs,package.loaded.lfs,_G.getMudletHomeDir
+  _G.lfs,package.loaded.lfs,_G.getMudletHomeDir=nil,f,f.getHome
+  local ok,value=pcall(Storage.new,{})
+  _G.lfs,package.loaded.lfs,_G.getMudletHomeDir=lfs,module,home
+  assert(ok and value.fs.symlinkattributes==f.symlinkattributes)
+  assert(value:preference())
+end)
+test("unverifiable history files and opt-outs stay protected with explicit local advice",function()
+  for _,case in ipairs({"denied","backup","link","mode","unknown"}) do
+    local f=fixture();f.modes[f.base]="directory"
+    f.files[f.pref]="off\n"
+    local inspect=f.symlinkattributes
+    function f.symlinkattributes(path,key)
+      if case=="denied" and path==f.pref then return nil,"cannot find the path specified.",13 end
+      if case=="mode" then error("unsupported") end
+      if case=="unknown" and path==f.pref then return nil end
+      return inspect(path,key)
+    end
+    f.attributes=inspect
+    if case=="backup" then f.files[f.pref..".bak"]="on\n" end
+    if case=="link" then f.modes[f.pref]="link" end
+    local h=f:new();local ok,msg=h:start("Alpha")
+    eq(ok,nil);assert(msg and not msg:find(f.home,1,true))
+    eq(h:setEnabled(true),nil)
+    f.t=f.t+60;h:onSkills({{name="First Aid",level=3,remain=2}});h:stop()
+    eq(f.files[f.pref],"off\n");eq(f.writes,0)
+  end
 end)

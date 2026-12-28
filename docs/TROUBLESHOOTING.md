@@ -1,10 +1,16 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.38** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.39** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
 Start with the smallest action that matches the problem. A data refresh is safer and faster than a package update, and a reload is safer than removing a package.
+
+## Skill rates with the mapper off
+
+**Character Insights** can save skill progress with the mapper disabled. In **Character Insights → Summary**, turn **History** on. Run `skills`, practice a skill, then run `skills` again. The HUD counts the decrease in uses left at the same skill level. After the next login, check **Lifetime**. The session counter starts over at login.
+
+If the HUD reports a folder problem, check whether Mudlet can write to the current profile and its `DGHUDData` folder. Leave existing files in place, especially after an interrupted save. Session counters can still work while saving is paused. If the warning persists, share the exact message, your operating system and Mudlet version with support. No account information or profile archive is needed.
 
 ## Quick decision guide
 

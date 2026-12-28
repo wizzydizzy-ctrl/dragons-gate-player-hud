@@ -4,7 +4,7 @@ local Panel={}
 local repairs=require("repairs")
 local tabs={"Overview","Skills","Inventory","Magic","Banks","Repairs"}
 local filters={"All","Timers","Ready","Find","Wealth","Compare"}
-local extra={"Goals","Gear","Shops","Hunts"}
+local extra={"Goals","Gear","Shops","Hunts","Sessions"}
 local Reports=require("account_reports")
 local function reset(q,character)
   q.linking,q.message,q.skill,q.gearA,q.gearB,q.bank=nil,nil,nil,nil,nil,nil
@@ -342,7 +342,7 @@ function Panel.attach(View,label,place,wrap,input)
       control("prev","‹ Previous",7,top,edge+12)
       control("next","Next ›",w-edge-19,top,edge+12)
       local caption=q.more and "‹ Details" or "Tools ›"
-      if w>=660 and not compact then caption=q.index.." / "..#q.rows.."  ·  "..(q.more and "‹ Details" or "Goals, gear, shops & hunts ›") end
+      if w>=660 and not compact then caption=q.index.." / "..#q.rows.."  ·  "..(q.more and "‹ Details" or "Goals, gear, shops, hunts & sessions ›") end
       local width=w-2*edge-46
       control("titleIndex",caption,edge+23,top,width)
       top=top+step

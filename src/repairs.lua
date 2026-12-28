@@ -257,7 +257,7 @@ function Repairs:onLine(raw)
   self.nextDue=0
   self:tick()
   save(self)
-  return true,fee~=nil
+  return true,fee~=nil,order
 end
 
 -- Identical items can be waiting at different shops. Only an explicit

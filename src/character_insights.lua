@@ -16,6 +16,7 @@ local Stances=require("stance_insights")
 local Details=require("combat_details")
 local Smart=require("smart_alerts")
 local Estimate=require("healing_estimate")
+local Journal=require("journal")
 local Insights={}
 Insights.__index=Insights
 
@@ -39,6 +40,7 @@ local function advance(self)
   local elapsed=t-self.last
   self.last=t
   local run=self.run
+  Journal.time(run,t-elapsed,t)
   if run.hunt.running then run.hunt.seconds=run.hunt.seconds+elapsed end
   if run.stances.current~="Unknown" then Stances.event(run.stances,{seconds=elapsed}) end
   run.session.seconds=run.session.seconds+elapsed
@@ -135,6 +137,7 @@ function Insights:start(name)
   run.upkeep=run.upkeep or {}
   run.intervalUpkeep=run.intervalUpkeep or {}
   if not run.stances or not self.enabled then Stances.open(run,self.store) end
+  Journal.start(run,self.store)
   if not run.levelStats or not self.enabled then Levels.open(run,self.store)
   else Levels.move(run);run.levelStats.heal=nil end
   if not run.details then Details.reset(run) else run.details.layer,run.details.cast=nil,nil end
@@ -155,6 +158,8 @@ function Insights:checkpoint()
   local run=self.run
   local ok,err=Records.flush(run,self.store)
   local saved,why=Stances.flush(run,self.store)
+  if not saved then ok,err=nil,why end
+  saved,why=Journal.flush(run,self.store)
   if not saved then ok,err=nil,why end
   saved,why=Levels.flush(run,self.store)
   if not saved then ok,err=nil,why end
@@ -192,6 +197,11 @@ function Insights:stop()
   cancelImport(self)
   self.pending=nil
   if not active(self) then return true end
+  if not self.transferring then
+    self:tickHealing()
+    advance(self)
+    Journal.stop(self.run,self.last)
+  end
   local ok,err=self:checkpoint()
   self.run.hunt:control("off")
   self.running,self.last=false,nil
@@ -223,6 +233,8 @@ function Insights:setEnabled(value)
     Records.open(self.run,self.store)
     Levels.open(self.run,self.store)
     Stances.open(self.run,self.store)
+    self.run.journal=nil
+    Journal.start(self.run,self.store)
   end
   return result(self)
 end
@@ -258,6 +270,7 @@ function Insights:restartPractice()
   self.run.interval=Storage.practice()
   self.run.intervalSamples={}
   self.run.woundInterval={}
+  Journal.reset(self.run)
   Records.restart(self.run)
   Levels.reset(self.run)
   self.run.stances.interval={}
@@ -361,9 +374,10 @@ function Insights:controlHunt(action)
     local hunt=run.hunt:snapshot()
     if hunt.seconds<1 then return nil,"Track a hunt for at least one second first." end
     saved,err=self.history:finish(run.key,hunt,now(self))
-    if saved then run.hunt:control("off"); run.hunt:control("reset") end
+    if saved then Journal.hunt(run,hunt); run.hunt:control("off"); run.hunt:control("reset") end
   else
     saved,err=self.history:clear(run.key)
+    if saved then Journal.clearHunts(run) end
   end
   if not saved then return nil,err end
   run.huntHistory=saved
@@ -374,6 +388,7 @@ function Insights:onInventory(items)
   if not active(self) then return end
   advance(self)
   Records.inventory(self.run,items,self.last)
+  Journal.gear(self.run)
 end
 
 function Insights:practiceAction(action,key)
@@ -452,6 +467,7 @@ function Insights:snapshot()
     alerts=self.smart:snapshot(),hunt_history=huntHistory(self,run),
     training=Training.snapshot(run,run and self.smart:pins(run.key)),
     records=run and Records.snapshot(run),
+    journal=run and Journal.report(run),
     outcomes=run and Levels.report(run),
     stances=run and Stances.report(run.stances),
     dashboard=Dashboard.snapshot(run,self.last),
@@ -612,7 +628,8 @@ end
 local function death(line)
   -- Some confirmations are banners. Never unwrap chat or arbitrary prose.
   line=line:match("^%*%*%** *(you [a-z ]+[.!]+) *%*%*%**$") or line
-  return line:match("^you have died[.!]+$") or line:match("^you die[.!]+$")
+  return line=="you just died!" or line=="unfortunately, you have died and departed from the world."
+    or line:match("^you have died[.!]+$") or line:match("^you die[.!]+$")
     or line:match("^you are dead[.!]+$") or line:match("^you have been killed[.!]+$")
     or line:match("^you have been slain[.!]+$")
     or line:match("^you have been slain by [a-z][a-z '%-]+[.!]$")
@@ -656,6 +673,7 @@ local function recordCombat(stats,event)
 end
 local function recordAll(self,event)
   local run=self.run
+  Journal.event(run,event)
   Dashboard.event(run.lifetime,now(self),event)
   Stances.event(run.stances,event)
   recordCombat(run.session.practice,event)
@@ -678,6 +696,7 @@ function Insights:onVitals(vitals)
   local t=self:tickHealing()
   if active(self) then
     self.run.combat:vitals(vitals,t)
+    Journal.fatigue(self.run,self.run.combat.attack,vitals,t)
     Training.vitals(self.run,vitals,t)
   end
   if t then
@@ -686,9 +705,16 @@ function Insights:onVitals(vitals)
   end
 end
 
+function Insights:onRoundtime(value)
+  if not active(self) then return end
+  advance(self)
+  Journal.roundtime(self.run,self.last,value)
+end
+
 function Insights:onOutgoing(command,spells)
   if not active(self) or type(command)~="string" or #command>128 then return end
   local text=command:lower():match("^%s*(.-)%s*$")
+  if text:match("^psi") then Journal.outgoing(self.run,text,self:tickHealing()) end
   if text:match("^disarm%s") then Levels.outgoing(self.run,text,self:tickHealing()) end
   if text:match("^invo") then Details.outgoing(self.run,text,spells,self:tickHealing()) end
   if not text:match("^lay%s") and not text:match("^treat%s") then return end
@@ -726,6 +752,7 @@ function Insights:onLine(raw)
   local normalized=Details.line(raw)
   Levels.observe(run,normalized,event,t)
   Details.observe(run,normalized,event,t)
+  Journal.observe(run,normalized,event,t)
   if event then recordAll(self,event) end
   local line=content(raw,run.hunt.pending and run.hunt.pending.remainder)
   if line and line:sub(1,11)=="you expend " then Records.upkeep(run,line) end
@@ -765,7 +792,9 @@ function Insights:onLine(raw)
       kind="knockouts"
     elseif death(line) then
       if run.dead then return false end
+      advance(self)
       run.dead=true
+      Journal.death(run)
       if run.hunt.running then run.hunt.deaths=run.hunt.deaths+1 end
       kind="deaths"
     elseif confirmed then

@@ -125,7 +125,7 @@ local function selectRoom(self,action,id)
   end
   if not plan or plan.origin~=self.current then
     self.preview=nil
-    return self:notice({op="preview",destination=id,status=alternate and "No safe detour found" or "No known route"})
+    return self:notice({op="preview",destination=id,status=alternate and "No safe detour found" or Preview.avoid(hud) and "No route avoiding marked falls" or "No known route"})
   end
   local matches=same(old,plan)
   local changed=old and old.destination==id and not matches
@@ -136,11 +136,22 @@ local function selectRoom(self,action,id)
        plan.returnable==false and "No mapped return!" or "Return unknown!")
   for _,roomID in ipairs(plan.rooms) do
     local r=self.known[roomID]
-    if r and type(r.detail)=="string" and r.detail:match("^Fall risk") then
-      plan.drop=roomID
-      message="Fall risk #"..roomID.." · "..message
-      break
+    if (r and type(r.detail)=="string" and r.detail:find("Fall risk",1,true)) or Preview.risk(hud.map,{roomID}) then
+      if Preview.avoid(hud) and roomID~=plan.origin then
+        self.preview=nil
+        return self:notice({op="preview",destination=id,status="No route avoiding marked falls"})
+      end
+      if not plan.drop then
+        plan.drop=roomID
+        warning=true
+        if not old or old.drop~=roomID then matches=false end
+        message="Fall risk #"..roomID.." · "..message
+      end
     end
+  end
+  if hud.map_review and hud.map_review.observe then
+    plan.failures=hud.map_review:observe("risk",plan)
+    if plan.failures then message=message.." · "..plan.failures end
   end
   if plan.firstPassage then message=message.." · "..plan.firstPassage end
   if plan.inferred>0 then message=message.." · "..plan.inferred.." lower confidence" end
@@ -150,7 +161,7 @@ local function selectRoom(self,action,id)
     if changed and action~="preview" then message="Route changed · "..message end
     return self:notice({op="preview",destination=id,route=plan.rooms,status=message,warning=warning,drop=plan.drop})
   end
-  local ok,why=hud:walkTo(id,{rooms=plan.rooms,commands=plan.commands})
+  local ok,why=hud:walkTo(id,{rooms=plan.rooms,commands=plan.commands},action=="confirm" and matches and plan.drop)
   if not ok then
     self:notice({op="status",status="Route unavailable"})
     hud.adapter:reportCommandError(why or "No route to this room.")

@@ -50,11 +50,30 @@ function Quiet:reset()
   self.prompt=nil; self.notice=nil; self.rowKey=nil
   self.recent={}; self.deferUntil=nil
   self.lastAuto=nil; self.waiting=nil; self.historyRows={}
-  self.updated={}; self.pending={}; self.eventAfter=nil; self.lookupUntil=nil
+  self.updated={}; self.failures={}; self.pending={}; self.eventAfter=nil; self.lookupUntil=nil
 end
 
 -- Report age is session-only. Outgoing commands have a separate short
 -- exclusion window and are never evidence of a successful read.
+local sidebar={skills="skill",inventory="inventory",runes="info magick",spells="info runespells",tactical="tac"}
+function Quiet:indicators()
+  local out,clock={},now(self)
+  local period=preferences(self.hud)
+  local mode=(self.hud.settings and self.hud.settings.display or {}).refresh_profile
+  for tab,key in pairs(sidebar) do
+    local tac=key=="tac" and self.hud.tactical
+    local last=tac and tac.recorded or self.updated[key]
+    local age=last and math.max(0,math.floor(clock-last))
+    local limit=Settings.cadence(mode,key,period>0 and period or 60)
+    local failed=self.failures[key]
+    if tac and tac.recorded and failed and tac.recorded>failed then failed=nil end
+    local state=self.active and self.active.wanted and self.active.wanted[key] and "Checking"
+      or (failed or tac and tac.failure) and "Failed" or not age and "Unknown"
+      or (age>limit+3 or tac and tac.stale) and "Stale" or "Fresh"
+    out[tab]={state=state,age=age}
+  end
+  return out
+end
 function Quiet:sectionAges()
   local clock,ages=now(self),{}
   for _,command in ipairs(COMMANDS) do
@@ -80,6 +99,7 @@ function Quiet:recordManual(snapshot,parsed)
   if key=="stat" and (h.collector.active or not (parsed.body_armor or parsed.or_rating)) then return end
   if snapshot=="runes" and h.collector.snapshot.runes~=parsed then return end
   if snapshot=="spells" and not h.spells.items then return end
+  self.failures[key]=nil
   self.updated[key]=now(self)
   if self.pending[key] and (self.pending[key].retry or self.pending[key].smart) then self.pending[key]=nil end
 end
@@ -279,14 +299,27 @@ local function reusable(self,key,clock,period)
   if key=="info religion" or key=="info runespells" then horizon=math.min(240,period*3)-2 end
   return clock-at<horizon
 end
-function Quiet:request(login,manual,periodic,verifyRunes,jobs)
+-- Explicit requests still use the quiet reader and its manual-output protection.
+function Quiet:single(tab)
+  local key=sidebar[tab]
+  if not key or self.loginPending or self:busy() or not self.hud.character_entry_started then
+    return nil,"Wait for the current action to finish."
+  end
+  if self.recent[key] and now(self)-self.recent[key]<MANUAL_FRESH then return nil,"A manual report was just requested." end
+  local who,wealth=self.hud.who_display,self.hud.wealth_display
+  if (who and (who.response or who.pending)) or (wealth and (wealth.response or wealth.pending)) then
+    return nil,"Wait for the open report to finish."
+  end
+  return self:request(false,false,false,false,{[key]={retry=true}},true)
+end
+function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   local h=self.hud
   if not h.character_entry_started or not h.started then return false end
   local clock=now(self)
   local period,sections=preferences(h)
   login=login or self.loginPending
   periodic=periodic and not (login or manual)
-  if verifyRunes or jobs then
+  if not direct and (verifyRunes or jobs) then
     if login or period==0 or not idle(self,clock) then return false end
     if self.due and clock+MANUAL_FRESH>=self.due then return false end
     if verifyRunes and sections and sections["info magick"]==false then return false end
@@ -316,7 +349,12 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs)
     local key=report(command)
     local last=self.recent[key]
     local skip=periodic and smart(h) and reusable(self,key,clock,period)
-    if not skip and (not jobs or jobs[key]) and (not (periodic or jobs) or
+    if periodic and not skip and not self.pending[key] then
+      local cadence=Settings.cadence((h.settings.display or {}).refresh_profile,key,period)
+      local at=self.updated[key]
+      if cadence>period and at and clock>=at and clock-at<cadence-3 then skip=true end
+    end
+    if not skip and (not jobs or jobs[key]) and (direct or not (periodic or jobs) or
         ((not sections or sections[command]~=false) and (not last or clock-last>=MANUAL_FRESH))) then
       commands[#commands+1]=command
       wanted[key]=true
@@ -344,6 +382,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs)
     self.sending=nil
     if not ok or not sent then
       self.active=nil
+      self.failures[report(command)]=clock
       batch.failedCommand=command:upper()
       batch.error="Refresh failed. Could not send "..command:upper()..". Run dghud refresh to retry."
       break
@@ -418,8 +457,10 @@ function Quiet:finish(batch,complete)
       end
     end
     if valid then
+      self.failures[key]=nil
       self.updated[key]=batch.received[key]
     else
+      if not batch.cancelled and not batch.visible[key] and not (key=="tac" and batch.moved) then self.failures[key]=clock end
       missing[#missing+1]=command:upper()
       local prior=batch.jobs and batch.jobs[key]
       if not (prior and prior.retry) and not self.pending[key] and not batch.interrupted

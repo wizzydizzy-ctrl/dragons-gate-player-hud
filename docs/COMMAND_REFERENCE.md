@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.38 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.39 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -71,6 +71,7 @@ The four shortcuts each default **ON**. Set them independently under **OPTIONS â
 | `train list` | Learn a trainerâ€™s currently offered skills and reported rank limit from the full reply. |
 | `dghud trainers` | Show learned trainer rooms, ranks and existing skills for this character. |
 | `trainall` | Check fresh skills and raise eligible skills at **0 uses**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order. Brawling and Dodging are excluded. A complete `train list` from the current visit within five minutes limits the queue to offered skills and suggests known rooms for the rest. Without that list the usual zero-use rules apply. |
+| Timed training | When the game returns the character to the menu for training, the HUD shows the confirmed return time in your local time zone and how many queued skills were still unattempted. Run `trainall` again after returning if you want to check fresh skills. The queue never restarts on its own. |
 | `shoprenewstop` | Stop the current renewal or training queue. |
 | `trainallstop` | Also stop the current renewal or training queue. |
 

@@ -267,8 +267,14 @@ end
 
 function Storage.new(options)
   options=options or {}
-  local native=rawget(_G,"lfs") or {}
-  local fs=options.fs or {symlinkattributes=native.symlinkattributes,mkdir=native.mkdir,dir=native.dir,
+  -- Load the profile filesystem directly even when no map package has run.
+  local native=rawget(_G,"lfs")
+  if not options.fs and (type(native)~="table" or type(native.symlinkattributes)~="function") then
+    local module=call(require,"lfs")
+    if type(module)=="table" then native=module end
+  end
+  if type(native)~="table" then native={} end
+  local fs=options.fs or {symlinkattributes=native.symlinkattributes,attributes=native.attributes,mkdir=native.mkdir,dir=native.dir,
     open=io and io.open,rename=os and os.rename,remove=os and os.remove}
   local getter=options.fs and fs.getHome or getMudletHomeDir
   local sep=fs.separator or (package and package.config or ""):sub(1,1)
@@ -288,28 +294,48 @@ end
 local function mode(fs,path)
   local kind,err,code=call(fs.symlinkattributes,path,"mode")
   if kind then return kind end
-  if code==2 or code=="ENOENT" then return "missing" end
-  if code==nil and type(err)=="string" and (err:lower():match("no such file or directory%.?$")
-      or err:lower():match("cannot find the file specified%.?$")) then return "missing" end
+  if code~=nil then
+    if tonumber(code)==2 or code=="ENOENT" then return "missing" end
+    return
+  end
+  if type(err)=="string" then
+    local message=err:lower():gsub("%s+$","")
+    if message:match("no such file or directory%.?$") or message:match("cannot find the file specified%.?$")
+        or message:match("cannot find the path specified%.?$") then return "missing" end
+  end
 end
 
 local function directory(s,create)
+  s.problem="History paused. Reopen the same Mudlet profile and try again."
   if not s.home or (s.getter and normalize(call(s.getter),s.separator)~=s.home) then return end
+  s.problem="History paused. Check access to your Mudlet profile folder."
   for _,parent in ipairs(s.parents) do if mode(s.fs,parent)~="directory" then return end end
+  s.problem="History paused. Check access to the DGHUDData folder."
   local kind=mode(s.fs,s.base)
   if kind=="missing" then
-    if not create then return false end
+    if not create then s.problem=nil;return false end
     call(s.fs.mkdir,s.base)
     kind=mode(s.fs,s.base)
   end
-  if kind=="directory" then return true end
+  if kind=="directory" then s.problem=nil;return true end
+end
+
+-- Some builds provide file metadata only via attributes. Never follow a
+-- link for the mode check or assume a missing link count means one.
+local function fileValue(fs,path,key)
+  local value,err,code=call(fs.symlinkattributes,path,key)
+  if value~=nil or code~=nil then return value end
+  if err and err~="unsupported" and err~="not supported" then return end
+  if type(fs.attributes)~="function" or mode(fs,path)~="file" then return end
+  value=call(fs.attributes,path,key)
+  if mode(fs,path)=="file" then return value end
 end
 
 local function size(fs,path,limit)
   local kind=mode(fs,path)
   if kind=="missing" then return false end
-  if kind~="file" or call(fs.symlinkattributes,path,"nlink")~=1 then return end
-  local n=call(fs.symlinkattributes,path,"size")
+  if kind~="file" or fileValue(fs,path,"nlink")~=1 then return end
+  local n=fileValue(fs,path,"size")
   if integer(n,limit) then return n end
 end
 
@@ -369,12 +395,20 @@ local function current(s,leaf,limit)
   local ready=directory(s,false)
   if not ready then return ready end
   local path=s.base.."/"..leaf
-  if mode(s.fs,path..".bak")~="missing" or mode(s.fs,path..".tmp")~="missing" then return end
-  return read(s.fs,path,limit)
+  local backup,temp=mode(s.fs,path..".bak"),mode(s.fs,path..".tmp")
+  if backup~="missing" or temp~="missing" then
+    s.problem=(backup=="file" or temp=="file") and "History save interrupted. Keep the files and contact support."
+      or "History paused. Check access to the DGHUDData folder."
+    return
+  end
+  local bytes=read(s.fs,path,limit)
+  if bytes==nil then s.problem="History file could not be verified. Keep the file and contact support." end
+  return bytes
 end
 
 local function replace(s,leaf,expected,bytes,limit)
-  if not leaf or not bytes or #bytes>limit or expected==nil or not directory(s,true) then return nil,UNSAFE end
+  if not leaf or not bytes or #bytes>limit or expected==nil then return nil,UNSAFE end
+  if not directory(s,true) then return nil,s.problem or UNSAFE end
   local fs,path=s.fs,s.base.."/"..leaf
   if current(s,leaf,limit)~=expected then return nil,CHANGED end
   local temp,backup=path..".tmp",path..".bak"
@@ -421,13 +455,13 @@ function Storage:preference()
   local value=current(self,PREF,8)
   if value==false or value=="on\n" then return true end
   if value=="off\n" then return false end
-  return nil,UNSAFE
+  return nil,self.problem or "History setting unreadable. Keep the file and contact support."
 end
 
 function Storage:setPreference(enabled)
   if type(enabled)~="boolean" then return nil,UNSAFE end
   local old=current(self,PREF,8)
-  if old==nil or (old and old~="on\n" and old~="off\n") then return nil,UNSAFE end
+  if old==nil or (old and old~="on\n" and old~="off\n") then return nil,self.problem or "History setting unreadable. Keep the file and contact support." end
   local bytes=enabled and "on\n" or "off\n"
   if old==bytes or (old==false and enabled) then return true end
   return replace(self,PREF,old,bytes,8)
@@ -435,14 +469,14 @@ end
 
 function Storage:load(key)
   local bytes=current(self,filename(key),MAX_BYTES)
-  if bytes==nil then return nil,UNSAFE end
+  if bytes==nil then return nil,self.problem or UNSAFE end
   local data=decode(bytes)
   if not data then return nil,DAMAGED end
   return data,bytes
 end
 
 function Storage:save(key,data,expected)
-  if self:preference()~=true then return nil,UNSAFE end
+  if self:preference()~=true then return nil,self.problem or UNSAFE end
   local bytes=encode(data)
   if not bytes then return nil,DAMAGED end
   local ok,err=replace(self,filename(key),expected,bytes,MAX_BYTES)
