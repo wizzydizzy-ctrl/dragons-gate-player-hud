@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.43** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.44** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.43
+## What's new in v0.4.44
+
+- **Character Insights** now shows **Channeling (lay hands)** for all clerics as soon as the game reports their class. Each `lay hands` attempt uses the character’s Channeling level when known.
+- Other classes keep their First Aid stats without the cleric rows in Combat, Skills, and hunt reports. Your saved history stays intact.
+
+## Previous changes — v0.4.43
 
 - **Inventory → Repair** now shows pickup dates and times in your computer’s time zone, matching **Account Info**. The date and time zone reflect any daylight saving change before pickup.
 - **Existing repairs** update automatically. Your pickup deadlines, countdowns and reminders stay the same.

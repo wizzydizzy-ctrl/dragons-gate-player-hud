@@ -1,6 +1,8 @@
-# DGHUD v0.4.43 manual acceptance checklist
+# DGHUD v0.4.44 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.44, check that a Cleric sees a single Channeling row before SKILLS arrives. With First Aid and Channeling at different levels, confirm one successful `lay hands` attempt counts once at the Channeling level. Switch to a non-cleric with the comparison open. Confirm First Aid stays visible, the comparison closes, and copied hunt reports omit Lay Hands. Switch back and verify saved history.
 
 For v0.4.43, open an existing repair in both Inventory and Account Info. Confirm the pickup date, seconds and time zone agree after restarting. Test midnight and daylight saving transitions with the same saved deadline in different device time zones.
 

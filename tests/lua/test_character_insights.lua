@@ -2092,3 +2092,81 @@ test("numbered mercenary swings credit every iron shield defense in all statisti
   local saved=h:snapshot().outcomes.lifetime.shield["Defensive 10"]
   eq(saved.hits,17);eq(saved.full,4);eq(saved.partial,12)
 end)
+
+test("All clerics see Lay Hands immediately and other classes cannot inherit it from skill data",function()
+  local f=fixture()
+  local h=f:new()
+  local status={name="Alpha",class="Cleric"}
+  h.adapter={getGMCP=function() return {Char={Status=status}} end}
+  eq(h:report().showLayHands,false)
+  assert(h:start("Alpha"))
+  assert(h:setEnabled(true))
+  eq(h:report().showLayHands,true)
+  for _,class in ipairs({"Heart Cleric"," sword  CLERIC ","Hand Cleric","Order of the Heart",
+      "Cleric of the Sword","Cleric of the Hand","Order of the Hand","  CLERIC "}) do
+    status.class=class;eq(h:report().showLayHands,true)
+  end
+  status.class="Cleric"
+  status.order="Hand";eq(h:report().showLayHands,true)
+  status.order=nil
+  local aid={name="First Aid",level=3,remain=0}
+  local channel={name="Channeling",level=5,remain=3}
+  local skills={aid,channel}
+  h:onSkills(skills)
+  channel.remain=0;h:onSkills(skills)
+  local main=require("main")
+  local hud={insights=h,collector={snapshot={skills={items=skills}}}}
+  local report=main.characterReport(hud)
+  eq(report.showLayHands,true);eq(#report.ready_now,2)
+  eq(report.practice.session.uses.Channeling,3)
+  h:onLine("You now feel prepared to train further in Channeling.")
+  assert(h:report().session.ready.Channeling)
+  status.class=nil;eq(h:report().showLayHands,false)
+  for _,class in ipairs({"Fighter","Swordmaster","Clerical","Psion","","Unknown"}) do
+    status.class=class;eq(h:report().showLayHands,false)
+  end
+  report=main.characterReport(hud)
+  eq(#report.ready_now,1);eq(report.ready_now[1].name,"First Aid")
+  eq(report.practice.session.uses.Channeling,nil)
+  eq(report.practice.lifetime.uses.Channeling,nil)
+  eq(report.session.ready.Channeling,nil)
+  for _,name in ipairs(report.ready_alerts) do assert(name~="Channeling") end
+  for _,row in ipairs(report.skill_changes) do assert(row.name~="Channeling") end
+  for _,row in pairs(report.stances.session) do eq(row.uses.Channeling,nil) end
+  eq(#report.training.rows,1);eq(#h:practicePanel().rows,1)
+  eq(report.training.rows[1].name,"First Aid")
+  eq(h:snapshot().practice.session.uses.Channeling,3)
+  status.class="Cleric"
+  eq(h:report().practice.session.uses.Channeling,3)
+  status.name="Beta";eq(h:report().showLayHands,false)
+  status.class="Fighter"
+  assert(h:start("Beta"));eq(h:report().showLayHands,false)
+  status.class="Sword Cleric";eq(h:report().showLayHands,true)
+  status.name="Alpha";status.class="Cleric"
+  assert(h:start("Alpha"));eq(h:report().showLayHands,true)
+  eq(h:snapshot().practice.lifetime.uses.Channeling,3)
+  h:onSkills(skills);eq(h:report().showLayHands,true)
+  h:onSkills({aid});eq(h:report().showLayHands,true)
+  status.class="Heart Cleric";status.name="Beta"
+  eq(h:report().showLayHands,false)
+end)
+
+test("A lay hands command records one cleric result at the Channeling level",function()
+  local f=fixture()
+  local h=f:new()
+  h.adapter={getGMCP=function() return {Char={Status={name="Alpha",class="Cleric"}}} end}
+  assert(h:start("Alpha"))
+  h:onSkills({{name="First Aid",level=7,remain=30},{name="Channeling",level=4,remain=50}})
+  h:onOutgoing("lay hands on Alpha")
+  h:onLine("You place your hands upon your chest and pray for a moment.")
+  h:onLine("You feel the healing power of your deity channel through you!")
+  h:onLine("You suddenly feel better.")
+  local report=h:report()
+  eq(report.showLayHands,true)
+  eq(report.outcomes.levels.hands,4)
+  local results=report.outcomes.session
+  eq(results.hands[4].attempts,1);eq(results.hands[4].success,1)
+  eq(next(results.aid),nil);eq(results.hands[7],nil)
+  eq(report.practice.session.handsAttempts,1);eq(report.practice.session.handsSuccess,1)
+  eq(#report.training.rows,2)
+end)

@@ -2,7 +2,7 @@
 -- enter the comparison between two levels.
 local M={}
 local Stances=require("stance_insights")
-local titles={disarm="Disarming",aid="First Aid",hands="Lay Hands (Channeling)",turn="Turn Undead"}
+local titles={disarm="Disarming",aid="First Aid",hands="Channeling (lay hands)",turn="Turn Undead"}
 local function names(rows)
   local keys={}
   for name in pairs(rows) do keys[#keys+1]=name end
@@ -189,7 +189,8 @@ function M.show(data,p,add,action)
   if not scope then return false end
   if shieldRows(scope,book.levels.shield,p,add,action) then return true end
   add("Skill · current level","Attempts","Success",true)
-  for _,kind in ipairs({"turn","aid","hands","disarm"}) do
+  local kinds=data.showLayHands and {"turn","aid","hands","disarm"} or {"turn","aid","disarm"}
+  for _,kind in ipairs(kinds) do
     local total=(scope[kind] or {})[book.levels[kind] or -1] or {}
     local label=titles[kind].." · level "..(book.levels[kind] or "?")
     local selected=p.metric==kind

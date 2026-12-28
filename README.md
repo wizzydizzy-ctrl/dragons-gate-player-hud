@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.43** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.44** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.43
+## Latest changes — v0.4.44
+
+- **Character Insights** now shows **Channeling (lay hands)** for all clerics as soon as the game reports their class. Each `lay hands` attempt uses the character’s Channeling level when known.
+- Other classes keep their First Aid stats without the cleric rows in Combat, Skills, and hunt reports. Your saved history stays intact.
+
+## Previous changes — v0.4.43
 
 - **Inventory → Repair** now shows pickup dates and times in your computer’s time zone, matching **Account Info**. The date and time zone reflect any daylight saving change before pickup.
 - **Existing repairs** update automatically. Your pickup deadlines, countdowns and reminders stay the same.

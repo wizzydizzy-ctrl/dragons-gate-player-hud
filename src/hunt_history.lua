@@ -188,7 +188,7 @@ end
 
 -- The clipboard summary contains only numbers and fixed labels. Never
 -- include a character name, targets, private room names, or room numbers.
-function History.summary(e)
+function History.summary(e,showLayHands)
   local seconds=e.seconds or 0
   local net=(e.silver or 0)+(e.sold or 0)-(e.spent or 0)
   local lines={string.format("Hunt · %dh %02dm %02ds · %d kills",math.floor(seconds/3600),
@@ -202,7 +202,8 @@ function History.summary(e)
       aid,hands=aid+(r.aid or 0),hands+(r.hands or 0)
     end
     lines[#lines+1]=string.format("Damage dealt %d · taken %d",dealt,taken)
-    lines[#lines+1]=string.format("Successful heals · First Aid %d · Lay Hands %d",aid,hands)
+    local heals=string.format("Successful heals · First Aid %d",aid)
+    lines[#lines+1]=showLayHands and (heals..string.format(" · Lay Hands %d",hands)) or heals
   end
   if e.skillUses then
     lines[#lines+1]=string.format("Skill uses %d · gear condition drops %d",e.skillUses,e.gearChanges)

@@ -370,8 +370,10 @@ local function practiceExtras(data,p,add)
   compare("Partial / 100",function(r) return per100(r,r.shieldPartial) end)
   compare("First Aid",function(r) return rate(r.aidSuccess,r.aidFailures) end)
   compare("Aid attempts",function(r) return r.aidAttempts end)
-  compare("Lay Hands",function(r) return rate(r.handsSuccess,r.handsFailures) end)
-  compare("Lay Hands attempts",function(r) return r.handsAttempts end)
+  if data.showLayHands then
+    compare("Lay Hands",function(r) return rate(r.handsSuccess,r.handsFailures) end)
+    compare("Lay Hands attempts",function(r) return r.handsAttempts end)
+  end
   compare("Est. self HP gained",function(r) return r.healed end)
   compare("Upkeep fatigue",function(r) return r.upkeep end)
   local function gear(title,r)
@@ -386,7 +388,7 @@ local function practiceExtras(data,p,add)
   return true
 end
 
-local function locationRows(hunt,add,p)
+local function locationRows(hunt,add,p,showLayHands)
   local count=hunt.locations and #hunt.locations or 0
   if count==0 then p.roomPage=nil; return end
   -- Keep Mudlet's widget count bounded, independently of the saved hunt pager.
@@ -408,11 +410,12 @@ local function locationRows(hunt,add,p)
     add(e.room==0 and "Other / unknown" or "Room "..e.room,"Kills","Net sp",true)
     add(e.name or "Results",e.kills,e.gross-e.spent)
     add("Damage · out / in",e.dealt,e.taken)
-    add("Heals · aid / hands",e.aid,e.hands)
+    if showLayHands then add("Heals · aid / hands",e.aid,e.hands)
+    else add("First Aid successes",e.aid) end
   end
 end
 
-local function historyRows(history,p,add)
+local function historyRows(history,p,add,showLayHands)
   -- The saved report is newest first. Leave the source untouched.
   local entries=history and history.entries or {}
   local count=math.min(10,#entries)
@@ -426,7 +429,7 @@ local function historyRows(history,p,add)
   local stamp=hunt.finished and when({time=hunt.finished}) or "Unknown date"
   add("Finished "..stamp.." · "..duration(seconds),nil,nil,true)
   add(huntLocation(hunt))
-  local report=require("hunt_history").summary(hunt)
+  local report=require("hunt_history").summary(hunt,showLayHands)
   add("Copy report").buttons={action("copy_hunt",report,"Copy the summary without character or location data")}
   for line in report:gmatch("[^\n]+") do add(line) end
   add("This hunt","Total","Per hour",true)
@@ -436,7 +439,7 @@ local function historyRows(history,p,add)
   add("Loot (sp)",hunt.silver or 0,perHour(hunt.silver or 0,seconds))
   add("Sold (sp)",hunt.sold or 0,perHour(hunt.sold or 0,seconds))
   add("Spent (sp)",hunt.spent or 0,perHour(hunt.spent or 0,seconds))
-  locationRows(hunt,add,p)
+  locationRows(hunt,add,p,showLayHands)
   add("Personal records","Total","Per hour",true)
   add("Most kills",history.bestKills or "—",history.bestRate and string.format("%.1f",history.bestRate) or "—")
   add("Best silver/hour","—",history.bestSilverRate and string.format("%.1f",history.bestSilverRate) or "—")
@@ -459,7 +462,7 @@ local function eta(skill)
   return string.format("~%dh %02dm",math.floor(m/60),m%60)
 end
 
-local function trainingRows(training,p,add,records,outcomes)
+local function trainingRows(training,p,add,records,outcomes,showLayHands)
   local list=training and training.rows or {}
   -- The report already orders pins first, including pins on later pages.
   local first,last=paginate(p,#list,5)
@@ -498,7 +501,7 @@ local function trainingRows(training,p,add,records,outcomes)
   local scope=outcomes and outcomes.interval
   if not scope then return end
   local heading=false
-  for _,pair in ipairs({{"disarm","Disarming"},{"aid","First Aid"},{"hands","Lay Hands"},{"turn","Turn Undead"}}) do
+  for _,pair in ipairs({{"disarm","Disarming"},{"aid","First Aid"},{"hands","Channeling (lay hands)"},{"turn","Turn Undead"}}) do
     local won,failed,unarmed,attempts=0,0,0,0
     for _,r in pairs(scope[pair[1]] or {}) do
       attempts=attempts+r.attempts
@@ -506,7 +509,7 @@ local function trainingRows(training,p,add,records,outcomes)
       failed=failed+r.fails
       unarmed=unarmed+(r.unarmed or 0)
     end
-    if attempts>0 then
+    if attempts>0 and (pair[1]~="hands" or showLayHands) then
       if not heading then add("Skill results","Success","Failed",true);heading=true end
       add(pair[2],won,failed)
       if unarmed>0 then add("Already unarmed",unarmed,"") end
@@ -581,7 +584,7 @@ local function dashboardRows(d,p,add)
   end
 end
 
-local function huntingRows(hunt,add,narrow,p)
+local function huntingRows(hunt,add,narrow,p,showLayHands)
   local function metric(label,n)
     n=n or 0
     add(label,n,perHour(n,hunt.seconds or 0))
@@ -619,13 +622,13 @@ local function huntingRows(hunt,add,narrow,p)
   metric("Skill uses observed",hunt.skillUses or 0)
   metric("Gear condition drops",hunt.gearChanges or 0)
   metric("First Aid successes",hunt.aidSuccess)
-  metric("Lay Hands successes",hunt.handsSuccess)
+  if showLayHands then metric("Lay Hands successes",hunt.handsSuccess) end
   if (hunt.practiceTargets or 0)>0 then
     metric("Practice targets",hunt.practiceTargets)
     add("Destroyed practice targets don't count as kills.")
   end
 
-  locationRows(hunt,add,p)
+  locationRows(hunt,add,p,showLayHands)
   local targets=hunt.targets or {}
   -- Unidentified kills still count toward the hunt, but aren't a creature name.
   local names=rankedNames(targets,"other")
@@ -634,7 +637,7 @@ local function huntingRows(hunt,add,narrow,p)
   if #names==0 then add("No creatures identified yet.") end
 end
 
-local function practiceRows(page,stats,scope,add,recent)
+local function practiceRows(page,stats,scope,add,recent,showLayHands)
   if not stats then
     add(scope=="lifetime" and "Lifetime unavailable" or "No data yet")
     return
@@ -738,39 +741,44 @@ local function practiceRows(page,stats,scope,add,recent)
   add("Recovery","Count","Per hour",true)
   outcomes("aid",detailSeconds,"First Aid attempts","Successful treatments","Failed treatments")
   add("Other heals received",stats.restored or 0,hourly(stats.restored or 0,detailSeconds))
-  add("Self Lay Hands","Count","Per hour",true)
-  outcomes("hands",healSeconds,"Lay Hands attempts","Lay Hands successes","Lay Hands failures")
+  if showLayHands then
+    add("Self Lay Hands","Count","Per hour",true)
+    outcomes("hands",healSeconds,"Lay Hands attempts","Lay Hands successes","Lay Hands failures")
+  end
+  local function healing(label,aid,hands,heading)
+    add(label,aid,showLayHands and hands or "",heading)
+  end
 
-  add("Self healing","First Aid","Lay Hands",true)
-  add("Wounds mended",stats.aidWounds or 0,stats.handsWounds or 0)
+  healing("Self healing","First Aid","Lay Hands",true)
+  healing("Wounds mended",stats.aidWounds or 0,stats.handsWounds or 0)
   local parts=recent and recent.parts and recent.parts[scope]
   if parts then
     for _,part in ipairs({"head","torso","left arm","right arm","left leg","right leg","other"}) do
       local counts=parts[part]
-      if counts then add("  "..part,counts.aid,counts.hands) end
+      if counts and (showLayHands or (counts.aid or 0)>0) then healing("  "..part,counts.aid,counts.hands) end
     end
   end
-  add("Capped at full HP",stats.aidCapped or 0,stats.handsCapped or 0)
+  healing("Capped at full HP",stats.aidCapped or 0,stats.handsCapped or 0)
   local function unmeasured(prefix)
     return math.max(0,(stats[prefix.."Success"] or 0)-(stats[prefix.."Samples"] or 0)-(stats[prefix.."Capped"] or 0))
   end
-  add("HP not measured",unmeasured("aid"),unmeasured("hands"))
-  if scope~="lifetime" and recent and (recent.aid or recent.hands) then
+  healing("HP not measured",unmeasured("aid"),unmeasured("hands"))
+  if scope~="lifetime" and recent and (recent.aid or showLayHands and recent.hands) then
     local function reading(sample)
       if not sample then return "—" end
       return sample.note or (sample.before.." → "..sample.after..(sample.capped and " (full)" or ""))
     end
-    add("Last heal HP",reading(recent.aid),reading(recent.hands))
+    healing("Last heal HP",reading(recent.aid),reading(recent.hands))
     local reasons={["Wound only"]="Wound healed without an HP result",["No HP gain"]="No gain in sample window",["Mixed HP"]="Other HP changes nearby",
       ["Old HP"]="Baseline too old",["No vitals"]="No baseline HP",["Full HP"]="Already at full HP",
       Overlap="Overlapping treatments",Failed="Treatment failed",Waiting="Waiting for HP update",
       Damage="Damage during healing",Unpaired="Unmatched HP change",["No result"]="No confirmed result"}
-    for _,kind in ipairs({"aid","hands"}) do
+    for _,kind in ipairs(showLayHands and {"aid","hands"} or {"aid"}) do
       local why=recent[kind] and reasons[recent[kind].note]
       if why then add(kind=="aid" and "First Aid" or "Lay Hands",why,"") end
     end
   end
-  add("Capped HP gained",measuredValue(stats.aidCappedHP,stats.aidCapped),
+  healing("Capped HP gained",measuredValue(stats.aidCappedHP,stats.aidCapped),
     measuredValue(stats.handsCappedHP,stats.handsCapped))
 
   local function estimates(prefix)
@@ -783,14 +791,14 @@ local function practiceRows(page,stats,scope,add,recent)
       hourly=measuredValue(hourly(total,healSeconds),samples)}
   end
   local aid,hands=estimates("aid"),estimates("hands")
-  add("Est. total HP",aid.total,hands.total)
-  add("Est. HP/min online",aid.minute,hands.minute)
-  add("Est. HP/hour",aid.hourly,hands.hourly)
-  add("Clean gains only","First Aid","Lay Hands",true)
-  add("Isolated samples",aid.samples,hands.samples)
-  add("Est. min HP",aid.min,hands.min)
-  add("Avg HP / success",aid.avg,hands.avg)
-  add("Est. max HP",aid.max,hands.max)
+  healing("Est. total HP",aid.total,hands.total)
+  healing("Est. HP/min online",aid.minute,hands.minute)
+  healing("Est. HP/hour",aid.hourly,hands.hourly)
+  healing("Clean gains only","First Aid","Lay Hands",true)
+  healing("Isolated samples",aid.samples,hands.samples)
+  healing("Est. min HP",aid.min,hands.min)
+  healing("Avg HP / success",aid.avg,hands.avg)
+  healing("Est. max HP",aid.max,hands.max)
 
   if (stats.doneAmounts or 0)>0 or (stats.receivedAmounts or 0)>0 then
     add("Healing","Done","Received",true)
@@ -884,15 +892,15 @@ local function rows(data,page,p,stats)
   if p.subview=="bySkill" then bySkillRows(data.stat_progress,add,p.width<440); return result end
   if p.subview=="importLogs" then importRows(data,add); return result end
   if p.subview=="dashboard" then dashboardRows(data.dashboard,p,add); return result end
-  if p.subview=="training" then trainingRows(data.training,p,add,data.records,data.outcomes); return result end
+  if p.subview=="training" then trainingRows(data.training,p,add,data.records,data.outcomes,data.showLayHands); return result end
   if p.subview=="huntCompare" then comparisonRows(data.hunt_history,p,add); return result end
-  if p.subview=="huntHistory" then historyRows(data.hunt_history,p,add); return result end
+  if p.subview=="huntHistory" then historyRows(data.hunt_history,p,add,data.showLayHands); return result end
   if page=="shopping" then shoppingRows(p,data.shopping,add); return result end
-  if page=="hunting" then huntingRows(data.hunt or {},add,p.width<440,p); return result end
+  if page=="hunting" then huntingRows(data.hunt or {},add,p.width<440,p,data.showLayHands); return result end
   if practicePage(page) and stanceRows(data,page,p,add) then return result end
   if page=="combat" and Details.show(data,p,add,action) then return result end
   if page=="combat" and practiceExtras(data,p,add) then return result end
-  if practicePage(page) then practiceRows(page,stats,p.scope,add,data.recent_heals); return result end
+  if practicePage(page) then practiceRows(page,stats,p.scope,add,data.recent_heals,data.showLayHands); return result end
   if page=="ready" then
     if data.skills_known then
       add("Skill","Level","Number",true)
@@ -1347,7 +1355,9 @@ function panel.attach(View,helpers)
     end
     if p.stancePage~=page or p.subview then p.stancePage=nil end
     if page~="combat" or p.scope=="lifetime" then p.extra=nil end
-    if page~="combat" then p.metric,p.levelA,p.levelB=nil,nil,nil end
+    if page~="combat" or (p.metric=="hands" and not data.showLayHands) then
+      p.metric,p.levelA,p.levelB=nil,nil,nil
+    end
     if page~="hunting" then p.roomPage=nil end
     local shopping=page=="shopping"
     local shop=shopping and data.shopping

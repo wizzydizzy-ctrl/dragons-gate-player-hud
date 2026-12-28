@@ -13,8 +13,8 @@ function Widget:hide() self.visible=false end
 function Widget:move(x,y) self.x,self.y=x,y end
 function Widget:resize(w,h) self.width,self.height=w,h end
 
-local function fixture(page)
-  local data={active=true,enabled=true,name="Dace",session=Storage.empty(),lifetime=Storage.empty(),
+local function fixture(page,showLayHands)
+  local data={showLayHands=showLayHands==true,active=true,enabled=true,name="Dace",session=Storage.empty(),lifetime=Storage.empty(),
     skills_known=true,ready_now={},shopping=Storage.emptyShopping(),practice={
     session={seconds=1800,hits=6,misses=2,damage=42,damagingHits=4,fumbles=3,
       takenHits=2,takenMisses=3,takenDamage=19,takenAmounts=1,
@@ -324,7 +324,7 @@ test("Hunt errors are escaped and failed actions do not change state or leave re
 end)
 
 test("Hunt totals count bag coins and estimated kills once, excluding practice targets",function()
-  local v,p,data=fixture()
+  local v,p,data=fixture(nil,true)
   data.hunt={seconds=1800,kills=4,inferred=1,practiceTargets=3,gold=2,silver=50,
     bagGold=1,bagSilver=7,loot=3,hits=18,misses=2,takenDamage=41,deaths=1,
     rooms=21,aidSuccess=5,handsSuccess=2,targets={Wolf=2,Boar=1}}
@@ -451,7 +451,7 @@ test("Combat compares weapon accuracy, measured time and net fatigue only in the
 end)
 
 test("Combat separates confirmed outcomes, clean self heals, capped gains and reported HP",function()
-  local v,p,data=fixture()
+  local v,p,data=fixture(nil,true)
   data.recent_heals={hands={before=128,after=147}}
   data.practice.session={
     seconds=3600,detailSeconds=1200,healSeconds=900,
@@ -490,7 +490,7 @@ test("Combat separates confirmed outcomes, clean self heals, capped gains and re
 end)
 
 test("Combat shows dashes for missing measurements and clocks across scopes and restart",function()
-  local v,p,data=fixture()
+  local v,p,data=fixture(nil,true)
   checkRow(p,"Isolated samples","0","0")
   checkRow(p,"Est. min HP","—","—")
   data.practice.lifetime={
@@ -522,7 +522,7 @@ test("Combat shows dashes for missing measurements and clocks across scopes and 
 end)
 
 test("Combat keeps healing and later damage rows in the scroll box as results change",function()
-  local v,p,data=fixture()
+  local v,p,data=fixture(nil,true)
   local stats=data.practice.session
   stats.handsAttempts=1
   stats.receivedAmounts,stats.healingReceived=1,12
@@ -773,7 +773,7 @@ test("Dashboard compares days and rolling weeks, separates daily records and han
 end)
 
 test("Efficiency uses the selected combat clock and counts unmeasured healing without double counting capped gains",function()
-  local v,p,d=fixture()
+  local v,p,d=fixture(nil,true)
   local s=d.practice.session
   s.efficiencySeconds=900
   s.closing,s.retreats,s.lowFatigue,s.noEnergy=1,2,3,4
@@ -948,7 +948,7 @@ test("long hunts page room results without replacing the saved hunt selector",fu
 end)
 
 test("combat compares any two known levels using confirmed results with unknowns separate",function()
-  local v,p,d=fixture("combat")
+  local v,p,d=fixture("combat",true)
   local function stat(hits,misses)
     return {success=hits,fails=misses,attempts=hits+misses+1,seconds=0,timed=0,full=0,hp=0,measured=0,
       paired=0,pairedHP=0,pairedSeconds=0}
@@ -958,7 +958,7 @@ test("combat compares any two known levels using confirmed results with unknowns
   v:layoutCharacterInsights({window_width=1100,window_height=800})
   v:renderCharacterInsights(true)
   local i=checkRow(p,"First Aid · level 15","11","90.0%")
-  checkRow(p,"Lay Hands (Channeling) · level 10","0","—")
+  checkRow(p,"Channeling (lay hands) · level 10","0","—")
   p.cells[i][1].click();checkRow(p,"Success rate","50.0%","90.0%")
   local ten=checkRow(p,"10 · 8/10 · 80.0%","A","B")
   p.cells[ten][3].click()
@@ -1051,4 +1051,62 @@ test("Disarming shows per-level results and separate unarmed and opponent counts
   checkRow(p,"Already unarmed","4","");checkRow(p,"Unconfirmed","2","")
   checkRow(p,"Success per attempt","35.9%","")
   checkRow(p,"practice target","23/58","39.7%")
+end)
+
+test("Combat hides Lay Hands details, comparisons and estimated HP without hiding First Aid",function()
+  local v,p,d=fixture("combat",true)
+  local function noHands()
+    for _,row in ipairs(p.cells) do
+      for _,cell in ipairs(row) do
+        if cell.visible then
+          local value=text(cell):lower()
+          assert(not value:find("hands") and not value:find("channeling"),value)
+          assert(not cell.insights_action or cell.insights_action.key~="hands")
+        end
+      end
+    end
+  end
+  local levels={aid={},hands={},targets={},turn={},disarm={}}
+  d.outcomes={levels={aid=3,hands=5},session=levels,interval=levels,lifetime=levels}
+  d.recent_heals={hands={before=101,after=122},parts={session={head={aid=0,hands=3}}}}
+  local stats=d.practice.session
+  stats.handsWounds,stats.aidWounds,stats.handsSuccess=3,1,1
+  v:renderCharacterInsights(true)
+  checkRow(p,"Self healing","First Aid","Lay Hands")
+  local i=checkRow(p,"Channeling (lay hands) · level 5","0","—")
+  p.cells[i][1].click();eq(p.metric,"hands")
+  d.showLayHands=false
+  v:renderCharacterInsights(true)
+  eq(p.metric,nil);noHands()
+  checkRow(p,"Self healing","First Aid","")
+  checkRow(p,"Wounds mended","1","")
+  p.interval.click();noHands()
+  p.lifetime.click();noHands()
+  d.journal={session={efficiency={all={}},match={}}}
+  p.metric="efficiency";p.scope="session"
+  v:renderCharacterInsights(true);noHands()
+  checkRow(p,"First Aid HP / RT s","0","—")
+  d.showLayHands=true;v:renderCharacterInsights(true)
+  checkRow(p,"Lay Hands HP / RT s","0","—")
+end)
+
+test("Active hunts, saved hunts and copied reports respect the current character class",function()
+  local v,p,d=fixture("hunting")
+  local h={seconds=1800,finished=300,aidSuccess=2,handsSuccess=3,
+    locations={{room=42,kills=1,dealt=10,taken=3,gross=6,spent=1,aid=2,hands=3}}}
+  d.hunt=h;d.hunt_history={entries={h}}
+  v:renderCharacterInsights(true)
+  checkRow(p,"First Aid successes","2","4.0")
+  local function firstAidOnly()
+    for _,row in ipairs(p.cells) do
+      if row[1].visible then assert(not text(row[1]):lower():find("hands")) end
+    end
+  end
+  firstAidOnly()
+  p.huntHistory.click();firstAidOnly()
+  local summary=require("hunt_history").summary
+  assert(summary(h,false):find("First Aid 2") and not summary(h,false):find("Lay Hands"))
+  assert(summary(h,true):find("Lay Hands 3"))
+  d.showLayHands=true;v:renderCharacterInsights(true)
+  checkRow(p,"Heals · aid / hands","2","3")
 end)

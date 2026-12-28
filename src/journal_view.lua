@@ -34,7 +34,7 @@ local function efficiency(scope,add,data,p)
   add("Paired results","Amount","Rate",true)
   add("Damage per RT second",a.timed or 0,ratio(a.timed,a.seconds))
   add("Damage per fatigue",a.paired or 0,ratio(a.paired,a.fatigue))
-  for _,k in ipairs({"aid","hands"}) do
+  for _,k in ipairs(data.showLayHands and {"aid","hands"} or {"aid"}) do
     local gain,seconds=0,0
     for _,r in pairs(data.outcomes[p.scope][k] or {}) do
       gain=gain+(r.pairedHP or 0)

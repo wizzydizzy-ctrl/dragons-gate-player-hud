@@ -1186,14 +1186,14 @@ function Main:shopAction(action,value)
 end
 
 function Main:characterReport()
-  local result=self.insights:snapshot()
+  local result=self.insights:report()
   if self.shopping then result.shopping=self.shopping:report() end
   local skills=self.collector and self.collector.snapshot.skills
   result.ready_now={}
   result.skills_known=result.active and skills and type(skills.items)=="table" and #skills.items>0 or false
   if result.skills_known then
     for _,item in ipairs(skills.items) do
-      if tonumber(item.remain)==0 then
+      if tonumber(item.remain)==0 and (result.showLayHands or SkillSort.canonicalName(item.name)~="Channeling") then
         table.insert(result.ready_now,{name=item.name,level=item.level,id=SkillDisplay.skillId(item.name)})
       end
     end

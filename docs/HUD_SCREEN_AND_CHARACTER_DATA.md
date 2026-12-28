@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.43 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.44 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -125,7 +125,7 @@ For example, open **Skills** and press **Restart** just before practice. Let the
 
 Open **Character Insights → Combat** or **Skills** and click **Stances** beside the current stance. Run `status` if it says **Unknown**. The HUD uses the last stance the game reported. Session, Since Reset and Lifetime work on both pages. Restart clears Since Reset for both. Turn History on to keep results between logins.
 
-- **Combat** shows your hit rate and the percentage of incoming attacks that hit you. Compare the number of attempts, damage and shield defenses before drawing conclusions. Use **Back** and select **First Aid**, **Lay Hands** or **Turn Undead** to check the stance and level at the start of each group of attempts.
+- **Combat** shows your hit rate and the percentage of incoming attacks that hit you. Compare the number of attempts, damage and shield defenses before drawing conclusions. Use **Back** and select **First Aid**, **Channeling (lay hands)** or **Turn Undead** to check the stance and level at the start of each group of attempts.
 - **Skills** shows uses per hour of time spent in each stance, including idle time. For a clean comparison, run `skills` after switching stance, practice, then run `skills` again before switching. If either reading lacks a confirmed stance or you switched in between, **Mixed / unknown** keeps the uses without estimating an hourly rate.
 
 Earlier totals stay in the overall report. Stance breakdowns start with new observations.
@@ -174,7 +174,7 @@ Use `dghud insights combat` or open **Options → Character Insights → Combat*
 
 ### Compare success at different skill levels
 
-1. Open **Character Insights → Combat**. The top rows show attempts and success at your current **Turn Undead**, **First Aid** and **Channeling** levels. Lay Hands uses Channeling. If a level shows **?**, run `skills` for your own character.
+1. Open **Character Insights → Combat**. The top rows show attempts and success at your current skill levels. All clerics see one **Channeling (lay hands)** row. It tracks the `lay hands` command at your **Channeling** skill level. If a level shows **?**, run `skills` for your own character.
 2. Click a skill name. Use **Session** for this login, **Since Reset** for a practice run or **Lifetime** for saved results. Turn **History** on to keep new observations for the character across logins.
 3. Pick **A** by the starting level and **B** by the level you want to compare. You can compare levels 7 and 15 even if you have observations for level 10. Click the selected skill again to go back.
 
@@ -196,9 +196,9 @@ DPS uses measured damage over gaps of 1–10 seconds between attacks with the sa
 
 ### Healing estimates
 
-Open **Character Insights → Combat** or type `dghud insights combat`. Scroll to **Recovery** and **Self Lay Hands**. A successful treatment can mend multiple wounds, even when your HP is already full. The HUD counts the treatment once and tallies each confirmed wound separately. A prayer alone does not confirm a successful heal. Healing another character cannot be measured from your own HP.
+Open **Character Insights → Combat** or type `dghud insights combat`. Scroll to **Recovery** for First Aid. All clerics also see **Self Lay Hands**, even if their skill list does not include Channeling. A successful treatment can mend multiple wounds, even when your HP is already full. The HUD counts the treatment once and tallies each confirmed wound separately. A prayer alone does not confirm a successful heal. Healing another character cannot be measured from your own HP.
 
-**Clean gains only** compares First Aid with Lay Hands on yourself. When you send `treat` or `lay hands` on yourself, the HUD saves a recent GMCP health reading for that character. It looks for one HP increase around a confirmed success and waits about 2.5 seconds to rule out other changes. If the send was missed, the game’s treatment message can establish the starting point. This check sends no game commands.
+**Clean gains only** shows First Aid and, for clerics, Lay Hands on yourself. When you send `treat` or `lay hands` on yourself, the HUD saves a recent GMCP health reading for that character. It looks for one HP increase around a confirmed success and waits about 2.5 seconds to rule out other changes. If the send was missed, the game’s treatment message can establish the starting point. This check sends no game commands.
 
 - **Isolated samples** counts the gains used for minimum, average and maximum. **Avg HP / success** divides clean HP gained by measured successes. **Est. total HP** excludes treatments that reach full health. HP per hour divides this total by elapsed time in the selected period since tracking began. A dash means there is no measurement yet.
 - **Capped at full HP** lists treatments that took you to full health. Going from 210 to 213 out of 213 adds 3 to **Capped HP gained**. The unused healing potential is unknown, so that gain stays out of the clean statistics.
@@ -231,7 +231,7 @@ An unfinished hunt lasts for this character session. Resetting it leaves saved h
 - **Kills** include direct confirmations and estimates. The HUD looks for a known death message matching a creature you just hit or turned. The estimate count is part of the total. Group fights can make credit uncertain, and unfamiliar death messages can be missed. A corpse by itself adds no kills. Destroyed practice targets appear separately.
 - **Gold and silver** count coins you pick up, including coins removed from matching containers picked up during the hunt. The bag rows show the portion already included. Identical bag descriptions can be ambiguous. Finding coins, selling items, trading and bank transfers do not add to gross pickups. These are gross pickups, so picking up coins you dropped can increase the count.
 - **Value in silver** adds 100 silver per gold. A half-hour hunt with one gold and 50 silver is worth 150 silver, or 300 per active hour. With five kills that averages 30 silver per kill. Short samples can make hourly rates swing sharply.
-- **Combat and travel** show hits, misses, reported damage taken, deaths, successful First Aid and Lay Hands treatments, bodies stripped and rooms entered. Moving back into a room counts as another visit. Scroll down for the creature breakdown.
+- **Combat and travel** show hits, misses, reported damage taken, deaths, successful treatments (First Aid for everyone, plus Lay Hands for clerics), bodies stripped and rooms entered. Moving back into a room counts as another visit. Scroll down for the creature breakdown.
 
 ### Copy a hunt summary
 
@@ -241,7 +241,7 @@ Skill uses count decreases in remaining uses at the same level between two check
 
 ### Read hunt results by room
 
-Scroll down in **Hunting** or open a saved hunt to see kills, net silver, measured damage dealt and taken, and successful First Aid and Lay Hands treatments by room number. Use **Prev** and **Next** to browse six rooms at a time. The live view also shows room names when available. Existing saves keep their original totals. Only new observations can be assigned to individual rooms.
+Scroll down in **Hunting** or open a saved hunt to see kills, net silver, measured damage dealt and taken, and successful treatments (First Aid for everyone, plus Lay Hands for clerics) by room number. Use **Prev** and **Next** to browse six rooms at a time. The live view also shows room names when available. Existing saves keep their original totals. Only new observations can be assigned to individual rooms.
 
 Coins count where you collect them, sales and purchases count where they occur, and confirmed repair fees use the recorded shop. Returning to a room adds to its totals. **Other / unknown** combines events without a known room and rooms beyond the first 64 with activity.
 

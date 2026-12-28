@@ -2388,7 +2388,10 @@ test("Gains uses confirmed training between silent SKILLS reports without sendin
       end
       eq(hud.quiet_refresh.active,nil)
     end
-    f:login();refresh("*Channeling                0      2")
+    f.gmcp={Char={Status={name="Tester",class="Cleric"},Vitals={hp=10,hp_max=10}}}
+    f:login();eq(hud:characterReport().showLayHands,true)
+    refresh("*Channeling                0      2")
+    eq(hud:characterReport().showLayHands,true)
     f:input(">train raise 9");f:input("We do not offer that skill here.")
     f:input(">train raise 41");f:input("[DGHUD Quick Commands] trainall finished.")
     f:input("You step forward and speak with a trainer...")
@@ -2400,6 +2403,12 @@ test("Gains uses confirmed training between silent SKILLS reports without sendin
     f:advance(30);refresh(" Channeling                203    3")
     local s=hud:characterReport().session
     eq(s.attributes.Intelligence,1);eq(#s.raises,1);eq(s.raises[1].to,3)
+    f.gmcp.Char.Status.class="Fighter"
+    local hidden=hud:characterReport()
+    eq(hidden.showLayHands,false);eq(hidden.session.raises[1].skill,nil)
+    eq(hidden.session.attributes.Intelligence,1);eq(#hidden.stat_progress.groups[1].skills,0)
+    f.gmcp.Char.Status.class="Cleric"
+    eq(hud:characterReport().session.raises[1].skill,"Channeling")
     eq(#f.sent,1);eq(#f.quiet,2*fullCount)
     assert(hud:shutdown())
   end)

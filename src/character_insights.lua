@@ -449,10 +449,36 @@ local function huntHistory(self,run)
   return out
 end
 
+-- This is a display rule. Show the panel for all clerics as soon as
+-- GMCP identifies the current character, even before a skill refresh.
+local function isCleric(self)
+  if not active(self) or not self.adapter or not self.adapter.getGMCP then return false end
+  local data=self.adapter:getGMCP()
+  local char=type(data)=="table" and data.Char
+  local status=type(char)=="table" and char.Status
+  local name=type(status)=="table" and status.name
+  if type(name)~="string" or Storage.key(name:match("^%s*(%S+)"))~=self.run.key then return false end
+  if type(status.class)~="string" then return false end
+  local class=status.class:lower():gsub("%s+"," "):match("^%s*(.-)%s*$")
+  if class=="cleric" then return true end
+  local order=class:match("^(%a+) cleric$") or class:match("^cleric of the (%a+)$")
+    or class:match("^order of the (%a+)$")
+  return order=="heart" or order=="sword" or order=="hand"
+end
+
+local function omitChanneling(rows)
+  for i=#rows,1,-1 do
+    local row=rows[i]
+    if (type(row)=="table" and row.name or row)=="Channeling" then table.remove(rows,i) end
+  end
+end
+
 function Insights:practicePanel()
   if not active(self) then return end
   advance(self)
-  return Training.snapshot(self.run,self.smart:pins(self.run.key))
+  local training=Training.snapshot(self.run,self.smart:pins(self.run.key))
+  if not isCleric(self) then omitChanneling(training.rows) end
+  return training
 end
 
 function Insights:snapshot()
@@ -503,6 +529,43 @@ function Insights:snapshot()
       interval=practice(run.interval,"interval"),waiting=next(run.intervalSamples)==nil} or nil,
     error=self.preferenceError or (run and (run.error or run.limitError)),
     session=Storage.summary(run and run.session),lifetime=Storage.summary(run and run.lifetime)}
+end
+
+-- Only change presentation copies. A temporary lack of class or skill
+-- data must never erase a character's saved observations.
+function Insights:report()
+  local data=self:snapshot()
+  data.showLayHands=isCleric(self)
+  if data.showLayHands then return data end
+  omitChanneling(data.training.rows)
+  omitChanneling(data.ready_alerts)
+  omitChanneling(data.skill_changes)
+  for _,scope in ipairs({"session","interval","lifetime"}) do
+    local stats=data.practice and data.practice[scope]
+    if stats then stats.uses.Channeling=nil end
+    for _,row in pairs(data.stances and data.stances[scope] or {}) do row.uses.Channeling=nil end
+  end
+  local best=data.journal and data.journal.best
+  if best and SkillSort.nameById(best.paceID)=="Channeling" then
+    best.paceID,best.paceUses,best.paceSeconds=nil,nil,nil
+  end
+  local changed=false
+  local function hideSource(row)
+    if row.skill=="Channeling" then
+      row.skill,row.from,row.to=nil,nil,nil
+      changed=true
+    end
+  end
+  for _,summary in ipairs({data.session,data.lifetime}) do
+    summary.skills.Channeling,summary.ready.Channeling=nil,nil
+    for _,row in ipairs(summary.raises) do hideSource(row) end
+  end
+  for _,row in ipairs(data.stat_import.rows) do hideSource(row) end
+  if changed then
+    local saved=data.enabled and data.practice and data.practice.lifetime~=nil
+    data.stat_progress=Progress.report(saved and data.lifetime or data.session,not not saved)
+  end
+  return data
 end
 
 function Insights:onRoom(info)
