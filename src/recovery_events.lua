@@ -117,7 +117,7 @@ function Recovery:line(raw,t)
     return nil,true
   end
   if p and p.left>0 and not (s=="" and raw:find(">",1,true)) and
-      (echo(s) or (p.kind=="hands" and (s=="healself" or s=="sit" or s:match("^lay hands on [%a'%-]+$")))) then
+      (echo(s) or s=="healself" or (p.kind=="hands" and (s=="sit" or s:match("^lay hands on [%a'%-]+$")))) then
     p.left=p.left-1
     self.pending=p
     return
@@ -128,6 +128,13 @@ function Recovery:line(raw,t)
   end
   if p and p.kind=="hands" then
     if s==deity and not p.channel then p.channel=true; self.pending=p; return end
+    -- A successful prayer can mend wounds without restoring any HP.
+    if p.channel and wound(s) then
+      local event=finish(self,"hands",t)
+      event.handsWounds=1
+      self.wounds.left=self.wounds.left-1
+      return event,nil,s:match(" your ([a-z %-]+) is healed%.$")
+    end
     if (p.channel and s==better) or s==deity.." "..better then
       self.request=nil
       return finish(self,"hands",t)

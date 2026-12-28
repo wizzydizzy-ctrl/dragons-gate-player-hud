@@ -1465,6 +1465,36 @@ test("practice saves rotate, refuse a competing writer and preserve malformed fi
   assert(not h:practiceAction("practice_save","session"));h:stop();eq(f.files[path],"changed")
 end)
 
+
+test("capped gains never enter HP per success or delay by skill, level or stance after restart",function()
+  for _,kind in ipairs({"aid","hands"}) do
+    local f=fixture();local h=f:new();assert(h:start("Alpha"))
+    h:onStance("Defensive")
+    h:onSkills({{name="First Aid",level=7,remain=30},{name="Channeling",level=7,remain=50}})
+    h:onVitals({hp=90,hp_max=110})
+    for _,n in ipairs({102,110}) do
+      h:onOutgoing(kind=="aid" and "treat Alpha" or "lay hands on Alpha")
+      if kind=="aid" then h:onLine("You tend your wounds.");h:onLine("You feel a little better.")
+      else
+        h:onLine("You place your hands upon your chest and pray for a moment.")
+        h:onLine("You feel the healing power of your deity channel through you!")
+        h:onLine("You suddenly feel better.")
+      end
+      h:onLine("[5 sec. delay]");h:onVitals({hp=n,hp_max=110});f.t=f.t+6;h:tickHealing()
+    end
+    local snap=h:snapshot()
+    eq(snap.practice.session[kind.."Capped"],1)
+    assert(h:stop()); h=f:new();assert(h:start("Alpha"))
+    for _,a in ipairs({snap.outcomes.session,snap.outcomes.interval,h:snapshot().outcomes.lifetime}) do
+      for _,r in ipairs({a[kind][7],a.byStance["Defensive "..kind.." 7"]}) do
+        eq(r.success,2);eq(r.measured,1);eq(r.hp,12)
+        eq(r.paired,1);eq(r.pairedHP,12);eq(r.pairedSeconds,5)
+      end
+    end
+    h:stop()
+  end
+end)
+
 test("level history binds results to the earlier SKILLS reading and never backfills unknown attempts",function()
   local f=fixture();local h=f:new();assert(h:start("Alpha"))
   local function level(n)
@@ -2025,4 +2055,40 @@ test("History recovery cannot undo an opt-out or ignore a replacement backup",fu
     eq(h.enabled,false);eq(h:snapshot().practice.lifetime,nil);eq(f.changes,writes)
     eq(f.files[f.path],original)
   end
+end)
+
+test("numbered mercenary swings credit every iron shield defense in all statistics once",function()
+  local f=fixture();local h=f:new();assert(h:start("Alpha"))
+  h:onStance("Defensive")
+  h:onSkills({{name="Shield Use",level=10,remain=50}})
+  local opener="The 3rd novice mercenary swings a short wooden sword at you!"
+  local hit="The swing is a good blow to the left arm"
+  for _,degree in ipairs({"barely","partially","almost completely","totally"}) do
+    for _,verb in ipairs({"stopped","deflected","parried","blocked"}) do
+      h:onLine(opener)
+      h:onLine(hit..", but is "..degree.." "..verb.." by your iron shield!")
+      if degree~="totally" then
+        h:onLine("Your plate armor absorbs about half of the damage!")
+        h:onLine("Your left arm takes 2 points of slash damage!")
+      end
+    end
+  end
+  for _,line in ipairs({"The swing misses.","The swing fumbles.",hit.."."}) do
+    h:onLine(opener);h:onLine(line)
+  end
+  f.t=130;assert(h:practiceAction("practice_save","session"))
+  local snap=h:snapshot()
+  for _,scope in ipairs({"session","interval","lifetime"}) do
+    local a=snap.outcomes[scope].shield["Defensive 10"]
+    eq(a.hits,17);eq(a.full,4);eq(a.partial,12)
+    local b=snap.practice[scope]
+    eq(b.shieldFull,4);eq(b.shieldPartial,12);eq(b.takenDamage,24)
+    local c=snap.stances[scope].Defensive
+    eq(c.shieldFull,4);eq(c.shieldPartial,12)
+  end
+  eq(snap.journal.summary.blocks,16);eq(snap.journal.summary.contacts,17)
+  eq(snap.records.saved[1].blocks,16);eq(snap.records.saved[1].blockHits,17)
+  assert(h:stop());h=f:new();assert(h:start("Alpha"))
+  local saved=h:snapshot().outcomes.lifetime.shield["Defensive 10"]
+  eq(saved.hits,17);eq(saved.full,4);eq(saved.partial,12)
 end)

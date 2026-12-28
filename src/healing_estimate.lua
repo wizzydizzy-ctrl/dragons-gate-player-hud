@@ -10,7 +10,9 @@ end
 
 function Estimate:block(t,reason)
   if self.pending then self.notes[self.pending.kind]=reason or "Mixed HP" end
-  self.requested=nil
+  -- Remember the conflict until the matching opener. A later packet
+  -- must not silently replace the baseline we captured at send time.
+  if self.requested then self.requested.reason=reason or "Mixed HP" end
   self.loss,self.damage=nil,nil
   self.pending=nil
   self.blockedUntil=t+QUIET
@@ -25,6 +27,7 @@ function Estimate:tick(t)
     self.notes,self.latest={},{}
   end
   self.last=t
+  if self.requested and t-self.requested.at>MAX_AGE then self.requested=nil end
   local p=self.pending
   if not p then return end
   if p.early then
@@ -39,6 +42,10 @@ function Estimate:tick(t)
   self.pending=nil
   if not p.gain then self.notes[p.kind]="No HP gain"; return end
   local k=p.kind
+  if (p.full and not p.capped) or (p.reported and p.reported~=p.before+p.gain) then
+    self.notes[k]="Mixed HP"
+    return
+  end
   self.notes[k]=nil
   self.latest[k]={before=p.before,after=p.before+p.gain,capped=p.capped}
   if p.capped then return {[k.."Capped"]=1,[k.."CappedHP"]=p.gain} end
@@ -88,12 +95,32 @@ end
 -- Server packets and text can be delivered in either order. Permit a
 -- leading gain only after a self-directed command, never a command echo.
 -- It still needs the matching opener within 350ms AND the success message.
-function Estimate:request(kind,t)
-  self.requested=nil
-  if kind and t and not self.pending and self.hp and self.hp<self.cap
-      and t-self.at<=MAX_AGE and (not self.blockedUntil or t>=self.blockedUntil) then
-    self.requested={kind=kind,at=t}
-  end
+function Estimate:request(kind,t,live)
+  if not kind or not t then self.requested=nil; return end
+  local prior=self.requested
+  local r={kind=kind,at=t,before=self.hp,cap=self.cap}
+  if self.pending or (prior and t-prior.at<=RESULT_WAIT) then
+    self:block(t,"Overlap")
+    r.reason="Overlap"
+  elseif not self.hp or live==false then r.reason="No vitals"
+  elseif t-self.at>MAX_AGE then r.reason="Old HP"
+  elseif live and (tonumber(live.hp)~=r.before or tonumber(live.hp_max)~=r.cap) then r.reason="Mixed HP"
+  elseif r.before==r.cap then r.reason="Full HP"
+  elseif self.blockedUntil and t<self.blockedUntil then r.reason="Mixed HP" end
+  self.requested=r
+end
+
+-- Text can veto a conflicting sample but cannot supply a missing HP packet.
+function Estimate:feedback(s,t)
+  local p=self.pending
+  if not p then return end
+  if s=="** you are fully healed." then p.full=true; return end
+  local hp,cap=s:match("^%*%* current hit points: (%d+) out of (%d+)$")
+  if not hp then return end
+  hp,cap=tonumber(hp),tonumber(cap)
+  if cap~=self.cap or hp<p.before or (p.reported and hp~=p.reported) then
+    self:block(t,"Mixed HP")
+  elseif hp>p.before or p.gain then p.reported=hp end
 end
 
 -- Only actual Char.Vitals events can supply measurements.
@@ -109,9 +136,9 @@ function Estimate:vitals(v,t)
     local p=self.pending
     if cap~=self.cap then self.passive=nil end
     local requested=self.requested
-    if not p and requested and t-requested.at<=RESULT_WAIT and t-self.at<=MAX_AGE
-        and cap==self.cap and hp>self.hp and not nearRecovery(self,t) then
-      self.pending={kind=requested.kind,early=t,before=self.hp,gain=hp-self.hp,capped=hp==cap}
+    if not p and requested and not requested.reason and t-requested.at<=RESULT_WAIT
+        and cap==requested.cap and self.hp==requested.before and hp>requested.before and not nearRecovery(self,t) then
+      self.pending={kind=requested.kind,early=t,before=requested.before,gain=hp-requested.before,capped=hp==cap}
       self.requested=nil
     elseif not p and cap==self.cap and hp<self.hp then
       pairDamage(self,"loss",self.hp-hp,t)
@@ -148,6 +175,7 @@ function Estimate:observe(event,t,conflict)
   if start then
     self.latest[start]=nil
     self.notes[start]="Waiting"
+    local r=self.requested
     self.requested,self.loss,self.damage=nil,nil,nil
     if self.pending then
       if self.pending.early and self.pending.kind==start then
@@ -157,6 +185,13 @@ function Estimate:observe(event,t,conflict)
         self.notes[start]="Overlap"
         return
       end
+    elseif r then
+      if r.kind~=start or t-r.at>RESULT_WAIT then self.notes[start]="Unpaired"
+      elseif r.reason then self.notes[start]=r.reason
+      elseif r.before~=self.hp or r.cap~=self.cap then self.notes[start]="Mixed HP"
+      else self.pending={kind=start,start=t,before=r.before} end
+    -- Some clients do not expose the send. Require a personal opener and
+    -- fresh baseline, and never attribute a preceding gain in this case.
     elseif not self.hp then self.notes[start]="No vitals"
     elseif t-self.at>MAX_AGE then self.notes[start]="Old HP"
     elseif self.hp==self.cap then self.notes[start]="Full HP"
@@ -165,6 +200,11 @@ function Estimate:observe(event,t,conflict)
   end
   local success=event.aidSuccess and "aid" or event.handsSuccess and "hands"
   if success then
+    if event.handsSuccess and event.handsWounds then
+      self.pending=nil
+      self.notes.hands="Wound only"
+      return
+    end
     local p=self.pending
     if p and p.kind==success and not p.early and not p.success then p.success=t
     else self:block(t) end

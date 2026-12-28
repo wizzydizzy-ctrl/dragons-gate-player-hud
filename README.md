@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.41** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.42** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,17 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.41
+## Latest changes — v0.4.42
+
+- **World Map** adds 1,258 rooms, including Saldaea, Tazanda'ar Keep, Spur Sky and Twin Towers Mansion. Explore more of Rathan and the Spur Outskirts. Search for `Sky over` to find ground landmarks.
+- **Shield blocks** count partial saves such as “barely stopped” and now pick up older split combat messages. Misses stay out of the block rate.
+- **First Aid and Lay Hands** compare your HP when you send the command with the change around a confirmed success. Reaching full health counts as a success but stays out of HP averages, totals and rates.
+- **`trainall`** can reuse your last complete character refresh once if the skills are less than 60 seconds old. It still checks for zero uses, skips Brawling and Dodging, and starts at the lowest level.
+- **Quiet refresh** recognizes late replies to an automatic group that starts with skills. Commands you type stay visible.
+
+To open the new map, choose **Options → Change Map → Use World Map** or run `dghud map world use`. Your existing map stays available under **My Maps**. Make ship crossings manually and restart your walk after arrival. Routes have not been verified in game.
+
+## Previous changes — v0.4.41
 
 - **Account Info** shows the exact local return time, including seconds and time zone. Watch the final minute count down in seconds. If the game denies entry and identifies the character, the HUD can restore or correct the deadline. An unknown reason appears as **Timeout**.
 - **Training, repairs and character records** retry temporary save failures while your profile stays open, even at the character menu. Give a **Not saved yet** warning time to clear before closing Mudlet. A damaged or externally changed file stays protected.
@@ -313,7 +323,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,114 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## Previous changes — v0.4.1
 

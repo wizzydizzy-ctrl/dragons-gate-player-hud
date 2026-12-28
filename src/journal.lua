@@ -254,7 +254,7 @@ function J.event(run,e)
   local s=j.summary
   inc(s,"contacts",e.shieldHits or 0)
   inc(s,"blocks",(e.shieldFull or 0)+(e.shieldPartial or 0))
-  inc(s,"hp",(e.aidTotal or 0)+(e.aidCappedHP or 0)+(e.handsTotal or 0)+(e.handsCappedHP or 0))
+  inc(s,"hp",(e.aidTotal or 0)+(e.handsTotal or 0))
   inc(s,"healed",(e.handsSuccess or 0)+(e.aidSuccess or 0))
   inc(s,"damage",e.damage or 0)
   inc(s,"hits",e.hits or 0)

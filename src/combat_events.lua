@@ -32,6 +32,42 @@ local shields={totally="shieldFull",barely="shieldPartial",partially="shieldPart
   ["almost completely"]="shieldPartial"}
 local defenses={blocked=true,deflected=true,parried=true,stopped=true}
 
+-- "Your ... knight's shield" is a named piece of gear. Preserve the
+-- ownership check for a companion's equipment and other third parties.
+local function personalItem(item)
+  return not item:find("'s ",1,true)
+    or item:match("^[%w %-]+ knight's shield$")~=nil
+end
+
+-- Older staff output can interrupt the result with a wrapped use calculation.
+-- The result itself doesn't say how much was blocked. Pair only a personal
+-- defense with its immediately following percentage, never a standalone roll.
+local function legacyDefense(self,line,t)
+  local old=self.legacy
+  self.legacy=nil
+  if old and old.left>0 and (not t or not old.at or (t>=old.at and t-old.at<=3)) then
+    local percent=line:match("^%[dodge: %d+%% %(%a+%), parry: %d+%% %(yes%) blocked: (%d+)%%%]$")
+    local n=tonumber(percent)
+    if n and n>0 and n<=100 then
+      return {shieldHits=1,[n==100 and "shieldFull" or "shieldPartial"]=1}
+    end
+    if line:match("^%[new use calc : att or %d+ targ dr ") or line:match("^%d+%]$")
+        or line:match("^use %d+%]$") or line:match("^use %d+ new use %d+%]$") then
+      old.left=old.left-1
+      self.legacy=old
+      return
+    end
+  end
+  local roll,what,part,action,item=line:match(
+    "^the (%a+) is an? [a-z %-]+ (%a+) to the ([a-z ]+), but (%a+) by your ([%w '%-]+)%[new use calc : att or %d+ targ dr ")
+  if roll~="swing" and roll~="attack" and roll~="shot" then return end
+  local gear=item:match("([^ ]+)$")
+  if blows[what] and parts[part] and defenses[action] and personalItem(item)
+      and (gear=="shield" or gear=="buckler") then
+    self.legacy={left=4,at=t}
+  end
+end
+
 local function increment(t,key,n)
   t[key]=(t[key] or 0)+(n or 1)
 end
@@ -277,7 +313,7 @@ local function consume(self,s,e,bundle,t)
     if tail~="" and not tail:match("^, but is [a-z ]+ by [%w '%-]+$") then return end
     local degree,action,item=tail:match("^, but is ([a-z ]+) (%a+) by your ([%w '%-]+)$")
     if degree then
-      if (a and not inbound) or item:find("'s ",1,true) then return end
+      if (a and not inbound) or not personalItem(item) then return end
       local equipment=item:match("([^ ]+)$")
       if defenses[action] and shields[degree] and (equipment=="shield" or equipment=="buckler") then
         local block=shields[degree]
@@ -308,10 +344,14 @@ local function consume(self,s,e,bundle,t)
 end
 
 function Combat:line(raw,t)
-  if type(raw)~="string" or #raw>4096 then self.pending=nil; return end
+  if type(raw)~="string" or #raw>4096 then self.pending,self.legacy=nil,nil; return end
   local line=raw:gsub("\27%[[%d;]*m",""):gsub("\7",""):lower():gsub("%s+"," ")
     :gsub("^ ",""):gsub(" $",""):gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *","")
     :gsub("^prompt> *",""):gsub("^> *","")
+  if self.legacy or line:find("[new use calc",1,true) then
+    local defense=legacyDefense(self,line,t)
+    if defense then return defense end
+  end
   local field
   if line=="you must move closer to your opponent's rank to engage in combat." then field="closing"
   elseif line=="you must retreat to that target." then field="retreats"

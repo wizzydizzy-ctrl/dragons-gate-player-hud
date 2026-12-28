@@ -536,6 +536,34 @@ test("quiet retries each omitted section alone and dates only confirmed replies"
   end
 end)
 
+test("late automatic group stays quiet without updating skills or roundtime",function()
+  for _,timer in ipairs({true,false}) do
+    local h,q=clocked("skills","tac","delay")
+    function h:onRoundtime() error("late delay changed roundtime") end
+    eq(h:advance(60),"skills,tac,delay")
+    if timer then eq(h:advance(11),"") else h.clock=h.clock+11 end
+    h:reply({"The ork scratches at you!"},true)
+    h:reply(sections[1][2])
+    h:reply({current,"Lira",ready})
+    if q.active then h:reply({">"}) end
+    eq(q.active,nil);eq(q.lastAuto.result,"Timeout")
+    eq(q:takeTrainingSkills(),nil);eq(q:sectionAges().skills,"—")
+    eq(h:advance(3),"");eq(h:advance(46),"skills,tac,delay")
+  end
+end)
+
+test("late recognition ends on manual commands, expiry or a character change",function()
+  for _,mode in ipairs({"manual","expired","switched","reset"}) do
+    local h,q=clocked("skills","tac","delay")
+    h:advance(60);h:advance(11)
+    if mode=="manual" then q:onOutgoing("skills")
+    elseif mode=="expired" then h:advance(9)
+    elseif mode=="switched" then function h:characterName() return "Someone Else" end
+    else q:reset() end
+    h:reply(sections[1][2],true)
+  end
+end)
+
 test("quiet timeout keeps closed reports, retries only missing ones once after idle",function()
   local h,q=clocked("tac","inventory","info magick")
   h:advance(60);h:reply(sections[4][2]);h:reply({elements," cold - 5 weaves remain"})
@@ -738,4 +766,69 @@ test("early skill and TAC checks respect the shared interval between extra reads
   q:activity("Roster")
   eq(h:advance(2),"");eq(h:advance(7),"")
   eq(h:advance(1),"tac")
+end)
+
+local function trainingRefresh()
+  local h,q=clocked("skills")
+  h.insight_identity="Lira"
+  h.collector.quiet=q
+  h.name="Lira"
+  function h:getGMCP() return {Char={Status={name=self.name}}} end
+  function h:schedule(_,fn) self.task=fn; return 77 end
+  function h:cancelTimer() self.task=nil end
+  function h:sendCommand(cmd) self.sent[#self.sent+1]=cmd;return true end
+  local actions=require("quick_actions").new(h,h.collector,{enabled=function()return true end})
+  return h,q,actions
+end
+local practiceRows={"Skill Remain Level","*Dodging 0 1","*Shield Use 0 4","*First Aid 0 2",
+  "Quickdraw 9 1","*Brawling 0 1",""}
+local function freshSkills(h,q)
+  assert(q:single("skills"))
+  h:reply(practiceRows)
+  if q.active then h:reply({">"}) end
+  eq(q.active,nil);eq(h:advance(0),"skills")
+end
+
+test("trainall at 59s uses independent refreshed rows and the usual zero-use queue",function()
+  local h,q,a=trainingRefresh()
+  freshSkills(h,q)
+  h.collector.snapshot.skills.items[1].name="Channeling"
+  h.clock=h.clock+59
+  assert(a:start("trainall"))
+  eq(#h.sent,0);eq(table.concat(a.current.queue,","),"train raise 42,train raise 7")
+  h.task();eq(h.sent[1],"train raise 42")
+  a:cancel("Stopped");eq(q:takeTrainingSkills(),nil)
+end)
+
+test("expired, changed and unowned skills require a separate trainall request",function()
+  for _,case in ipairs({"boundary","backwards","logout","character","lookup","skill change","training","manual","train raise","failed"}) do
+    local h,q,a=trainingRefresh()
+    freshSkills(h,q)
+    if case=="boundary" then h.clock=h.clock+60
+    elseif case=="backwards" then h.clock=h.clock-1
+    elseif case=="logout" then q:reset()
+    elseif case=="character" then h.name="Someone"
+    elseif case=="lookup" then q:onOutgoing("skill someone")
+    elseif case=="skill change" then q:onLine("You now feel prepared to train further in Quickdraw.")
+    elseif case=="training" then q:onEvent("training")
+    elseif case=="manual" then q:recordManual("skills",{items={}})
+    elseif case=="train raise" then q:onOutgoing("train raise 42")
+    elseif case=="failed" then assert(q:single("skills"));h:advance(12) end
+    assert(a:start("trainall"),case)
+    eq(h.sent[1],"skill",case);eq(a.current.queue,nil)
+  end
+end)
+
+test("automatic skills refresh is eligible only when complete and uncontested",function()
+  for _,case in ipairs({"good","contested","unknown","new identity"}) do
+    local h,q=trainingRefresh()
+    eq(h:advance(60),"skills")
+    h:reply({"Skill Remain Level","*First Aid 0 7"})
+    if case=="contested" then q:onOutgoing("skill other")
+    elseif case=="unknown" then h:reply({"Odd Name 0 8"},true)
+    elseif case=="new identity" then h.name="Elsewhere" end
+    if q.active then q:onLine("");q:onLine(">") end
+    if q.active then h:advance(12) end
+    eq(q:takeTrainingSkills()~=nil,case=="good",case)
+  end
 end)

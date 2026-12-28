@@ -268,3 +268,47 @@ test("shield percentage counts contacts once including total blocks, never ordin
     e:line(attack);eq(e:line("The attack misses.").shieldHits,nil)
   end
 end)
+
+test("personal crested knight's shields count without accepting another owner's equipment",function()
+  local c=Combat.new()
+  local line="The attack is a strong blow to the left leg, but is partially deflected by your "
+  local item="coat of arms crested drathain knight's shield!"
+  local r=c:line(line..item)
+  eq(r.shieldHits,1);eq(r.shieldPartial,1);eq(r.shieldFull,nil)
+  c:line(incoming)
+  r=c:line((line..item):gsub("partially","totally"))
+  eq(r.shieldHits,1);eq(r.shieldFull,1);eq(r.shieldPartial,nil)
+  eq(c:line(line.."companion's shield!"),nil)
+  eq(c:line(line.."companion's knight's shield!"),nil)
+  eq(c:line('A guard says, "'..line..item..'"'),nil)
+  eq(c:line(line:gsub("by your","by his")..item),nil)
+end)
+
+test("legacy staff defense requires a nearby personal block percentage exactly once",function()
+  local c=Combat.new()
+  local line="The attack is a good blow to the left leg, but stopped by your coat of arms crested drathain knight's shield"
+  local calculation="[New Use Calc : Att Or 247 Targ Dr 55 Base Use 1 New Use 0]"
+  local percent="[Dodge: 95% (no), Parry: 17% (yes)  Blocked: 100%]"
+  eq(c:line(percent,5),nil)
+  for _,cut in ipairs({" Base"," Base Use 1 New"," Base Use 1 New Use"}) do
+    local at=assert(calculation:find(cut,1,true))+#cut
+    eq(c:line(line..calculation:sub(1,at-1),5),nil)
+    eq(c:line(calculation:sub(at),5),nil)
+    eq(c:line(calculation,5),nil)
+    local e=c:line(percent,5)
+    eq(e.shieldHits,1);eq(e.shieldFull,1);eq(e.shieldPartial,nil)
+    eq(c:line(percent,5),nil)
+  end
+  c:line(line..calculation,10)
+  eq(c:line(percent,20),nil)
+  c:line(line..calculation,21)
+  c:line("The swing misses.",21)
+  eq(c:line(percent,21),nil)
+  c:line(line:gsub("knight's shield","parrying dagger")..calculation,22)
+  eq(c:line(percent,22),nil)
+  c:line(line..calculation,23)
+  eq(c:line((percent:gsub("100","0")),23),nil)
+  c:line(line..calculation,24)
+  local part=c:line((percent:gsub("100","65")),24)
+  eq(part.shieldPartial,1);eq(part.shieldHits,1)
+end)

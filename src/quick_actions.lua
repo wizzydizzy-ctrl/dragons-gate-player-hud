@@ -55,8 +55,8 @@ local function runeName(value)
   return value:lower()
 end
 local function queueFor(name,result,limits)
-  -- Completeness/freshness are guaranteed by Collector:request's successful
-  -- callback, not by retained snapshots. Explicit negative markers fail closed.
+  -- Validate both dedicated replies and completed refresh rows. Explicit
+  -- negative markers always fail closed.
   if not plain(result) or result.complete==false or result.confirmed==false
       or result.cached==true or result.incomplete==true or not plain(result.items) then
     return nil,"unconfirmed or incomplete response"
@@ -455,6 +455,18 @@ function QuickActions:start(name)
   local enabled,settingErr=self:_enabled(operation)
   if not enabled then return self:_fail(operation,settingErr,"setting") end
   if not self:_live(operation) then return nil,operation.error or "Shortcut stopped." end
+  local quiet=self.collector.quiet
+  if name=="trainall" and quiet and quiet.takeTrainingSkills then
+    local skills,age=quiet:takeTrainingSkills()
+    if skills then
+      local ok,queue=pcall(queueFor,name,skills)
+      if ok and queue then
+        operation.response_queue=queue
+        self:_notify("trainall: Using skills refreshed "..math.floor(age).."s ago.")
+        return self:_accept(operation)
+      end
+    end
+  end
   self:_notify("Refreshing your "..(name=="trainall" and "skills" or "runes").." for "..name
     .."... Use "..stopAlias(name).." to stop.")
   if not self:_live(operation) then return nil,operation.error or "Shortcut stopped." end

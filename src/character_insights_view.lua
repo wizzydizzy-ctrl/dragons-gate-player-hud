@@ -758,10 +758,10 @@ local function practiceRows(page,stats,scope,add,recent)
   if scope~="lifetime" and recent and (recent.aid or recent.hands) then
     local function reading(sample)
       if not sample then return "—" end
-      return sample.note or (sample.before.." → "..sample.after)
+      return sample.note or (sample.before.." → "..sample.after..(sample.capped and " (full)" or ""))
     end
     add("Last heal HP",reading(recent.aid),reading(recent.hands))
-    local reasons={["No HP gain"]="No gain in sample window",["Mixed HP"]="Other HP changes nearby",
+    local reasons={["Wound only"]="Wound healed without an HP result",["No HP gain"]="No gain in sample window",["Mixed HP"]="Other HP changes nearby",
       ["Old HP"]="Baseline too old",["No vitals"]="No baseline HP",["Full HP"]="Already at full HP",
       Overlap="Overlapping treatments",Failed="Treatment failed",Waiting="Waiting for HP update",
       Damage="Damage during healing",Unpaired="Unmatched HP change",["No result"]="No confirmed result"}
@@ -777,12 +777,10 @@ local function practiceRows(page,stats,scope,add,recent)
     local minimum=stats[prefix.."Min"] or 0
     local samples=minimum>0 and stats[prefix.."Samples"] or 0
     local total=stats[prefix.."Total"] or 0
-    local measured=samples+(stats[prefix.."Capped"] or 0)
-    local gained=total+(stats[prefix.."CappedHP"] or 0)
     return {samples=samples,min=measuredValue(minimum,samples),avg=average(total,samples),
-      max=measuredValue(stats[prefix.."Max"],samples),total=measuredValue(gained,measured),
-      minute=healSeconds>0 and measured>0 and string.format("%.2f",60*gained/healSeconds) or "—",
-      hourly=measuredValue(hourly(gained,healSeconds),measured)}
+      max=measuredValue(stats[prefix.."Max"],samples),total=measuredValue(total,samples),
+      minute=healSeconds>0 and samples>0 and string.format("%.2f",60*total/healSeconds) or "—",
+      hourly=measuredValue(hourly(total,healSeconds),samples)}
   end
   local aid,hands=estimates("aid"),estimates("hands")
   add("Est. total HP",aid.total,hands.total)
@@ -791,7 +789,7 @@ local function practiceRows(page,stats,scope,add,recent)
   add("Clean gains only","First Aid","Lay Hands",true)
   add("Isolated samples",aid.samples,hands.samples)
   add("Est. min HP",aid.min,hands.min)
-  add("Est. avg HP",aid.avg,hands.avg)
+  add("Avg HP / success",aid.avg,hands.avg)
   add("Est. max HP",aid.max,hands.max)
 
   if (stats.doneAmounts or 0)>0 or (stats.receivedAmounts or 0)>0 then

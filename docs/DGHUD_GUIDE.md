@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.41** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.42** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,17 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.41
+## What's new in v0.4.42
+
+- **World Map** adds 1,258 rooms, including Saldaea, Tazanda'ar Keep, Spur Sky and Twin Towers Mansion. Explore more of Rathan and the Spur Outskirts. Search for `Sky over` to find ground landmarks.
+- **Shield blocks** count partial saves such as “barely stopped” and now pick up older split combat messages. Misses stay out of the block rate.
+- **First Aid and Lay Hands** compare your HP when you send the command with the change around a confirmed success. Reaching full health counts as a success but stays out of HP averages, totals and rates.
+- **`trainall`** can reuse your last complete character refresh once if the skills are less than 60 seconds old. It still checks for zero uses, skips Brawling and Dodging, and starts at the lowest level.
+- **Quiet refresh** recognizes late replies to an automatic group that starts with skills. Commands you type stay visible.
+
+To open the new map, choose **Options → Change Map → Use World Map** or run `dghud map world use`. Your existing map stays available under **My Maps**. Make ship crossings manually and restart your walk after arrival. Routes have not been verified in game.
+
+## Previous changes — v0.4.41
 
 - **Account Info** shows the exact local return time, including seconds and time zone. Watch the final minute count down in seconds. If the game denies entry and identifies the character, the HUD can restore or correct the deadline. An unknown reason appears as **Timeout**.
 - **Training, repairs and character records** retry temporary save failures while your profile stays open, even at the character menu. Give a **Not saved yet** warning time to clear before closing Mudlet. A damaged or externally changed file stays protected.
@@ -295,7 +305,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,114 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## What's new in v0.4.0
 
@@ -397,7 +407,7 @@ See [renewal and training commands](COMMAND_REFERENCE.md#rune-renewal-and-traini
 
 - Runes use aligned **Runes / Weaves Remain** columns, with all counts in a right-aligned numeric column.
 - `shoprenew` checks fresh runes and renews those below 20 weaves; `shoprenewall` renews every captured rune.
-- `trainall` checks fresh skills and raises known skills with 0 uses by their game IDs. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
+- `trainall` can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It raises known skills with 0 uses by their game IDs. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
 - Each shortcut sends one command per second. Independent saved ON/OFF switches are under **OPTIONS → Skills & Runes**. Use `shoprenewstop` or `trainallstop` to cancel.
 - Rune variables refresh cleanly, the name box no longer shows the balance/alignment row, and staff referrals are captured even when wrapped.
 

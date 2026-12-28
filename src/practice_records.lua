@@ -187,7 +187,7 @@ local function summary(run,scope,t)
   end
   row.at=t
   for _,r in pairs(interval and run.intervalUpkeep or run.upkeep) do row.upkeep=row.upkeep+r.cost end
-  row.healed=stats.aidTotal+stats.aidCappedHP+stats.handsTotal+stats.handsCappedHP
+  row.healed=stats.aidTotal+stats.handsTotal
   return row
 end
 function Records.change(run,store,action,key,t)

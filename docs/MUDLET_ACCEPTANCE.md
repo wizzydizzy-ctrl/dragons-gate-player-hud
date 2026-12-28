@@ -1,6 +1,8 @@
-# DGHUD v0.4.41 manual acceptance checklist
+# DGHUD v0.4.42 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.42, replay partial and full shield blocks, a miss and healing with and without a full HP finish. Check the training queue at 59 and 60 seconds and compare manual commands with delayed background reports. Switch from a personal map to the 6,114-room World Map, restart, verify both map views and switch back. Check the personal rooms, metadata, exits and labels.
 
 For v0.4.41, toggle the mapper from both panels and confirm the large map closes. Check the final seconds in Account Info. Simulate a failed timer and repair save, switch characters and restore access. Reopen the profile and check both records. Turn History off and on at a bank and confirm a fresh teller report works without movement.
 
@@ -159,7 +161,7 @@ Mudlet starter UI acceptance: in a disposable Mudlet 5 profile that has the `mud
 
 ## World Map acceptance
 
-1. Install in a disposable empty profile. Verify the included map opens with 4,856 rooms and the mapper-off preference is honored in a separate test.
+1. Install in a disposable empty profile. Verify the included map opens with 6,114 rooms and the mapper-off preference is honored in a separate test.
 2. Upgrade a personal map with notes, a label, a special exit and a recent edit. Check that preview sends no commands and leaves the active map and index unchanged.
 3. Switch, save, reopen, return to My Maps and verify the latest personal edits. Repeat after a restart. Truncated or corrupted files must never replace the active map.
 4. Check zoom in both sizes, icon search, title-bar maximize and restore, return warnings, Stop, blocked doors and detours. Record the OS and Mudlet version used. Keep offline and live travel results separate.

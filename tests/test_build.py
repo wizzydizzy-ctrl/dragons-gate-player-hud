@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.41'
+EXPECTED_VERSION='0.4.42'
 class BuildTest(unittest.TestCase):
     def test_packed_comments_leave_literals_and_source_lines_intact(self):
         import runpy
@@ -29,14 +29,14 @@ class BuildTest(unittest.TestCase):
         payload=(ROOT/'data'/'WorldMap.json').read_bytes()
         # Change the pin only after reviewing the next public data revision.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         'dbdedd86c36858eab253f6dcd9810f36a007a85a2faf2f1cb70669f6cafa91c6')
+                         '080fcf09b201ff3be22af727d2a229d305ffa6b0edb6c510947006338d737e31')
         doc=json.loads(payload)
         self.assertEqual((doc['format'],doc['game'],doc['version']),('dghud-world','dragons-gate',1))
-        self.assertEqual(len(doc['zones']),27)
-        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),479)
+        self.assertEqual(len(doc['zones']),31)
+        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),623)
         rooms=[r for z in doc['zones'] for r in z['rooms']]
         ids={str(r['id']) for r in rooms}
-        self.assertEqual((len(rooms),len(ids)),(4856,4856))
+        self.assertEqual((len(rooms),len(ids)),(6114,6114))
         indexed={r['id']:r for r in rooms}
         zones={r['id']:z['zone'] for z in doc['zones'] for r in z['rooms']}
         self.assertEqual(len({(zones[r['id']],r['x'],r['y'],r['z']) for r in rooms}),len(rooms))
@@ -52,7 +52,7 @@ class BuildTest(unittest.TestCase):
         self.assertIn('bank',indexed[5649]['callouts'])
         self.assertIn('train',indexed[1702]['callouts'])
         hazards={r['id'] for r in rooms if 'fall' in r.get('callouts',[])}
-        self.assertEqual(hazards,{982,984,1295,1676,5404,5601,5844,5904,8611,8614,8618,9590,11944})
+        self.assertEqual(hazards,{982,984,1295,1676,5145,5154,5160,5166,5404,5601,5844,5904,8611,8614,8618,9590,11944})
         self.assertFalse(any(e['cmd']=='fall' for r in rooms for e in r.get('special',[])))
         for outside,inside in ((5515,5521),(5635,5627)):
             self.assertIn('shop',indexed[inside]['callouts'])
@@ -61,6 +61,26 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(zones[room_id],'Spur – Outskirts')
         def passages(room_id):
             return {e['cmd']:e['to'] for e in indexed[room_id].get('special',[])}
+        for start,area in ((11598,"Saldaea"),(3457,"Saldaea - Tazanda'ar Keep"),
+                           (4285,"Spur – Sky"),(2163,"Spur – Twin Towers Mansion")):
+            self.assertEqual(zones[start],area)
+        self.assertEqual(indexed[4285]['name'],'Sky over Town Square South')
+        self.assertEqual(sum(r['name'].startswith("Sky over ") for r in rooms),348)
+        self.assertEqual(indexed[2739]['exits']['southwest'],2742)
+        self.assertEqual(indexed[5678]['exits']['west'],12000)
+        self.assertEqual(passages(5642)['go hall'],5643)
+        self.assertEqual(passages(5612),{'go portcullis':5611,'go gate':5613})
+        self.assertEqual(passages(5647)['go gate'],5655)
+        self.assertNotIn('north',indexed[5647].get('exits',{}))
+        self.assertEqual(passages(1279)['go gate'],2163)
+        self.assertEqual(passages(2163)['go gate'],1279)
+        for room,command in ((1451,'go trapdoor'),(11597,'go gangway'),(11598,'go gangplank'),
+                             (3223,'go stairs'),(2204,'go mirror')):
+            self.assertNotIn(command,passages(room))
+        for r in rooms:
+            self.assertNotIn(r['id'],r.get('exits',{}).values())
+            self.assertEqual(len(passages(r['id'])),len(r.get('special',[])))
+            self.assertFalse({'heardBy','keyed','notWays','held','pinned','refused'}.intersection(r))
         self.assertNotIn('go rope',passages(2587))
         self.assertEqual(passages(2587)['go door'],2630)
         self.assertEqual(passages(1775)['go book'],1779)

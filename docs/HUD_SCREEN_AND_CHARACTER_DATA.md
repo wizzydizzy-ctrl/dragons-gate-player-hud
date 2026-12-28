@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.41 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.42 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -87,7 +87,7 @@ Open **Gains → By skill** to see the skills associated with each stat, sorted 
 
 Open **Summary → Dashboard**. Compare today with yesterday, the last seven local calendar days including today with the previous seven, or your session with lifetime totals. The change in parentheses is the newer period minus the older period. **Records** compares today with the best day for each measure. Different records can come from different days.
 
-The HUD tracks signed-in time, explicit kills, hits, misses, measured damage, healing and skill uses. Healing combines reported healing done with isolated self-healing estimates, including actual gains on capped heals. Kills inferred from monster death messages stay in Hunting. The daily breakdown starts with this update and retains 14 days plus best-day totals. Older lifetime totals carry forward. Turn on **History** to save daily comparisons.
+The HUD tracks signed-in time, explicit kills, hits, misses, measured damage, healing and skill uses. Healing combines reported healing done with isolated self-healing estimates that finish below maximum HP. Kills inferred from monster death messages stay in Hunting. The daily breakdown starts with this update and retains 14 days plus best-day totals. Older lifetime totals carry forward. Turn on **History** to save daily comparisons.
 
 ### Training Assistant
 
@@ -134,6 +134,8 @@ Earlier totals stay in the overall report. Stance breakdowns start with new obse
 
 Open **Character Insights → Combat → Shield blocks**. The first number is the number of shield or buckler defenses. The second is the total number of incoming hits, including blows the shield stopped completely. A partial defense counts as one block and one hit, even when a separate damage line follows. Misses and fumbles are excluded. A parrying dagger or armor absorption never earns a shield block.
 
+The words **stopped**, **parried**, **blocked** and **deflected** all count when the game credits your shield or buckler. **Totally** means a full block. **Barely**, **partially** and **almost completely** each count as one partial block. For example, “barely stopped by your iron shield” adds one hit and one partial block. The separate **Skills** counter changes when the game reports fewer uses remaining.
+
 For example, suppose 12 attacks include 2 misses, 3 full blocks, 2 partial blocks and 5 unblocked hits. The block rate is **5 / 10 = 50%**. The normal hit and miss report still treats full blocks as avoided attacks. A dash means there have been no hits to measure.
 
 Select **Session**, **Since Reset** or **Lifetime**. Check the stance totals or scroll down to compare the same **Shield Use** level across stances. Select **A** and **B** to compare levels. Compare sample sizes alongside the percentages. The rate includes hits taken with no shield equipped, so press **Restart** after equipping a shield for a controlled comparison.
@@ -145,7 +147,7 @@ The breakdown begins with new results. Run `skills` and `status` before practice
 Open **Combat** and select **Session** or **Since Reset**. For a shield comparison, equip your first shield and check your inventory, then press **Restart**. Practice for a while, open **Compare** and press **Save now**. Equip the second shield, check inventory again and restart the interval. **Compare** shows the new run beside the saved one. Use **Older** and **Newer** to browse up to ten saves for this character.
 
 - Compare damage and full or partial shield defenses per 100 incoming attempts. Bucklers count too. Look at how many swings you faced before drawing conclusions.
-- First Aid and Lay Hands rates use confirmed outcomes. The HP estimate includes measured self-healing up to your HP limit.
+- First Aid and Lay Hands rates use confirmed outcomes. HP estimates exclude treatments that reach full health.
 - **Mixed** means the reported equipment changed during that period. **Unknown** means the HUD could not identify the equipped item.
 
 ### Check spell costs and gear wear
@@ -196,13 +198,13 @@ DPS uses measured damage over gaps of 1–10 seconds between attacks with the sa
 
 Open **Character Insights → Combat** or type `dghud insights combat`. Scroll to **Recovery** and **Self Lay Hands**. A successful treatment can mend multiple wounds, even when your HP is already full. The HUD counts the treatment once and tallies each confirmed wound separately. A prayer alone does not confirm a successful heal. Healing another character cannot be measured from your own HP.
 
-**Clean gains only** compares First Aid with Lay Hands on yourself. The HUD matches a recent GMCP health reading to one positive change near the success message. Allow about three seconds for a result. This check sends no game commands.
+**Clean gains only** compares First Aid with Lay Hands on yourself. When you send `treat` or `lay hands` on yourself, the HUD saves a recent GMCP health reading for that character. It looks for one HP increase around a confirmed success and waits about 2.5 seconds to rule out other changes. If the send was missed, the game’s treatment message can establish the starting point. This check sends no game commands.
 
-- **Isolated samples** counts the gains used for minimum, average and maximum. **Est. total HP** also includes the points actually gained when a heal reaches full HP. HP per hour divides this total by elapsed time in the selected period since tracking began. A dash means there is no measurement yet.
+- **Isolated samples** counts the gains used for minimum, average and maximum. **Avg HP / success** divides clean HP gained by measured successes. **Est. total HP** excludes treatments that reach full health. HP per hour divides this total by elapsed time in the selected period since tracking began. A dash means there is no measurement yet.
 - **Capped at full HP** lists treatments that took you to full health. Going from 210 to 213 out of 213 adds 3 to **Capped HP gained**. The unused healing potential is unknown, so that gain stays out of the clean statistics.
 - **Missing or mixed readings** leave the confirmed outcome intact. Damage, a second HP change, an overlapping heal or an old reading can disqualify a sample. After three similar, regularly spaced gains without a treatment, the HUD skips estimates near the next expected recovery times. GMCP supplies no cause for a change, so simultaneous natural recovery can still affect an estimate.
 
-Choose **Session**, **Since Reset** or **Lifetime**. **Restart** clears only the shared practice interval. Lifetime history saves totals for that character when enabled. Older treatment counts carry forward without retroactive estimates.
+Choose **Session**, **Since Reset** or **Lifetime**. **Restart** clears only the shared practice interval. Lifetime history saves totals for that character when enabled. Older treatment counts carry forward without retroactive estimates. Previously saved summaries that combined capped and uncapped gains cannot be separated. Use **Restart** for a new comparison.
 
 **Last heal HP** shows the last isolated before and after values in the current session or interval. A new attempt clears the previous reading for that treatment. **No vitals** or **Old HP** means there was no fresh starting reading. **Mixed HP**, **Overlap** or **Damage** means another change interfered. **No HP gain** means no increase arrived in time. **Full HP** means you already had maximum health. If a GMCP gain arrives just before the text, the HUD requires a self-directed command, the matching treatment start within 350 milliseconds and a confirmed success. **HP not measured** counts confirmed successes without a usable HP pair. A recent hit can establish starting HP if the reported damage matches the actual GMCP loss within one second. Damage during treatment still disqualifies the estimate. Puncture wounds and slashes count individually.
 
@@ -210,7 +212,7 @@ Choose **Session**, **Since Reset** or **Lifetime**. **Restart** clears only the
 
 Beside roundtime, look for **IN RANGE**, **MOVE CLOSER**, **RETREAT REQUIRED** or **LOW ENERGY**. These cues summarize your latest attack or the game's response. They clear after six seconds or a room change. The roundtime countdown continues independently.
 
-In **Character Insights → Combat**, estimated self-healing per minute divides observed gains, including capped gains, by minutes online in the selected period. The last heal can show why the HUD skipped a measurement, such as overlapping treatments or a stale HP reading. Wounds by body part are available for this session and since the last practice reset.
+In **Character Insights → Combat**, estimated self-healing per minute divides uncapped gains by minutes online in the selected period. The last heal can show why the HUD skipped a measurement, such as overlapping treatments or a stale HP reading. Wounds by body part are available for this session and since the last practice reset.
 
 ### Tracking a hunt
 
@@ -448,7 +450,7 @@ Each new rune request clears the old exported values before saving the complete 
 
 All three renewal shortcuts request fresh `info magick`. Use `shoprenew` for runes below 20 weaves, `shoprenewall` for every rune or `shoprenewmissing` for runes below a [known maximum](#rune-checks). It skips runes with unknown limits.
 
-`trainall` checks fresh skills and raises known zero-use skills by game ID, skipping **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order. Requests run one second apart and can spend game resources. Each shortcut defaults **ON** independently under **OPTIONS → Skills & Runes → Quick Commands**. Click **Save** to keep changes. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
+`trainall` can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It raises known zero-use skills by game ID, skipping **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order. Requests run one second apart and can spend game resources. Each shortcut defaults **ON** independently under **OPTIONS → Skills & Runes → Quick Commands**. Click **Save** to keep changes. See [shortcut commands and stopping rules](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 
 ## Spells
 
@@ -522,7 +524,7 @@ To see a report, type its command yourself. Both `skill` and `skills` show your 
 
 Combat fields update as DGHUD recognizes them. A complete skill table ending in blank lines updates without waiting for another prompt. A header or a pause between rows does not finish the table.
 
-**Refresh Settings** shows the age of each successful reading. A dash means no confirmed current reading. Missing enabled reports can retry once when idle. A new room cancels an obsolete tactical check. Purchases, sales, repairs, training confirmations and some inventory changes can request a smaller update. Nearby events share a check and the normal interval stays in place. Turning automatic refresh off also stops these extra checks.
+**Refresh Settings** shows the age of each successful reading. A dash means no confirmed current reading. Missing enabled reports can retry once when idle. If an automatic group starting with skills gets no reply at all, the HUD waits for the next cycle instead of sending the whole group twice. For up to 10 extra seconds, it can hide a delayed group that starts with the exact skills heading. This late reply cannot supply data for training. A new room cancels an obsolete tactical check. Purchases, sales, repairs, training confirmations and some inventory changes can request a smaller update. Nearby events share a check and the normal interval stays in place. Turning automatic refresh off also stops these extra checks.
 
 A confirmed free rune renewal counts as zero silver. If a separate personal trigger already sends two reports on each renewal, remove those two sends or replace them with `DGHUD.controller.quiet_refresh:afterRenewal()` on this build. The replacement groups the enabled spell and rune reads after the queue finishes. It respects **OFF** and does not change the commands you type.
 

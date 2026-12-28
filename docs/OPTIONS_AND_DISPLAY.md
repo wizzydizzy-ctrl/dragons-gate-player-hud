@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.41** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.42** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -226,7 +226,7 @@ Turn **AUTO MAIN WRAP: OFF** when you want to control Mudlet's main-window wrap 
 
 Open **OPTIONS → SKILLS & RUNES** for skill display/filter/sort choices and the **Quick Commands** switches. `shoprenew`, `shoprenewall`, `shoprenewmissing` and `trainall` each default **ON** and can be turned off independently. **Save** keeps your choices across restarts and updates; **Cancel** discards this draft. Disabling a running shortcut stops its remaining queue only after Save.
 
-Each renewal shortcut requests fresh `info magick`. `shoprenew` renews runes below 20 weaves, `shoprenewall` renews every rune and `shoprenewmissing` renews only runes below a known maximum. Renew normally to teach the HUD each maximum. `trainall` checks fresh skills and sends `train raise <game ID>` for zero-use skills except **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
+Each renewal shortcut requests fresh `info magick`. `shoprenew` renews runes below 20 weaves, `shoprenewall` renews every rune and `shoprenewmissing` renews only runes below a known maximum. Renew normally to teach the HUD each maximum. `trainall` can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It sends `train raise <game ID>` for zero-use skills except **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
 
 At a shop or trainer, requests run one per second and can spend game resources. Use `shoprenewstop` or `trainallstop` to cancel. [Full command details](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 
@@ -299,7 +299,7 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md).
 
 **Change Map** opens your maps and the included World Map. **Large Map** opens a separate window when supported. Use **Smaller** and **Larger** to resize the window and **−** and **+** to zoom. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
 
-> 4k+ rooms across 27 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,114 rooms across 31 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 **MAP SETTINGS** contains:
 

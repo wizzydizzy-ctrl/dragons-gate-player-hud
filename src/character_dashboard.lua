@@ -50,7 +50,7 @@ function Dashboard.elapsed(data,start,stop)
 end
 
 local function healing(p)
-  return (p.aidTotal or 0)+(p.handsTotal or 0)+(p.aidCappedHP or 0)+(p.handsCappedHP or 0)+(p.healingDone or 0)
+  return (p.aidTotal or 0)+(p.handsTotal or 0)+(p.healingDone or 0)
 end
 function Dashboard.event(data,t,event)
   if not data or not t then return end

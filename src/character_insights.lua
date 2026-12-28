@@ -749,7 +749,18 @@ function Insights:onOutgoing(command,spells)
   local hands=text:match("^lay%s+hands%s+on%s+([%a'%-]+)$")
   local target=hands or text:match("^treat%s+([%a'%-]+)$")
   local personal=target=="self" or target=="me" or target==self.run.key
-  self.run.estimate:request(personal and (hands and "hands" or "aid") or nil,t)
+  -- gmcp is a mutable cache. Cross-check the active character at send
+  -- time, without treating a cache read as a new Char.Vitals event.
+  local live
+  if personal and self.adapter and self.adapter.getGMCP then
+    local data=self.adapter:getGMCP()
+    local char=type(data)=="table" and data.Char
+    local status=type(char)=="table" and char.Status
+    local name=type(status)=="table" and status.name
+    live=type(name)=="string" and name:lower():match("^%s*(%S+)")==self.run.key
+      and type(char.Vitals)=="table" and char.Vitals or false
+  end
+  self.run.estimate:request(personal and (hands and "hands" or "aid") or nil,t,live)
 end
 
 function Insights:onLine(raw)
@@ -776,6 +787,7 @@ function Insights:onLine(raw)
   end
   if t and (event or conflict) then run.estimate:observe(event or {},t,conflict) end
   local normalized=Details.line(raw)
+  if t and run.estimate.pending then run.estimate:feedback(normalized,t) end
   Levels.observe(run,normalized,event,t)
   Details.observe(run,normalized,event,t)
   Journal.observe(run,normalized,event,t)

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.41 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.42 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -70,7 +70,7 @@ The four shortcuts each default **ON**. Set them independently under **OPTIONS â
 | `shoprenewmissing` | Request fresh `info magick`, then queue only runes **strictly below** their learned maximum. Skip runes with unknown limits. Use `shoprenewstop` to cancel. |
 | `train list` | Learn a trainerâ€™s currently offered skills and reported rank limit from the full reply. |
 | `dghud trainers` | Show learned trainer rooms, ranks and existing skills for this character. |
-| `trainall` | Check fresh skills and raise eligible skills at **0 uses**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order. Brawling and Dodging are excluded. A complete `train list` from the current visit within five minutes limits the queue to offered skills and suggests known rooms for the rest. Without that list the usual zero-use rules apply. |
+| `trainall` | The HUD can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It raises eligible skills at **0 uses**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order. Brawling and Dodging are excluded. A complete `train list` from the current visit within five minutes limits the queue to offered skills and suggests known rooms for the rest. Without that list the usual zero-use rules apply. |
 | Timed training | When the game returns the character to the menu for training, the HUD shows the confirmed return time in your local time zone and how many queued skills were still unattempted. Run `trainall` again after returning if you want to check fresh skills. The queue never restarts on its own. |
 | `shoprenewstop` | Stop the current renewal or training queue. |
 | `trainallstop` | Also stop the current renewal or training queue. |
@@ -81,7 +81,7 @@ Go to a suitable shop or trainer first. These commands perform real game actions
 
 Once the HUD confirms the rune list, you can type `info runespell` or other commands while renewals continue. If you type `shop renew <rune>` for a rune still waiting in the queue, the HUD skips that rune and continues with the rest. Use `shoprenewstop` to cancel the remaining requests. A merchant refusal, a detected room change or ending the shop visit also stops renewals.
 
-Wait for the first list to finish loading. Interrupting that check or receiving an incomplete list prevents the queue from starting. Another manual command still stops `trainall`. Training uses the game's skill IDs and skips unknown skills.
+Only a confirmed refresh for the current character qualifies. Looking up another character, gaining skill progress or starting training invalidates the saved list. If a new list is requested, let it finish loading. Interrupting that check or receiving an incomplete list prevents the queue from starting. Another manual command still stops `trainall`. Training uses the game's skill IDs and skips unknown skills.
 
 Disconnecting, changing characters, reloading or updating the HUD, or disabling the active shortcut stops either queue. Commands already sent cannot be undone.
 

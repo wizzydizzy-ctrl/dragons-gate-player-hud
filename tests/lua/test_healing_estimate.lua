@@ -189,3 +189,67 @@ test("unmeasured healing shows a reason in memory with no invented amount",funct
   f:hp(90);f:hands();f:line(hit);eq(why(),"Damage")
   eq(f:stats().handsSamples,0);eq(f:stats().handsSuccess,4)
 end)
+
+test("send snapshots are immutable and self-specific for both HP packet orders",function()
+  for _,kind in ipairs({"aid","hands"}) do
+    for _,early in ipairs({false,true}) do
+      local f=fixture()
+      local data={Char={Status={name="Tester Example"},Vitals={hp="100",hp_max="213"}}}
+      f.h.adapter={getGMCP=function() return data end}
+      f:hp(100); f:wait(9.9)
+      f.h:onOutgoing(kind=="aid" and " TREAT  me " or "Lay hands ON Tester")
+      data.Char.Vitals.hp=114
+      f:wait(.2)
+      if early then f:hp(114) end
+      f[kind](f)
+      if not early then f:hp(114) end
+      f:wait(3)
+      eq(f:stats()[kind.."Total"],14);eq(f:stats()[kind.."Samples"],1)
+      local last=f.h:snapshot().recent_heals[kind]
+      eq(last.before,100);eq(last.after,114)
+    end
+  end
+end)
+
+test("missing or stale at send, conflicting cache, damage or overlap cannot be rebased at opener",function()
+  for _,case in ipairs({"absent","stale","other","mixed","max","overlap","damage","late","cache only","wrong kind"}) do
+    local f=fixture()
+    if case~="absent" then f:hp(100) end
+    if case=="stale" then f:wait(11) end
+    local data={Char={Status={name=case=="other" and "Else" or "Tester"},
+      Vitals={hp=case=="mixed" and 92 or 100,hp_max=case=="max" and 220 or 213}}}
+    f.h.adapter={getGMCP=function() return data end}
+    f.h:onOutgoing(case=="wrong kind" and "lay hands on Tester" or "treat Tester")
+    if case=="overlap" then f.h:onOutgoing("treat Tester") end
+    if case=="late" then f:wait(4) end
+    if case=="damage" then f:line(hit);f:hp(97) else f:hp(100) end
+    f:aid()
+    data.Char.Vitals.hp=112
+    if case~="cache only" then f:hp(112) end
+    f:wait(3)
+    eq(f:stats().aidSuccess,1); eq(f:stats().aidSamples,0,case)
+  end
+end)
+
+test("healself echoes keep aid outcomes and contradictory HP feedback vetoes an estimate",function()
+  local f=fixture()
+  f:hp(100);f.h:onOutgoing("treat Tester")
+  f:line(tend,"healself","q c","treat Tester",better)
+  f:hp(112);f:line(" ** Current hit points: 112 out of 213");f:wait(3)
+  f:line(tend,"healself","More bandages down the drain...")
+  f:wait(4);f:line(tend,"healself",better," ** You are fully healed.");f:hp(124);f:wait(3)
+  f:aid();f:line(" ** Current hit points: 130 out of 213");f:hp(136);f:wait(3)
+  local s=f:stats()
+  eq(s.aidSuccess,3);eq(s.aidFailures,1);eq(s.aidSamples,1);eq(s.aidTotal,12)
+end)
+
+test("a channeled prayer with wound repairs alone is a success without a measured gain",function()
+  local f=fixture()
+  f:hp(100);f.h:onOutgoing("lay hands on self")
+  f:line(prayer,"healself",channel,"A slash across your left leg is healed.",
+    "A slash across your head is healed.","A slash across your left arm is healed.","[5 sec. delay]")
+  f:hp(102);f:wait(3)
+  eq(f:stats().handsWounds,3);eq(f:stats().handsSuccess,1);eq(f:stats().handsSamples,0)
+  f:line(prayer,"A slash across your head is healed.")
+  eq(f:stats().handsSuccess,1)
+end)

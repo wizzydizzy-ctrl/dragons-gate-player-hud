@@ -247,7 +247,7 @@ function M.show(data,p,add,action)
       add(name,r.attempts,rate(r))
     end
   else
-    add("HP estimates use isolated gains. Pairs require both HP and a delay. Healing beyond full HP is unknown.")
+    add("HP estimates exclude heals that reach full health. HP/s requires an isolated gain and a matching delay.")
   end
   return true
 end

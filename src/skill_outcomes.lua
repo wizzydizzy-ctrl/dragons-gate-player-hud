@@ -190,7 +190,7 @@ end
 function M.gain(run,event)
   local a=run.levelStats.heal
   if not a or not a.success or a.gain then return end
-  local gain=event[a.kind.."Total"] or event[a.kind.."CappedHP"]
+  local gain=event[a.kind.."Total"]
   if not gain then return end
   a.gain=gain
   add(a,"measured");add(a,"hp",gain);pair(a)

@@ -1,5 +1,5 @@
--- One group of read-only commands. Never share a reply with a spending
--- shortcut. Keep unrecognised text and all ambiguous manual replies visible.
+-- A completed self SKILLS section can supply one trainall. Never share
+-- an in-flight response or use a displayed, manual or targeted list.
 local Reports=require("refresh_reports")
 local Parser=require("command_parser")
 local Tactical=require("tactical")
@@ -46,11 +46,49 @@ function Quiet.new(hud)
   return self
 end
 function Quiet:reset()
+  self.late=nil
+  self.trainingSkills=nil
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
   self.prompt=nil; self.notice=nil; self.rowKey=nil
   self.recent={}; self.deferUntil=nil
   self.lastAuto=nil; self.waiting=nil; self.historyRows={}
   self.updated={}; self.failures={}; self.pending={}; self.eventAfter=nil; self.lookupUntil=nil
+end
+
+-- Bind the read to the same character at request, completion and use.
+-- Only a dedicated refresh owns these rows. Sidebar contents may be stale,
+-- filtered or replaced by a staff lookup.
+local function trainingOwner(self)
+  local h=self.hud
+  if not h.started or not h.character_entry_started or not h.characterName then return end
+  local name=h:characterName()
+  local first=type(name)=="string" and name:lower():match("^%s*(%S+)")
+  if not first or (h.insight_identity and first~=h.insight_identity:lower()) then return end
+  if self.adapter.getGMCP then
+    local data=self.adapter:getGMCP()
+    local char=type(data)=="table" and data.Char
+    local status=type(char)=="table" and char.Status
+    local current=type(status)=="table" and status.name
+    if type(current)~="string" or first~=current:lower():match("^%s*(%S+)") then return end
+  end
+  return first
+end
+
+local function invalidateSkills(self)
+  self.trainingSkills=nil
+  if self.active then self.active.skillOwner=nil end
+end
+
+function Quiet:takeTrainingSkills()
+  local saved=self.trainingSkills
+  self.trainingSkills=nil
+  if not saved or self.active or self.applying then return end
+  local clock=now(self)
+  local age=clock-saved.at
+  if age<0 or age>=60 or saved.owner~=trainingOwner(self)
+      or (self.lookupUntil and clock<self.lookupUntil) or self.hud.collector:lookupPending()
+      or (self.adapter.isCharacterActive and not self.adapter:isCharacterActive()) then return end
+  return saved,age
 end
 
 -- Report age is session-only. Outgoing commands have a separate short
@@ -94,6 +132,7 @@ local snapshotKeys={skills="skill",stat="stat",inventory="inventory",info="info"
 function Quiet:recordManual(snapshot,parsed)
   local h,key=self.hud,snapshotKeys[snapshot]
   if not key or self.applying or not h.started or not h.character_entry_started then return end
+  if key=="skill" then invalidateSkills(self) end
   if snapshot~="spells" and snapshot~="delay" and type(parsed)~="table" then return end
   -- STAT also publishes stance changes and incremental combat deltas.
   if key=="stat" and (h.collector.active or not (parsed.body_armor or parsed.or_rating)) then return end
@@ -121,6 +160,7 @@ function Quiet:onEvent(kind,message)
   if kind=="quick" and type(message)=="string" and message:match("^trainall finished%. %d+ sent, [1-9]%d* successful,") then
     kind="training"
   end
+  if kind=="training" then invalidateSkills(self) end
   local h,command=self.hud,events[kind]
   if not command or not h.started or not h.character_entry_started then return end
   -- The receipt owner already requests exactly one verification after the
@@ -148,6 +188,7 @@ function Quiet:status()
   return last.."Next "..math.max(0,math.ceil(self.due-clock)).."s"
 end
 function Quiet:settingsChanged()
+  self.late=nil
   self.waiting=nil
   self.pending={}
   if self.active then self.active.cancelled=true end
@@ -157,6 +198,7 @@ end
 -- Merge repeated changes into one idle read. A busy room must not drive
 -- TAC polling. Only the open tactical panel requests an early snapshot.
 function Quiet:changed(key,command)
+  if key=="skill" then invalidateSkills(self) end
   local h=self.hud
   if not smart(h) or not h.started or not h.character_entry_started then return end
   local period,sections=preferences(h)
@@ -191,6 +233,8 @@ end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
   local key=report(command)
+  if key then self.late=nil end
+  if key=="skill" or command:match("^train%s+raise%s") then invalidateSkills(self) end
   -- Allow a command in flight to return its own prompt before the next
   -- periodic group. Explicit login and button refreshes bypass this guard.
   if not key then self.deferUntil=math.max(self.deferUntil or 0,now(self)+1) end
@@ -373,6 +417,11 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
     self.pending[key]=nil
     if jobs and not jobs[key].retry then self.eventAfter=clock+EVENT_INTERVAL end
   end
+  if wanted.skill then
+    self.trainingSkills=nil
+    batch.skillOwner=trainingOwner(self)
+  end
+  self.late=nil
   self.active=batch
   h.collector.refreshed=true
   for _,command in ipairs(commands) do
@@ -442,9 +491,19 @@ function Quiet:finish(batch,complete)
   if self.active~=batch then return end
   batch.completed=complete
   self.active=nil
+  if batch.discard then return end
   self.applying=true
   local missing,clock,retrying={},now(self),false
   local period,sections=preferences(self.hud)
+  -- A silent server can return an entire group after the timeout. Don't
+  -- queue a second copy behind it. Keep only enough to recognize the first
+  -- header up to the next cycle or 20s from send, whichever comes first.
+  local silent=not complete and batch.periodic and not batch.last and not batch.interrupted
+    and not batch.cancelled and batch.commands[1]=="skills" and #batch.commands>1 and period>0
+  if silent and batch.skillOwner then
+    self.late={owner=batch.skillOwner,wanted=batch.wanted,final=batch.final,
+      expires=batch.startedAt+math.min(period,2*DEADLINE)}
+  end
   for _,command in ipairs(batch.commands) do
     local key=report(command)
     local valid=key=="delay" and batch.delay and not batch.visible[key]
@@ -452,6 +511,17 @@ function Quiet:finish(batch,complete)
       -- Never use a previous snapshot as proof of a fresh reply.
       local ok,result=pcall(publish,self.hud,batch,key,batch.rows[key])
       valid=ok and result
+      if key=="skill" and valid and complete and not batch.interrupted and not batch.cancelled
+          and batch.skillOwner and batch.skillOwner==trainingOwner(self) and batch.received.skill
+          and type(result)=="table" and result.items and #result.items>0 then
+        -- acceptSection has already validated the action response. Copy only
+        -- the fields needed to rebuild the queue with today's trainer list.
+        local items={}
+        for i,row in ipairs(result.items) do
+          items[i]={name=row.name,remain=row.remain,level=row.level}
+        end
+        self.trainingSkills={items=items,owner=batch.skillOwner,at=batch.received.skill}
+      end
       if key=="info magick" and valid and complete and not batch.interrupted and batch.runeCheck then
         pcall(self.hud.rune_learning.observe,self.hud.rune_learning,batch.runeCheck,result)
       end
@@ -463,7 +533,7 @@ function Quiet:finish(batch,complete)
       if not batch.cancelled and not batch.visible[key] and not (key=="tac" and batch.moved) then self.failures[key]=clock end
       missing[#missing+1]=command:upper()
       local prior=batch.jobs and batch.jobs[key]
-      if not (prior and prior.retry) and not self.pending[key] and not batch.interrupted
+      if not silent and not (prior and prior.retry) and not self.pending[key] and not batch.interrupted
           and not batch.cancelled and period>0 and (not sections or sections[command]~=false)
           and (key~="tac" or not batch.moved and batch.room==room(self.hud)) then
         self.pending[key]={at=clock+SETTLE,retry=true,room=batch.room}
@@ -557,8 +627,25 @@ function Quiet:onLine(value)
   self.row=nil; self.prompt=nil; self.rowKey=nil
   observe(self,value)
   local batch=self.active
+  local clock=(batch or self.tail or self.late) and now(self)
+  -- The first response can beat the timer tick after a long stall.
+  if batch and clock>=batch.expires then self:finish(batch,false); batch=nil end
+  local late=self.late
+  if late then
+    if clock>=late.expires then self.late=nil
+    elseif #value<256 and value:gsub("\27%[[%d;]*m",""):match("^%s*Skill%s+Remain%s+Level%s*$") then
+      self.late=nil
+      if not self:busy() and late.owner==trainingOwner(self) then
+        -- Display filter only. A delayed result cannot drive training,
+        -- rune learning, sidebar state or the roundtime clock.
+        batch={reader=Reports.new(self.hud:characterName()),discard=true,periodic=true,
+          wanted=late.wanted,final=late.final,expires=math.min(late.expires,clock+3),
+          count=0,visible={},rows={},received={},seen={},prompts=0,trackVitals=true}
+        self.active=batch
+      end
+    end
+  end
   local owner=batch or self.tail
-  local clock=owner and now(self)
   local vitals=batch and not batch.gameplay and batch.expectPrompt and Parser.isRefreshVitalsPrompt(value)
   if vitals and batch.vitals and value~=batch.vitals then
     batch.preservePrompts=true
@@ -601,8 +688,8 @@ function Quiet:onLine(value)
   end
   batch.count=batch.count+1
   local overflow=batch.count>1024 or #value>4096
-  if overflow or clock>=batch.expires then
-    if overflow then batch.cancelled=true end
+  if overflow then
+    batch.cancelled=true
     self:finish(batch,false)
     return false
   end
@@ -611,6 +698,7 @@ function Quiet:onLine(value)
   if blank and batch.public then return false end
   if not key then
     if not blank then
+      if batch.last=="skill" then batch.skillOwner=nil end
       batch.expectPrompt=nil; batch.trackVitals=nil
       -- A visible result after an action owns its prompt. Resume only
       -- when the next distinct background report is recognized.
@@ -637,9 +725,9 @@ function Quiet:onLine(value)
     end
     self.row=value; self.rowKey=key
     if key=="delay" then
-      local seconds=RoundtimeCheck.remaining(value)
+      local seconds=not batch.discard and RoundtimeCheck.remaining(value)
       if seconds then batch.delay=self.hud:onRoundtime(seconds,"delay") end
-    else
+    elseif not batch.discard then
       local rows=batch.rows[key] or {}
       batch.rows[key]=rows
       rows[#rows+1]=value
