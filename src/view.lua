@@ -2220,7 +2220,7 @@ end
 
 
 -- Profile-wide, including while the game is at character selection.
-require("account_view").attach(View,label,place,menuText)
+require("account_view").attach(View,label,place,menuText,input)
 
 local function refreshHistory(view,width,font,top)
   local items=view.refresh_history or {}

@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.37** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.38** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.37
+## Latest changes — v0.4.38
+
+- [**Options → Account Info → Find**](docs/OPTIONS_AND_DISPLAY.md#account-tools) searches dated records for equipped and carried items, bank boxes and repairs. Select a result to see the original record.
+- **Timers** now includes training, death timeouts and repair pickups. Choose visual or sound alerts if you want a reminder while your profile is open.
+- **Wealth** shows cash and teller readings separately. **Compare** puts two characters’ stats and skills side by side. If two branches serve the same box for one character, group them in **Banks** to show only the newest inspection in Find.
+- Select a character and open **Tools** to set goals, compare gear, check listed prices against purchases and rank saved hunts by profit or survival. Saving shop listings starts off.
+- Item searches are read-only. Each character keeps separate records. Route previews use only the character in play and never start a walk.
+
+## Previous changes — v0.4.37
 
 - [**Options → Account Info**](docs/OPTIONS_AND_DISPLAY.md#account-info) opens a character browser. Choose a name, then use **Previous** and **Next** to compare characters on the same tab, even while they’re offline.
 - Check the last reported room, coins, vitals, training and death timers, lifetime totals, skills, equipped and carried gear, repairs, spells and runes.

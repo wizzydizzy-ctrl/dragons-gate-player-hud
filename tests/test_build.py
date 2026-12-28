@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.37'
+EXPECTED_VERSION='0.4.38'
 class BuildTest(unittest.TestCase):
     def test_packed_comments_leave_literals_and_source_lines_intact(self):
         import runpy
@@ -146,7 +146,7 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(manifest['view_schema'],5)
             self.assertRegex(manifest['view_contract'],r'^[0-9a-f]{64}$')
             expected_contract=hashlib.sha256()
-            for filename in ('view.lua','inventory_care_view.lua','account_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
+            for filename in ('view.lua','inventory_care_view.lua','account_view.lua','account_reports.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
                 payload=(ROOT/'src'/filename).read_bytes()
                 expected_contract.update(filename.encode('utf-8')+b'\0')
                 expected_contract.update(len(payload).to_bytes(8,'big'))
@@ -164,7 +164,7 @@ class BuildTest(unittest.TestCase):
                 self.assertEqual(world,(ROOT/'data'/'WorldMap.json').read_bytes())
                 self.assertIn(hashlib.sha256(world).hexdigest(),runtime)
                 self.assertNotIn('__WORLD_MAP_SHA256__',runtime)
-                self.assertLessEqual(len(z.read('DGHUDRuntime.lua')),2097152)
+                self.assertLessEqual(len(z.read('DGHUDRuntime.lua')),3*1024*1024)
                 self.assertIn('DGHUD.start',runtime)
                 self.assertNotIn('package.preload[&quot;layout&quot;]',xml)
                 self.assertIn('package.preload["layout"]',runtime)
@@ -188,6 +188,10 @@ class BuildTest(unittest.TestCase):
                 probe_home=Path(td)/'bootstrap-probe'; probe_package=probe_home/'DragonsGateHUD'; probe_package.mkdir(parents=True)
                 (probe_package/'DGHUDRuntime.lua').write_text('DGHUD_BOOTSTRAP_PROBE=true\n')
                 self.run_lua('getMudletHomeDir=function() return '+json.dumps(str(probe_home))+' end\n'+bootstrap+'\nassert(DGHUD_BOOTSTRAP_PROBE)\n',td)
+                self.assertIn('local limit=3145728',bootstrap)
+                for n in (0,3*1024*1024+1):
+                    (probe_package/'DGHUDRuntime.lua').write_bytes(b' '*n)
+                    self.run_lua('getMudletHomeDir=function() return '+json.dumps(str(probe_home))+' end\nlocal ok,msg=pcall(function()\n'+bootstrap+'\nend)\nassert(not ok and msg:find("invalid size"))\n',td)
                 entry=(ROOT/'src/entry.lua').read_text()
                 self.assertTrue(runtime.endswith(entry))
                 module_bundle=runtime[:-len(entry)]

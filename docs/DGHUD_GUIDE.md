@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.37** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.38** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.37
+## What's new in v0.4.38
+
+- [**Options → Account Info → Find**](OPTIONS_AND_DISPLAY.md#account-tools) searches dated records for equipped and carried items, bank boxes and repairs. Select a result to see the original record.
+- **Timers** now includes training, death timeouts and repair pickups. Choose visual or sound alerts if you want a reminder while your profile is open.
+- **Wealth** shows cash and teller readings separately. **Compare** puts two characters’ stats and skills side by side. If two branches serve the same box for one character, group them in **Banks** to show only the newest inspection in Find.
+- Select a character and open **Tools** to set goals, compare gear, check listed prices against purchases and rank saved hunts by profit or survival. Saving shop listings starts off.
+- Item searches are read-only. Each character keeps separate records. Route previews use only the character in play and never start a walk.
+
+## Changes in v0.4.37
 
 - [**Options → Account Info**](OPTIONS_AND_DISPLAY.md#account-info) opens a character browser. Choose a name, then use **Previous** and **Next** to compare characters on the same tab, even while they’re offline.
 - Check the last reported room, coins, vitals, training and death timers, lifetime totals, skills, equipped and carried gear, repairs, spells and runes.

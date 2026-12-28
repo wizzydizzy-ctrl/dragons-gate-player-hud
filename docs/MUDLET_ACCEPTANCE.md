@@ -1,6 +1,8 @@
-# DGHUD v0.4.37 manual acceptance checklist
+# DGHUD v0.4.38 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.38, open Account Info and search for a shared item name. Check dated sources, per-character box groups and independent teller balances. Verify goal changes, gear comparisons, shop prices, hunt rankings and a single alert per deadline. Check that offline records cannot preview a route and active previews never start a walk. Confirm Find and goal inputs stay local. Test with History off and after reopening the profile.
 
 For v0.4.37 Account Info, replay known characters with different gear, vitals, spells and bank boxes. Switch characters from a detail tab. Verify that each character retains separate readings through a restart, and that an empty inspected box clears only its own branch. Check that a partial list, unrelated container, staff skill lookup or mismatched status cannot replace the active character’s readings. Verify session-only behavior with History off and check that opening the popup sends no commands.
 

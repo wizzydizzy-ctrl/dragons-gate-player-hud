@@ -58,6 +58,7 @@ function Sheet:setSaving(enabled)
   if enabled==self.enabled then return end
   self.enabled=enabled
   self.offline=nil
+  if self.active then self.active.stock=nil end
   -- Never backfill readings collected during a History-off interval.
   if self.active and enabled then self.active=loadSheet(self.store,self.active.key) end
 end
@@ -119,12 +120,16 @@ function Sheet:room(info)
   local s=self.active
   local n=info and tonumber(info.num)
   if not s or not n or n<=0 or n>999999999 or n%1~=0 then
-    if s then s.bank,s.location=nil,nil end
+    if s then
+      s.bank,s.location=nil,nil
+      if s.stock then s.stock.pending=nil end
+    end
     return
   end
   local name=cell(info.name) and info.name:gsub("%s+$","") or ""
   local location=(name~="" and name.."  " or "").."#"..n
   if not s.bank or location~=s.location then
+    if s.stock then s.stock.pending=nil end
     s.location=location
     s.bank=Bank.new(location,function(k,rows)
       local moves="moves"..n
@@ -145,13 +150,21 @@ function Sheet:room(info)
   end
   replace(s,"room",{{location,""}})
 end
+function Sheet:stock(s)
+  if not s.stock then s.stock=require("shop_stock").new(self.store,s.key,self.enabled) end
+  return s.stock
+end
 function Sheet:line(line)
   local s=self.active
   if s and s.bank then s.bank:line(line) end
+  if s and s.stock and s.stock.pending and s.stock:line(line) then s.revision=s.revision+1 end
 end
 function Sheet:outgoing(cmd)
   local s=self.active
   if s and s.bank then s.bank:outgoing(cmd) end
+  if s and (s.stock or type(cmd)=="string" and cmd:lower():match("^%s*shop%s+list")) then
+    self:stock(s):request(cmd,s.location)
+  end
 end
 
 local function number(x)

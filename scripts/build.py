@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 DEVELOPER_PACKAGE='DragonsGateHUDDev'
+MAX_RUNTIME_BYTES=3*1024*1024
 MODULES=['defaults','keybindings','command_parser','command_collector','game_clock','chat_parser','chat_history','chat_storage','chat_controller','chat_sounds','color_styles','color_preferences','travel_highlights','output_colorizer','posture_tracker','needs_tracker','autoroller','navigation','mapper_model','map_adapter','map_transfer','map_catalog','map_collections','map_cleanup','map_diagnostics','failure_report','automapper','special_transition','map_walker','state','settings','sha256','release','events','layout','view','mudlet_adapter','main','updater']
 def source_version():
     match=re.search(r'\bversion\s*=\s*["\']([^"\']+)["\']',(ROOT/'src/defaults.lua').read_text())
@@ -28,9 +29,9 @@ MODULES.append('chat_size')
 MODULES.append('wealth_display')
 MODULES.extend(('world_map', 'world_drawing', 'world_canvas', 'world_large', 'world_picker'))
 MODULES.extend(('world_import','world_mapper','world_walker','world_label_layout','world_places','world_preview','world_window','world_embed'))
-MODULES.extend(('tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','practice_records','skill_outcomes','stance_insights','combat_details','insight_details_view','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','character_roster','training_returns','character_sheet','bank_observer','account_view','repairs','inventory_care_view'))
+MODULES.extend(('tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','practice_records','skill_outcomes','stance_insights','combat_details','insight_details_view','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','character_roster','training_returns','character_sheet','bank_observer','shop_stock','account_tools','account_reports','account_view','repairs','inventory_care_view'))
 MODULES.extend(('trainer_advisor','map_review'))
-VIEW_CONTRACT_FILES=('view.lua','inventory_care_view.lua','account_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
+VIEW_CONTRACT_FILES=('view.lua','inventory_care_view.lua','account_view.lua','account_reports.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua')
 def view_contract():
     digest=hashlib.sha256()
     for name in VIEW_CONTRACT_FILES:
@@ -97,13 +98,14 @@ DGHUD.healthCheck = function() return nil, "HUD startup is still loading" end
 local path=getMudletHomeDir().."/__DGHUD_PACKAGE__/DGHUDRuntime.lua"
 local file,openErr=io.open(path,"rb")
 if not file then error("DGHUD runtime resource is unavailable: "..tostring(openErr),0) end
-local payload=file:read("*a"); file:close()
-if type(payload)~="string" or #payload<1 or #payload>2097152 then error("DGHUD runtime resource has an invalid size",0) end
+local limit=__RUNTIME_LIMIT__
+local payload=file:read(limit+1); file:close()
+if type(payload)~="string" or #payload<1 or #payload>limit then error("DGHUD runtime resource has an invalid size",0) end
 local loader=loadstring or load
 local chunk,loadErr=loader(payload,"@"..path)
 if not chunk then error("DGHUD runtime could not be loaded: "..tostring(loadErr),0) end
 local ok,runErr=pcall(chunk)
-if not ok then error("DGHUD runtime failed: "..tostring(runErr),0) end''').replace('__DGHUD_PACKAGE__',package_name)
+if not ok then error("DGHUD runtime failed: "..tostring(runErr),0) end''').replace('__DGHUD_PACKAGE__',package_name).replace('__RUNTIME_LIMIT__',str(MAX_RUNTIME_BYTES))
 def recovery_code(owner,repository,version):
     url=f'https://github.com/{owner}/{repository}/releases/latest/download/DragonsGateHUD.mpackage'
     return f'''local previous=rawget(_G,"DGHUDRecovery")
@@ -201,7 +203,7 @@ def build(output,owner,repository,version,developer_build=None):
         if len(world)>10*1024*1024 or not isinstance(json.loads(world),dict) or runtime.count('__WORLD_MAP_SHA256__')!=1:
             raise ValueError('missing or invalid World Map data')
         runtime=runtime.replace('__WORLD_MAP_SHA256__', hashlib.sha256(world).hexdigest())
-    if len(runtime.encode())>2097152:
+    if len(runtime.encode())>MAX_RUNTIME_BYTES:
         raise ValueError('runtime exceeds the bootstrap limit')
     node=script_node('DGHUD Bootstrap',bootstrap_code(package_name,test_profile),package_name)
     xml=f'''<?xml version="1.0" encoding="UTF-8"?><MudletPackage version="1.001"><PackageInfo><packageName>{package_name}</packageName><title>{title}</title><version>{html.escape(version)}</version><author>Dragons Gate HUD contributors</author></PackageInfo><ScriptPackage><ScriptGroup isActive="yes" isFolder="yes"><name>{package_name}</name><packageName>{package_name}</packageName>{node}</ScriptGroup></ScriptPackage></MudletPackage>'''

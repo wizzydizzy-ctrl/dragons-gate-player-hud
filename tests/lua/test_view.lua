@@ -7534,3 +7534,53 @@ test("practice panel reuses pins, pages, filters stale rows, moves, resizes and 
   q.edit.click();assert(not v.practice_visible and v.character_insights_visible and v.character_panel.subview=="training")
   v.character_panel.practicePanel.click();q.close.click();eq(v.practice_visible,false)
 end)
+
+test("account tools keep query entry local, preserve selected character and handle small viewports",function()
+  local v=chatView()
+  local files={}
+  local store={}
+  function store:readData(file) return files[file] or false end
+  function store:writeData(file,prev,bytes) if prev~=self:readData(file) then return end;files[file]=bytes;return true end
+  function store:loadShopping() return {visits={}} end
+  local sheets=require("character_sheet").new(store)
+  sheets:start("Ash")
+  sheets:room({name="Bank",num=1453})
+  sheets:capture("inventory",{items={{name="Brass shield",section="equipped",weight=4}},total_weight=4})
+  sheets:finish(true)
+  sheets:start("Bee")
+  sheets:capture("inventory",{items={{name="Wooden shield",weight=3}},total_weight=3})
+  local roster={{key="ash",name="Ash"},{key="bee",name="Bee",active=true}}
+  local h={sheets=sheets,insights={enabled=true,store=store,history={load=function() return {entries={}} end}},
+    training_returns={now=function() return os.time() end},repairs={orders={}}}
+  local tools=require("account_tools").new(h)
+  v:setOptionsActionCallback(function(action,key)
+    if action=="account_info" then return roster,false,true,tools end
+    eq(action,"account_sheet")
+    return sheets:read(key),{},false
+  end)
+  v:applyLayout(require("layout").compute(800,600))
+  v.color_toggle.click();v.option_action_buttons.account_info.click()
+  local b,q=v.account_buttons,v.account_page
+  b.Find.click();assert(b.input.visible)
+  b.input.action("brass")
+  eq(q.query,"brass");eq(b.cells[3].key.jump,"ash")
+  b.cells[3].left.click();eq(q.tab,"Inventory");eq(q.key,"ash")
+  b.titleIndex.click();eq(q.tab,"Goals")
+  b.input:print("silver 1000");b.submit.click();eq(tools:plan("ash").silver,1000)
+  b.next.click();eq(q.key,"bee");eq(tools:plan("bee").silver,nil)
+  b.Gear.click();b.input.action("shield");eq(q.gearQuery,"shield")
+  b.prev.click();eq(q.gearQuery,nil)
+  for _,size in ipairs({{240,180},{320,240},{800,600},{1440,900}}) do
+    v:applyLayout(require("layout").compute(size[1],size[2]))
+    for _,tab in ipairs({"Gear","Goals","Shops","Hunts"}) do
+      b[tab].click()
+      assert(b.list.height>0 and b.list.y+b.list.height<=b.box.height)
+      assert(b[tab].x+b[tab].width<=b.box.width)
+    end
+  end
+  b.back.click();eq(q.key,nil);eq(q.filter,"Find")
+  b.clear.click();eq(q.query,"")
+  b.Timers.click();b.cells[1].left.click();eq(tools.mode,"visual")
+  b.Wealth.click();b.Compare.click();b.cells[1].left.click();assert(q.first~=q.second)
+  b.close.click();assert(not v.account_page);b.input.action("silver 400");eq(tools:plan("ash").silver,1000)
+end)

@@ -93,6 +93,8 @@ Character Insights uses the character’s first name within the current profile.
 
 When you enable detailed receipts, the HUD can store up to 30 completed visits including timestamps, room numbers, locations, item names, quantities and confirmed prices. The shopping list and budget reminder last only for the session. Use [Shopping](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-rune-renewals) to forget individual receipts or clear this character’s shopping data. Treat copies of the profile folder as private. The encoded filenames are reversible.
 
+In Account Info, **Shops → Save listings** starts off. Saving listings requires **History** and is independent of detailed receipts. Turning off **Save listings** asks for confirmation before clearing that character’s saved listings. Current session observations may remain visible. New saved hunts include the death count. Older hunts keep an unknown count.
+
 ## Main DGHUD data directory
 
 Enter:
@@ -112,7 +114,10 @@ This directory may contain:
 | Location | Purpose |
 | --- | --- |
 | `character-history.pref` | Profile-wide Character Insights history preference. |
-| `sheet-<id>.tsv` | Local Account Info readings per character. Includes last reported rooms and times, vitals, attributes, religion, skills, gear, currency, spells, runes, teller balances, inspected boxes and up to 25 recent transfers per bank room. History off stops new detail saves. No raw game lines, account logins or credentials are saved here. |
+| `account-notices.tsv` | Return and pickup alert preference for this profile. Off by default. |
+| `plans-<id>.tsv` | Manually entered item and savings goals and branch groupings for one character. These preferences are independent of History. |
+| `listed-<id>.tsv` | Optional shop listings for one character, with the shop, room number, date, item, condition, quantity and price. Up to 32 shops and 256 rows per shop. |
+| `sheet-<id>.tsv` | Local Account Info readings per character. Includes last reported rooms and times, vitals, attributes, religion, skills, gear, currency, spells, runes, teller balances, inspected boxes and up to 25 recent deposits or withdrawals per bank room. History off stops new detail saves. No raw game lines, account logins or credentials are saved here. |
 | `character-roster.tsv` | Characters seen on this profile. Only character names, race and class are saved. The roster stores no account identifiers, usernames or passwords. |
 | `training-returns.tsv` | Profile-wide return reminders. Only the character’s first name, skill or death indicator and real-world return time are saved. The next welcome for that character clears the entry. |
 | `repairs-<id>.tsv` | Local pickup reminders per character, including item name, pickup time, shop and room number. Use **Mark picked up** to clear a ready reminder. |

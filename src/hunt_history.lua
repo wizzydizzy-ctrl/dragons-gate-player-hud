@@ -103,26 +103,29 @@ local function summarize(snapshot,now)
     if not integer(snapshot.skillUses,MAX_COUNT) or not integer(snapshot.gearChanges,MAX_COUNT) then return end
     e.skillUses,e.gearChanges=snapshot.skillUses,snapshot.gearChanges
   end
+  if snapshot.deaths~=nil and not integer(snapshot.deaths,MAX_COUNT) then return end
+  e.deaths=snapshot.deaths
   e.locations=locations(snapshot.locations)
   if e.locations then return e end
 end
 
 local function encode(data,version)
-  version=version or "4"
+  version=version or "5"
   local rows={table.concat({decimal(data.bestKills),decimal(data.rateKills),decimal(data.killSeconds),
     decimal(data.rateSilver),decimal(data.silverSeconds)},"\t")}
   for _,e in ipairs(data.entries) do
     rows[#rows+1]=table.concat({decimal(e.finished),decimal(e.seconds),decimal(e.kills),decimal(e.silver),
       decimal(e.spent),decimal(e.sold),decimal(e.startRoom),e.startName,version~="1" and e.locationKind or nil,
-      (version=="3" or version=="4") and encodeRooms(e.locations) or nil,
-      version=="4" and (e.skillUses and decimal(e.skillUses)..","..decimal(e.gearChanges) or "-") or nil},"\t")
+      (version=="3" or version=="4" or version=="5") and encodeRooms(e.locations) or nil,
+      (version=="4" or version=="5") and (e.skillUses and decimal(e.skillUses)..","..decimal(e.gearChanges) or "-") or nil,
+      version=="5" and (e.deaths and decimal(e.deaths) or "-") or nil},"\t")
   end
   local body=table.concat(rows,"\n").."\n"
   return "DGHUD-Hunt-"..version.."\t"..Storage.checksum(body).."\n"..body
 end
 
 local function decode(bytes)
-  local version,best,kills,ks,silver,ss,pos=bytes:match("^DGHUD%-Hunt%-([1234])\t%x%x%x%x%x%x%x%x\n(%d+)\t(%d+)\t(%d+)\t(%d+)\t(%d+)\n()")
+  local version,best,kills,ks,silver,ss,pos=bytes:match("^DGHUD%-Hunt%-([12345])\t%x%x%x%x%x%x%x%x\n(%d+)\t(%d+)\t(%d+)\t(%d+)\t(%d+)\n()")
   if not pos or bytes:sub(-1)~="\n" then return end
   local data=empty()
   data.bestKills,data.rateKills,data.killSeconds=tonumber(best),tonumber(kills),tonumber(ks)
@@ -135,8 +138,17 @@ local function decode(bytes)
   for row in bytes:sub(pos):gmatch("([^\n]*)\n") do
     if #row>9000 or #data.entries>=KEEP then return end
     local rooms,kind={}
-    local uses,wear
-    if version=="4" then
+    local uses,wear,deaths
+    if version=="5" then
+      local count
+      row,count=row:match("^(.*)\t([%d%-]+)$")
+      if not row then return end
+      if count~="-" then
+        deaths=tonumber(count)
+        if not integer(deaths,MAX_COUNT) then return end
+      end
+    end
+    if version=="4" or version=="5" then
       local extra
       row,extra=row:match("^(.*)\t([%d,%-]+)$")
       if not row then return end
@@ -146,7 +158,7 @@ local function decode(bytes)
         if not integer(uses,MAX_COUNT) or not integer(wear,MAX_COUNT) then return end
       end
     end
-    if version=="3" or version=="4" then
+    if version=="3" or version=="4" or version=="5" then
       local tail
       row,tail=row:match("^(.*)\t([%d,;]*)$")
       if not row then return end
@@ -166,7 +178,7 @@ local function decode(bytes)
     if not e or e.finished>previous or e.kills>data.bestKills
       or rate(e.kills,e.seconds)>rate(data.rateKills,data.killSeconds)
       or rate(e.silver,e.seconds)>rate(data.rateSilver,data.silverSeconds) then return end
-    e.locations,e.skillUses,e.gearChanges=rooms,uses,wear
+    e.locations,e.skillUses,e.gearChanges,e.deaths=rooms,uses,wear,deaths
     previous=e.finished
     data.entries[#data.entries+1]=e
   end

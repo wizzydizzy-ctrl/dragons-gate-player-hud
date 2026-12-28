@@ -3,7 +3,20 @@
 local Panel={}
 local repairs=require("repairs")
 local tabs={"Overview","Skills","Inventory","Magic","Banks","Repairs"}
-local filters={"All","Timers","Ready"}
+local filters={"All","Timers","Ready","Find","Wealth","Compare"}
+local extra={"Goals","Gear","Shops","Hunts"}
+local Reports=require("account_reports")
+local function reset(q,character)
+  q.linking,q.message,q.skill,q.gearA,q.gearB,q.bank=nil,nil,nil,nil,nil,nil
+  q.skip,q.inputKey=0,nil
+  q.confirmStock=nil
+  if character then q.shopQuery,q.gearQuery=nil,nil end
+end
+local function navigation(page,line,t,location)
+  if not page.tools or not location then return end
+  local name,id=location:match("^(.-)%s+#(%d+)$")
+  if name then Reports.place(page,line,t,"location",{shop=name,room=tonumber(id)}) end
+end
 local function stamp(at)
   return os.date("%b %d, %Y  %H:%M %Z",at)
 end
@@ -59,6 +72,11 @@ local function details(page,line,t)
     end
     block("exit","Last exit")
     if not parts.exit or parts.room and parts.room.at>parts.exit.at or r.active then block("room","Last room seen") end
+    local last=parts.room
+    if parts.exit and not r.active and (not last or parts.exit.at>=last.at) then last=parts.exit end
+    if r.active and parts.exit and parts.exit.rows[1] then
+      navigation(page,line,t,parts.exit.rows[1][1])
+    elseif last then navigation(page,line,t,last.rows[1] and last.rows[1][1]) end
     block("wallet","Coins")
     local ready,damaged=0,0
     if parts.skills then
@@ -135,6 +153,9 @@ local function details(page,line,t)
     end
     line("Update a box","Use LOOK IN BOX after taking it from the teller.",t.muted)
     if r then
+      local source=parts["box"..id] or parts["balance"..id] or parts["moves"..id]
+      navigation(page,line,t,source and source.rows[1] and source.rows[1][1])
+      if page.tools then Reports.links(page,line,t) end
       block("balance"..id,"Balance","No confirmed teller balance")
       block("moves"..id,"Box changes · latest 25")
       block("box"..id,"Box last inspected","No confirmed inspection")
@@ -146,12 +167,13 @@ local function details(page,line,t)
       local ready=not o.pending and o.due<=os.time()
       line(o.name,o.pending and "Awaiting server time" or (ready and "Ready  ·  " or "Pickup  ·  ")..stamp(o.due),
         ready and t.jade or t.accent,true)
+      if page.tools then Reports.place(page,line,t,"repair shop",o) end
       line(o.shop,"Room #"..o.room..(o.fee and "  ·  "..o.fee.." silver" or ""))
     end
   end
 end
 
-function Panel.attach(View,label,place,wrap)
+function Panel.attach(View,label,place,wrap,input)
   local function create(v)
     local g,t=v.geyser,v.settings.theme
     local p={cells={}}
@@ -167,25 +189,55 @@ function Panel.attach(View,label,place,wrap)
       end) end
     end
     button("title")
-    button("titleIndex")
+    button("titleIndex",function(q)
+      if not q.key then return end
+      reset(q)
+      q.more=not q.more
+      q.tab=q.more and "Goals" or "Overview"
+      v:updateAccountInfo(true)
+    end)
+    p.input=input("DGHUD.Account.Query",p.box,g)
+    local function submit(q,value)
+      if not q.inputKey then return end
+      local ok,err=Reports.submit(q,value)
+      q.message=err or ok and q.tab=="Goals" and q.key and "Goal saved." or nil
+      q.inputKey=nil
+      v:updateAccountInfo(true)
+      return true
+    end
+    p.input:setAction(function(value)
+      if v.disposed or v.account_buttons~=p or not v.account_page then return true end
+      return submit(v.account_page,value or p.input:getText())
+    end)
+    button("submit",function(q) submit(q,p.input:getText()) end)
+    button("clear",function(q)
+      if q.key and q.tab=="Goals" then p.input:print("");return end
+      submit(q,"")
+    end)
     button("close",function() v:hideAccountInfo() end)
     button("back",function(q)
-      if q.bank then q.bank=nil;v:updateAccountInfo(true)
-      elseif q.key then q.key=nil;v:updateAccountInfo(true)
+      if q.bank and not q.fromFind then reset(q);v:updateAccountInfo(true)
+      elseif q.key then
+        q.savedParts=nil
+        reset(q,true)
+        q.key,q.more,q.fromFind=nil,nil,nil
+        q.skip=q.returnSkip or 0;q.returnSkip=nil
+        v:updateAccountInfo(true)
       else v:setColorMenuVisible(true) end
     end)
     local function change(q,step)
       if not q.index or #q.rows<2 then return end
-      q.bank=nil
+      reset(q,true);q.fromFind=nil
       q.key=q.rows[(q.index-1+step)%#q.rows+1].key
       v:updateAccountInfo(true)
     end
     button("prev",function(q) change(q,-1) end)
     button("next",function(q) change(q,1) end)
-    for _,group in ipairs({tabs,filters}) do
+    for _,group in ipairs({tabs,filters,extra}) do
       for _,key in ipairs(group) do
         button(key,function(q)
-          if q.key then q.tab=key;q.bank=nil else q.filter=key end
+          reset(q)
+          if q.key then q.tab=key;q.fromFind=nil else q.filter=key;q.savedParts=nil end
           v:updateAccountInfo(true)
         end)
       end
@@ -197,7 +249,7 @@ function Panel.attach(View,label,place,wrap)
     self.account_page=nil
     local p=self.account_buttons
     if p then
-      p.shade:hide();p.box:hide()
+      p.input:print("");p.input:hide();p.shade:hide();p.box:hide()
       for _,c in ipairs(p.cells) do
         c.key=nil;c.left:hide();c.right:hide()
       end
@@ -213,21 +265,36 @@ function Panel.attach(View,label,place,wrap)
   function View:updateAccountInfo(force)
     local q=self.account_page
     if not q or self.disposed then return end
-    local rows,warn,saving=self.options_action_callback("account_info")
+    local rows,warn,saving,tools=self.options_action_callback("account_info")
+    q.tools=tools
     if type(rows)~="table" then rows,warn={},true end
     local changed=force or rows~=q.rows or warn~=q.unsaved or saving~=q.saving
+    if q.saving~=saving or tools and q.cachedActive~=tools.h.sheets.active then
+      q.cachedActive=tools and tools.h.sheets.active
+      q.savedParts=nil
+    end
     q.saving=saving
     q.rows,q.unsaved=rows,warn
     q.index,q.selected=nil,nil
     if q.key then
       for i,r in ipairs(rows) do if r.key==q.key then q.index,q.selected=i,r;break end end
-      if not q.index then q.key=nil;q.bank=nil;changed=true end
+      if not q.index then reset(q,true);q.key=nil;q.more=nil;changed=true end
     end
     local sheet,orders,bad,version,progress
     if q.key then sheet,orders,bad,version,progress=self.options_action_callback("account_sheet",q.key) end
     local revision=sheet and sheet.revision
     local err=q.key and (not sheet or sheet.unsaved)
     local now=os.time()
+    if q.tools and not q.key and (q.filter=="Timers" or q.filter=="Ready" or q.filter=="Find" or q.filter=="Wealth" or q.filter=="Compare") then
+      local active=q.tools.h.sheets.active
+      local current=q.tools.h.repairs.expected
+      if current~=q.repairBytes or active~=q.current or active and active.revision~=q.currentRevision then changed=true end
+      q.repairBytes,q.current,q.currentRevision=current,active,active and active.revision
+    end
+    if q.sheet and sheet and q.tab=="Gear" and (sheet~=q.sheet or q.gearReading~=sheet.parts.gear or q.packReading~=sheet.parts.pack) then
+      q.gearA,q.gearB=nil,nil
+    end
+    if sheet then q.gearReading,q.packReading=sheet.parts.gear,sheet.parts.pack end
     if changed or progress~=q.progress or sheet~=q.sheet or revision~=q.revision or err~=q.sheetError
         or bad~=q.repairError or version~=q.orderVersion or q.nextDue and now>=q.nextDue then
       q.progress=progress
@@ -259,8 +326,8 @@ function Panel.attach(View,label,place,wrap)
       b:echo(View.withFont("<center><b>"..text.."</b></center>",font))
       place(b,x,y,width,step-3)
     end
-    local edge,top=compact and 58 or 108,7
-    control("back",q.bank and "‹ Banks" or q.key and "‹ List" or "‹ Options",7,top,edge)
+    local edge,top=compact and 58 or math.min(108,math.floor(w*.15)),7
+    control("back",q.fromFind and "‹ Find" or q.bank and "‹ Banks" or q.key and "‹ List" or "‹ Options",7,top,edge)
     control("close","Close",w-edge-7,top,edge)
     local title=q.selected and q.selected.name or "Account Info"
     local slot=w-2*edge-24
@@ -270,24 +337,41 @@ function Panel.attach(View,label,place,wrap)
     p.title:setStyleSheet("color:"..t.accent..";background:transparent;")
     place(p.title,edge+12,top,slot,titleHeight)
     top=top+titleHeight+3
-    for _,group in ipairs({tabs,filters}) do for _,key in ipairs(group) do p[key]:hide() end end
+    for _,group in ipairs({tabs,filters,extra}) do for _,key in ipairs(group) do p[key]:hide() end end
     if q.key then
       control("prev","‹ Previous",7,top,edge+12)
       control("next","Next ›",w-edge-19,top,edge+12)
-      local caption=compact and q.index.." / "..#q.rows or "Character "..q.index.." of "..#q.rows.."  ·  Last observed, local time"
+      local caption=q.more and "‹ Details" or "Tools ›"
+      if w>=660 and not compact then caption=q.index.." / "..#q.rows.."  ·  "..(q.more and "‹ Details" or "Goals, gear, shops & hunts ›") end
       local width=w-2*edge-46
       control("titleIndex",caption,edge+23,top,width)
       top=top+step
     else p.prev:hide();p.next:hide();p.titleIndex:hide() end
-    local group=q.key and tabs or filters
+    local group=q.key and (q.more and extra or tabs) or filters
     local cols=compact and 3 or #group
     for i,k in ipairs(group) do
       local x=7+math.floor((i-1)%cols*(w-14)/cols)
       local x2=7+math.floor(((i-1)%cols+1)*(w-14)/cols)
       control(k,k,x,top,x2-x-3,k==(q.key and q.tab or q.filter))
-      if i%cols==0 then top=top+step end
+      if i%cols==0 or i==#group then top=top+step end
     end
-    place(p.list,7,top+2,w-14,math.max(16,h-top-10))
+    local form=(q.key and (q.tab=="Goals" or q.tab=="Shops" or q.tab=="Gear") and q.tab) or
+      (not q.key and q.filter=="Find" and "Find")
+    if form then
+      if q.inputKey~=form then
+        q.inputKey=form
+        local value=({Find=q.query,Gear=q.gearQuery,Shops=q.shopQuery})[form]
+        p.input:print(value or "")
+      end
+      local bw=compact and 46 or 78
+      place(p.input,7,top,w-2*bw-20,step-3)
+      control("submit",form=="Goals" and "Save" or "Find",w-2*bw-10,top,bw)
+      control("clear","Clear",w-bw-7,top,bw)
+      top=top+step
+    else
+      q.inputKey=nil;p.input:hide();p.submit:hide();p.clear:hide()
+    end
+    place(p.list,7,top+2,w-14,math.max(14,h-top-10))
     local y,used,width=0,0,w-40
     local function line(left,right,color,heading,key)
       used=used+1
@@ -300,10 +384,23 @@ function Panel.attach(View,label,place,wrap)
           c[side]:setClickCallback(function()
             local page=self.account_page
             if self.disposed or not page or not c.key then return end
-            if page.key then
+            if type(c.key)=="table" then
+              local a=c.key
+              page.message=nil
+              if a.jump then
+                page.returnSkip=page.skip
+                reset(page,true)
+                page.fromFind=page.filter=="Find"
+                page.key,page.tab,page.bank=a.jump,a.tab,a.bank
+              else
+                local ok,err=Reports.apply(page,a)
+                if a.route and ok then return self:hideAccountInfo() end
+                page.message=err
+              end
+            elseif page.key then
               if page.tab~="Banks" or page.bank then return end
               page.bank=c.key
-            else page.key=c.key;page.tab="Overview" end
+            else reset(page,true);page.key=c.key;page.tab="Overview" end
             self:updateAccountInfo(true)
           end)
         end
@@ -330,7 +427,10 @@ function Panel.attach(View,label,place,wrap)
     end
     if q.saving==false then line("History is off","New details stay in this session.",t.accent) end
     if q.unsaved then line("Storage unavailable","Some details may be missing or unsaved.",t.hp) end
-    if q.selected then details(q,line,t)
+    if q.message then line(q.message,"",t.accent,true) end
+    if Reports.draw(q,line,t) then
+      -- Account reports provide their own headings and actions.
+    elseif q.selected then details(q,line,t)
     else
       line(#q.rows.." characters on this profile","Choose a name  ·  Local time",t.accent,true)
       local count=0
@@ -351,6 +451,9 @@ function Panel.attach(View,label,place,wrap)
     else
       for _,b in ipairs({p.bg,p.list,p.title,p.close,p.back,p.prev,p.next,p.titleIndex}) do if b.raise then b:raise() end end
       for _,k in ipairs(group) do if p[k].raise then p[k]:raise() end end
+      if form then
+        for _,b in ipairs({p.input,p.submit,p.clear}) do if b.raise then b:raise() end end
+      end
     end
   end
 end

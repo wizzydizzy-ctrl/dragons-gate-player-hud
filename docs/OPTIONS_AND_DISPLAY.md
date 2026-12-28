@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.37** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.38** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -24,16 +24,41 @@ Select a name to open the character’s saved details in a popup like Character 
 | Skills | The last observed levels and uses left. Green marks zero uses. Some skills cannot be trained yet. |
 | Inventory | Equipped and carried items, slots, weight and damaged or broken gear. |
 | Magic | Prepared spells, aliases, casts and rune weaves. |
-| Banks | Each teller balance by room, the last box inspection and up to 25 later transfers. |
+| Banks | Each teller balance by room, the last box inspection and up to 25 later box deposits or withdrawals by that character. |
 | Repairs | Outstanding orders, pickup times in local time and shop locations. |
 
 The HUD saves confirmed readings as you play. **Waiting for** means that report has not been seen yet. An empty report replaces the previous list. A character you have not played since this feature was installed may show only timers and existing history. Run the usual commands while playing that character to fill gaps, including `SKILLS`, `INVENTORY`, `INFO RUNESPELLS` and `INFO MAGICK`. A disconnect can leave only the last observed room. Check the local dates before relying on older readings.
 
 On **Banks**, select a room to see only that branch’s readings. **‹ Banks** returns to the branch list. Spur and Treehaven may share a box. Compare the inspection dates before relying on the contents. Rathan and all other locations keep their own records, even if their room names are identical.
 
-At a bank, ask the teller for your balance or make a transaction. Request your safety deposit box, open it and use `look in box`. Inspect it again after moving items for the latest complete list. Transfers are shown separately until the next inspection. Branches may share a balance, so adding the figures can overstate your savings.
+At a bank, ask the teller for your balance or make a transaction. Request your safety deposit box, open it and use `look in box`. Inspect it again after moving items for the latest complete list. Deposits and withdrawals are shown separately until the next inspection. Branches may share a balance, so adding the figures can overstate your savings.
 
 **Character Insights → History** controls saving new character details. With History off, new readings stay in that session and previously saved details remain on disk. The profile roster and existing return and repair reminders work independently. Anyone with access to this Mudlet profile can see its saved characters. Characters sharing a first name use the same record.
+
+### Account tools
+
+**Options → Account Info** opens your profile roster. Looking at a character here leaves the character you are playing unchanged. The HUD never suggests or performs exchanges between characters.
+
+| Roster tab | How to use it |
+| --- | --- |
+| Find | Enter a few item words, such as `iron shield`, in the popup and press Enter. Cycle **Source** to narrow the results to equipped gear, carried items, inspected bank boxes or repairs. Choose a result to see the original record. The same item may appear more than once. |
+| Timers | See training, death timeouts and repair pickups together in local time. Click **Return & pickup alerts** to cycle through Off, Visual and Sound. The default is Off. When enabled, reminders cover deadlines that pass while the profile is running. |
+| Ready | Check what is already due, including deadlines that passed while Mudlet was closed. A due time is an estimate until the game confirms it. |
+| Wealth | Check each character's coins on hand and dated teller readings. The HUD keeps branch readings separate because some balances may overlap. |
+| Compare | Click **Left** or **Right** to switch the two characters shown. Compare their last recorded vitals, attributes and skill levels. A dash means no reading. |
+
+For a shared safety deposit box, select a character and open **Banks → [branch] → Choose a shared box**. Choose another branch only if you know it serves that same box for this character. **Find** uses the latest inspection from the group. Each branch keeps its own original records and balance. **Separate this box** undoes the grouping. If the box changed, inspect it again for an accurate list.
+
+Select a character, then click **Goals, gear, shops & hunts** between **Previous** and **Next**. On smaller screens the button says **Tools**. Choose **Details** to return.
+
+| Tab | How to use it |
+| --- | --- |
+| Goals | Type `silver 5000` or `item leather mail` in the popup and click **Save**. Savings count only coins on hand. Equipment goals check this character's equipped and carried items. Click an item goal to remove it. While playing the character, select a skill to adjust its target level. |
+| Gear | Choose two items from the same inventory. Compare weight, slot and damage labels. Where available, the active character also sees session accuracy, damage dealt or damage taken. Identically named items share combat samples. |
+| Shops | Request `shop list` or `shop list all` at a shop. Search for an item to see observed unit prices in silver, lowest first for that item. **Listed** shows stock at the time of the visit. **Paid** comes from purchase receipts. Turn on **Save listings** with **History** enabled to remember future listings for this character. |
+| Hunts | Click **Sort** to rank saved hunts by net silver per hour or the share completed without dying. Routes are grouped by starting room and kept separate from single-room hunts. Older records without death counts are excluded from the survival calculation. Check the sample size before relying on a ranking. |
+
+**Preview route** is available for the character you are playing at supported saved locations. It checks the room number and name against the current World Map, then shows a route if one is available. Previewing a route never starts a walk. Searches and goals entered in the popup stay local.
 
 ## Character Insights
 
