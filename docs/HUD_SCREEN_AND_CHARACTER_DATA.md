@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.42 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.43 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -412,11 +412,11 @@ Items and total carried weight come from `inventory`. Both **Items equipped** an
 **Repair** records an item once the smithy confirms taking it and gives a wait time. A price quote or refusal leaves the list unchanged. The first pickup due appears at the top. Each entry shows the shop name and room number.
 
 ```text
-Leather Mail: Pickup after Sat Dec 26 17:56:38 2026 PST.
+Leather Mail: Pickup after Sat Dec 26 2026 20:56:38 EST.
 - Location: The Hammer and Anvil - 1633
 ```
 
-DGHUD uses the server's Pacific clock from `time` and counts real seconds between readings. In this example, a 13-hour repair started at 04:56:38 PST. If the tab says **Waiting for TIME**, type `time` or wait for a refresh that includes it. If the game did not provide a shop or room number, that part of the location is marked unknown.
+The Repair tab and Account Info show pickup times in your computer’s local time zone. This also applies to saved repairs. DGHUD still uses the server’s `time` to calculate when the item will be ready. In this example, a 13-hour repair started at 04:56:38 PST and finishes at 17:56:38 PST, which displays as 20:56:38 EST on an Eastern computer. If the tab says **Waiting for TIME**, type `time` or wait for a refresh that includes it. If the game did not provide a shop or room number, that part of the location is marked unknown.
 
 If you left an item before installing the HUD or need to check a pickup time, return to the original shop and type `shop claim`. When the shop says `You can claim your leather mail in 1 hr, 57 mins, 58 secs.`, DGHUD adds that wait to the server time at the check. It creates a missing reminder or updates the matching one for this character and shop. If several items share a name at that shop, DGHUD updates the closest pickup time. The HUD never sends `shop claim` for you.
 

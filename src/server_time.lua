@@ -59,6 +59,11 @@ end
 function Server:now(at)
   if self.epoch then return self.epoch+((at or self.adapter:epoch())-self.at) end
 end
+-- Stored deadlines are absolute seconds. Resolve the player's zone at
+-- the deadline so local date changes and daylight saving are automatic.
+function Server.formatLocal(epoch)
+  return os.date("%a %b %d %Y %H:%M:%S %Z",epoch)
+end
 function Server.format(epoch)
   local utc=os.date("!*t",epoch)
   local dst=daylight(epoch,utc.year)

@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.42** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.43** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.42
+## What's new in v0.4.43
+
+- **Inventory → Repair** now shows pickup dates and times in your computer’s time zone, matching **Account Info**. The date and time zone reflect any daylight saving change before pickup.
+- **Existing repairs** update automatically. Your pickup deadlines, countdowns and reminders stay the same.
+
+## Previous changes — v0.4.42
 
 - **World Map** adds 1,258 rooms, including Saldaea, Tazanda'ar Keep, Spur Sky and Twin Towers Mansion. Explore more of Rathan and the Spur Outskirts. Search for `Sky over` to find ground landmarks.
 - **Shield blocks** count partial saves such as “barely stopped” and now pick up older split combat messages. Misses stay out of the block rate.
@@ -140,7 +145,7 @@ To open the new map, choose **Options → Change Map → Use World Map** or run 
 ## Changes in v0.4.27
 
 - **Inventory → Damaged** groups damaged and broken gear from both Equipped and Carried. Each complete inventory refresh clears items you no longer have or have repaired.
-- **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Times use the server’s Pacific clock. Reminders stay with your character across logins. After you collect an item, click **Mark picked up** to clear its reminder.
+- **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Pickup times use your computer’s local time zone, including for repairs already saved. Reminders stay with your character across logins. After you collect an item, click **Mark picked up** to clear its reminder.
 - **Quieter automatic refreshes** keep extra `>` prompts out of the way when you use commands such as `treat`, `lay hands` or `look`. Your action results remain visible.
 
 ## Changes in v0.4.26

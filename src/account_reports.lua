@@ -2,6 +2,7 @@
 -- that two similar items are the same object or that anyone moved them.
 local Reports={}
 local Repairs=require("repairs")
+local Server=require("server_time")
 local function stamp(t) return os.date("%b %d %Y %H:%M",t) end
 local function keys(t)
   local list={}
@@ -229,7 +230,7 @@ function Reports.timers(q,line,t)
   for _,x in ipairs(list) do
     local mins=x.due and math.max(0,math.ceil((x.due-now)/60))
     local state=Reports.countdown(x.due and x.due-now,"Due")
-    line("› "..x.r.name.." · "..x.label,state..(x.due and " · "..os.date("%a %b %d %Y %H:%M:%S %Z",x.due) or ""),mins==0 and t.jade or nil,false,x.target)
+    line("› "..x.r.name.." · "..x.label,state..(x.due and " · "..Server.formatLocal(x.due) or ""),mins==0 and t.jade or nil,false,x.target)
   end
 end
 function Reports.links(q,line,t)

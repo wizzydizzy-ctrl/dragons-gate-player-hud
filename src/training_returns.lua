@@ -157,7 +157,7 @@ end
 function Returns:report()
   local now,rows=self:now(),{}
   for _,r in pairs(self.rows) do
-    rows[#rows+1]={name=r.name,skill=r.skill,kind=r.skill=="Timeout" and "timeout" or r.skill and "training" or "death",seconds=math.max(0,math.ceil(r.due-now)),due=r.due,unsaved=self.unsaved,localTime=os.date("%a %b %d %Y %H:%M:%S %Z",r.due),
+    rows[#rows+1]={name=r.name,skill=r.skill,kind=r.skill=="Timeout" and "timeout" or r.skill and "training" or "death",seconds=math.max(0,math.ceil(r.due-now)),due=r.due,unsaved=self.unsaved,localTime=Server.formatLocal(r.due),
       minutes=math.max(0,math.ceil((r.due-now)/60))}
   end
   table.sort(rows,function(a,b)

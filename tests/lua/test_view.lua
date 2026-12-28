@@ -4149,7 +4149,7 @@ test("inventory damaged groups share the latest equipped and carried snapshot",f
   state.inventory.items={};view:update(state)
   eq(select(2,view.inventory_content.message:gsub("None","")),2)
 end)
-test("inventory repair displays the server pickup, room and ready controls on wide and short panels",function()
+test("inventory repair displays the local pickup, room and ready controls on wide and short panels",function()
   local view=chatView(7,24); local state=inventoryTabsState(2,3)
   local selected
   view:setOptionsActionCallback(function(action,item) eq(action,"repair_collected");selected=item end)
@@ -4161,7 +4161,7 @@ test("inventory repair displays the server pickup, room and ready controls on wi
     local a,b=view.repair_cards[1],view.repair_cards[2]
     eq(a.body.visible,true);eq(a.button.visible,false);eq(b.button.visible,false)
     local text=a.body.message:gsub("<br>"," "):gsub("<.->","")
-    assert(text:find("Leather Mail: Pickup after Sat Dec 26 17:56:38 2026 PST.",1,true),text)
+    assert(text:find("Leather Mail: Pickup after "..os.date("%a %b %d %Y %H:%M:%S %Z",1798336598)..".",1,true),text)
     assert(text:find("- Location: The Hammer and Anvil - 1633",1,true),text)
     assert(b.body.message:gsub("<br>"," "):gsub("<.->",""):find("Waiting for TIME",1,true))
     assert(a.body.width<=view.list_viewport_width);assert(a.body.y+a.body.height<=b.body.y)
@@ -4182,6 +4182,28 @@ test("inventory repair displays the server pickup, room and ready controls on wi
   eq(card.body.visible,false);eq(card.order,nil);eq(view.repair_cards[2].body.visible,false)
 end)
 
+test("repair deadlines use the local date and zone for each saved instant without shifting the timers",function()
+  local view=chatView(7,24)
+  local state=inventoryTabsState(1,1)
+  local server=require("server_time")
+  local dates={"Thu Dec 31 23:10:00 2026 PST","Sun Nov 1 01:25:00 2026 PDT","Sun Nov 1 01:25:00 2026 PST"}
+  state.inventory.repairs={}
+  for i,date in ipairs(dates) do
+    state.inventory.repairs[i]={name="leather mail",room=123,shop="Smithy",due=server.parseTimestamp(date),minutes=i}
+  end
+  view:applyLayout(require("layout").compute(1280,720,nil,nil,state.vitals))
+  view:update(state)
+  assertInventorySectionControls(view).repair.click()
+  for i,date in ipairs(dates) do
+    local due=server.parseTimestamp(date)
+    local order=state.inventory.repairs[i]
+    local text=view.repair_cards[i].body.message:gsub("<br>"," "):gsub("<.->","")
+    assert(text:find(os.date("%a %b %d %Y %H:%M:%S %Z",due),1,true),text)
+    eq(order.due,due);eq(order.minutes,i)
+    eq(server.format(due),date)
+  end
+end)
+
 test("inventory repair refreshes pickup time and shop details while the tab stays open",function()
   local view=chatView(7,24)
   local state=inventoryTabsState(1,1)
@@ -4196,7 +4218,7 @@ test("inventory repair refreshes pickup time and shop details while the tab stay
   item.shop="The Hammer and Anvil";view:update(state)
   assert(text():find("The Hammer and Anvil - 1633",1,true))
   item.due=item.due+7078;item.ready=false;view:update(state)
-  assert(text():find("19:54:36 2026 PST",1,true))
+  assert(text():find(os.date("%a %b %d %Y %H:%M:%S %Z",1798336598+7078),1,true))
   eq(card.button.visible,false);eq(card.body.visible,true)
 end)
 

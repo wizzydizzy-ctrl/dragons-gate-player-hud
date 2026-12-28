@@ -8,7 +8,7 @@ Care.tabs={
   equipped={"Equipped","Equip","EQ","Show equipped items"},
   carried={"Carried","Carry","Bag","Show carried items"},
   damaged={"Damaged","Dmg","Dmg","Show damaged and broken items in both lists"},
-  repair={"Repair","Repair","Rep","Show repairs, pickup times and shops"},
+  repair={"Repair","Repair","Rep","Show repairs, local pickup times and shops"},
 }
 function Care.tab(key,width,font)
   local labels=Care.tabs[key]
@@ -137,7 +137,7 @@ function Care.render(view,inventory,label,place,escape)
     local details={title(order.name)..":"}
     if order.pending then details[2]="Waiting for TIME"
     else
-      local stamp=Server.format(order.due).."."
+      local stamp=Server.formatLocal(order.due).."."
       details[2]="Pickup after"
       if #stamp<=columns then details[3]=stamp
       else details[3],details[4],details[5]=stamp:match("^(.-) (%d%d:%d%d:%d%d) (.+)$") end

@@ -1,6 +1,8 @@
-# DGHUD v0.4.42 manual acceptance checklist
+# DGHUD v0.4.43 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.43, open an existing repair in both Inventory and Account Info. Confirm the pickup date, seconds and time zone agree after restarting. Test midnight and daylight saving transitions with the same saved deadline in different device time zones.
 
 For v0.4.42, replay partial and full shield blocks, a miss and healing with and without a full HP finish. Check the training queue at 59 and 60 seconds and compare manual commands with delayed background reports. Switch from a personal map to the 6,114-room World Map, restart, verify both map views and switch back. Check the personal rooms, metadata, exits and labels.
 
@@ -87,7 +89,7 @@ Combined sidebar acceptance (repeat in both editions, only in disposable profile
 
 - With no saved choice, confirm **COMBINED SKILLS / RUNES ON**, **Skills** initially selected, and Combat on the left below identity, followed by the room panel with any visible equipment between them. Check Inventory on the right with its **Equipped** / **Carried** / **Damaged** / **Repair** tabs and the combined **Skills** / **Runes** card.
 - At each normal-layout size in checks 33–34, compare the two list cards' outer bounds: equal height and width, aligned left/right edges, and an even split of the available right sidebar space after the normal gaps. Record profile-pane dimensions and `dghud layout` output. Confirm complete visible rows, both tab bars, the Inventory footer, and scrollbar controls fit without overlap or clipping.
-- Replay a complete inventory with damaged and broken copies of the same item. Confirm an incomplete report preserves both and a completed report removes only the missing copy. Check that an accepted repair stays in **Repair** after moving rooms and reloading, and only the ready reminder selected with **Mark picked up** disappears. Verify the reminder uses Pacific server time on a computer set to another time zone.
+- Replay a complete inventory with damaged and broken copies of the same item. Confirm an incomplete report preserves both and a completed report removes only the missing copy. Check that an accepted repair stays in **Repair** after moving rooms and reloading, and only the ready reminder selected with **Mark picked up** disappears. Verify the pickup date, time and zone match Account Info on a computer outside Pacific time. Check a saved order that crosses local midnight and confirm the remaining time stays the same.
 - Exercise all four Inventory tabs and all Skills / Runes / Spells / Tactical tabs with long names and enough fixture rows to scroll. Confirm unchanged fonts, column alignment, sorting, colors, and tab choices; vertical scrolling must reach every row and horizontal scrolling must reach every name/count/column. Switching tabs must show saved data and send no game command.
 - Update Skills, Runes, Spells and Tactical from local fixtures while each tab is hidden. Select Runes, reload/update, restart, and change characters; the layout choice and selected tab must persist per profile.
 - Reduce height until two equal-sized cards cannot safely fit complete rows, tabs, and the Inventory footer. Confirm the compact tab strip activates, with all five lists and Inventory sections reachable, without forced tiny fonts or clipping. Test narrow/compact widths too, then enlarge the pane and confirm equal card sizing and saved tab choices return.

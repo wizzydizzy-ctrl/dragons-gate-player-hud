@@ -2,6 +2,7 @@
 -- a detail file. Opening a tab never queries the game or changes identity.
 local Panel={}
 local repairs=require("repairs")
+local Server=require("server_time")
 local tabs={"Overview","Skills","Inventory","Magic","Banks","Repairs"}
 local filters={"All","Timers","Ready","Find","Wealth","Compare"}
 local extra={"Goals","Gear","Shops","Hunts","Sessions"}
@@ -165,7 +166,7 @@ local function details(page,line,t)
     if not page.repairError and #page.orders==0 then line("No outstanding repairs recorded","",t.muted) end
     for _,o in ipairs(page.orders) do
       local ready=not o.pending and o.due<=os.time()
-      line(o.name,o.pending and "Awaiting server time" or (ready and "Ready  ·  " or "Pickup  ·  ")..os.date("%a %b %d %Y %H:%M:%S %Z",o.due),
+      line(o.name,o.pending and "Awaiting server time" or (ready and "Ready  ·  " or "Pickup  ·  ")..Server.formatLocal(o.due),
         ready and t.jade or t.accent,true)
       if page.tools then Reports.place(page,line,t,"repair shop",o) end
       line(o.shop,"Room #"..o.room..(o.fee and "  ·  "..o.fee.." silver" or ""))
