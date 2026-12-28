@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.46** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.47** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.46
+## Latest changes — v0.4.47
+
+- **Quieter background refreshes on Mac.** DGHUD keeps automatic commands quiet even when Mudlet’s command echo is set to Always. It restores your setting after each send.
+- **Fewer stray character descriptions.** The HUD now recognizes wrapped `info` lines, winged Dragon descriptions, flying height and unconsciousness in a character report.
+- **Cleaner command output.** During a refresh, the HUD filters matching `[sent]` lines it receives from Mudlet. Commands you type yourself, chat and combat messages stay visible.
+
+## Previous changes — v0.4.46
 
 - **Options → Account Info** now shows the skill level you’re training toward and the original lesson length. For example, **First Aid · Lv 8 → 9 · 2h total** stays visible as the countdown changes.
 - **Spur’s Administration Building** has its own eight-room map. From Shoteron Way (room 1327), use `go build` to enter and `go exit` in the lobby to return. Both office doors work in either direction.

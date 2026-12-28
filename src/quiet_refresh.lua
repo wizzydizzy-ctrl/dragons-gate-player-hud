@@ -407,7 +407,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   if #commands==0 then return false end
   local current=h.last_state and h.last_state.room
   local reader=Reports.new(h.characterName and h:characterName(),current and current.players)
-  local batch={startedAt=clock,reader=reader,rows={},visible={},received={},expires=clock+DEADLINE,
+  local batch={startedAt=clock,reader=reader,rows={},visible={},received={},echoes={},expires=clock+DEADLINE,
     commands=commands,wanted=wanted,final=report(commands[#commands]),
     room=room(h),login=login,count=0,announce=login or manual,seen={},prompts=0,jobs=jobs,
     periodic=periodic,trackVitals=periodic}
@@ -426,6 +426,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   h.collector.refreshed=true
   for _,command in ipairs(commands) do
     if self.active~=batch then break end
+    batch.echoes[command]=report(command)
     self.sending=command
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,command)
     self.sending=nil
@@ -643,6 +644,18 @@ function Quiet:onLine(value)
           count=0,visible={},rows={},received={},seen={},prompts=0,trackVitals=true}
         self.active=batch
       end
+    end
+  end
+  -- Some clients also pass a tagged send receipt through normal triggers.
+  -- Consume at most one exact receipt per issued command in this batch.
+  -- A receipt is not report data and must never confirm a refresh.
+  if batch and batch.echoes and #value<=128 and value:find("[",1,true) then
+    local cmd=value:gsub("\27%[[%d;]*m",""):lower():match("^%s*%[sent%]%s+([a-z ]-)%s*$")
+    local key=batch.echoes[cmd]
+    if key and not batch.visible[key] then
+      batch.echoes[cmd]=nil
+      self.row=value; self.rowKey=key
+      return true
     end
   end
   local owner=batch or self.tail

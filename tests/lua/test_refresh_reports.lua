@@ -832,3 +832,34 @@ test("automatic skills refresh is eligible only when complete and uncontested",f
     eq(q:takeTrainingSkills()~=nil,case=="good",case)
   end
 end)
+
+test("INFO reads winged Dragons, wrapped measurements and airborne conditions without taking gameplay",function()
+  local prefix="You are Lira Vale, a massive boned and muscular bodied 125 year old Chaotic Female "
+  local r=Reports.new("Lira")
+  feed(r,"info",{prefix.."2nd stage, winged blue Dragon. You are 12'1\" and",
+    "weigh 978 lbs. You are currently 15 feet above the","ground. Your thirst is quenched."})
+  check(r,"You are unconscious.")
+  check(r,"The ork punches you!")
+  check(r,"depart")
+  r=Reports.new("Lira")
+  feed(r,"info",{prefix.."4th stage, winged Dragon. You are 7'7\" and weigh 239","lbs. You are currently 15 feet","above the ground."})
+  local full=prefix..[[young Leuian. You are 7'8" and weigh 262 lbs.]]
+  check(Reports.new("Lira"),full.." You are unconscious.","info")
+  check(Reports.new("Lira"),full.." You are currently 10 feet above the ground.","info")
+  check(Reports.new("Lira"),full.." You are currently fighting.")
+  check(Reports.new("Lira"),full.." You are unconscious. The ork strikes!")
+  check(Reports.new("Lira"),'Bee says, "'..full..'"')
+end)
+
+test("narrow INFO wraps at age, alignment, sex and race keep interleaved actions visible",function()
+  local head="You are Tester Example, a heavy boned and muscular bodied 25 year"
+  local tail=[[ old Orderly Male young Leuian. You are 7'1" and weigh 255 lbs.]]
+  for _,cut in ipairs({""," old"," old Orderly"," old Orderly Male"," old Orderly Male young"}) do
+    local r=Reports.new("Tester")
+    check(r,head..cut,"info")
+    check(r,"The ork bites you.")
+    check(r,"look")
+    check(r,tail:sub(#cut+2),"info")
+    check(r,"You are dead.")
+  end
+end)

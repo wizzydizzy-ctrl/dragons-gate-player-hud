@@ -1,6 +1,8 @@
-# DGHUD v0.4.46 manual acceptance checklist
+# DGHUD v0.4.47 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.47 on macOS, run an automatic refresh in each command echo mode. Check that the original setting survives each send. Replay exact `[sent]` rows from the same batch and an INFO biography wrapped at age, race, weight or flying height. Check that the character panel updates and the main window stays quiet. Type `info` during another pass. Its result, unrelated combat and chat must stay visible.
 
 For v0.4.46, upgrade a profile with both training and death timers. Check that previous dates survive. Replay an advanced lesson after a personal skills refresh, then a five-minute beginner lesson on another character. Verify the levels and total times in Account Info, Overview and Timers. Correct a return time at the login menu and reopen Mudlet. Check that only the countdown and deadline changed.
 

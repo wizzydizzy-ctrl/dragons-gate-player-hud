@@ -2623,3 +2623,63 @@ test("Account Info records the personal level before Insights consumes it withou
     assert(hud:shutdown())
   end)
 end)
+
+test("quiet refresh consumes each matching sent marker once without counting it as report data",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    eq(f:input("[sent] info"),false)
+    f:login()
+    local batch=hud.quiet_refresh.active
+    for _,command in ipairs(Settings.refreshCommands) do
+      eq(f:input("[sent] "..command),true)
+    end
+    eq(batch.prompts,0);eq(next(batch.seen),nil);eq(next(batch.rows),nil)
+    eq(f:input("[sent] status"),false)
+    eq(f:input("[sent] who all"),false)
+    eq(f:input("[sent] info Rath"),false)
+    eq(f:input('Lira says, "[sent] tac"'),false)
+    for _,line in ipairs(quietLines) do
+      if line:find("You are Tester",1,true) then
+        line=[[You are Tester Example, a heavy boned and muscular bodied 24 year old Orderly Male 2nd stage, winged blue Dragon. You are 7'8" and]]
+      elseif line=="thirsty." then line="weigh 262 lbs. You are currently 15 feet above the ground." end
+      local hidden=f:input(line)
+      if line~="" then assert(hidden,line) end
+    end
+    eq(hud.quiet_refresh.active,nil);eq(f.view.state.character.physical.age,24)
+    eq(hud.collector.snapshot.info.physical.weight,262)
+    eq(table.concat(f.sent,","),"who all")
+    eq(f:input("[sent] info"),false)
+    hud:shutdown()
+  end)
+end)
+
+test("typed INFO during a background read keeps its echo and the entire biography visible",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    f:login()
+    f:event("sysDataSendRequest","info")
+    eq(f:input("[sent] info"),false)
+    local line=[[You are Tester Example, a light boned and skinny bodied 28 year old Orderly Male young Leuian. You are 7'8" and weigh 262 lbs. You are unconscious.]]
+    eq(f:input(line),false)
+    eq(f:input("HP: 20 of 35 Ftg: 30 of 42 Carry: 16 of 290 lbs."),false)
+    eq(f:input("You are unconscious."),false)
+    hud:shutdown()
+  end)
+end)
+
+test("late sent receipts never become INFO content or consume the player's prompt",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login()
+    local b=h.quiet_refresh.active
+    local title=[[You are Tester Example, a light boned and skinny bodied 28 year old Orderly Male young Leuian. You are 7'8" and weigh 262 lbs.]]
+    eq(f:input(title),true)
+    eq(f:input("[sent] tac"),true)
+    eq(f:input("[sent] info"),true)
+    eq(f:input("[sent] info"),false)
+    eq(#b.rows.info,1);eq(b.rows.info[1],title);eq(b.prompts,1)
+    f:event("sysDataSendRequest","look")
+    eq(f:input(">"),false)
+    h:shutdown()
+  end)
+end)

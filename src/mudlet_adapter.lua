@@ -1691,7 +1691,27 @@ function Adapter:sendRefreshCommand(command,api)
   if type(command)~="string" or not refreshCommands[command] then return nil,"Invalid character refresh command" end
   if api==nil then api=_G end
   if type(api)~="table" or type(api.send)~="function" then return nil,"Mudlet send API is unavailable" end
+  -- Mudlet's Always mode overrides send(command,false). Only the enhanced
+  -- getter distinguishes it from Script. Scope the change to this one
+  -- synchronous send and restore it even when a send handler raises.
+  local restore=false
+  if type(api.getConfig)=="function" and type(api.setConfig)=="function" then
+    local read,mode=pcall(api.getConfig,"showSentText",true)
+    if read and mode=="always" then
+      local ok,changed=pcall(api.setConfig,"showSentText","script")
+      if not ok or changed~=true then return nil,"Cannot silence refresh command echo" end
+      restore=true
+    end
+  end
   local ok,result,err=pcall(api.send,command,false)
+  if restore then
+    local read,mode=pcall(api.getConfig,"showSentText",true)
+    -- Respect an explicit change made by another handler during the send.
+    if not read or (mode~="never" and mode~="always") then
+      local restored,changed=pcall(api.setConfig,"showSentText","always")
+      if not restored or changed~=true then return nil,"Cannot restore command echo" end
+    end
+  end
   if not ok then return nil,tostring(result) end
   if err~=nil or (result~=true and result~=nil) then return nil,tostring(err or "Character refresh command was not sent") end
   return true

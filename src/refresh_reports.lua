@@ -221,9 +221,19 @@ local conditions = {
 }
 
 -- Keep only an unfinished, recognized phrase, never a biography or transcript.
-local function conditionTail(s)
+local function conditionTail(s,attached)
   while s ~= "" do
+    -- Standalone death and unconsciousness messages are gameplay.
+    if attached and (s=="You are dead." or s=="You are unconscious.") then return "" end
     local rest
+    local altitude=s:match("^You are currently (%d+)")
+    if s=="You are currently" then return s.." " end
+    if altitude and #altitude<=5 then
+      local phrase="You are currently "..altitude..(altitude=="1" and " foot" or " feet").." above the ground."
+      if s==phrase then return "" end
+      if phrase:sub(1,#s+1)==s.." " then return s.." " end
+      if s:sub(1,#phrase+1)==phrase.." " then rest=s:sub(#phrase+2) end
+    end
     for _,phrase in ipairs(conditions) do
       if s == phrase then return "" end
       if phrase:sub(1,#s+1) == s.." " then return s.." " end
@@ -235,23 +245,43 @@ local function conditionTail(s)
   return ""
 end
 
+-- A narrow display can break a biography at any space in the measurements.
+-- Keep just the validated fragment and require a matching continuation.
 local function measurements(s)
   local tail = s:match([[^You are %d+'%d+" and weigh %d+%.?%d* lbs?%.(.*)$]])
-  -- A death message on its own is gameplay. Only claim it when attached
-  -- to the height and weight in a recognized INFO biography.
-  if tail then return conditionTail(tail:gsub(" You are dead%.$", ""):gsub("^ ", "")) end
+  if tail then
+    local wrap=conditionTail(tail:gsub("^ ", ""),true)
+    if wrap then return "conditions",wrap end
+  elseif s=="" or s=="You" or s=="You are" then
+    return "height",s=="" and "" or s.." "
+  else
+    local rest=s:match([[^You are %d+'%d+"(.*)$]])
+    if rest=="" or rest==" and" or rest==" and weigh" or rest and rest:match("^ and weigh %d+%.?%d*$") then
+      return "height",s.." "
+    end
+  end
+end
+
+local function raceAndHeight(race)
+  -- Dragon life stages can include a comma, wings and a color.
+  race=race:gsub("^(%d+%a+ stage),","%1")
+  local tail=race:match("^[%w '%-]+%.(.*)$")
+  if tail then return measurements((tail:gsub("^ ",""))) end
+  if #race<=64 and race:match("^[%w '%-]+$") then return "race",race.." " end
+end
+
+local function ageAndRace(age)
+  local race=age:match("^%d+ year old %a+ %a+ (.+)$")
+  if race then return raceAndHeight(race) end
+  if #age<=48 and (age:match("^%d+ year$") or age:match("^%d+ year old$")
+      or age:match("^%d+ year old %a+$") or age:match("^%d+ year old %a+ %a+$")) then
+    return "age",age.." "
+  end
 end
 
 local function biography(s)
-  local race = s:match("^You are [%a '%-]+, [%a '%-]+ %d+ year old %a+ %a+ (.+)$")
-  if not race then return end
-  if race:match("^%d+%a+ stage$") then return "race" end
-  local tail = race:match("^[%w '%-]+%.(.*)$")
-  if tail == "" then return "height" end
-  if tail then
-    local wrap = measurements(tail:sub(2))
-    if wrap then return "conditions", wrap end
-  end
+  local age=s:match("^You are [%a '%-]+, [%a '%-]+ (%d+ year.*)$")
+  if age then return ageAndRace(age) end
 end
 
 local number = "%d+%.?%d*"
@@ -282,11 +312,16 @@ local function info(self, s)
     return true
   end
   if part == "subjects" and s == "PSIONICS)" then self.part = "infoEnd"; self.infoFooter = true; return true end
-  if part == "race" and s:match("^%a+%. You are ") then s = s:gsub("^%a+%. ", ""); part = "height" end
-  if part == "height" or part == "conditions" then
-    local wrap
-    if part == "height" then wrap = measurements(s) else wrap = conditionTail(self.wrap..s) end
-    if wrap then self.part, self.wrap = "conditions", wrap; return true end
+  if part=="age" or part=="race" or part=="height" then
+    -- A continued race ends with a proper name. A combat sentence or
+    -- command after a truncated header must stay visible.
+    if part~="height" and not s:find("%u[%a'%-]*%.") then return false end
+    local parse=part=="age" and ageAndRace or part=="race" and raceAndHeight or measurements
+    local nextPart,wrap=parse(self.wrap..s)
+    if nextPart then self.part,self.wrap=nextPart,wrap; return true end
+  elseif part=="conditions" then
+    local wrap=conditionTail(self.wrap..s,self.wrap~="")
+    if wrap then self.wrap=wrap; return true end
   end
   if part == "attributes" then
     local nextPart, wrap = attributes(self.wrap..s:lower())

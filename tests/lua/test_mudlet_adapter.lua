@@ -522,3 +522,39 @@ test("module-only LuaFileSystem and unavailable profile folders fail safely befo
   lfs=global;package.loaded.lfs=loaded;getMudletHomeDir=home
   assert(ok,why)
 end)
+
+test("quiet refresh temporarily honors silent sends in Always mode and restores it on failure",function()
+  local a=Adapter.new()
+  for _,failure in ipairs({"none","throw","refuse"}) do
+    local mode,sends,changes="always",0,{}
+    local api={
+      getConfig=function(k,extended) eq(k,"showSentText");eq(extended,true);return mode end,
+      setConfig=function(k,v) eq(k,"showSentText");changes[#changes+1]=v;mode=v;return true end,
+      send=function(cmd,echo)
+        sends=sends+1;eq(cmd,"info religion");eq(echo,false);eq(mode,"script")
+        if failure=="throw" then error("disconnected") end
+        return failure~="refuse"
+      end,
+    }
+    eq(a:sendRefreshCommand("info religion",api)==true,failure=="none")
+    eq(sends,1);eq(mode,"always");eq(table.concat(changes,","),"script,always")
+  end
+end)
+
+test("refresh leaves normal, legacy and inaccessible echo preferences alone",function()
+  local a=Adapter.new()
+  for _,setting in ipairs({"never","script",true,false,"throws"}) do
+    local changed,sent=false,0
+    local ok=a:sendRefreshCommand("info",{
+      getConfig=function() if setting=="throws" then error("legacy") end;return setting end,
+      setConfig=function() changed=true end,
+      send=function(cmd,echo) eq(cmd,"info");eq(echo,false);sent=sent+1 end})
+    eq(ok,true);eq(changed,false);eq(sent,1)
+  end
+  local mode="always"
+  assert(a:sendRefreshCommand("tac",{
+    getConfig=function() return mode end,
+    setConfig=function(k,v) mode=v;return true end,
+    send=function() mode="never";return true end}))
+  eq(mode,"never")
+end)

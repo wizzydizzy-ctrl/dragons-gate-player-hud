@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.46** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.47** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.46
+## What's new in v0.4.47
+
+- **Quieter background refreshes on Mac.** DGHUD keeps automatic commands quiet even when Mudlet’s command echo is set to Always. It restores your setting after each send.
+- **Fewer stray character descriptions.** The HUD now recognizes wrapped `info` lines, winged Dragon descriptions, flying height and unconsciousness in a character report.
+- **Cleaner command output.** During a refresh, the HUD filters matching `[sent]` lines it receives from Mudlet. Commands you type yourself, chat and combat messages stay visible.
+
+## Previous changes — v0.4.46
 
 - **Options → Account Info** now shows the skill level you’re training toward and the original lesson length. For example, **First Aid · Lv 8 → 9 · 2h total** stays visible as the countdown changes.
 - **Spur’s Administration Building** has its own eight-room map. From Shoteron Way (room 1327), use `go build` to enter and `go exit` in the lobby to return. Both office doors work in either direction.

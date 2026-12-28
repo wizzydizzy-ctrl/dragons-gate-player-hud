@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.46** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.47** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -50,6 +50,14 @@ lua installPackage("https://github.com/wizzydizzy-ctrl/dragons-gate-player-hud/r
 Then run `dghud recover` again.
 
 Do not delete the profile or `DGHUDData` folder as a first response. They contain saved settings, chat, and map collections.
+
+## Commands or a character description appear during a background refresh
+
+Type `info` yourself to see the full report. A background refresh hides the reports it requested, but a command you enter during that refresh takes priority and can leave both replies visible.
+
+If lines such as `[sent] tac` keep appearing, open **Options → Refresh Settings** and temporarily turn the interval **OFF**. Check whether the lines stop, then restore your interval. A separate script that prints sent commands directly to the console can bypass the HUD’s line filters.
+
+To report a leak, include your Mudlet and HUD versions and the exact lines with their original line breaks. Replace names with placeholders and leave out account information.
 
 ## The HUD is visible but one panel is blank
 
