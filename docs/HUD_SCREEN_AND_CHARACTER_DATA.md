@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.49 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.50 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -29,7 +29,7 @@ Input alignment is independent of **AUTO MAIN WRAP**, which controls line wrappi
 
 ## Right sidebar
 
-**Inventory** occupies the top of the right sidebar. Use **Equipped**, **Carried**, **Damaged** and **Repair** to check your gear and pickup times. Money and carry totals remain visible. Below it, **Skills**, **Runes**, **Spells** and **Tactical** share a second card. The two cards share the full height evenly. **Skills** opens first unless you have saved another choice.
+**Inventory** occupies the top of the right sidebar. Use **Equipped**, **Carried**, **Backpack**, **Damaged** and **Repair** to check your gear and pickup times. Money and carry totals remain visible. Below it, **Skills**, **Runes**, **Spells** and **Tactical** share a second card. The two cards share the full height evenly. **Skills** opens first unless you have saved another choice.
 
 Click a tab to see the latest captured list. Switching tabs sends no game commands. Use `skill`, `info magick`, `info runespells` or `tac` to update a specific list. Manual output stays visible in the main display.
 
@@ -268,7 +268,7 @@ Each visit begins with a confirmed purchase, sale or renewal. Leaving the room, 
 - **Purchases**, **Sales** and **Renewals** are separate. Known spending combines purchases and renewals. Gold and silver stay separate.
 - Consecutive identical purchases at the same unit price share a row. The quantity and amount include every confirmation. An unknown price stays unpriced. An explicit zero counts as free.
 - **Newer** and **Older** browse receipts. **Preview** shows a route in Large Map if the room name and number match and the route is available. You choose whether to start walking. Your map selection stays unchanged.
-- **Refresh Bags** requests `inventory` once. **Check Weaves** requests `info magick` once. Wait for the current refresh or shortcut to finish before requesting another.
+- **Refresh Bags** requests `inventory` and checks your backpack if available. **Check Weaves** requests `info magick` once. Wait for the current refresh or shortcut to finish before requesting another.
 
 ### Rune checks
 
@@ -397,7 +397,7 @@ Each character refresh includes `delay`. After a burst of printed delays, DGHUD 
 
 ## Inventory, money, and carrying capacity
 
-Inventory occupies the upper right card in the normal layout. The **Equipped**, **Carried** and **Damaged** tabs use the latest complete inventory report. **Repair** tracks items left at shops. Switching tabs sends no game commands. **Carried** is selected initially, and your selected tab stays selected during refreshes and window resizing. Long names and large inventories use horizontal and vertical scrollbars rather than shrinking the text indefinitely.
+Inventory occupies the upper right card in the normal layout. The **Equipped** and **Carried** tabs use the latest complete inventory report. **Backpack** shows its contents separately. **Damaged** combines gear from all three lists. **Repair** tracks items left at shops. Switching tabs sends no game commands. **Carried** is selected initially, and your selected tab stays selected during refreshes and window resizing. Long names and large inventories use horizontal and vertical scrollbars rather than shrinking the text indefinitely.
 
 Below the list, DGHUD shows:
 
@@ -407,9 +407,17 @@ Below the list, DGHUD shows:
 
 Items and total carried weight come from `inventory`. Both **Items equipped** and **Items carried** are retained, including the current unnumbered player output and numbered staff output. Equipped items show their reported location, such as **right hand**, **body armor**, or **shield arm**; identical names in different sections remain separate items. The Equipment readiness card still shows only weapon/shield readiness. Money comes from GMCP Vitals; the Carry figures use GMCP Vitals when available, with INFO values as a fallback. Gold, silver, and Carry remain your character's totals regardless of the selected Inventory tab. In very short panels, the section buttons and totals may be inside the scrollable area: scroll to the top to switch sections and below the items to find the totals.
 
+### Backpack
+
+Select **Inventory → Backpack** (**Pack** or **BP** on small screens). After login, **Refresh Bags**, `dghud refresh` or an automatic inventory check, DGHUD looks for the first backpack in the new inventory. If it is **An open large leather backpack**, DGHUD quietly sends `look in backpack`. It never opens a closed bag, selects a numbered bag or looks inside nested containers.
+
+Every copy has its own line. The contents do not add extra weight to your inventory total. An empty reply clears the list. A confirmed closed or missing backpack clears its entries until the next check.
+
+Your own `look in backpack`, `l in back` and `look in 2 backpack` remain visible and leave both tabs alone. If your look overlaps a HUD check or the list is interrupted, DGHUD keeps the last confirmed contents. Wait for the next inventory check or use `dghud refresh` after ten seconds.
+
 ### Damaged and Repair
 
-**Damaged** groups worn and carried gear under **Damaged** and **Broken**. Two copies of the same item can appear in different groups. A complete automatic inventory refresh or a manual `inventory` replaces both lists. Items disappear when you no longer have them or they are back in good condition.
+**Damaged** groups worn, carried and backpack gear under **Damaged** and **Broken**. Each item from the backpack has a **[Backpack]** label. A manual `inventory` updates worn and carried gear only. Backpack entries change on the next confirmed HUD check.
 
 **Repair** records an item once the smithy confirms taking it and gives a wait time. A price quote or refusal leaves the list unchanged. The first pickup due appears at the top. Each entry shows the shop name and room number.
 

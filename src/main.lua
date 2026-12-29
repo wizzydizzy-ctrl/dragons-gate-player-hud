@@ -634,6 +634,9 @@ function Main:refresh()
   if self.needs then normalized.needs=self.needs:status() end
   if self.visibility then normalized.visibility=self.visibility:status() end
   if self.roundtime_display~=nil then normalized.vitals.roundtime=self.roundtime_display end; normalized.clock=self:clockDisplay()
+  if self.quiet_refresh and self.quiet_refresh.pack then
+    normalized.inventory.backpack=self.quiet_refresh.pack.state
+  end
   if self.repairs then
     normalized.inventory.repairs=self.repairs.orders
     normalized.inventory.repair_history=self.repairs.history

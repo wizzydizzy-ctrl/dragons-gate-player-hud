@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.49** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.50** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.49
+## Latest changes — v0.4.50
+
+- **Inventory → Backpack** shows the contents of your first backpack after login or a HUD inventory refresh if it is an open large leather backpack. DGHUD never opens a closed bag or searches a second bag.
+- **Damaged** also shows damaged and broken gear inside the bag, marked **[Backpack]**. Identical items appear separately.
+- Your own `look in backpack` and `look in 2 backpack` remain visible. Only DGHUD's own `look in backpack` updates the tabs.
+
+## Previous changes — v0.4.49
 
 - **Repair pickups** clear automatically when the shop confirms collection. Each confirmation removes the oldest matching ready copy for the current character at that shop. If you claim two of four, the other two keep their timers.
 - **Current language** appears under your race and class. Type `info language` to see the full list. **Options → Refresh Settings → Language** controls automatic checks.

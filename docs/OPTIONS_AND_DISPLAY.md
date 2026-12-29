@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.49** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.50** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -26,7 +26,7 @@ Select a name to open the character’s saved details in a popup like Character 
 | --- | --- |
 | Overview | Last exit, room name and number when known, coins on hand, vitals, food, water, stance, combat ratings, religion, attributes and recorded lifetime totals. |
 | Skills | The last observed levels and uses left. Green marks zero uses. Some skills cannot be trained yet. |
-| Inventory | Equipped and carried items, slots, weight and damaged or broken gear. |
+| Inventory | Equipped and carried items, slots, weight, backpack contents and damaged or broken gear. |
 | Magic | Prepared spells, aliases, casts and rune weaves. |
 | Banks | Each teller balance by room, the last box inspection and up to 25 later box deposits or withdrawals by that character. |
 | Repairs | Outstanding orders, pickup times in local time and shop locations. |

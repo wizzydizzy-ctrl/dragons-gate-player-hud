@@ -1684,6 +1684,7 @@ function Adapter:reportQuickAction(message)
   return true
 end
 local refreshCommands={
+  ["look in backpack"]=true,
   skills=true,tac=true,status=true,inventory=true,delay=true,info=true,
   ["info religion"]=true,["info runespells"]=true,["info languages"]=true,time=true,["info magick"]=true,
 }

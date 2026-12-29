@@ -1560,7 +1560,7 @@ function View:layoutCompactLists(layout,top)
   local card_x=6; local card_w=width-12; local list_x=card_x+rp; local list_w=math.max(1,card_w-rp*2)
   self.list_outer_width=list_w; self.list_viewport_width,self.list_resolved_scrollbar_width=listViewportWidth(active=="inventory" and self.inventory_output or active=="runes" and self.runes_output or self.skills_output,list_w,self.list_scrollbar_width)
   self.skills_content_width=math.max(self.list_viewport_width,29*self.list_character_width); self.runes_content_width=math.max(self.list_viewport_width,View.runesRequiredColumns(self.last_state and self.last_state.runes and self.last_state.runes.items)*self.list_character_width)
-  local inventoryItems=View.inventorySectionItems(self.last_state and self.last_state.inventory and self.last_state.inventory.items,self.inventory_active); self.inventory_content_width=math.max(self.list_viewport_width,(self.inventory_active=="damaged" or self.inventory_active=="repair") and 0 or View.inventoryRequiredColumns(inventoryItems)*self.list_character_width); self.list_content_width=self.skills_content_width
+  local inventoryItems=View.inventorySectionItems(self.last_state and self.last_state.inventory and self.last_state.inventory.items,self.inventory_active); self.inventory_content_width=math.max(self.list_viewport_width,(self.inventory_active=="backpack" or self.inventory_active=="damaged" or self.inventory_active=="repair") and 0 or View.inventoryRequiredColumns(inventoryItems)*self.list_character_width); self.list_content_width=self.skills_content_width
   self.inventory_horizontal_overflow=self.inventory_content_width>self.list_viewport_width; self.runes_horizontal_overflow=self.runes_content_width>self.list_viewport_width; self.skills_horizontal_overflow=self.skills_content_width>self.list_viewport_width
   self.skill_character_capacity=math.max(1,math.floor(self.skills_content_width/self.list_character_width)); self.skill_level_width=self.skill_character_capacity>=8 and 3 or 2; self.skill_use_width=self.skill_character_capacity>=8 and 4 or 3
   local fixedColumns=self.skill_level_width+self.skill_use_width; self.skill_column_gaps=math.min(2,math.max(0,self.skill_character_capacity-fixedColumns-1)); self.skill_name_width=math.min(20,math.max(1,self.skill_character_capacity-fixedColumns-self.skill_column_gaps))
@@ -1711,7 +1711,7 @@ function View:applyLayout(layout)
     self.skills_content_width=math.max(self.list_viewport_width,29*self.list_character_width)
     self.runes_content_width=math.max(self.list_viewport_width,View.runesRequiredColumns(self.last_state and self.last_state.runes and self.last_state.runes.items)*self.list_character_width)
     local inventoryItems=View.inventorySectionItems(self.last_state and self.last_state.inventory and self.last_state.inventory.items,self.inventory_active)
-    self.inventory_content_width=math.max(self.list_viewport_width,(self.inventory_active=="damaged" or self.inventory_active=="repair") and 0 or View.inventoryRequiredColumns(inventoryItems)*self.list_character_width)
+    self.inventory_content_width=math.max(self.list_viewport_width,(self.inventory_active=="backpack" or self.inventory_active=="damaged" or self.inventory_active=="repair") and 0 or View.inventoryRequiredColumns(inventoryItems)*self.list_character_width)
     self.list_content_width=self.skills_content_width
     self.inventory_horizontal_overflow=self.inventory_content_width>self.list_viewport_width
     self.runes_horizontal_overflow=self.runes_content_width>self.list_viewport_width

@@ -4125,7 +4125,7 @@ local function assertInventorySectionControls(view)
   local buttons=inHeader and view.inventory_tabs or view.inventory_scroll_tabs
   local hidden=inHeader and view.inventory_scroll_tabs or view.inventory_tabs
   local parent=inHeader and view.inventory_title or view.inventory_output
-  for _,key in ipairs({"equipped","carried","damaged","repair"}) do
+  for _,key in ipairs({"equipped","carried","backpack","damaged","repair"}) do
     local button=buttons[key]
     eq(button.visible,true); eq(hidden[key].visible,false); eq(button.parent,parent)
     eq(button.x>=0,true); eq(button.width>0,true); eq(button.height>0,true)
@@ -4134,7 +4134,8 @@ local function assertInventorySectionControls(view)
     else eq(button.y+button.height<=view.inventory_content.y,true) end
   end
   eq(buttons.equipped.x+buttons.equipped.width<=buttons.carried.x,true)
-  eq(buttons.carried.x+buttons.carried.width<=buttons.damaged.x,true)
+  eq(buttons.carried.x+buttons.carried.width<=buttons.backpack.x,true)
+  eq(buttons.backpack.x+buttons.backpack.width<=buttons.damaged.x,true)
   eq(buttons.damaged.x+buttons.damaged.width<=buttons.repair.x,true)
   return buttons
 end
@@ -4158,6 +4159,29 @@ test("inventory damaged groups share the latest equipped and carried snapshot",f
   assert(view.inventory_content.message:find("Broken Simple"))
   state.inventory.items={};view:update(state)
   eq(select(2,view.inventory_content.message:gsub("None","")),2)
+end)
+test("backpack and condition tabs show every copy, refresh independently and keep contents out of carried",function()
+  local view=chatView(7,24);local state=inventoryTabsState(1,1)
+  state.inventory.items={{name="An open large leather backpack",section="carried"},{name="A damaged belt",section="equipped"}}
+  for _,size in ipairs({{1920,1080},{800,261},{1280,720}}) do
+    local function content() return view.inventory_content.message:gsub("<br>"," "):gsub("<.->","") end
+    state.inventory.backpack=nil
+    view:applyLayout(require("layout").compute(size[1],size[2],nil,nil,state.vitals));view:update(state)
+    local tabs=assertInventorySectionControls(view)
+    eq(tabs.backpack.click(),"backpack");assert(content():find("Waiting"))
+    state.inventory.backpack={items={{name="a damaged bone shield"},{name="a broken leather mail"},
+      {name="a broken leather mail"},{name="a bright torch"}}}
+    view:update(state)
+    eq(select(2,content():gsub("broken leather mail","")),2);assert(content():find("bright torch"))
+    eq(tabs.carried.click(),"carried");assert(not content():find("torch"))
+    eq(tabs.damaged.click(),"damaged")
+    local text=content()
+    assert(text:find("Damaged Belt") and text:find("Damaged Bone Shield") and not text:find("torch"),text)
+    eq(select(2,text:gsub("%[Backpack%]","")),3)
+    state.inventory.backpack={items={}};view:update(state)
+    assert(content():find("Damaged Belt") and not content():find("Backpack"))
+    tabs.backpack.click();assert(content():find("Backpack is empty"))
+  end
 end)
 test("inventory repair displays the local pickup, room and ready controls on wide and short panels",function()
   local view=chatView(7,24); local state=inventoryTabsState(2,3)

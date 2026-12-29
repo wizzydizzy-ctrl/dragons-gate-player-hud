@@ -1,6 +1,7 @@
 -- A completed self SKILLS section can supply one trainall. Never share
 -- an in-flight response or use a displayed, manual or targeted list.
 local Reports=require("refresh_reports")
+local Pack=require("backpack")
 local Parser=require("command_parser")
 local Tactical=require("tactical")
 local Spells=require("prepared_spells")
@@ -46,6 +47,7 @@ function Quiet.new(hud)
   return self
 end
 function Quiet:reset()
+  self.pack=Pack.new()
   self.late=nil
   self.trainingSkills=nil
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
@@ -192,6 +194,7 @@ function Quiet:status()
   return last.."Next "..math.max(0,math.ceil(self.due-clock)).."s"
 end
 function Quiet:settingsChanged()
+  self.pack:cancel()
   self.late=nil
   self.waiting=nil
   self.pending={}
@@ -236,6 +239,7 @@ function Quiet:owned(command)
 end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
+  self.pack:onOutgoing(command,now(self))
   local key=report(command)
   if key then self.late=nil end
   if key=="skill" or command:match("^train%s+raise%s") then invalidateSkills(self) end
@@ -288,7 +292,7 @@ function Quiet:busy()
   local c=h.collector
   local check=h.roundtime_check
   local display=h.skill_display
-  return self.active or not c or c.active or c.sequence_index or c:lookupPending()
+  return self.active or self.pack.request or not c or c.active or c.sequence_index or c:lookupPending()
     or (self.lookupUntil and now(self)<self.lookupUntil)
     or (h.quick_actions and h.quick_actions:busy())
     or (display and (display.response or display.pending or display:filterPending()))
@@ -524,6 +528,9 @@ function Quiet:finish(batch,complete)
       -- Never use a previous snapshot as proof of a fresh reply.
       local ok,result=pcall(publish,self.hud,batch,key,batch.rows[key])
       valid=ok and result
+      if key=="inventory" and valid and complete and not batch.cancelled and not batch.interrupted then
+        self.pack:inventory(result,clock)
+      end
       if key=="skill" and valid and complete and not batch.interrupted and not batch.cancelled
           and batch.skillOwner and batch.skillOwner==trainingOwner(self) and batch.received.skill
           and type(result)=="table" and result.items and #result.items>0 then
@@ -591,7 +598,8 @@ function Quiet:tick()
     local notice=self.notice; self.notice=nil
     notify(self,notice.ok,notice.message)
   end
-  if not (self.active or next(self.pending) or self.due and clock>=self.due) then return end
+  self.pack:expire(clock)
+  if not (self.active or self.pack.queued or self.pack.request or next(self.pending) or self.due and clock>=self.due) then return end
   if self.adapter.isCharacterActive and not self.adapter:isCharacterActive() then
     self:reset()
     self:settingsChanged()
@@ -603,6 +611,18 @@ function Quiet:tick()
   if resting(h) then return end
   if self.due and clock>=self.due then
     self:request(self.loginPending,false,true)
+    return
+  end
+  -- Inspect the first pack only after this character's inventory was
+  -- confirmed. Keep this optional read outside the fixed report group.
+  if self.pack.queued and not self.loginPending and not self:busy()
+      and clock>=(self.deferUntil or 0) then
+    self.tail=nil
+    self.pack:begin(clock)
+    self.sending=Pack.command
+    local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,self.sending)
+    self.sending=nil
+    if not ok or not sent then self.pack:cancel() end
     return
   end
   -- Let an imminent regular group absorb pending reads. Never pull its
@@ -642,6 +662,18 @@ end
 function Quiet:onLine(value)
   self.row=nil; self.prompt=nil; self.rowKey=nil
   observe(self,value)
+  if self.pack.request then
+    local clock=now(self)
+    local owned,complete=self.pack:onLine(value,clock)
+    if owned then
+      self.row=value; self.rowKey=Pack.command
+      if complete then
+        self.tail={clock=clock,left=0,prompts=1,expires=clock+1}
+        self.hud:refresh()
+      end
+      return true
+    end
+  end
   local batch=self.active
   local clock=(batch or self.tail or self.late) and now(self)
   -- The first response can beat the timer tick after a long stall.

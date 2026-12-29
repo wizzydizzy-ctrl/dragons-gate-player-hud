@@ -1182,6 +1182,128 @@ end)
 local function groupReply(f,skip)
   for _,line in ipairs(quietLines) do if not skip or not skip(line) then f:input(line) end end
 end
+local packHeading="Inside the open large leather backpack you see "
+local function packReply(f,first,second)
+  groupReply(f,function(row)
+    if row:find("Some tin armor",1,true) then
+      eq(f:input("  "..(first or "An open large leather backpack").." [22.0 lbs]"),true)
+      if second then eq(f:input("  An open large leather backpack [0.8 lb]"),true) end
+      return true
+    end
+  end)
+  f:advance(1)
+end
+test("login, timer and refresh read only the first open backpack and commit complete replies",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    f:login();packReply(f,nil,true)
+    eq(f.quiet[fullCount+1],"look in backpack");eq(#f.quiet,fullCount+1)
+    eq(f:input("[sent] look in backpack"),true)
+    eq(f:input('Someone says, "Backpack!"'),false)
+    eq(f:input(packHeading.."a broken leather mail, a broken leather mail, a damaged"),true)
+    eq(h.last_state.inventory.backpack,nil)
+    eq(f:input("bone shield, a secia"),true)
+    eq(f:input("leaf, and a wooden torch."),true)
+    eq(f:input(">"),true)
+    local inv=h.last_state.inventory
+    eq(#inv.items,3);eq(inv.total_weight,23.1)
+    eq(#inv.backpack.items,5);eq(inv.backpack.items[3].name,"a damaged bone shield")
+    eq(inv.backpack.items[4].name,"a secia leaf")
+    f:advance(29);packReply(f)
+    eq(f.quiet[#f.quiet],"look in backpack");eq(#f.quiet,2*(fullCount+1))
+    eq(f:input(packHeading.."some hard rations and a large waterskin."),true)
+    eq(#h.last_state.inventory.backpack.items,2)
+    eq(h.collector:restartRefresh(),true);packReply(f)
+    eq(f:input("There is nothing inside that."),true)
+    eq(#h.last_state.inventory.backpack.items,0)
+    h:onCharacterExit();h:refresh()
+    eq(h.last_state.inventory.backpack,nil)
+    h:shutdown()
+  end)
+end)
+test("manual unnumbered, numbered and overlapping looks cannot replace a HUD backpack",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    f:login();packReply(f)
+    eq(f:input(packHeading.."a broken bone shield."),true)
+    local prior=h.last_state.inventory.backpack
+    for _,cmd in ipairs({"look in backpack","l in 2 back","LOOK   IN   2 BACKPACK","look in pouch"}) do
+      f:sendCommand(cmd)
+      eq(f:input(packHeading.."a wooden torch."),false)
+      eq(f:input("There is nothing inside that."),false)
+      eq(f:input(">"),false)
+      eq(h.last_state.inventory.backpack,prior)
+    end
+    eq(h.collector:restartRefresh(),true);packReply(f)
+    eq(f.quiet[#f.quiet],"info magick")
+    f:advance(11)
+    eq(h.collector:restartRefresh(),true);packReply(f)
+    eq(f.quiet[#f.quiet],"look in backpack")
+    eq(f:input(packHeading.."a bone shield,"),true)
+    f:sendCommand("look in 2 backpack")
+    eq(f:input("and a wooden torch."),false)
+    eq(f:input(packHeading.."a damaged iron helm."),false)
+    eq(h.last_state.inventory.backpack,prior)
+    f:advance(11)
+    eq(h.collector:restartRefresh(),true);groupReply(f,function(row)
+      if row:find("Some tin armor",1,true) then f:input("  An open large leather backpack [22.0 lbs]");return true end
+    end)
+    f:sendCommand("look in backpack");f:advance(1)
+    eq(f.quiet[#f.quiet],"info magick")
+    eq(f:input(packHeading.."a broken sword."),false)
+    eq(h.last_state.inventory.backpack,prior)
+    h:shutdown()
+  end)
+end)
+test("no guessing or opening a closed backpack, no fallback to a second bag and no manual inventory probes",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    f:login();packReply(f)
+    eq(f:input(packHeading.."a broken copper armor."),true)
+    eq(h.collector:restartRefresh(),true);packReply(f,"A closed large leather backpack",true)
+    eq(f.quiet[#f.quiet],"info magick");eq(#h.last_state.inventory.backpack.items,0)
+    eq(h.last_state.inventory.backpack.note,"Backpack is closed.")
+    eq(h.collector:restartRefresh(),true);groupReply(f);f:advance(1)
+    eq(h.last_state.inventory.backpack.note,"No backpack in inventory.")
+    local n=#f.quiet
+    f:sendCommand("inventory")
+    for _,row in ipairs({"Items equipped:","Items carried:","  An open large leather backpack [1.0 lb]",
+        "Your inventory totals 1.0 lb.",">"}) do eq(f:input(row),false) end
+    f:advance(2);eq(#f.quiet,n)
+    h:shutdown()
+  end)
+end)
+test("timed out, interrupted and failed look replies leave the last good backpack alone and rest blocks reads",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{auto_refresh_seconds=0})
+    f:login();packReply(f)
+    eq(f:input(packHeading.."a broken bone shield."),true)
+    local prior=h.last_state.inventory.backpack
+    eq(h.collector:restartRefresh(),true);packReply(f)
+    eq(f:input(packHeading.."a bone shield,"),true)
+    eq(f:input("You tend your wounds."),false)
+    eq(f:input("and a leather mail."),false)
+    eq(h.last_state.inventory.backpack,prior)
+    eq(h.collector:restartRefresh(),true);packReply(f)
+    f:advance(11);eq(f:input(packHeading.."a damaged mace."),false)
+    eq(h.last_state.inventory.backpack,prior)
+    f.fail="look in backpack"
+    eq(h.collector:restartRefresh(),true);packReply(f)
+    eq(f:input(packHeading.."a dagger."),false);eq(h.last_state.inventory.backpack,prior)
+    f.fail=nil
+    eq(h.collector:restartRefresh(),true)
+    groupReply(f,function(row)
+      if row:find("Some tin armor",1,true) then f:input("  An open large leather backpack [22.0 lbs]");return true end
+    end)
+    f:sendCommand("rest");f:input("You settle in to rest.");f:advance(1)
+    eq(f.quiet[#f.quiet],"info magick")
+    h:shutdown()
+  end)
+end)
 test("inventory repair keeps the last good condition list until a completed empty report replaces it",function()
   withRoot(function()
     _G.DGHUD={}

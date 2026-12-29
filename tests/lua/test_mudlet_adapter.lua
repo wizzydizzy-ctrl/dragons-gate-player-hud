@@ -523,6 +523,16 @@ test("module-only LuaFileSystem and unavailable profile folders fail safely befo
   assert(ok,why)
 end)
 
+test("quiet inventory can only inspect the unnumbered backpack with echo off",function()
+  local a=Adapter.new()
+  local count=0
+  local api={send=function(command,echo) count=count+1;eq(command,"look in backpack");eq(echo,false);return true end}
+  eq(a:sendRefreshCommand("look in backpack",api),true)
+  for _,command in ipairs({"look in 2 backpack","look in pouch","open backpack"}) do
+    eq(a:sendRefreshCommand(command,api),nil)
+  end
+  eq(count,1)
+end)
 test("quiet refresh temporarily honors silent sends in Always mode and restores it on failure",function()
   local a=Adapter.new()
   for _,failure in ipairs({"none","throw","refuse"}) do

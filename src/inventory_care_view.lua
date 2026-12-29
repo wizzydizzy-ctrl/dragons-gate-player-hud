@@ -3,11 +3,12 @@
 local Repairs=require("repairs")
 local Server=require("server_time")
 local Care={}
-Care.keys={"equipped","carried","damaged","repair"}
+Care.keys={"equipped","carried","backpack","damaged","repair"}
 Care.tabs={
   equipped={"Equipped","Equip","EQ","Show equipped items"},
-  carried={"Carried","Carry","Bag","Show carried items"},
-  damaged={"Damaged","Dmg","Dmg","Show damaged and broken items in both lists"},
+  carried={"Carried","Carry","Car","Show carried items"},
+  backpack={"Backpack","Pack","BP","Show the first backpack from the last HUD refresh"},
+  damaged={"Damaged","Dmg","Dmg","Show damaged and broken gear, including backpack items"},
   repair={"Repair","Repair","Rep","Show repairs, local pickup times and shops"},
 }
 function Care.tab(key,width,font)
@@ -19,7 +20,11 @@ function Care.tab(key,width,font)
 end
 
 function Care.signature(view,inventory,parts)
-  if view.inventory_active~="repair" and view.inventory_active~="damaged" then return end
+  if view.inventory_active=="backpack" or view.inventory_active=="damaged" then
+    local pack=inventory.backpack
+    parts[#parts+1]=pack and (pack.note or "confirmed") or "unknown"
+    for _,item in ipairs(pack and pack.items or {}) do parts[#parts+1]=item.name end
+  elseif view.inventory_active~="repair" then return end
   parts[#parts+1]=tostring(view.list_viewport_width)
   parts[#parts+1]=tostring(view.list_character_width)
   if view.inventory_active=="repair" then
@@ -53,12 +58,16 @@ local function wrap(lines,text,columns,color,escape)
   end
   if line~="" then emit() end
 end
-local function wear(items,columns,t,escape)
+local function wear(inventory,columns,t,escape)
   local groups={damaged={},broken={}}
-  for _,item in ipairs(items or {}) do
-    local kind,name=Repairs.condition(item.name)
-    if kind then groups[kind][#groups[kind]+1]=title(name) end
+  local function collect(items,source)
+    for _,item in ipairs(items or {}) do
+      local kind,name=Repairs.condition(item.name)
+      if kind then groups[kind][#groups[kind]+1]=title(name)..source end
+    end
   end
+  collect(inventory.items,"")
+  collect(inventory.backpack and inventory.backpack.items," [Backpack]")
   local lines={}
   for _,key in ipairs({"damaged","broken"}) do
     wrap(lines,title(key)..":",columns,key=="damaged" and t.accent or t.hp,escape)
@@ -84,8 +93,22 @@ function Care.render(view,inventory,label,place,escape)
     if card.order then card.body:echo("");card.body:hide();card.button:hide();card.route:hide();card.charge:hide();card.order=nil end
   end
   view.inventory_care_height=nil
+  if active=="backpack" then
+    local pack=inventory.backpack
+    local lines={}
+    for _,item in ipairs(pack and pack.items or {}) do
+      local kind=Repairs.condition(item.name)
+      local color=kind=="broken" and t.hp or kind=="damaged" and t.accent or nil
+      wrap(lines,item.name,columns,color,escape)
+    end
+    if #lines==0 then
+      wrap(lines,pack and (pack.note or "Backpack is empty.") or "Waiting for a HUD inventory refresh.",columns,t.muted,escape)
+    end
+    view.inventory_care_height=#lines*height
+    return lines
+  end
   if active=="damaged" then
-    local lines=wear(inventory.items,columns,t,escape)
+    local lines=wear(inventory,columns,t,escape)
     view.inventory_care_height=#lines*height
     return lines
   end
