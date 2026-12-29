@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.51. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.52. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -74,6 +74,8 @@ An unexpected arrival stops the walk and keeps the destination. Wait for the gam
 ### Hidden passages
 
 If the game cannot see a named passage during an automatic walk, DGHUD searches for it up to **three times at this step**. For example, if `go shaft` fails, the HUD sends `search room for shaft`. When the game reports **You find a dark shaft.**, the walker waits out the search delay, verifies your location and route, and retries `go shaft`. It keeps your original destination. Numbered passages keep their number when crossed.
+
+If another command interrupts a move, the mapper waits for the outstanding room changes before tracking new exits. Once those moves have finished, you can start a walk immediately.
 
 A different object does not count as a discovery. If three attempts miss, the response never arrives, the exit changes, or your location is uncertain, the walker stops. **Stop**, `walkstop`, manual movement or a disconnect cancels pending attempts. Ordinary compass failures and locked doors stay manual. No keys, combat actions or unlock commands are sent.
 

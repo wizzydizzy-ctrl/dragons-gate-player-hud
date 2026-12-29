@@ -285,6 +285,9 @@ end
 -- Main can poll this before reading pending for a cleanup safety snapshot.
 function ChartMapper:expirePending(now)
   now = now or self.clock()
+  if self.ignore_sends_until and now >= self.ignore_sends_until then
+    self.ignore_sends_until, self.discarded_moves = nil, nil
+  end
   if self.pending and isExpired(self.pending, now) then abandonMoves(self, now) end
   return self.pending
 end
@@ -301,6 +304,9 @@ function ChartMapper:onOutgoing(command)
   local category = value and not direction and travelCategory(value)
   if not self.current_id or (not direction and not category) then
     if self.pending then
+      -- A non-travel command interrupted these sends. Do not learn their
+      -- exits, but let confirmed room changes drain the discarded burst.
+      self.discarded_moves = 1 + #self.queue
       self.ignore_sends_until = math.max(self.ignore_sends_until or now, self.pending.deadline)
     end
     abandonMoves(self, now)
@@ -309,10 +315,13 @@ function ChartMapper:onOutgoing(command)
 
   local timeout = direction and self.move_timeout or self.special_timeout
   if self.ignore_sends_until and now < self.ignore_sends_until then
+    -- Once the burst overflows, only a quiet timeout can restore alignment.
+    if self.discarded_moves then
+      self.discarded_moves = self.discarded_moves < self.max_pending and self.discarded_moves + 1 or nil
+    end
     self.ignore_sends_until = math.max(self.ignore_sends_until, now + timeout)
     return nil
   end
-  self.ignore_sends_until = nil
   if self.pending and 1 + #self.queue >= self.max_pending then
     -- A discarded send would make later acknowledgements ambiguous. Let the
     -- burst drain before matching new sends, even if more commands arrive.
@@ -456,6 +465,7 @@ local function observeExits(self, room, intent)
 end
 
 local function fail(self, message, keepLocation)
+  self.discarded_moves = nil
   clearMoves(self)
   if not keepLocation then clearLocation(self) end
   message = tostring(message or "mapper operation failed")
@@ -528,6 +538,13 @@ function ChartMapper:onRoom(rawGMCPInfo)
   if moved then self.arrival_direction = observed and intent and intent.direction or nil end
   if not observed then return fail(self, observeErr, true) end
 
+  if moved and previous and self.discarded_moves then
+    self.discarded_moves = self.discarded_moves - 1
+    if self.discarded_moves == 0 then
+      self.ignore_sends_until, self.discarded_moves = nil, nil
+    end
+  end
+
   if intent and queue[1] then
     self.queue = queue
     self.pending = table.remove(queue, 1)
@@ -544,6 +561,7 @@ function ChartMapper:onRoom(rawGMCPInfo)
 end
 
 function ChartMapper:onWrongDirection()
+  self.discarded_moves = nil
   clearDrops(self)
   -- A failure can be reported by text, GMCP, or both. Drop the in-flight
   -- sequence rather than shifting it twice or attributing the wrong send.
@@ -572,12 +590,18 @@ function ChartMapper:onLine(line)
     end
     self.recent=nil
     self.falling=now
+    self.discarded_moves=nil
     return "fall",nil,nil,changed
   end
   if message=="You land unharmed." or (message=="" and type(line)=="string" and line:find(">",1,true)) then
     clearDrops(self)
   end
-  if not self:expirePending() then return nil end
+  if not self:expirePending() then
+    -- A failure during the discarded burst may also arrive over GMCP.
+    -- With no unique command to match, fall back to the quiet timeout.
+    if self.discarded_moves and ChartMapper.movementFailure(line) then self.discarded_moves = nil end
+    return nil
+  end
   local _, kind = ChartMapper.movementFailure(line, self.pending.command)
   if kind == "movement_limit" then
     local rejected = self.pending.from == self.current_id and #self.queue == 0
@@ -599,7 +623,7 @@ end
 function ChartMapper:onDisconnect()
   clearMoves(self)
   clearLocation(self)
-  self.ignore_sends_until = nil
+  self.ignore_sends_until, self.discarded_moves = nil, nil
   return true
 end
 

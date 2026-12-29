@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.51** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.52** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.51
+## Latest changes — v0.4.52
+
+- Auto-walk can search for a hidden passage again after rapid movement and an intervening command such as `focus on`.
+- At the overgrown path, the walker searches up to three times, waits for the search delay and continues toward your original destination when it finds the path.
+
+## Previous changes — v0.4.51
 
 - **Backpack** now refreshes during sustained combat. Repeated hits no longer keep the tab waiting.
 - If you or a script inspect another bag before the HUD checks yours, DGHUD waits for the other reply to pass. Only its own check updates **Backpack** and its entries in **Damaged**.

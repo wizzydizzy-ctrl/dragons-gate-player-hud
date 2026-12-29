@@ -303,6 +303,44 @@ test("Chart discards the queue when a missing head leaves later sends unaligned"
   edge(map.links[1], 11, 12, "e")
 end)
 
+test("Interrupted manual moves drain on distinct arrivals without creating exits or swallowing the next walk",function()
+  local chart,map=fixture()
+  assert(chart:onRoom(info(10)))
+  assert(chart:onOutgoing("nw")); chart:onOutgoing("focus on")
+  eq(chart.pending,nil)
+  eq(chart:onOutgoing("ne"),nil)
+  assert(chart:onRoom(info(10))) -- a repeat is not an arrival
+  assert(chart:onRoom(info(11)))
+  eq(chart:onOutgoing("n"),nil)
+  assert(chart:onRoom(info(12))); assert(chart:onRoom(info(13)))
+  eq(#map.links,0); eq(#map.specials,0)
+  assert(chart:onOutgoing("go overgrown"))
+  local _,_,rejected=chart:onLine("I don't see what you are referring to.")
+  eq(rejected,"go overgrown"); eq(chart.pending,nil)
+end)
+
+test("A partial or ambiguous burst never supplies a rejected passage to the walker",function()
+  for _,mode in ipairs({"partial","fall","overflow","same room","wrong direction","blocked"}) do
+    local chart,map=fixture(nil,{max_pending=2})
+    assert(chart:onRoom(info(10)))
+    assert(chart:onOutgoing("n")); chart:onOutgoing("focus on")
+    if mode=="partial" then chart:onOutgoing("e"); assert(chart:onRoom(info(11)))
+    elseif mode=="fall" then chart:onLine("You fall..."); assert(chart:onRoom(info(11)))
+    elseif mode=="overflow" then
+      chart:onOutgoing("n"); chart:onOutgoing("e")
+      for id=11,13 do assert(chart:onRoom(info(id))) end
+    elseif mode=="blocked" then chart:onLine("You cannot go that way."); assert(chart:onRoom(info(11)))
+    elseif mode=="wrong direction" then chart:onWrongDirection(); assert(chart:onRoom(info(11)))
+    else assert(chart:onRoom(info(10))) end
+    eq(chart:onOutgoing("go overgrown"),nil)
+    local _,_,rejected=chart:onLine("I don't see what you are referring to.")
+    eq(rejected,nil); eq(#map.links,0); eq(#map.specials,0)
+    map.now=113
+    assert(chart:onOutgoing("go shaft"))
+    eq(chart.pending.command,"go shaft")
+  end
+end)
+
 test("Chart stops attributing movement during an overflowing burst", function()
   local chart, map = fixture(nil, {max_pending=2, move_timeout=2, special_timeout=2})
   assert(chart:onRoom(info(10)))

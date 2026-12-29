@@ -1,6 +1,8 @@
-# DGHUD v0.4.51 manual acceptance checklist
+# DGHUD v0.4.52 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.52, replay a northwest move interrupted by `focus on` before the room changes. Continue through Dense Underbrush with two quick moves, then walk from 8454 to 8455. When `go overgrown` fails, expect one `search room for overgrown`. Confirm that a successful search waits out the delay before crossing. Check that an unfinished burst or a repeated room update cannot trigger a search.
 
 For v0.4.51, replay repeated incoming attacks at a 15-second refresh interval. Confirm one backpack lookup per complete inventory even if attacks continue. Test a second look before the queued lookup and during a pending reply. Only a fresh HUD reply should populate the tab.
 

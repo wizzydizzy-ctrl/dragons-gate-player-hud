@@ -4531,6 +4531,56 @@ test("developer walking retires the rejected mapping intent before a bounded mov
   assert(hud:shutdown())
 end)
 
+test("A fast approach interrupted by focus still searches and crosses the overgrown path",function()
+  local f=fake(); f.gmcp=gmcpRoom(2667)
+  local hud=Main.new(f,{layout={},world_map=true})
+  assert(hud:start())
+  local now=100
+  hud.automapper.clock=function() return now end
+  local function send(cmd) f:emit("sysDataSendRequest","sysDataSendRequest",cmd) end
+  local function enter(id)
+    f.gmcp=gmcpRoom(id)
+    f:emit("gmcp.Room.Info")
+    eq(hud.automapper:currentRoom(),id)
+  end
+  local function input(line) for _,fn in pairs(f.triggers) do fn(line) end end
+  local function fire()
+    local id=assert(hud.walker.timer).id
+    local fn=assert(f.timers[id]); f.timers[id]=nil; fn()
+  end
+  -- A non-move arrived before the first room update, followed by rapid
+  -- pairs of moves and the final NE, N into Dense Underbrush.
+  send("nw"); send("focus on"); enter(2668)
+  now=101; send("ne"); send("e"); enter(2672); enter(2671)
+  send("l s"); send("snw")
+  now=104; send("nw"); send("n"); enter(2674); enter(2675)
+  now=105; send("nw"); send("ne"); enter(2676); enter(2677)
+  now=106; send("go path"); enter(8452)
+  now=107; send("ne"); send("n"); enter(8453); enter(8454)
+  assert(hud.map:ensureRoom({id=8455,area_key="1",exits={}}, {x=0,y=40,z=0},"1"))
+  hud.map.special[#hud.map.special+1]={from=8454,to=8455,command="go overgrown"}
+  f.route={rooms={8454,8455},commands={"go overgrown"}}
+  function f:sendCommand(cmd)
+    self.sentCommands=self.sentCommands or {}
+    table.insert(self.sentCommands,cmd)
+    send(cmd)
+    return true
+  end
+  assert(hud:walkTo(8455))
+  eq(f.sentCommands[1],"go overgrown")
+  input("I don't see what you are referring to.")
+  eq(hud.walker.destination,8455)
+  fire(); eq(f.sentCommands[2],"search room for overgrown")
+  input("You search the area thoroughly."); input("")
+  input("  You find an overgrown path."); input("[5 sec. delay]")
+  eq(#f.sentCommands,2); assert(f.timer_delays[hud.walker.timer.id]>=5)
+  now=113; hud:onRoundtime(0,"delay"); fire()
+  eq(f.sentCommands[3],"go overgrown")
+  enter(8455)
+  eq(hud.last_mapper_status,"Arrived at 8455"); eq(#f.sentCommands,3)
+  eq(hud.automapper.pending,nil); assert(hud:shutdown())
+end)
+
 test("World Map automatically searches a hidden passage and resumes the original multi-step walk after roundtime",function()
   for _,example in ipairs({{"shaft","a dark shaft",8326},{"path","a path",2805}}) do
     local object,description,goal=unpack(example)
