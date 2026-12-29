@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.48** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.49** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -146,13 +146,15 @@ Version 0.4.12 raises the panel, its tabs and its list above the dimmed backgrou
 
 ## The character refresh seems delayed
 
-After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all ten replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all eleven replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
 For automatic checks, open **OPTIONS → Refresh Settings**. The counter shows how many requested reports updated. A countdown shows the next scheduled check. **Busy** means a walk, a quick command or another request is still in progress. Once it finishes, the HUD can resume without sending a backlog.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+**Resting** pauses automatic checks, including tactical and delay checks. They resume when you see `You stir from your rest.` If a check is overdue, only one refresh runs. You can still type commands yourself.
 
-DGHUD sends the [ten commands](DGHUD_GUIDE.md#what-happens-after-character-login) together at character login and on `dghud refresh`. It hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Only at login does `who all` show the roster once after the group.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+
+DGHUD sends the [eleven commands](DGHUD_GUIDE.md#what-happens-after-character-login) together at character login and on `dghud refresh`. It hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Only at login does `who all` show the roster once after the group.
 
 Check **Options → Refresh Settings**. Choose an interval and make sure the report you need is on. Movement, combat or another request can postpone a background check. Try `dghud refresh` for a full update.
 

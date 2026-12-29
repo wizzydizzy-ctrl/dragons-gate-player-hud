@@ -24,7 +24,7 @@ local function report(command)
   local verb,subject=command:match("^(%S+)%s*(%S*)")
   if verb~="info" then return aliases[verb] end
   if #subject>=3 then
-    for _,word in ipairs({"religion","runespells","magick"}) do
+    for _,word in ipairs({"religion","runespells","languages","magick"}) do
       if word:sub(1,#subject)==subject then return "info "..word end
     end
   end
@@ -127,7 +127,7 @@ function Quiet:sectionAges()
   return ages
 end
 
-local snapshotKeys={skills="skill",stat="stat",inventory="inventory",info="info",religion="info religion",
+local snapshotKeys={skills="skill",stat="stat",inventory="inventory",info="info",religion="info religion",language="info languages",
   runes="info magick",time="time",spells="info runespells",delay="delay"}
 function Quiet:recordManual(snapshot,parsed)
   local h,key=self.hud,snapshotKeys[snapshot]
@@ -173,7 +173,11 @@ function Quiet:onEvent(kind,message)
 end
 -- A short status for the open Refresh Settings panel. A send is never
 -- treated as proof that the server supplied a usable result.
+local function resting(h)
+  return h.posture and h.posture:restProtected()
+end
 function Quiet:status()
+  if resting(self.hud) then return "Paused · Resting" end
   local clock=now(self)
   if self.active then return "Refreshing…" end
   if not self.hud.character_entry_started or not self.due then return "Waiting for character" end
@@ -361,6 +365,14 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   if not h.character_entry_started or not h.started then return false end
   local clock=now(self)
   local period,sections=preferences(h)
+  -- Gate every background source here, including event reads, rune checks,
+  -- missing-report retries and a reload in an already active session.
+  -- A typed command, the refresh button and explicit sidebar reads stay manual.
+  if not manual and not direct and resting(h) then
+    if login then self.loginPending=true end
+    if not self.due and (login or period>0) then self.due=clock+1 end
+    return false
+  end
   login=login or self.loginPending
   periodic=periodic and not (login or manual)
   if not direct and (verifyRunes or jobs) then
@@ -440,7 +452,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   end
   -- Queue WHO behind the full group, once on a real welcome only. It uses
   -- the normal visible send and has no section in the quiet report reader.
-  if login and h.character_entry_started then
+  if login and h.character_entry_started and not resting(h) then
     batch.who=true
     self.adapter:sendCommand("who all")
     batch.who=nil
@@ -586,6 +598,9 @@ function Quiet:tick()
     return
   end
   if self.active and clock>=self.active.expires then self:finish(self.active,false) end
+  -- Drain replies already in flight. Leave overdue reads for one normal
+  -- group after waking instead of issuing a catch-up request per interval.
+  if resting(h) then return end
   if self.due and clock>=self.due then
     self:request(self.loginPending,false,true)
     return

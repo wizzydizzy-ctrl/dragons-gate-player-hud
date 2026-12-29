@@ -1,13 +1,13 @@
 local Collector={}; Collector.__index=Collector
 local Visibility=require("visibility_tracker")
-local SPECS={inventory={parser="parseInventory",snapshot="inventory"},stat={parser="parseStat",snapshot="stat"},info={parser="parseInfo",snapshot="info"},["info religion"]={parser="parseReligion",snapshot="religion"},["info magick"]={parser="parseRunes",snapshot="runes"},skill={parser="parseSkills",snapshot="skills"},time={parser="parseTime",snapshot="time"}}
+local SPECS={inventory={parser="parseInventory",snapshot="inventory"},stat={parser="parseStat",snapshot="stat"},info={parser="parseInfo",snapshot="info"},["info religion"]={parser="parseReligion",snapshot="religion"},["info languages"]={parser="parseLanguages",snapshot="language"},["info magick"]={parser="parseRunes",snapshot="runes"},skill={parser="parseSkills",snapshot="skills"},time={parser="parseTime",snapshot="time"}}
 -- TIME now returns a complete prompt on its own. Nudging it injects visible,
 -- duplicate prompts on Dragon's Gate 4.0.9.4 and later.
 local PROMPT_NUDGE={inventory=true,stat=true,info=true,["info religion"]=true,["info magick"]=true}
 local RESPONSE_WAIT={inventory=2.5,stat=2,info=2.5,["info religion"]=2,["info magick"]=2.5,skill=3,time=2}
 local RECOVERY_WAIT={inventory=2.5,stat=2,info=2.5,["info religion"]=2,["info magick"]=2.5,skill=3,time=2}
 function Collector.new(adapter,parser,onChange,onRoundtime,onCharacterEntry,onCharacterExit)
-  return setmetatable({adapter=adapter,parser=parser,onChange=onChange,onRoundtime=onRoundtime,onCharacterEntry=onCharacterEntry,onCharacterExit=onCharacterExit,snapshot={},sequence={"inventory","stat","info","info religion","info magick","skill","time"},runtime={triggers={},events={}},started=false,refreshed=false,prompt_nudge_delay=.15,drain_delay=.5},Collector)
+  return setmetatable({adapter=adapter,parser=parser,onChange=onChange,onRoundtime=onRoundtime,onCharacterEntry=onCharacterEntry,onCharacterExit=onCharacterExit,snapshot={},sequence={"inventory","stat","info","info religion","info magick","skill","info languages","time"},runtime={triggers={},events={}},started=false,refreshed=false,prompt_nudge_delay=.15,drain_delay=.5},Collector)
 end
 -- Spell reports have their own reader, independent of elemental weaves.
 -- Wait for a complete report during startup without requesting extra prompts.
@@ -17,6 +17,8 @@ function Collector:attachSpells(tracker)
   self.spells=tracker
 end
 local function fullCommand(command)
+  local subject=command:match("^info%s+(lan%a*)$")
+  if subject and ("languages"):sub(1,#subject)==subject then return "info languages" end
   if command=="info mag" or command=="info magic" then return "info magick" end
   return command
 end
@@ -49,13 +51,16 @@ function Collector:queueSkillBoundary(active)
   end)
   self.skill_boundary=timer
 end
+local function resting(self)
+  return self.posture and self.posture:restProtected()
+end
 function Collector:schedulePromptNudge(command)
   if not PROMPT_NUDGE[command] then return end
   local active=self.active; local timer
   timer=self.adapter:schedule(self.prompt_nudge_delay,function()
     if self.prompt_nudge~=timer or self.active~=active then return end
     self.prompt_nudge=nil
-    if active and active.command==command then self.adapter:sendCommand("") end
+    if active and active.command==command and not resting(self) then self.adapter:sendCommand("") end
   end)
   self.prompt_nudge=timer
 end
@@ -72,7 +77,7 @@ function Collector:startRecovery(active)
   active.timeout_stage="recovery"
   -- Keep the same capture active: a delayed response must never become input for
   -- the following command. A second blank prompt request is safe and cheap.
-  if not active.batch and PROMPT_NUDGE[active.command] then self.adapter:sendCommand("") end
+  if not active.batch and PROMPT_NUDGE[active.command] and not resting(self) then self.adapter:sendCommand("") end
   self:scheduleTimeout(active,RECOVERY_WAIT[active.command] or 2.5,function() self:startDrain(active) end)
 end
 function Collector:startDrain(active)
@@ -104,6 +109,10 @@ local function observeLookup(self,plain)
   end
 end
 function Collector:begin(command,startup,batch)
+  if startup and resting(self) then
+    self:cancelActive()
+    return false
+  end
   if command=="skill" and pendingLookup(self) then
     if startup then self.sequence_index,self.login_who,self.retry_startup=nil,nil,false end
     return false
@@ -135,9 +144,8 @@ function Collector:request(command,done)
   if not self:begin(canonical,false) then return nil,"Another data request is running." end
   local active=self.active; active.onComplete=done
   self.sending_requested_command=canonical
-  -- HUD-owned rune requests always use the full command, including callers
-  -- that still pass the old abbreviation. Manual command sends are untouched.
-  local requested=canonical=="info magick" and canonical or command
+  -- Expand HUD-owned INFO requests only. Manual command sends are untouched.
+  local requested=(canonical=="info magick" or canonical=="info languages") and canonical or command
   local called,sent,err=pcall(self.adapter.sendCommand,self.adapter,requested)
   self.sending_requested_command=nil
   if not called or sent==false or (sent==nil and err~=nil) then
@@ -273,7 +281,7 @@ function Collector:finish(lines,tableBoundary)
       -- adapter delivers outgoing events and new output synchronously.
       local showWho=self.login_who and active.startup and active.command=="time"
       self.sequence_index,self.login_who=nil,nil
-      if showWho then self.adapter:sendCommand("who all") end
+      if showWho and not resting(self) then self.adapter:sendCommand("who all") end
     end
   end
 end
@@ -375,6 +383,12 @@ function Collector:onLine(value)
       if next(delta) then self.onChange(self.snapshot,"stat",delta) end
     end
   end
+  -- A manual language report can arrive without a prompt during combat.
+  -- Its first line is authoritative. Leave the entire reply visible.
+  if self.active.command=="info languages" and not self.active.startup and self.parser.languageLine(value) then
+    self:finish(self.active.lines)
+    return
+  end
   -- In combat the session-duration line can be followed directly by more
   -- action. Finish a manual TIME locally without sending a blank command.
   if self.active.command=="time" and not self.active.startup and self.parser.timeFooter(plain) then
@@ -391,12 +405,15 @@ end
 function Collector:onOutgoing(command)
   command=tostring(command or ""):match("^%s*(.-)%s*$"):lower()
   if self.quiet and self.quiet:onOutgoing(command) then return end
+  if command=="rest" and self.active and self.active.startup then self:cancelActive() end
   if command=="skills" then command="skill" elseif command=="status" then command="stat" end
   command=fullCommand(command)
   if self.spells and not (command==SPELLS and self.sending_startup_command==SPELLS) then
     self.spells:onOutgoing(command)
   end
   if command:match("^info%s+.+$") and not SPECS[command] then
+    -- A targeted staff lookup has no owner on the reply line.
+    if self.active and self.active.command=="info languages" then self:cancelActive() end
     if self.active and self.active.command=="info" then
       local active=self.active
       active.info_quarantine="Self INFO was interrupted by a targeted INFO request. Self data was not changed."

@@ -30,6 +30,7 @@ function Main.new(adapter,settings,viewHandoff,chatHandoff,roundtimeHandoff)
   self.clock=Clock.new(settings and settings.time,function() return adapter:epoch() end)
   self.roundtime=Roundtime.new(function() return adapter.chatSoundTime and adapter:chatSoundTime() or adapter:epoch() end)
   self.roundtime_initialized=self.roundtime:restore(roundtimeHandoff)
+  self.resume_rest=self.roundtime_initialized and roundtimeHandoff.resting==true
   self.roundtime_check_suspended=type(roundtimeHandoff)=="table" and roundtimeHandoff.delay_check_suspended==true
   if self.roundtime_initialized and type(roundtimeHandoff.character)=="string" and #roundtimeHandoff.character<=256
       and not roundtimeHandoff.character:find("%c") then self.roundtime_character=roundtimeHandoff.character end
@@ -1075,6 +1076,7 @@ function Main:characterName()
 end
 function Main:roundtimeHandoff()
   local snapshot=self.roundtime:handoff()
+  snapshot.resting=self.posture and self.posture.resting==true or false
   local check=self.roundtime_check
   snapshot.delay_check_suspended=self.roundtime_check_suspended==true or (check~=nil and
     (check.suspended==true or check.paused==true or check.sending~=nil or #check.pending>0))
@@ -1267,7 +1269,7 @@ function Main:onCharacterExit(reason)
   if self.roster then self.roster.list=nil end
   if self.training_returns then self.training_returns.pending,self.training_returns.menu=nil,nil end
   if self.repairs then self.repairs:reset() end
-  if self.collector then self.collector.snapshot.inventory=nil end
+  if self.collector then self.collector.snapshot.inventory=nil; self.collector.snapshot.language=nil end
   if self.list_pins then self.list_pins:reset() end
   if self.skill_display and self.skill_display.magic then self.skill_display.magic:cancel() end
   if self.quiet_refresh then self.quiet_refresh:reset() end
@@ -2229,6 +2231,7 @@ function Main:start()
   self.walker:onRoundtime(self.roundtime_display)
   self.roundtime_check=RoundtimeCheck.new(self.adapter,function(value) return self:onRoundtime(value,"delay") end,function()
     return self.started==true and not self.update_handoff
+      and not (self.posture and self.posture:restProtected())
       and not (self.updater and self.updater.lock)
       and not (self.collector and self.collector.active)
       and not (self.quiet_refresh and self.quiet_refresh.active)
@@ -2332,6 +2335,8 @@ function Main:start()
   end
   self.tactical.identity=selfIdentity
   self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
+  self.posture.resting=self.resume_rest or nil
+  self.resume_rest=nil
   self.needs=NeedsTracker.new(self.adapter,function(status)
     if self.insight_identity and status then
       self.sheets:needs(status)
@@ -2675,6 +2680,7 @@ function Main:start()
     self:refresh()
   end,function(value,metadata) self:onRoundtime(value,metadata) end,function(name) self:onCharacterEntry(name) end,function() self:onCharacterExit() end)
   self.collector:attachSpells(self.spells)
+  self.collector.posture=self.posture
   -- Older adapters can still use the visible one-shot sequence. Only enable
   -- quiet groups when both the silent send and exact-row check are available.
   if self.adapter.sendRefreshCommand and self.adapter.addRefreshTrigger and self.adapter.hideRefreshLine then

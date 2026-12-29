@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.48** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.49** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,14 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.48
+## Latest changes — v0.4.49
+
+- **Repair pickups** clear automatically when the shop confirms collection. Each confirmation removes the oldest matching ready copy for the current character at that shop. If you claim two of four, the other two keep their timers.
+- **Current language** appears under your race and class. Type `info language` to see the full list. **Options → Refresh Settings → Language** controls automatic checks.
+- **Rest pauses background checks.** DGHUD waits while you rest, then resumes when the game says `You stir from your rest.` Missed intervals never stack up.
+- **Quieter character refreshes.** The disguise reminder stays hidden during automatic character reports. Manual `info` output and recovery messages stay visible.
+
+## Previous changes — v0.4.48
 
 - **World Map updates automatically.** If you use the default World Map, DGHUD saves your previous copy in **My Maps** and opens the new edition once. Your edits stay with the previous copy. Personal maps, renamed copies and forks stay selected.
 - **6,144 rooms across 32 areas.** The map now includes both exits from the Icy Crevasse ledge, the Wraith Rim bridge paths, a missing Plains room, and clearer water and ferry markers.
@@ -194,7 +201,7 @@ To open the new map, choose **Options → Change Map → Use World Map** or run 
 ## Previous changes — v0.4.27
 
 - **Inventory → Damaged** groups damaged and broken gear from both Equipped and Carried. Each complete inventory refresh clears items you no longer have or have repaired.
-- **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Pickup times use your computer’s local time zone, including for repairs already saved. Reminders stay with your character across logins. After you collect an item, click **Mark picked up** to clear its reminder.
+- **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Pickup times use your computer’s local time zone, including for repairs already saved. Reminders stay with your character across logins. If you missed a pickup message, use **Mark picked up** to clear the reminder manually.
 - **Quieter automatic refreshes** keep extra `>` prompts out of the way when you use commands such as `treat`, `lay hands` or `look`. Your action results remain visible.
 
 ## Previous changes — v0.4.26
@@ -556,15 +563,17 @@ The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a 
 
 ### Inventory and repairs
 
-**Damaged** lists damaged and broken gear from the latest inventory. **Repair** keeps pickup times in server time with the shop and room number. If a reminder is missing, use `shop claim` at the original shop. DGHUD saves the remaining wait the shop reports. [How to track a repair](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair)
+**Damaged** lists damaged and broken gear from the latest inventory. **Repair** shows pickup times in your local time zone with the shop and room number. A confirmed pickup clears one matching ready item at that shop. If a reminder is missing, use `shop claim` at the original shop. DGHUD saves the remaining wait the shop reports. [How to track a repair](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair)
 
 ### Quiet character refresh
 
-After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all ten replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all eleven replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+**Resting** pauses automatic checks, including tactical and delay checks. They resume when you see `You stir from your rest.` If a check is overdue, only one refresh runs. You can still type commands yourself.
 
-Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+
+Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all eleven reports.
 
 Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 
@@ -579,6 +588,7 @@ DELAY
 INFO
 INFO RELIGION
 INFO RUNESPELLS
+INFO LANGUAGES
 TIME
 INFO MAGICK
 ```

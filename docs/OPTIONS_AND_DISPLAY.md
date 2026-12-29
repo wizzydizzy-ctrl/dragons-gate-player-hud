@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.48** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.49** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -133,9 +133,11 @@ For more explanation than the in-game panel can hold, see the [Command Reference
 
 ## Refresh Character Data
 
-After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all ten replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all eleven replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+**Resting** pauses automatic checks, including tactical and delay checks. They resume when you see `You stir from your rest.` If a check is overdue, only one refresh runs. You can still type commands yourself.
+
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
 
 **REFRESH CHARACTER DATA** and `dghud refresh` run the same [quiet group of commands](DGHUD_GUIDE.md#what-happens-after-character-login) as character login. Neither reinstalls the HUD or repeats the login roster. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
@@ -154,9 +156,9 @@ The HUD checks each report on the next scheduled tick after its wait. A longer i
 
 **Sidebar indicators** sit on the left edge of the Skills, Tactical, Runes and Spells tabs and the first inventory tab. Green means confirmed, amber means overdue or stale, red means a check failed, blue means checking and gray means no reading yet. Hover for the age. Click the colored edge to request just that report, even with automatic checks off. The rest of the tab still switches views.
 
-Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
+Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all eleven reports.
 
-**Smart refresh** starts off. Turn it on to reuse recent readings and check religion and prepared spells less often. At the default interval, those two reports normally refresh every three minutes. A skill gain or a notice that a skill is ready can bring the next skill check forward. Practice target changes can trigger an early tactical check while the Tactical tab is open. These extra checks wait for you to be idle and respect the individual report switches.\n\nOpen this page in the world to see the countdown and the most recent automatic result. For example, **10/10 · 4s ago · Next 26s** means all ten requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
+**Smart refresh** starts off. Turn it on to reuse recent readings and check religion and prepared spells less often. At the default interval, those two reports normally refresh every three minutes. A skill gain or a notice that a skill is ready can bring the next skill check forward. Practice target changes can trigger an early tactical check while the Tactical tab is open. These extra checks wait for you to be idle and respect the individual report switches.\n\nOpen this page in the world to see the countdown and the most recent automatic result. For example, **11/11 · 4s ago · Next 26s** means all eleven requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
 
 Movement and combat can delay a scheduled check by up to three seconds. A walk, a quick command or a pending reply can hold it longer. DGHUD skips a report you requested in the last five seconds. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 

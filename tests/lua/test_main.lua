@@ -826,7 +826,8 @@ test("startup uses full INFO subjects once and skips incomplete spells without a
     eq(f.sent[7],"skill"); eq(c.active.command,"skill"); eq(hud.spells.pending,nil)
     c:onLine(""); late(); eq(#f.sent,7); eq(hud.spells:status().known,false)
     c:onLine("Skill Remain Level"); c:onLine("Clawing 9 2"); c:onLine(">")
-    eq(f.sent[8],"time"); eq(c.snapshot.skills.items[1].name,"Clawing")
+    eq(f.sent[8],"info languages"); c:onLine("Current language: Common."); c:onLine(">")
+    eq(f.sent[9],"time"); eq(c.snapshot.skills.items[1].name,"Clawing")
     assert(hud:shutdown())
   end)
 end)
@@ -836,7 +837,7 @@ test("named character entry ends with who all while HUD reattachment only refres
     local hud,f=runtime()
     if login then hud.collector:onLine("Welcome to Dragon's Gate, Tester!")
     else hud:onCharacterEntry() end
-    for _,cmd in ipairs({"inventory","stat","info","info religion","info magick","info runespells","skill","time"}) do
+    for _,cmd in ipairs({"inventory","stat","info","info religion","info magick","info runespells","skill","info languages","time"}) do
       eq(hud.collector.active.command,cmd)
       if cmd=="info runespells" then
         for _,line in ipairs({"You have prepared the following corridors...","","Corridor   Name Name Al #cast",
@@ -844,8 +845,8 @@ test("named character entry ends with who all while HUD reattachment only refres
         eq(f.view.state.spells.items[1].alias,"fist")
       else hud.collector:finish(nil) end
     end
-    eq(#f.sent,login and 9 or 8)
-    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,info runespells,skill,time"..(login and ",who all" or ""))
+    eq(#f.sent,login and 10 or 9)
+    eq(table.concat(f.sent,","),"inventory,stat,info,info religion,info magick,info runespells,skill,info languages,time"..(login and ",who all" or ""))
     eq(hud.collector.active,nil)
     hud:shutdown()
   end
@@ -960,7 +961,7 @@ test("manually queued skill, tac, info rune and info mag populate separate sideb
 end)
 
 -- Real event registration order with the silent adapter capability enabled.
-local refreshCommands="skills,tac,status,inventory,delay,info,info religion,info runespells,time,info magick"
+local refreshCommands="skills,tac,status,inventory,delay,info,info religion,info runespells,info languages,time,info magick"
 local fullCount=#Settings.refreshCommands
 local serverTime="Server local time is: Thu Dec 24 18:03:59 2026 PST."
 local worldTime="Today is the 47th day of Rina in the year 362. The time is 20:07."
@@ -1064,6 +1065,7 @@ local quietLines={
   "You are a Devoted follower of Unknown.","","You have earned 40000 favors.","","You are Balanced within your Entropic alignment.","",
   "You have prepared the following corridors...","","Corridor   Name                 Name       Al #cast",
   "1          Force fist           (fist    )[N] 4","2          Warrior's agility    (or      )[N] 4","",
+  "Current language: Monitanian.","","Known languages:","","  Monitanian","",
   serverTime,"",worldTime,"",sessionTime,"",
   "You have the following elemental runes available to you...","",
   "   force       -  62 weaves remain   metal       -  59 weaves remain","",
@@ -1095,7 +1097,7 @@ test("account sheets consume only the completed character refresh and scoped roo
     hud:shutdown()
   end)
 end)
-test("quiet login and refresh batch all ten reads once and preserve unrelated lines",function()
+test("quiet login and refresh batch all eleven reads once and preserve unrelated lines",function()
   for _,mode in ipairs({"plain","no blanks","prompts"}) do
     withRoot(function()
       local hud,f=quietRuntime()
@@ -1122,7 +1124,7 @@ test("quiet login and refresh batch all ten reads once and preserve unrelated li
       eq(#s.skills.items,2); eq(#s.tactical.ranks,2); eq(s.tactical.ranks[1].groups[1].count,3)
       eq(s.combat.stance,"Aggressive"); eq(s.combat.or_rating,33); eq(#s.equipment.items,1)
       eq(#s.inventory.items,2); eq(s.vitals.roundtime,3); eq(s.character.physical.age,28)
-      eq(s.character.favors,40000); eq(s.character.religion,"Devoted")
+      eq(s.character.favors,40000); eq(s.character.religion,"Devoted"); eq(s.character.language,"Monitanian")
       eq(s.clock.game_time,"8:07 PM");eq(s.clock.period,"Night")
       eq(#s.spells.items,2); eq(s.spells.items[2].alias,"or"); eq(#s.runes.items,2); eq(s.runes.items[1].remaining,59)
       eq(f:input(""),true); eq(f:input("You notice 19 adventurers."),false); eq(f:input("With a crash, everything it was carrying falls to the ground before you."),false)
@@ -1157,14 +1159,14 @@ test("quiet timer survives missing footer and skips work in progress, exit and d
   end)
 end)
 test("manual commands stay visible during quiet requests and full spellings update individually",function()
-  for _,cmd in ipairs({"skill","SKILLS","tac","STATUS","stat","inventory","delay","info","info religion","info rune","info magick"}) do
+  for _,cmd in ipairs({"skill","SKILLS","tac","STATUS","stat","inventory","delay","info","info religion","info language","info rune","info magick"}) do
     withRoot(function()
       local hud,f=quietRuntime(true)
       f:sendCommand(cmd)
       local row=({skill="Skill Remain Level",SKILLS="Skill Remain Level",tac="Standing in this rank is:",
         STATUS="Body Armor: 4%.",stat="Body Armor: 4%.",inventory="Items equipped:",delay="You have 3 second(s) remaining!",
         info="You are Tester Example, a character.",["info religion"]="You are a Devoted follower of Unknown.",
-        ["info rune"]="You have prepared the following corridors...",["info magick"]="You have the following elemental runes available to you..."})[cmd]
+        ["info language"]="Current language: Common.",["info rune"]="You have prepared the following corridors...",["info magick"]="You have the following elemental runes available to you..."})[cmd]
       eq(f:input(row),false);eq(#f.sent,1);eq(f.sent[1],cmd)
       if cmd=="SKILLS" then
         eq(f:input("Biting 11 5"),false);eq(f:input(">"),false);eq(f.view.state.skills.items[1].remain,11)
@@ -1216,6 +1218,31 @@ test("inventory repair captures a visible shop claim without hiding or confusing
         "Items carried:","Your inventory totals 8.4 lbs.",">"}) do eq(f:input(s),false) end
     eq(f.view.state.inventory.items[1].name,"A damaged leather mail")
     eq(f.view.state.inventory.repairs[1],ticket);eq(#f.sent,count+2)
+    assert(h:shutdown())
+  end)
+end)
+test("the Repair tab removes each confirmed shop pickup immediately without extra fees or game commands",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{})
+    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={hp=10,hp_max=10}},
+      Room={Info={num=1633,name="The Hammer and Anvil"}}}
+    f:login();groupReply(f)
+    local inv=function() return f.view.state.inventory end
+    for _,item in ipairs({"leather mail","leather mail","bone shield"}) do
+      f:input("The smithy accepts your 5sp and takes your "..item.." to repair it. Return in 1 sec to pick it up.")
+    end
+    eq(#inv().repairs,3)
+    f:advance(1)
+    local n=#f.sent
+    f:sendCommand("shop claim")
+    eq(f:input("You step forward and speak with the proprietor..."),false)
+    eq(f:input(""),false)
+    eq(f:input("You claim your leather mail."),false);eq(#inv().repairs,2)
+    eq(f:input("You claim your leather mail."),false);eq(#inv().repairs,1)
+    eq(inv().repairs[1].name,"bone shield")
+    eq(f:input("You claim your bone shield."),false);eq(#inv().repairs,0)
+    eq(#f.sent,n+1);eq(inv().repair_history.count,3);eq(inv().repair_history.spent,15)
     assert(h:shutdown())
   end)
 end)
@@ -1485,7 +1512,7 @@ end)
 local function quietBoundary(line)
   return line:find("^Standing in front") or line:find("^Body Armor") or line=="Items equipped:"
     or line:find("^You have 3 second") or line:find("^You are Tester") or line:find("^You are a Devoted")
-    or line:find("^You have prepared") or line==serverTime or line:find("^You have the following elemental")
+    or line:find("^You have prepared") or line:find("^Current language:") or line==serverTime or line:find("^You have the following elemental")
 end
 local quietPrompt="[9006] 299/299 hp, 100/100 ftg >"
 local function reloadedQuietRuntime()
@@ -1502,14 +1529,179 @@ local function periodicOnly(h,...)
   h.quiet_refresh:settingsChanged()
 end
 
-test("periodic refresh overlapping gameplay hides only its own nine or ten separators",function()
+test("language follows self reports only and clears on character exit",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    f:login(); groupReply(f)
+    eq(f.view.state.character.language,"Monitanian")
+    for _,cmd in ipairs({"info lang","INFO LANGUAGE","info languages"}) do
+      f:sendCommand(cmd)
+      eq(f:input("\27[33mCurrent language: Go-blin-al.\27[0m"),false)
+      eq(f.view.state.character.language,"Go-blin-al")
+      eq(f:input("Known languages:"),false)
+      eq(f:input("  Common      Eldari      Paean"),false)
+      eq(f:input(">"),false)
+    end
+    f:sendCommand("info languages Other")
+    eq(f:input("Current language: Eldari."),false)
+    f:sendCommand("info language")
+    f:sendCommand("info Other languages")
+    eq(f:input("Current language: Paean."),false)
+    eq(f.view.state.character.language,"Go-blin-al")
+    f:input("Dragon's Gate Menu"); hud:refresh()
+    eq(f.view.state.character.language,nil)
+    assert(hud:shutdown())
+  end)
+end)
+
+test("automatic language reports consume the whole staff table but keep conversation and combat",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    f:login(); groupReply(f)
+    periodicOnly(hud,"info languages"); f.quiet={}; f:advance(30)
+    eq(table.concat(f.quiet,","),"info languages")
+    eq(f:input("[sent] info languages"),true)
+    eq(f:input("Current language: Common."),true)
+    eq(f:input(""),true)
+    eq(f:input("Known languages:"),true)
+    eq(f:input(""),true)
+    eq(f:input("  Common      Eldari      Paean       Secti       Caneer      Battle    "),true)
+    eq(f:input([[Friend says, "Current language: Dragon."]]),false)
+    eq(f:input("  Anthian     Alarian     Arachnian   Drag-al     Dragon      Firian    "),true)
+    eq(f:input("  Your light tin armor absorbs some of the damage!"),false)
+    eq(f:input("  Sanene      Usilin      Frontacian  Flerian     Go-blin-al  Wyvern"),true)
+    eq(f:input("  Hithual     Human       Leuian      Monitanian  Muatana-al  Oog-ra"),true)
+    eq(f:input("  Penthanian  Psycian     Secian      Thugian"),true)
+    eq(f:input(""),true)
+    eq(f.view.state.character.language,"Common")
+    eq(hud.quiet_refresh.lastAuto.result,"1/1")
+    eq(f:input("  Common"),false)
+    eq(f:input("Current language: Dragon."),false)
+    eq(f.view.state.character.language,"Common")
+    f:advance(30)
+    f:sendCommand("info lang")
+    eq(f:input("Current language: Dragon."),false)
+    eq(f:input("Known languages:"),false); eq(f:input("  Dragon"),false)
+    eq(f.view.state.character.language,"Dragon")
+    assert(hud:shutdown())
+  end)
+end)
+
+test("language refresh preference preserves older all-off profiles and permits explicit full checks",function()
+  withRoot(function()
+    local prior={}
+    for _,cmd in ipairs(Settings.refreshCommands) do if cmd~="info languages" then prior[cmd]=false end end
+    eq(Settings.refreshSections(prior)["info languages"],false)
+    prior.time=nil
+    eq(Settings.refreshSections(prior)["info languages"],false)
+    eq(Settings.refreshSections(prior).time,false)
+    prior.info=true
+    eq(Settings.refreshSections(prior)["info languages"],true)
+    local hud,f=quietRuntime()
+    assert(f.options("auto_refresh","info languages"))
+    eq(f.saved.auto_refresh_sections["info languages"],false)
+    f:login();groupReply(f)
+    eq(f.view.state.character.language,"Monitanian")
+    f.quiet={};f:advance(30)
+    eq(#f.quiet,fullCount-1)
+    assert(not table.concat(f.quiet,","):find("info languages",1,true))
+    groupReply(f,function(row) return row:find("^Current language") or row=="Known languages:" or row=="  Monitanian" end)
+    f.quiet={}
+    assert(hud:refreshCharacterData());eq(table.concat(f.quiet,","),refreshCommands)
+    for _,row in ipairs(quietLines) do
+      f:input(row=="Current language: Monitanian." and "Current language: Common." or row)
+    end
+    eq(f.view.state.character.language,"Common")
+    assert(hud:shutdown())
+  end)
+end)
+
+test("rest suppresses pending, periodic, retry, event, rune and delay checks until a confirmed wake",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login();groupReply(f)
+    f.quiet={};f.sent={}
+    function f:sendRoundtimeCheck() error("unexpected delay check") end
+    f:advance(29)
+    assert(h.roundtime_check:onDelay(3))
+    local fn=f.timers[h.roundtime_check.probe_timer.id]
+    f:sendCommand("REST")
+    fn()
+    eq(h.roundtime_check.suspended,false)
+    f:advance(1)
+    eq(#f.quiet,0)
+    eq(f:input("You lie down."),false)
+    eq(f:input("You settle in to rest."),false)
+    eq(f:input(" ** Current hit points: 162 out of 166"),false)
+    eq(f:input(" ** Current fatigue: 8 out of 57"),false)
+    eq(f:input([[Friend says, "You stir from your rest."]]),false)
+    eq(h.roundtime_check:onDelay(3),false)
+    h.quiet_refresh:onEvent("inventory")
+    h.quiet_refresh:afterRenewal()
+    h.quiet_refresh.pending.tac={retry=true,room=h.tactical.room}
+    eq(h.quiet_refresh:request(false,false,false,true),false)
+    for i=1,5 do f:advance(60);eq(#f.quiet,0) end
+    eq(table.concat(f.sent,","),"REST")
+    eq(h.quiet_refresh:status(),"Paused · Resting")
+    eq(h:roundtimeHandoff().resting,true)
+    f:sendCommand("info lang")
+    eq(f:input("Current language: Common."),false)
+    eq(f.view.state.character.language,"Common")
+    f:advance(10);eq(#f.quiet,0)
+    eq(f:input("[123] 162/166 hp, 8/57 ftg >You stir from your rest."),false)
+    f:advance(1);eq(table.concat(f.quiet,","),refreshCommands)
+    groupReply(f); f:advance(2);eq(#f.quiet,fullCount)
+    eq(h:roundtimeHandoff().resting,false)
+    assert(h:shutdown())
+  end)
+end)
+
+test("rest handles an unconfirmed request, an early retry, character exit and standing",function()
+  withRoot(function()
+    local h,f=quietRuntime(); f:login(); groupReply(f)
+    f.quiet={}; f:advance(29);f:sendCommand("rest");f:advance(2)
+    eq(#f.quiet,0);f:advance(10);eq(#f.quiet,fullCount)
+    groupReply(f);f.quiet={}
+    f:input("\27[32mYou settle in to rest.\27[0m")
+    h.quiet_refresh:onEvent("inventory")
+    f:advance(4);eq(#f.quiet,0)
+    f:input("You stand up.");f:advance(1)
+    eq(table.concat(f.quiet,","),"inventory")
+    f:input("You settle in to rest.");f:input("Dragon's Gate Menu")
+    eq(h.posture:restProtected(),false)
+    f.quiet={}; f:login();eq(#f.quiet,fullCount)
+    assert(h:shutdown())
+  end)
+end)
+
+test("a disguise note only belongs to background INFO inside its biography",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    local notice="You are disguised.  (See INFO DISGUISE.)"
+    f:login()
+    eq(f:input(notice),false)
+    for _,row in ipairs(quietLines) do
+      if row=="thirsty." then
+        eq(f:input("thirsty."),true)
+        eq(f:input(notice),true)
+      else f:input(row) end
+    end
+    eq(f:input(notice),false)
+    eq(f.view.state.character.physical.age,28)
+    f:sendCommand("info");eq(f:input(notice),false)
+    assert(h:shutdown())
+  end)
+end)
+
+
+test("periodic refresh overlapping gameplay hides only its own ten or eleven separators",function()
   for _,action in ipairs({"treat Tester","lay hands on Tester","look","ready torch"}) do
     withRoot(function()
       local h,f=reloadedQuietRuntime();groupReply(f)
       f.quiet={}
       local skipBags=action=="treat Tester"
       if skipBags then
-        -- A recent visible inventory leaves nine commands for this cycle.
+        -- A recent visible inventory leaves ten commands for this cycle.
         f:advance(29)
         f:sendCommand("inventory")
         for _,row in ipairs({"Items equipped:","Items carried:","  A broken copper armor [33.0 lbs]",
@@ -1517,7 +1709,7 @@ test("periodic refresh overlapping gameplay hides only its own nine or ten separ
           "Your inventory totals 74.2 lbs.",">"}) do eq(f:input(row),false) end
         f:advance(1)
       else f:advance(30) end
-      eq(#f.quiet,skipBags and 9 or 10)
+      eq(#f.quiet,skipBags and fullCount-1 or fullCount)
       if action=="ready torch" then f:sendCommand("remove shield") end
       f:sendCommand(action)
       eq(f:input(">"..action),false)
@@ -1535,7 +1727,7 @@ test("periodic refresh overlapping gameplay hides only its own nine or ten separ
       separator()
       eq(leaks,0);eq(hidden,#f.quiet)
       eq(h.quiet_refresh.active,nil)
-      eq(h.quiet_refresh.lastAuto.result,skipBags and "9/9" or "10/10")
+      eq(h.quiet_refresh.lastAuto.result,skipBags and "10/10" or "11/11")
       if skipBags then eq(f.view.state.inventory.items[1].name,"A broken copper armor") end
       for _,line in ipairs({"You tend your wounds.","You feel a little better.","The slash across your torso is healed.",
           "[7 sec. delay]",">","I don't see what you are referring to.","[Practice Yard]",">"}) do
@@ -1731,13 +1923,13 @@ test("sustained combat keeps a 30-second rhythm and shows only confirmed counts 
         times[#times+1]=i;eq(table.concat(f.quiet,","),refreshCommands)
         eq(h:clockDisplay().auto_refresh,"Refreshing…")
         groupReply(f);f.quiet={}
-        assert(h:clockDisplay().auto_refresh:find("10/10",1,true),h:clockDisplay().auto_refresh)
+        assert(h:clockDisplay().auto_refresh:find("11/11",1,true),h:clockDisplay().auto_refresh)
       end
     end
     eq(table.concat(times,","),"33,63,93,123,150")
     eq(#f.reports,1);eq(#f.sent,1)
     f:advance(30);groupReply(f,function(line) return line:find("second(s)",1,true) end)
-    eq(h.quiet_refresh.lastAuto.result,"9/10")
+    eq(h.quiet_refresh.lastAuto.result,"10/11")
     f:advance(30);f:advance(11);eq(h.quiet_refresh.lastAuto.result,"Timeout")
     f.fail="tac";f:advance(19);eq(h.quiet_refresh.lastAuto.result,"Failed")
     h:onCharacterExit();eq(h.quiet_refresh.lastAuto,nil)
@@ -2019,7 +2211,7 @@ test("periodic TAC hides starred creatures and keeps their markers and counts in
       eq(#ranks,2);eq(ranks[1].offset,0);eq(ranks[1].groups[1].name,"Tester*")
       eq(ranks[1].groups[2].name,"shadow spawn*");eq(ranks[1].groups[2].count,3)
       eq(ranks[2].offset,-1);eq(ranks[2].groups[1].name,"shadow spawn*")
-      eq(h.quiet_refresh.lastAuto.result,"10/10")
+      eq(h.quiet_refresh.lastAuto.result,"11/11")
     end
     f:sendCommand("tac")
     for _,line in ipairs({"Standing in this rank is:",row,rear,"shadow spawn*",quietPrompt}) do

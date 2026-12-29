@@ -7,9 +7,9 @@ local Tactical = require("tactical")
 local Reports = {}
 Reports.__index = Reports
 
-local RELIGION, SPELLS, MAGICK = "info religion", "info runespells", "info magick"
+local RELIGION, SPELLS, LANGUAGES, MAGICK = "info religion", "info runespells", "info languages", "info magick"
 local order = {skill=1, tac=2, stat=3, inventory=4, delay=5, info=6,
-               [RELIGION]=7, [SPELLS]=8, time=9, [MAGICK]=10}
+               [RELIGION]=7, [SPELLS]=8, [LANGUAGES]=9, time=10, [MAGICK]=11}
 
 function Reports.new(character, players)
   local first = type(character) == "string" and character:match("^%s*(%S+)")
@@ -90,6 +90,7 @@ end
 
 function Reports:promptBoundary()
   self:rankBoundary()
+  if self.key==LANGUAGES and self.hasRows then self.part="languageEnd" end
   self.itemList = nil
 end
 
@@ -215,6 +216,7 @@ local function delay(s)
 end
 
 local conditions = {
+  "You are disguised. (See INFO DISGUISE.)",
   "You are hidden.", "You are invisible.", "You are standing.", "You are sitting.", "You are seated.", "You are lying down.", "You are hungry.",
   "You are ravenous.", "You are starving.", "You are satiated.", "You are thirsty.",
   "You are parched.", "You are dehydrated.", "Your thirst is quenched.",
@@ -356,6 +358,25 @@ local function religion(self, s)
   return s:match("^You have earned %d+ favors?%.$")
 end
 
+-- Only consume the indented columns under this report's own list heading.
+-- Never treat a lone name, another language in chat, or prose as a report.
+local function languages(self, s, _, padded, listRow)
+  if self.part=="currentLanguage" and s=="Known languages:" then
+    self.part="languageList"
+    return true
+  end
+  if self.part~="languageList" or not listRow then return false end
+  local count=0
+  for name in padded:gsub("  +","\t"):gmatch("[^\t]+") do
+    if #name>32 or not name:match("^%u[%a'%-]*$") then return false end
+    count=count+1
+  end
+  if count==0 or count>6 then return false end
+  if count==1 and not self.hasRows and s~=self.language then return false end
+  self.hasRows=true
+  return true
+end
+
 local function corridors(self, s)
   if self.part == "title" then
     if s == "None." then self.part = "empty"; return true end
@@ -426,6 +447,7 @@ local function start(s)
   if s == "You have not yet dedicated to a deity." or s:match("^You are an? [%a %-]+ follower of [%a '%-]+%.$") then
     return RELIGION
   end
+  if s:match("^Current language:") and Parser.languageLine(s) then return LANGUAGES, "currentLanguage" end
   if s == "You have prepared the following corridors..." or s == "You have prepared the following corridors." then
     return SPELLS, "title"
   end
@@ -448,7 +470,7 @@ end
 local rows = {
   skill=skill, tac=roster, time=timeRow,
   stat=status, inventory=inventory, info=info,
-  [RELIGION]=religion, [SPELLS]=corridors, [MAGICK]=magick,
+  [RELIGION]=religion, [SPELLS]=corridors, [LANGUAGES]=languages, [MAGICK]=magick,
 }
 
 -- Optional end markers for periodic groups without an INFO MAGICK footer.
@@ -464,6 +486,7 @@ function Reports:line(raw, wanted)
   local plain = raw:gsub("\27%[[0-?]*[ -/]*[@-~]", ""):gsub("\7", ""):gsub("\r$", ""):gsub("\t", " ")
   if plain:find("[%z\1-\31\127]") then return nil, false end
   local padded = plain:match("^ *(.-) *$")
+  if self.key==LANGUAGES and self.hasRows and padded=="" then self.part="languageEnd" end
   if padded == "" then self:rankBoundary()
   elseif padded:match("^>") or padded:match("^%[%d+%].-ftg%s*>")
       or padded:match("^%[[^%]]+%]$") then self:promptBoundary() end
@@ -484,6 +507,7 @@ function Reports:line(raw, wanted)
     end
     if self.ownRank and (self.part ~= "rankEnd" or not s:match("^Standing behind you ")) then self.ownRank = nil end
     self.foreign, self.hasRows = nil, nil
+    if key==LANGUAGES then self.language=Parser.languageLine(s) end
     self.key, self.part, self.wrap, self.columns = key, part, wrap, nil
     self.inRank, self.quoted, self.itemList = key == "tac", nil, nil
   else

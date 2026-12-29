@@ -165,7 +165,9 @@ local function metrics(width,height,layout,chatSettings,mapperSettings,vitals,di
   layout.equipment_height=layout.equipment_font+2*layout.equipment_line_height+layout.equipment_padding*2+10
   layout.title_height=layout.heading_font+30
   layout.room_height=layout.heading_font+layout.body_font*6+54; layout.exit_height=layout.small_font+16
-  layout.identity_height=layout.heading_font+layout.body_font*7+56
+  -- Allow a full name and six detail rows, including language and visibility.
+  layout.identity_height=math.max(layout.heading_font+layout.body_font*7+56,
+    2*layout.panel_padding+math.ceil(1.3*(layout.heading_font+layout.body_font*6))+4)
   layout.inventory_font=clamp(baseInventoryFont*textScale,11,23); layout.inventory_row_height=layout.inventory_font+10
   layout.list_font=clamp(baseListFont*textScale,layout.mode=="compact" and 9 or 12,17); layout.list_title_font=layout.list_font+3; layout.list_row_height=math.ceil(layout.list_font*1.3); layout.list_visible_rows=5
   layout.list_padding=clamp(layout.panel_padding*.5,4,12)

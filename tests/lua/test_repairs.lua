@@ -189,3 +189,131 @@ test("a temporary repair read fault preserves fees and treats a claim as a corre
   eq(#r.orders,2);eq(r.history.spent,706)
   eq(r.orders[2].fee,556)
 end)
+
+local proprietor="You step forward and speak with the proprietor..."
+local collectedMail="You claim your leather mail."
+test("only a completed pickup at the original room clears a due reminder and persists without changing fees",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line));assert(r:onLine(mail))
+  local ticket=r.orders[1]
+  f.now=f.now+21*3600-1
+  assert(not r:onLine(collectedMail));eq(#r.orders,1)
+  f.now=f.now+1
+  for _,msg in ipairs({"shop claim","You have nothing waiting to be claimed at this shop.",
+      "You claim your mail.","You claim your leather mail sleeves.","You pick up a leather mail.",
+      "You claim your leather mail!","You claim your leather mail. More text.",
+      'A friend says, "You claim your leather mail."',"[GM] Friend: "..collectedMail,
+      "[123] 10/10 hp, 20/20 ftg >"..collectedMail}) do
+    assert(not r:onLine(msg));eq(r.orders[1],ticket)
+  end
+  f.room.num=76
+  assert(not r:onLine(collectedMail))
+  f.room.num=nil
+  assert(not r:onLine(collectedMail))
+  f.room.num=10539
+  eq(ticket.ready,false)
+  assert(r:onLine("[10539] 10/10 hp, 20/20 ftg >\27[32mYou claim your Leather Mail.\27[0m"))
+  eq(#r.orders,0);eq(r:collected(ticket),false)
+  r:reset();r:start("Tester")
+  eq(#r.orders,0);eq(r.history.count,1);eq(r.history.spent,556);eq(r.history.items["leather mail"],1)
+end)
+
+test("two identical pickups between wait messages leave the correct copies and unrelated shops alone",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line))
+  assert(r:onLine(mail));local elsewhere=r.orders[1]
+  f.room={num=1633,name="The Hammer and Anvil"}
+  for _,hours in ipairs({19,20,22,39}) do assert(r:onLine((mail:gsub("21 hours",hours.." hours")))) end
+  f.now=f.now+21*3600
+  local first,second,near,far=r.orders[1],r.orders[2],r.orders[4],r.orders[5]
+  r:onLine(proprietor);r:onLine("")
+  assert(r:onLine("You can claim your leather mail in 18 hrs, 9 mins, 45 secs."))
+  assert(r:onLine(collectedMail));eq(r:has(first),false);eq(r:has(second),true)
+  assert(r:onLine(collectedMail));eq(r:has(second),false)
+  assert(r:onLine("You can claim your leather mail in 1 hr, 26 mins, 58 secs."))
+  eq(#r.orders,3);eq(r.orders[1],elsewhere);eq(r.orders[2],near);eq(r.orders[3],far)
+  assert(not r:onLine(collectedMail));eq(#r.orders,3)
+  eq(r.history.count,5);eq(r.history.spent,5*556)
+end)
+
+test("each row of a shop report tracks a different copy even when estimates nearly coincide",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line))
+  assert(r:onLine(mail)); f.now=f.now+21*3600
+  for pass=1,2 do
+    r:onLine(proprietor);r:onLine("")
+    r:onLine("You can claim your leather mail in 18 hrs, 2 mins, 10 secs.")
+    r:onLine("You can claim your leather mail in 18 hrs, 2 mins, 11 secs.")
+    if pass==1 then assert(r:onLine(collectedMail)) end
+    r:onLine(">")
+    eq(#r.orders,2);eq(r.orders[2].due-r.orders[1].due,1)
+    eq(r.history.count,1)
+  end
+end)
+
+test("unknown locations, moving during a reply and missing TIME never clear an unrelated shop",function()
+  local r,f=fixture()
+  local shop=f.room
+  assert(r:onLine(mail));f.now=f.now+21*3600
+  assert(not r:onLine(collectedMail))
+  f.room=nil;assert(r:onLine(mail));f.now=f.now+21*3600
+  assert(r.clock:sync(line));assert(r:tick(true))
+  assert(not r:onLine(collectedMail));eq(#r.orders,2)
+  r:onLine(proprietor);f.room=shop;assert(not r:onLine(collectedMail))
+  r:onLine(">")
+  r:onLine("You claim your leather")
+  f.room={num=941,name=shop.name}
+  assert(not r:onLine("mail."));eq(#r.orders,2)
+  f.room=shop;r:onLine("You claim your leather");f.now=f.now+4
+  assert(not r:onLine("mail."));eq(#r.orders,2)
+  r:onLine("> You claim your leather");assert(r:onLine("mail."));eq(#r.orders,1)
+  eq(r.orders[1].room,0); assert(not r:onLine(collectedMail))
+end)
+
+test("a pickup is scoped to the active character and a failed save retries on character change",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line));assert(r:onLine(mail));r:start("Other");assert(r:onLine(mail))
+  f.now=f.now+21*3600
+  local write=f.writeData
+  f.writeData=function() return nil end
+  assert(r:onLine(collectedMail));eq(r.unsaved,true);eq(#r.orders,0)
+  r:start("Tester");eq(#r.orders,1);eq(#r:pendingFor("other"),0)
+  f.writeData=write;assert(r:retry())
+  r:start("Other");eq(#r.orders,0);eq(r.history.count,1)
+  r:start("Tester");eq(#r.orders,1)
+end)
+
+test("four ready leather mails clear in receipt order one confirmation at a time, even across restarts",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line))
+  for fee,hours in ipairs({4,3,2,1}) do
+    assert(r:onLine(("The smithy accepts your %dsp and takes your leather mail to repair it. Return in %d hours to pick it up."):format(fee,hours)))
+    f.now=f.now+1
+  end
+  f.now=f.now+4*3600
+  r:reset();r:start("Tester")
+  eq(#r.orders,4);eq(r.orders[1].fee,4);eq(r.orders[4].fee,1)
+  r:onLine(proprietor)
+  assert(r:onLine(collectedMail));eq(#r.orders,3);eq(r.orders[3].fee,2)
+  assert(r:onLine(collectedMail));eq(#r.orders,2)
+  r:reset();r:start("Tester")
+  eq(#r.orders,2);eq(r.orders[1].fee,4);eq(r.orders[2].fee,3)
+  eq(r.history.count,4);eq(r.history.spent,10)
+  assert(r:onLine(collectedMail));eq(#r.orders,1);eq(r.orders[1].fee,4)
+end)
+
+test("older unfinished mail stays put and a new ticket after removal is last even with tied times",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line));assert(r:onLine(mail))
+  for fee=1,3 do
+    assert(r:onLine(("The smithy accepts your %dsp and takes your leather mail to repair it. Return in 1 sec to pick it up."):format(fee)))
+  end
+  f.now=f.now+2
+  assert(r:onLine(collectedMail));eq(r.orders[1].fee,2)
+  assert(r:onLine("The smithy accepts your 4sp and takes your leather mail to repair it. Return in 1 sec to pick it up."))
+  f.now=f.now+1
+  assert(r:onLine(collectedMail));assert(r:onLine(collectedMail))
+  eq(#r.orders,2);eq(r.orders[1].fee,4);eq(r.orders[2].fee,556)
+  assert(r:onLine(collectedMail));assert(not r:onLine(collectedMail))
+  eq(#r.orders,1);eq(r.orders[1].fee,556)
+end)

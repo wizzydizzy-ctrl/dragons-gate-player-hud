@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.48 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.49 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -337,6 +337,8 @@ Each explicit message replaces only its matching Food or Water status. Eating or
 
 `You are dehydrated.` shows **Water: Dehydrated** in red, whether it appears by itself or within a complete INFO description. It is not treated as an absent thirst status or reset to Ok.
 
+**Language** shows the language you are speaking. The game identifies it on the first line of `info languages`. The known-language list is separate.
+
 Identity and characteristics come from GMCP plus `info` and `info religion`. When INFO includes an **MP** column, its confirmed rank also appears in the header. Numeric characteristic values are retained separately from the rank labels. Older INFO formats without MP remain supported; MP is not added to the eleven-characteristic autoroller.
 
 ## Hidden, visible, and unknown
@@ -420,14 +422,16 @@ The Repair tab and Account Info show pickup times in your computer’s local tim
 
 If you left an item before installing the HUD or need to check a pickup time, return to the original shop and type `shop claim`. When the shop says `You can claim your leather mail in 1 hr, 57 mins, 58 secs.`, DGHUD adds that wait to the server time at the check. It creates a missing reminder or updates the matching one for this character and shop. If several items share a name at that shop, DGHUD updates the closest pickup time. The HUD never sends `shop claim` for you.
 
-Repairs stay on this character's list across logins even while the item is absent from inventory. After collecting a ready item in the game, click **Mark picked up** to remove that reminder. The button only changes the local list. If storage is unavailable, new reminders last only for this session.
+Repairs stay on this character's list across logins even while the item is absent from inventory. When the game says `You claim your leather mail.`, DGHUD clears the oldest ready **Leather Mail** reminder for this character in the original shop room. With four ready copies, two confirmations remove the first two logged and leave two. The list still displays pickup times in order. For repairs saved before v0.4.49, DGHUD uses their previous saved order because the original handoff order was not recorded. A countdown updates a separate copy, and items at other shops stay on the list. Your repair fees and lifetime totals stay intact.
+
+If DGHUD misses the pickup, cannot confirm the room or has no server time yet, use **Mark picked up** once the reminder is ready. The button only changes the local list. If storage is unavailable, new reminders last only for this session.
 
 ### Repair history and pickup reminders
 
 **Repair** shows a countdown, confirmed fees in silver and up to three frequently repaired items. A claim-time correction updates the timer without another expense. Old reminders with no known fee stay unpriced. Totals include recorded handoffs for this character. The breakdown keeps up to 128 distinct item names.
 
 - **Walk to Smithy** previews the route when the current map confirms the shop and room. Previewing sends no movement command.
-- **Add to hunt** counts that fee once against your current running hunt. Do this before marking the order picked up.
+- **Add to hunt** counts that fee once against your current running hunt. Do this before collecting the item at the shop.
 - In **Character Insights → Smart Alerts**, set **Gear condition** to sound for an audible pickup reminder. The same choice applies to damage alerts.
 
 ## Pin skills, runes and spells
@@ -508,13 +512,15 @@ The bars divide the main-display width according to how many are visible and may
 
 ## Refreshing information
 
-After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all ten replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
+After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all eleven replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with nine matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+**Resting** pauses automatic checks, including tactical and delay checks. They resume when you see `You stir from your rest.` If a check is overdue, only one refresh runs. You can still type commands yourself.
 
-At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells`, `time` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
 
-Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
+At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells`, `info languages`, `time` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
+
+Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all eleven reports.
 
 **Smart refresh** starts off. Turn it on to reuse recent readings and check religion and memorized spells less often. At the default 60-second interval, those two reports normally refresh every three minutes. A skill progress notice can trigger an earlier skill check. A change to practice targets can trigger an earlier tactical check while the Tactical tab is open. Repeated changes share a check and the HUD waits for a quiet moment. Disabled sections stay off for background checks. You can still type any command to see its reply.
 
@@ -528,7 +534,7 @@ Combat fields update as DGHUD recognizes them. A complete skill table ending in 
 
 A confirmed free rune renewal counts as zero silver. If a separate personal trigger already sends two reports on each renewal, remove those two sends or replace them with `DGHUD.controller.quiet_refresh:afterRenewal()` on this build. The replacement groups the enabled spell and rune reads after the queue finishes. It respects **OFF** and does not change the commands you type.
 
-Scroll down in **Refresh Settings** to review the last 20 automatic checks for this session. Each row shows local time, the result and the elapsed seconds. **Auto** means a timed check, **Event** follows an action such as a purchase, and **Retry** means a missing section was requested again. For example, a result of **9/10** with **Missing TAC** means nine reports succeeded. The list contains no game text and opens without sending extra commands.
+Scroll down in **Refresh Settings** to review the last 20 automatic checks for this session. Each row shows local time, the result and the elapsed seconds. **Auto** means a timed check, **Event** follows an action such as a purchase, and **Retry** means a missing section was requested again. For example, a result of **10/11** with **Missing TAC** means ten reports succeeded. The list contains no game text and opens without sending extra commands.
 
 ## Data that updates immediately through GMCP
 

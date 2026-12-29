@@ -4,6 +4,16 @@ local ColorPreferences=require("color_preferences")
 local RollerAudio=require("autoroller_audio")
 local VIEW_CONTRACT=string.rep("a",64)
 local SETTINGS_CONTRACT=string.rep("b",64)
+test("name panel displays only the current language and supports compact and narrow layouts",function()
+  local t={accent="#fff",jade="#abc",muted="#888",text="#eee"}
+  local c={full_name="Test Tester",race="Human",class="Fighter",language="Go-blin-al"}
+  local layout={body_font=16,heading_font=21,left=270,panel_padding=16}
+  local function content() return View.identityContent(c,t,layout):gsub("<[^>]+>","") end
+  assert(content():find("Language: Go-blin-al",1,true))
+  layout.left=150;assert(content():find("Lang: Go-blin-al",1,true))
+  layout.mode="compact";assert(View.headerContent(layout,t,c.full_name,c.language):find("Go-blin-al",1,true))
+  c.language=nil;eq(content():find("Lang",1,true),nil)
+end)
 test("rich text receives an explicit responsive font size",function()
   eq(View.withFont("Status",20),"<span style='font-size:20px'>Status</span>")
 end)

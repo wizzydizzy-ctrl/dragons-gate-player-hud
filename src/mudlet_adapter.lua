@@ -1273,7 +1273,7 @@ function Adapter:alertLatentPsion()
   if type(rawget(_G,"beep"))=="function" then pcall(beep) elseif type(rawget(_G,"echo"))=="function" then pcall(echo,"\a") end
   return true
 end
-function Adapter:reportCharacterRefresh() cecho("\n<gold>[DGHUD]<reset> Refreshing inventory, combat, character, religion, runes, prepared spells, skills, and time…\n"); return true end
+function Adapter:reportCharacterRefresh() cecho("\n<gold>[DGHUD]<reset> Refreshing inventory, combat, character, religion, runes, prepared spells, language, skills, and time…\n"); return true end
 function Adapter:reportRefreshResult(success,message)
   -- In a trigger after deleteLine(), echo appends to the preceding row.
   local text=success and "<green>[DGHUD] Refresh completed." or "<red>[DGHUD] "..tostring(message or "Refresh failed.")
@@ -1685,7 +1685,7 @@ function Adapter:reportQuickAction(message)
 end
 local refreshCommands={
   skills=true,tac=true,status=true,inventory=true,delay=true,info=true,
-  ["info religion"]=true,["info runespells"]=true,time=true,["info magick"]=true,
+  ["info religion"]=true,["info runespells"]=true,["info languages"]=true,time=true,["info magick"]=true,
 }
 function Adapter:sendRefreshCommand(command,api)
   if type(command)~="string" or not refreshCommands[command] then return nil,"Invalid character refresh command" end

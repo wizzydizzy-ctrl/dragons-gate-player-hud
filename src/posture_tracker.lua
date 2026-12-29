@@ -28,10 +28,16 @@ end
 -- Only acknowledge a posture change from a reply. Let scripts avoid queuing it twice.
 function Posture:onOutgoing(command)
   local cmd=tostring(command):lower():match("^%s*(.-)%s*$")
-  if cmd=="sit" or cmd=="stand" then
+  -- Cover the gap between REST and the game's acknowledgement, including
+  -- queued commands. A refused request must not pause the HUD indefinitely.
+  if cmd=="rest" then self.restUntil=self.adapter:epoch()+10
+  elseif cmd=="sit" or cmd=="stand" then
     self.request=cmd
     self.expires=self.adapter:epoch()+6
-  elseif cmd=="q c" or cmd=="queue clear" then self.request=nil end
+  elseif cmd=="q c" or cmd=="queue clear" then self.request=nil; self.restUntil=nil end
+end
+function Posture:restProtected()
+  return self.resting==true or (self.restUntil~=nil and self.adapter:epoch()<self.restUntil)
 end
 function Posture:pending()
   if self.request and self.adapter:epoch()>=self.expires then self.request=nil end
@@ -48,6 +54,7 @@ function Posture:publish()
   return true
 end
 function Posture:reset()
+  self.resting,self.restUntil=nil,nil
   self.state={}
   self.pending_info,self.info_discard=nil,nil
   return self:publish()
@@ -68,6 +75,13 @@ function Posture:onInfo(parsed)
   return self:publish()
 end
 function Posture:onLine(line,observeInfo)
+  local message=Visibility.content(line)
+  if message=="You settle in to rest." or message=="You are already resting." then
+    self.resting,self.restUntil=true,nil
+    return false
+  elseif message=="You stir from your rest." or message=="You stand up." or message=="You sit up." then
+    self.resting,self.restUntil=nil,nil
+  elseif message=="Command Queue Cleared." then self.restUntil=nil end
   if self.selfProvider and observeInfo~=false then
     local handled,parsed=Visibility.observeInfo(self,line,"output",true)
     if handled then return parsed and self:onInfo(parsed) or false end
@@ -75,8 +89,7 @@ function Posture:onLine(line,observeInfo)
     self.pending_info,self.info_discard=nil,nil
     if Visibility.content(line):match("^You are %a") then return false end
   end
-  line=tostring(line or ""):gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""):gsub("^%s+",""):gsub("%s+$","")
-  line=line:gsub("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>%s*",""):gsub("^prompt>%s*",""):gsub("^>%s*","")
+  line=message:gsub("^prompt>%s*","")
   local s=self.state
   if line:find("Command Queue Cleared.",1,true) then self.request=nil; return false end
   if contains(line,standing) then s.standing=true; s.sitting=false; s.unconscious=false

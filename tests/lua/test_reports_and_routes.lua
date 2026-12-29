@@ -11,7 +11,7 @@ local function reports(mode,period)
 end
 test("all four schedules keep the base interval, and login and button reads request every section",function()
   local name="Normal"
-  for _,count in ipairs({600,328,386,138}) do
+  for _,count in ipairs({660,340,398,150}) do
     local q,h=reports(name,60)
     for i=1,60 do
       h.clock=i*60
@@ -25,9 +25,9 @@ test("all four schedules keep the base interval, and login and button reads requ
     h.settings.display.auto_refresh_sections={inventory=false}
     h.settings.display.auto_refresh_seconds=0
     assert(not q:request(false,false,true))
-    assert(q:request(false,true));eq(#h.sent,count+10);eq(#h.visible,0)
+    assert(q:request(false,true));eq(#h.sent,count+11);eq(#h.visible,0)
     q.active=nil
-    assert(q:request(true,false));eq(#h.sent,count+20);eq(h.visible[1],"who all")
+    assert(q:request(true,false));eq(#h.sent,count+22);eq(h.visible[1],"who all")
     eq(Settings.cadence(name,"skill",240),240)
     name=Settings.nextProfile(name)
   end

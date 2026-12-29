@@ -309,7 +309,7 @@ end)
 test("refresh sends only the ten exact commands once each with local echo off",function()
   local adapter=Adapter.new(); local sent={}
   local api={send=function(...) sent[#sent+1]={...}; return true end}
-  local commands={"skills","tac","status","inventory","delay","info","info religion","info runespells","time","info magick"}
+  local commands={"skills","tac","status","inventory","delay","info","info religion","info runespells","info languages","time","info magick"}
   for i,command in ipairs(commands) do
     assert(adapter:sendRefreshCommand(command,api))
     eq(#sent,i); eq(#sent[i],2); eq(sent[i][1],command); eq(sent[i][2],false)

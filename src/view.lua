@@ -130,6 +130,13 @@ function View.identityContent(character,t,layout,needs,visibility)
   local hungerText={unknown="—",ok="Ok",satiated="Satiated",full="Full",hungry="Hungry",ravenous="Ravenous",starving="Starving"}; local thirstText={unknown="—",ok="Ok",quenched="Quenched",sloshing="Sloshing",thirsty="Thirsty",very_thirsty="Very Thirsty",parched="Parched",dehydrated="Dehydrated"}
   local hungerColor={unknown=t.muted,ok=t.jade,satiated=t.jade,full=t.jade,hungry="#d6a84b",ravenous="#d9792b",starving="#d34a42"}; local thirstColor={unknown=t.muted,ok=t.jade,quenched=t.jade,sloshing="#d6a84b",thirsty="#d6a84b",very_thirsty="#d9792b",parched="#d34a42",dehydrated="#d34a42"}
   local needsLine="<br><span style='color:"..t.muted.."'>Food: </span><span style='color:"..(hungerColor[hunger.status] or t.muted).."'><b>"..(hungerText[hunger.status] or "—").."</b></span><span style='color:"..t.muted.."'> · Water: </span><span style='color:"..(thirstColor[thirst.status] or t.muted).."'><b>"..(thirstText[thirst.status] or "—").."</b></span>"
+  local languageLine=""
+  if character.language then
+    local width=(layout.left or 300)-2*(layout.panel_padding or 0)
+    local caption=width<layout.body_font*11 and "Lang: " or "Language: "
+    local font=math.max(11,math.min(layout.body_font,math.floor(width/((#caption+#character.language)*.56))))
+    languageLine="<br>"..View.withFont("<span style='color:"..t.muted.."'>"..caption.."</span><span style='color:"..t.text.."'><b>"..esc(character.language).."</b></span>",font)
+  end
   local role=character.class
   local visibilityLine=""
   if type(visibility)=="table" then
@@ -141,10 +148,13 @@ function View.identityContent(character,t,layout,needs,visibility)
     local ordinal=tostring(physical.life_stage or ""):lower():match("^(%d+[a-z][a-z])%s+stage$")
     if ordinal then role=ordinal.." Stage" end
   end
-  return View.withFont("<span style='color:"..t.accent..";font-size:"..layout.heading_font.."px'><b>"..esc(character.full_name).."</b></span><br><span style='color:"..t.jade.."'><b>"..esc(character.race).." · "..esc(role).."</b></span>"..detail..faith..needsLine..visibilityLine,layout.body_font)
+  return View.withFont("<span style='color:"..t.accent..";font-size:"..layout.heading_font.."px'><b>"..esc(character.full_name).."</b></span><br><span style='color:"..t.jade.."'><b>"..esc(character.race).." · "..esc(role).."</b></span>"..languageLine..detail..faith..needsLine..visibilityLine,layout.body_font)
 end
-function View.headerContent(layout,t,fullName)
+function View.headerContent(layout,t,fullName,language)
   local detail=layout.mode=="compact" and " &nbsp; <span style='color:"..t.text.."'><b>"..esc(fullName).."</b></span>" or ""
+  if layout.mode=="compact" and language then
+    detail=detail.." · <span style='color:"..t.jade.."'>"..esc(language).."</span>"
+  end
   return View.withFont("<span style='color:"..t.accent..";font-size:"..layout.heading_font.."px'><b>DRAGONS GATE</b></span>"..detail,layout.body_font)
 end
 function View.clockContent(layout,t,clock)
@@ -1672,7 +1682,7 @@ function View:applyLayout(layout)
   if layout.compact_minimal_header then self.header:echo(""); self.clock_header:hide()
   elseif layout.mode=="compact" then place(self.clock_header,"50%",0,"50%",top); self.clock_header:raise()
   else place(self.clock_header,"100%-"..layout.right,0,layout.right,top); self.clock_header:raise() end
-  if not layout.compact_minimal_header and self.last_state then self.header:echo(View.headerContent(layout,t,self.last_state.character and self.last_state.character.full_name)); self.attribute_strip:echo(View.attributeStripContent(self.last_state.attributes,t,layout)); self:updateClock(self.last_state.clock) end
+  if not layout.compact_minimal_header and self.last_state then self.header:echo(View.headerContent(layout,t,self.last_state.character and self.last_state.character.full_name,self.last_state.character and self.last_state.character.language)); self.attribute_strip:echo(View.attributeStripContent(self.last_state.attributes,t,layout)); self:updateClock(self.last_state.clock) end
   self.bottom:hide()
   self:applyChatVisibility()
   if layout.mode=="wide" or layout.mode=="medium" then
@@ -2033,7 +2043,7 @@ end
 -- small screens. Every selection is saved before the button changes state.
 local refreshLabels={skills="Skills",tac="Tactical",status="Combat status",inventory="Inventory",
   delay="Roundtime",info="Character",["info religion"]="Religion",
-  ["info runespells"]="Prepared spells",time="Game Time",["info magick"]="Rune weaves"}
+  ["info runespells"]="Prepared spells",["info languages"]="Language",time="Game Time",["info magick"]="Rune weaves"}
 function View:createRefreshMenu()
   self.refresh_buttons={}
   local function control(key)
@@ -4498,7 +4508,7 @@ function View:update(s)
   self.last_state=s; local t=self.settings.theme; local v=s.vitals; local layout=self.layout or {mode="wide",heading_font=20}; local ready=function(x) return x and "<span style='color:"..t.jade.."'><b>READY</b></span>" or "<span style='color:"..t.hp.."'><b>NOT READY</b></span>" end
   -- applyLayout already paints the header and clock for a full update.
   if not self.layout then
-    self.header:echo(View.headerContent(layout,t,s.character.full_name))
+    self.header:echo(View.headerContent(layout,t,s.character.full_name,s.character.language))
     self:updateClock(s.clock)
     self.attribute_strip:echo(View.attributeStripContent(s.attributes,t,layout))
   elseif layout.compact_minimal_header then self:updateClock(s.clock) end

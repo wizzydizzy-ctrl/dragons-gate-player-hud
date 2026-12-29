@@ -302,6 +302,26 @@ function Parser.parseInfo(lines)
   return result
 end
 
+-- The language being spoken is explicit. The known-language list is not
+-- ordered by preference and can span several rows on staff characters.
+function Parser.languageLine(raw)
+  local name=infoLine(raw):match("^Current language:%s+(%u[%a'%-]*)%.$")
+  if name and #name<=32 then return name end
+end
+
+function Parser.parseLanguages(lines)
+  local current
+  for _,raw in ipairs(lines or {}) do
+    local name=Parser.languageLine(raw)
+    if name then
+      if current and current~=name then return nil,"ambiguous language response" end
+      current=name
+    end
+  end
+  if current then return {current=current} end
+  return nil,"missing current language"
+end
+
 function Parser.parseReligion(lines)
   if not hasPrompt(lines) then return nil,"incomplete religion response" end
   local result={}
@@ -530,7 +550,7 @@ function Parser.parseTime(lines)
 end
 
 function Parser.isComplete(command,lines)
-  local fn={inventory=Parser.parseInventory,stat=Parser.parseStat,info=Parser.parseInfo,["info religion"]=Parser.parseReligion,["info mag"]=Parser.parseRunes,["info magic"]=Parser.parseRunes,["info magick"]=Parser.parseRunes,skill=Parser.parseSkills,time=Parser.parseTime}
+  local fn={inventory=Parser.parseInventory,stat=Parser.parseStat,info=Parser.parseInfo,["info religion"]=Parser.parseReligion,["info languages"]=Parser.parseLanguages,["info mag"]=Parser.parseRunes,["info magic"]=Parser.parseRunes,["info magick"]=Parser.parseRunes,skill=Parser.parseSkills,time=Parser.parseTime}
   if not fn[command] or type(lines)~="table" or #lines==0 or not isPrompt(lines[#lines]) then return false end
   if command=="info mag" or command=="info magic" or command=="info magick" then
     -- A recognized response ends at the prompt even when its counts are bad;

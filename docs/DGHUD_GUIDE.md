@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.48** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.49** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,14 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.48
+## What's new in v0.4.49
+
+- **Repair pickups** clear automatically when the shop confirms collection. Each confirmation removes the oldest matching ready copy for the current character at that shop. If you claim two of four, the other two keep their timers.
+- **Current language** appears under your race and class. Type `info language` to see the full list. **Options → Refresh Settings → Language** controls automatic checks.
+- **Rest pauses background checks.** DGHUD waits while you rest, then resumes when the game says `You stir from your rest.` Missed intervals never stack up.
+- **Quieter character refreshes.** The disguise reminder stays hidden during automatic character reports. Manual `info` output and recovery messages stay visible.
+
+## Previous changes — v0.4.48
 
 - **World Map updates automatically.** If you use the default World Map, DGHUD saves your previous copy in **My Maps** and opens the new edition once. Your edits stay with the previous copy. Personal maps, renamed copies and forks stay selected.
 - **6,144 rooms across 32 areas.** The map now includes both exits from the Icy Crevasse ledge, the Wraith Rim bridge paths, a missing Plains room, and clearer water and ferry markers.
@@ -174,7 +181,7 @@ To open the new map, choose **Options → Change Map → Use World Map** or run 
 ## Changes in v0.4.27
 
 - **Inventory → Damaged** groups damaged and broken gear from both Equipped and Carried. Each complete inventory refresh clears items you no longer have or have repaired.
-- **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Pickup times use your computer’s local time zone, including for repairs already saved. Reminders stay with your character across logins. After you collect an item, click **Mark picked up** to clear its reminder.
+- **Inventory → Repair** saves the item, shop, room number and pickup time when the smithy accepts a repair. Pickup times use your computer’s local time zone, including for repairs already saved. Reminders stay with your character across logins. If you missed a pickup message, use **Mark picked up** to clear the reminder manually.
 - **Quieter automatic refreshes** keep extra `>` prompts out of the way when you use commands such as `treat`, `lay hands` or `look`. Your action results remain visible.
 
 ## Changes in v0.4.26
@@ -538,11 +545,11 @@ Use `dghud map favorite` to save a destination and `dghud map review` to check g
 
 ## Checking gear and repairs
 
-Open **Inventory → Damaged** to see damaged and broken items. **Inventory → Repair** shows the shop, room number and pickup time in server time. Use `shop claim` at the original shop to restore or update a reminder when the shop gives you a remaining wait. After you collect an item, click **Mark picked up**. [See a pickup example](HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair).
+Open **Inventory → Damaged** to see damaged and broken items. **Inventory → Repair** shows the shop, room number and pickup time in your local time zone. Use `shop claim` at the original shop to restore or update a reminder when the shop gives you a remaining wait. Each confirmed pickup clears one ready reminder for that item at that shop. Use **Mark picked up** if DGHUD missed the confirmation. [See a pickup example](HUD_SCREEN_AND_CHARACTER_DATA.md#damaged-and-repair).
 
 ## What happens after character login
 
-DGHUD combines GMCP data with replies to ten commands. At character login and whenever you run `dghud refresh`, it sends all ten together in this order.
+DGHUD combines GMCP data with replies to eleven commands. At character login and whenever you run `dghud refresh`, it sends all eleven together in this order.
 
 ```text
 SKILLS
@@ -553,15 +560,18 @@ DELAY
 INFO
 INFO RELIGION
 INFO RUNESPELLS
+INFO LANGUAGES
 TIME
 INFO MAGICK
 ```
 
 DGHUD runs `WHO ALL` once after the login group to show the roster. Later refreshes and HUD reloads leave the roster alone. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
-Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all ten reports.
+Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all eleven reports.
 
 Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
+
+**Resting** pauses automatic checks, including tactical and delay checks. They resume when you see `You stir from your rest.` If a check is overdue, only one refresh runs. You can still type commands yourself.
 
 DGHUD hides only recognized refresh replies. Unrecognized lines and interleaved messages stay visible. Manual commands and their results stay visible too, including `skill`, `skills`, `stat` and `status`.
 

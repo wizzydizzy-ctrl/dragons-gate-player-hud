@@ -5,7 +5,7 @@ local ChatSize=require("chat_size")
 local Settings={CURRENT_SCHEMA=1}
 -- Only these read-only game commands can be scheduled. Never use a saved
 -- string as a command or pass through extra keys from the preferences file.
-Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","time","info magick"}
+Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","info languages","time","info magick"}
 Settings.refreshIntervals={15,30,60,120,240,0}
 local profiles={Normal="Practice",Practice="Hunting",Hunting="Minimal",Minimal="Normal"}
 function Settings.profile(value)
@@ -17,9 +17,9 @@ function Settings.cadence(mode,key,period)
   if period==0 then return 0 end
   local minimum
   if mode=="Practice" then
-    minimum=({inventory=180,info=180,["info religion"]=300,["info runespells"]=300,time=300,["info magick"]=300})[key]
+    minimum=({inventory=180,info=180,["info religion"]=300,["info runespells"]=300,["info languages"]=300,time=300,["info magick"]=300})[key]
   elseif mode=="Hunting" then
-    minimum=({skill=120,info=180,["info religion"]=300,["info runespells"]=300,time=300})[key]
+    minimum=({skill=120,info=180,["info religion"]=300,["info runespells"]=300,["info languages"]=300,time=300})[key]
   elseif mode=="Minimal" then
     minimum=key=="skill" and 120 or 300
   end
@@ -34,11 +34,13 @@ function Settings.refreshSections(value)
   for _,key in ipairs(Settings.refreshCommands) do
     sections[key]=type(value)~="table" or value[key]~=false
   end
-  -- A profile that explicitly disabled every report should stay quiet
-  -- when upgrading from the nine-report layout.
-  if type(value)=="table" and value.time==nil then
-    for key,on in pairs(sections) do if key~="time" and on then return sections end end
+  -- Preserve all-off profiles saved before TIME or INFO LANGUAGES existed.
+  if type(value)=="table" then
+    for key,on in pairs(sections) do
+      if on and (value[key]~=nil or (key~="time" and key~="info languages")) then return sections end
+    end
     sections.time=false
+    sections["info languages"]=false
   end
   return sections
 end

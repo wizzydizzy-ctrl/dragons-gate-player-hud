@@ -35,6 +35,8 @@ local sections = {
     "You are Balanced within your Orderly alignment."}},
   {"info runespells", {"You have prepared the following corridors...", "", "Corridor   Name Name Al #cast",
     "2   Winter's light   (glow2  )[N] 31", "5   Mist veil (mist)[C] 0", ""}},
+  {"info languages", {"Current language: Common.", "", "Known languages:", "", "  Common      Eldari      Paean"}},
+  {"time", {"Today is the 47th day of Rina in the year 362. The time is 20:07.", "You have been adventuring for 1 sec this session."}},
   {"info magick", {elements, "", "   cold - 1 weave remain   cure-all - 24 weaves remain", modifiers,
     " small       average", shapes, " hand   mist   sight", " spirit", "", footer}},
 }
@@ -42,7 +44,7 @@ local sections = {
 test("grouped reports classify each row with blanks, without blanks and with interleaved output", function()
   for _,mode in ipairs({"plain","compact","interleaved"}) do
     local r = Reports.new()
-    feed(r, nil, {"", ">SKILLS", "TAC", "STATUS", "INVENTORY", "DELAY", "INFO", "INFO RELIGION", "INFO RUNESPELLS", "INFO MAGICK", ""})
+    feed(r, nil, {"", ">SKILLS", "TAC", "STATUS", "INVENTORY", "DELAY", "INFO", "INFO RELIGION", "INFO RUNESPELLS", "INFO LANGUAGES", "TIME", "INFO MAGICK", ""})
     for _,section in ipairs(sections) do
       for _,line in ipairs(section[2]) do
         if mode == "interleaved" then
@@ -454,12 +456,12 @@ local function clocked(...)
 end
 
 test("one-click reports read each complete section and keep automatic refresh off",function()
-  for tab,i in pairs({skills=1,tactical=2,inventory=4,spells=8,runes=9}) do
+  for tab,i in pairs({skills=1,tactical=2,inventory=4,spells=8,runes=11}) do
     local h,q=clocked()
     h.settings.display.auto_refresh_seconds=0
     q:settingsChanged()
     assert(q:single(tab))
-    eq(#h.sent,1);eq(h.sent[1],commands[i==9 and 10 or i])
+    eq(#h.sent,1);eq(h.sent[1],commands[i])
     eq(q:indicators()[tab].state,"Checking")
     h:reply(sections[i][2])
     if q.active then h:reply({">"}) end
@@ -516,9 +518,7 @@ end)
 
 test("quiet retries each omitted section alone and dates only confirmed replies",function()
   local samples={}
-  for i,section in ipairs(sections) do samples[i==9 and 10 or i]=section[2] end
-  samples[9]={"Today is the 47th day of Rina in the year 362. The time is 20:07.",
-    "You have been adventuring for 1 sec this session."}
+  for i,section in ipairs(sections) do samples[i]=section[2] end
   for missing,cmd in ipairs(commands) do
     local h,q=clocked((table.unpack or unpack)(commands))
     eq(h:advance(60),table.concat(commands,","))
@@ -633,7 +633,7 @@ test("quiet pending work cancels on settings, exit, inactivity, failed send or a
     elseif mode=="offline" then h.offline=true;h:advance(2);h.offline=false
     elseif mode=="failed" then h.fail="tac";eq(h:advance(2),"tac")
     else
-      assert(q:request(false,true));eq(#h.sent,10);h.sent={}
+      assert(q:request(false,true));eq(#h.sent,#commands);h.sent={}
       h:reply({current,"Lira"});h:reply(sections[4][2]);h:reply({ready,elements,"None.",footer})
     end
     eq(h:advance(15),"");eq(q.active,nil)
@@ -684,10 +684,7 @@ test("initial login Room.Info can precede TAC but never retargets an old roster"
     h:reply(sections[1][2]); h:reply(sections[2][2])
     if mode=="afterTac" then h.tactical:onRoom(42) end
     if mode=="roomChange" then h.tactical:onRoom(43) end
-    for i=3,8 do h:reply(sections[i][2]) end
-    h:reply({"Today is the 47th day of Rina in the year 362. The time is 20:07.",
-      "You have been adventuring for 1 sec this session."})
-    h:reply(sections[9][2])
+    for i=3,#sections do h:reply(sections[i][2]) end
     eq(q.active,nil)
     if mode=="first" then
       assert(h.success,h.message);eq(q:sectionAges().tac,"0s");eq(h.tactical.room,42)
