@@ -1222,6 +1222,108 @@ test("login, timer and refresh read only the first open backpack and commit comp
     h:shutdown()
   end)
 end)
+test("confirmed inventories check one backpack each during sustained shield practice",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{auto_refresh_seconds=15,smart_refresh=true,refresh_profile="Normal"})
+    local q=h.quiet_refresh
+    local function reply()
+      local wanted=q.active.wanted
+      assert(wanted.inventory)
+      local omit=false
+      groupReply(f,function(row)
+        if row:find("^You are a Devoted") then omit=not wanted["info religion"] end
+        if row:find("^You have prepared") then omit=not wanted["info runespells"] end
+        if row:find("^Current language") then omit=false end
+        if row:find("Some tin armor",1,true) then
+          eq(f:input("  An open large leather backpack [78.3 lbs]"),true)
+          return true
+        end
+        return omit
+      end)
+    end
+    local swing="The 8th novice mercenary swings a short wooden sword at you!"
+    f:login();eq(f:input(swing),false);reply()
+    local sent={}
+    for i=1,66 do
+      if i%2==0 then eq(f:input(swing),false) end
+      local before=#f.quiet
+      f:advance(1)
+      if #f.quiet>before then
+        if f.quiet[#f.quiet]=="look in backpack" then
+          eq(#f.quiet,before+1)
+          sent[#sent+1]=i
+          eq(f:input(packHeading.."a broken iron shield, a broken copper armor, a copper armor, a small lantern, a short iron rapier, a wooden "),true)
+          eq(f:input("torch, a jagged quartz rock, a short iron mace, and a bloody hound leg."),true)
+          local items=h.last_state.inventory.backpack.items
+          eq(#items,9);eq(items[1].name,"a broken iron shield");eq(items[6].name,"a wooden torch")
+        else reply() end
+      end
+    end
+    eq(table.concat(sent,","),"3,21,36,51,66")
+    h:shutdown()
+  end)
+end)
+test("another script inspecting a spare delays an unsent check without supplying its contents",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{auto_refresh_seconds=0})
+    f:login();packReply(f)
+    eq(f:input(packHeading.."a damaged iron shield."),true)
+    local prior=h.last_state.inventory.backpack
+    eq(h.collector:restartRefresh(),true)
+    groupReply(f,function(row)
+      if row:find("Some tin armor",1,true) then f:input("  An open large leather backpack [22.0 lbs]");return true end
+    end)
+    f:sendCommand("look in back")
+    eq(f:input(packHeading.."a wooden torch."),false)
+    f:advance(3);f:sendCommand("l in 2 backpack")
+    eq(f:input(packHeading.."a broken bone shield."),false)
+    f:advance(9)
+    eq(f.quiet[#f.quiet],"info magick")
+    eq(h.last_state.inventory.backpack,prior)
+    f:advance(1);eq(f.quiet[#f.quiet],"look in backpack")
+    eq(f:input(packHeading.."a broken iron shield."),true)
+    eq(h.last_state.inventory.backpack.items[1].name,"a broken iron shield")
+    local count=#f.quiet
+    f:sendCommand("look in backpack");eq(f:input(packHeading.."a dagger."),false)
+    f:advance(12);eq(#f.quiet,count)
+    eq(h.last_state.inventory.backpack.items[1].name,"a broken iron shield")
+    h:shutdown()
+  end)
+end)
+test("a competing report only disqualifies its own section for a backpack read",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    f:login();f:sendCommand("delay");packReply(f)
+    eq(f.quiet[#f.quiet],"look in backpack")
+    eq(f:input(packHeading.."a copper armor."),true)
+    local count=#f.quiet
+    assert(h.collector:restartRefresh());f:sendCommand("inventory")
+    groupReply(f,function(row)
+      if row:find("Some tin armor",1,true) then f:input("  An open large leather backpack [22.0 lbs]");return true end
+    end)
+    f:advance(4);eq(#f.quiet,count+fullCount)
+    eq(h.last_state.inventory.backpack.items[1].name,"a copper armor")
+    h:shutdown()
+  end)
+end)
+test("a first backpack timeout gives a retry hint and refresh can recover",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    f:login();packReply(f)
+    f:advance(10)
+    assert(h.last_state.inventory.backpack.note:find("dghud refresh",1,true))
+    eq(f:input(packHeading.."a dagger."),false)
+    assert(h.collector:restartRefresh());packReply(f)
+    eq(f:input(packHeading.."a bone shield."),true)
+    eq(h.last_state.inventory.backpack.items[1].name,"a bone shield")
+    eq(h.last_state.inventory.backpack.note,nil)
+    h:shutdown()
+  end)
+end)
 test("manual unnumbered, numbered and overlapping looks cannot replace a HUD backpack",function()
   withRoot(function()
     _G.DGHUD={}
@@ -1239,8 +1341,8 @@ test("manual unnumbered, numbered and overlapping looks cannot replace a HUD bac
     eq(h.collector:restartRefresh(),true);packReply(f)
     eq(f.quiet[#f.quiet],"info magick")
     f:advance(11)
-    eq(h.collector:restartRefresh(),true);packReply(f)
     eq(f.quiet[#f.quiet],"look in backpack")
+    eq(h.last_state.inventory.backpack,prior)
     eq(f:input(packHeading.."a bone shield,"),true)
     f:sendCommand("look in 2 backpack")
     eq(f:input("and a wooden torch."),false)

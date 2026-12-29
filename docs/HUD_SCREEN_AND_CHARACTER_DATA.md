@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.50 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.51 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -413,7 +413,9 @@ Select **Inventory → Backpack** (**Pack** or **BP** on small screens). After l
 
 Every copy has its own line. The contents do not add extra weight to your inventory total. An empty reply clears the list. A confirmed closed or missing backpack clears its entries until the next check.
 
-Your own `look in backpack`, `l in back` and `look in 2 backpack` remain visible and leave both tabs alone. If your look overlaps a HUD check or the list is interrupted, DGHUD keeps the last confirmed contents. Wait for the next inventory check or use `dghud refresh` after ten seconds.
+Your own `look in backpack`, `l in back` and `look in 2 backpack` remain visible and leave both tabs alone. During combat, attacks can delay the backpack check by up to three seconds after inventory finishes. Rest still pauses automatic checks.
+
+If you or another script look in a bag first, DGHUD gives that reply ten seconds to clear before sending a queued check. If the HUD already sent its check and another look overlaps, it keeps the last confirmed contents. Use `dghud refresh` or wait for the next inventory check.
 
 ### Damaged and Repair
 

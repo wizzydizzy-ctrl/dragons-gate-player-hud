@@ -20,18 +20,20 @@ function Pack:onOutgoing(command,clock)
   -- 'l in 2 back', 'look inside pouch', etc. can produce identical
   -- headings or the same anonymous empty response. Fail open on overlap.
   if not (arg:match("^i%a*%s") or arg:find("back",1,true)) then return end
-  self:cancel()
+  -- An in-flight reply is now ambiguous. A check that hasn't been sent
+  -- yet is still ours, but must wait until these other replies have passed.
+  self.request=nil
   self.manualUntil=clock+window
 end
 
 function Pack:inventory(result,clock)
   self.queued=nil
-  if result.incomplete or (self.manualUntil and clock<self.manualUntil) then return end
+  if result.incomplete then return end
   for _,item in ipairs(result.items) do
     local name=item.name:lower()
     if name:find("%f[%a]backpack%f[%A]") then
       if name=="an open large leather backpack" then
-        self.queued=clock+window
+        self.queued=clock
       else
         self.state={items={},note=name=="a closed large leather backpack" and "Backpack is closed."
           or "First backpack is not the open large leather backpack."}
@@ -42,9 +44,28 @@ function Pack:inventory(result,clock)
   self.state={items={},note="No backpack in inventory."}
 end
 
+-- Only the soft activity pause is capped. A competing look, rest or
+-- another active reader must still block the HUD's follow-up.
+function Pack:ready(clock,deferUntil,grace)
+  return self.queued and clock>=(self.manualUntil or 0)
+    and (clock>=(deferUntil or 0) or clock>=self.queued+grace)
+end
+
 function Pack:expire(clock)
-  if self.queued and clock>=self.queued then self.queued=nil end
+  -- Allow one extra reply window for a competing look, never an
+  -- unbounded backlog of reads when another script is busy.
+  if self.queued then
+    local start=math.max(self.queued,self.manualUntil or 0)
+    if clock>=math.min(start+window,self.queued+2*window) then self.queued=nil end
+  end
   if self.request and clock>=self.request.expires then self.request=nil end
+end
+
+function Pack:unconfirmed()
+  -- Retain the last complete contents, including a confirmed empty bag.
+  if self.state and not self.state.note then return end
+  self.state={items={},note="Backpack check incomplete. Run dghud refresh."}
+  return true
 end
 
 function Pack:begin(clock)

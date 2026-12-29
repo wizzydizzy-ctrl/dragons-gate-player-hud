@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.50** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.51** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.50
+## What's new in v0.4.51
+
+- **Backpack** now refreshes during sustained combat. Repeated hits no longer keep the tab waiting.
+- If you or a script inspect another bag before the HUD checks yours, DGHUD waits for the other reply to pass. Only its own check updates **Backpack** and its entries in **Damaged**.
+
+## Changes in v0.4.50
 
 - **Inventory → Backpack** shows the contents of your first backpack after login or a HUD inventory refresh if it is an open large leather backpack. DGHUD never opens a closed bag or searches a second bag.
 - **Damaged** also shows damaged and broken gear inside the bag, marked **[Backpack]**. Identical items appear separately.

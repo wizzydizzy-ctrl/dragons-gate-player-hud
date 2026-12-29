@@ -528,7 +528,9 @@ function Quiet:finish(batch,complete)
       -- Never use a previous snapshot as proof of a fresh reply.
       local ok,result=pcall(publish,self.hud,batch,key,batch.rows[key])
       valid=ok and result
-      if key=="inventory" and valid and complete and not batch.cancelled and not batch.interrupted then
+      -- publish() rejects visible or competing inventory output. A
+      -- different report (e.g. DELAY) cannot invalidate this inventory.
+      if key=="inventory" and valid and complete and not batch.cancelled then
         self.pack:inventory(result,clock)
       end
       if key=="skill" and valid and complete and not batch.interrupted and not batch.cancelled
@@ -598,7 +600,11 @@ function Quiet:tick()
     local notice=self.notice; self.notice=nil
     notify(self,notice.ok,notice.message)
   end
+  local checking=self.pack.request or self.pack.queued
   self.pack:expire(clock)
+  if checking and not (self.pack.request or self.pack.queued) and self.pack:unconfirmed() then
+    h:refresh()
+  end
   if not (self.active or self.pack.queued or self.pack.request or next(self.pending) or self.due and clock>=self.due) then return end
   if self.adapter.isCharacterActive and not self.adapter:isCharacterActive() then
     self:reset()
@@ -615,14 +621,16 @@ function Quiet:tick()
   end
   -- Inspect the first pack only after this character's inventory was
   -- confirmed. Keep this optional read outside the fixed report group.
-  if self.pack.queued and not self.loginPending and not self:busy()
-      and clock>=(self.deferUntil or 0) then
+  if self.pack:ready(clock,self.deferUntil,ACTIVITY_GRACE) and not self.loginPending and not self:busy() then
     self.tail=nil
     self.pack:begin(clock)
     self.sending=Pack.command
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,self.sending)
     self.sending=nil
-    if not ok or not sent then self.pack:cancel() end
+    if not ok or not sent then
+      self.pack:cancel()
+      if self.pack:unconfirmed() then h:refresh() end
+    end
     return
   end
   -- Let an imminent regular group absorb pending reads. Never pull its
@@ -665,6 +673,7 @@ function Quiet:onLine(value)
   if self.pack.request then
     local clock=now(self)
     local owned,complete=self.pack:onLine(value,clock)
+    if not owned and not self.pack.request and self.pack:unconfirmed() then self.hud:refresh() end
     if owned then
       self.row=value; self.rowKey=Pack.command
       if complete then

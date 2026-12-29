@@ -1,6 +1,8 @@
-# DGHUD v0.4.50 manual acceptance checklist
+# DGHUD v0.4.51 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.51, replay repeated incoming attacks at a 15-second refresh interval. Confirm one backpack lookup per complete inventory even if attacks continue. Test a second look before the queued lookup and during a pending reply. Only a fresh HUD reply should populate the tab.
 
 For v0.4.50, replay a quiet inventory with an open large leather backpack. Confirm one quiet `look in backpack`, duplicate items across wrapped rows and the correct **[Backpack]** tags in Damaged. Try manual looks at the first and second bags during and after a refresh. Both replies must stay visible and preserve the last confirmed list. Check closed, missing and empty bags and a character switch.
 
