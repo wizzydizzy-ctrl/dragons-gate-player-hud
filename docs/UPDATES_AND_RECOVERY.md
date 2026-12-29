@@ -1,6 +1,6 @@
 # DGHUD Updates and Emergency Recovery
 
-Applies to DGHUD **v0.4.0**.
+Applies to DGHUD **v0.4.48**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -54,6 +54,8 @@ The setting is stored separately from the package. Updating DGHUD does not chang
 For maximum control, leave automatic updates off, run `dghud check`, and update manually at a convenient time.
 
 ## What an update preserves
+
+Each package includes the World Map. When a new map edition arrives, DGHUD saves the default World Map and opens the new one as a separate copy. Your discoveries and edits stay on the previous copy under **Options → Change Map → My Maps**. Renamed, forked, personal and community maps stay selected. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
 
 An update is scoped to the DGHUD package. It is designed to preserve:
 

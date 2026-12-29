@@ -55,6 +55,7 @@ end
 
 function Picker.action(hud,action)
   if not hud.started then return end
+  hud.world_update_cancelled=true
   local world=require("world_map")
   Picker.close(hud)
   if action=="use" and hud.world_use_timer then return true end
@@ -110,7 +111,7 @@ function Picker.open(hud,notice)
   -- Reserve the credit before sizing the controls, including the first-run choice.
   local narrow=width<420
   local wrap=narrow and "<br>" or " "
-  local credit="<font color='#eab558'>6,143 rooms across 32 areas.</font><br>"..
+  local credit="<font color='#eab558'>6,144 rooms across 32 areas.</font><br>"..
     "World Map layout and labels"..wrap.."are in large part from the<br>"..
     "Merlin Client starter map,"..wrap.."mapped by <b>Daemon</b>.<br>Used with permission."
   local creditH=(narrow and 6 or 4)*17+4

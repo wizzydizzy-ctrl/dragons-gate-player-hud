@@ -6,6 +6,16 @@ local Converter = require("world_import")
 local Layout = require("world_label_layout")
 
 local DIGEST = "__WORLD_MAP_SHA256__"
+-- Published map digests and minimum native room counts, for forward upgrades only.
+local PREVIOUS = {
+  ["e7132f3f8fe4fe9de66704d8727fc1409a8e1714096f164b8a346cfb5cd65147"]=4377, -- v0.4.0
+  ["a5b6967afacc0af70b914f08c3e545e7350bf1045c323513352e2ab0bb41d631"]=4807, -- v0.4.7
+  ["4624cef4088cd22660f7220ecc5a6529c83d4c7e0b3beb71e0e6ace32b4aa646"]=4856, -- v0.4.29
+  ["dbdedd86c36858eab253f6dcd9810f36a007a85a2faf2f1cb70669f6cafa91c6"]=4856, -- v0.4.31
+  ["080fcf09b201ff3be22af727d2a229d305ffa6b0edb6c510947006338d737e31"]=6114, -- v0.4.42
+  ["882372f2fbd1934d9630fe71f753354883a05d13b3aab912e56249b2c50eb115"]=6135, -- v0.4.45
+  ["d2edaad12491419d64ca588b7d1b4e2386921277072bb68e8653903064ddbb06"]=6143, -- v0.4.46
+}
 local TITLE, PUBLISHER, SLUG = "Dragons Gate World Map", "DGHUD", "dghud-world-map"
 local MAX_BYTES = 10 * 1024 * 1024
 local INTRO = "world-map-introduced-v1"
@@ -180,6 +190,18 @@ local function worldSource(source)
   return source and source.kind == "library" and source.publisher == PUBLISHER and source.slug == SLUG
 end
 
+local function busy(hud)
+  local auto = hud.automapper
+  if not auto or not hud.walker or hud.walker:active() ~= false or hud.walker.expected or auto.pending
+      or (auto.queue and next(auto.queue)) or (auto.direction_queue and next(auto.direction_queue))
+      or (hud.special_transition and hud.special_transition:pending()) then
+    return "Finish moving before switching maps."
+  end
+  if hud.pending_map_import or (hud.cleanup and (hud.cleanup.busy or hud.cleanup:pending())) then
+    return "Finish the current map operation first."
+  end
+end
+
 local function safety(hud, explicit)
   if hud.started ~= true or hud.update_handoff or hud.map_collection_unsafe or not hud.map_collections then
     return nil, UNSAFE
@@ -189,15 +211,8 @@ local function safety(hud, explicit)
     local allowed, reason = hud:canChangeMap()
     if allowed ~= true then return nil, reason or UNSAFE end
   end
-  local auto = hud.automapper
-  if not auto or not hud.walker or hud.walker:active() ~= false or hud.walker.expected or auto.pending
-      or (auto.queue and next(auto.queue)) or (auto.direction_queue and next(auto.direction_queue))
-      or (hud.special_transition and hud.special_transition:pending()) then
-    return nil, "Finish moving before switching maps."
-  end
-  if hud.pending_map_import or (hud.cleanup and (hud.cleanup.busy or hud.cleanup:pending())) then
-    return nil, "Finish the current map operation first."
-  end
+  local why=busy(hud)
+  if why then return nil,why end
   local manager = hud.map_collections
   local current = manager:active()
   local saved, err = hud.adapter:loadMapCollectionIndex()
@@ -211,14 +226,16 @@ local function safety(hud, explicit)
   -- listRooms filters out foreign rooms, so it cannot prove emptiness.
   local rooms, readErr = hud.map.api.getRooms()
   if type(rooms) ~= "table" or readErr then return nil, UNSAFE end
+  local count=0
   for id, name in pairs(rooms) do
+    count=count+1
     if type(id) ~= "number" or id < 1 or id % 1 ~= 0 or type(name) ~= "string" then return nil, UNSAFE end
     -- Only a player request can leave a mixed/native map. Main saves and
     -- verifies Mudlet's complete binary snapshot before replacing the view.
     if not explicit and not hud.map:isOwned(id) then return nil, UNSAFE end
   end
   if not next(rooms) and current.snapshot and current.snapshot.room_count > 0 then return nil, UNSAFE end
-  return current, next(rooms) == nil
+  return current, count == 0, count
 end
 
 local function pristine(hud, current)
@@ -299,6 +316,7 @@ end
 local function new(options)
   options = options or {}
   local digest = options.digest or DIGEST
+  local previous = options.previous or PREVIOUS
   local verifiedBytes, verifiedPath, areaAt
   local World = {}
 
@@ -400,12 +418,65 @@ local function new(options)
     return World.keep(hud)
   end
 
-  -- An update notice is separate from the initial picker. A previous selection
-  -- stays active, even when its title or the package digest changes.
+  -- Only advance a published, default-named working copy. A fork inherits
+  -- its source and a rollback may open a newer map than the current package.
+  local function candidate(hud)
+    local active=hud.map_collections:active()
+    if not active or not worldSource(active.source) or active.forked_from or not active.editable
+        or not active.snapshot or active.source.artifact_id==digest then return end
+    local minimum=previous[active.source.artifact_id]
+    if not minimum or active.snapshot.room_count<minimum then return end
+    if active.name~=TITLE and not active.name:match("^"..TITLE.." %([1-9]%d*%)$") then return end
+    for _,item in ipairs(hud.map_collections:list()) do
+      -- A user who switched back to an earlier copy made a deliberate choice.
+      if worldSource(item.source) and item.source.artifact_id==digest then return end
+    end
+    return active,minimum
+  end
+
+  local function updateCopy(hud, active, minimum)
+    local current,err,count=safety(hud)
+    if not current then return nil,err end
+    if current.id~=active.id or not hud.adapter.mapCollectionMarker then return nil,UNSAFE end
+    -- Never snapshot a partial native restore over a larger saved map. A
+    -- larger live graph is normal when the player explored since the last save.
+    if count<math.max(minimum,current.snapshot.room_count) then return nil,UNSAFE end
+    return activate(hud,current)
+  end
+
+  local function defer(hud, manager, active, minimum)
+    local attempts=0
+    local function try()
+      hud.world_intro_timer=nil
+      if not hud.started or hud.update_handoff or hud.map_collections~=manager
+          or hud.map_collection_unsafe or not hud:mapperEnabled() or hud.world_update_cancelled then return end
+      local current=candidate(hud)
+      if not current or current.id~=active.id or current.name~=active.name then return end
+      if hud.world_restore_timer or hud.deferred_restore or hud.world_use_timer or hud.world_widgets
+          or hud.native_map or hud.large_map_view_id or busy(hud)
+          or (hud.view and (hud.view.map_library_visible or hud.view.map_settings_visible)) then
+        attempts=attempts+1
+        if attempts<16 then hud.world_intro_timer=hud.adapter:schedule(2,try) end
+        return
+      end
+      local item,why=guarded(UNSAFE,updateCopy,hud,current,minimum)
+      if hud.reportMapTransfer then
+        if item then
+          hud:reportMapTransfer("World Map updated. Your previous map and edits are in My Maps under "..active.name..".",false)
+        else
+          hud:reportMapTransfer("World Map update paused. "..tostring(why or UNSAFE)..
+            " Check My Maps or run dghud map world use when ready.",true)
+        end
+      end
+    end
+    return hud.adapter:schedule(0.5,try)
+  end
+
   function World.offerUpdate(hud)
     if not hud.started or hud.update_handoff or not hud.character_entry_started
         or not hud.map_collections or hud.map_collection_unsafe or not hud:mapperEnabled()
         or not hud.reportMapTransfer or hud.world_offer_checked then return end
+    if candidate(hud) then return end
     local fs=options.fs or require("character_storage").filesystem()
     local prior=false
     for _,item in ipairs(hud.map_collections:list()) do
@@ -427,8 +498,11 @@ local function new(options)
   function World.start(hud)
     if not hud.started or hud.update_handoff or hud:mapperEnabled() ~= true then return end
     local manager = hud.map_collections
-    if not manager or hud.map_collection_unsafe then return end
+    if not manager or hud.map_collection_unsafe or hud.world_intro_timer then return end
+    local active,minimum=candidate(hud)
+    if active then return defer(hud,manager,active,minimum) end
     return hud.adapter:schedule(0, function()
+      hud.world_intro_timer=nil
       if hud.started ~= true or hud.map_collections ~= manager or hud.update_handoff then return end
       local ok, why = guarded(UNSAFE, introduce, hud)
       if not ok and why and why == hud.adapter.mapCheckTimeout and hud.reportMapTransfer then

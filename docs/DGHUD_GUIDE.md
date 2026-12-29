@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.47** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.48** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.47
+## What's new in v0.4.48
+
+- **World Map updates automatically.** If you use the default World Map, DGHUD saves your previous copy in **My Maps** and opens the new edition once. Your edits stay with the previous copy. Personal maps, renamed copies and forks stay selected.
+- **6,144 rooms across 32 areas.** The map now includes both exits from the Icy Crevasse ledge, the Wraith Rim bridge paths, a missing Plains room, and clearer water and ferry markers.
+
+## Previous changes — v0.4.47
 
 - **Quieter background refreshes on Mac.** DGHUD keeps automatic commands quiet even when Mudlet’s command echo is set to Always. It restores your setting after each send.
 - **Fewer stray character descriptions.** The HUD now recognizes wrapped `info` lines, winged Dragon descriptions, flying height and unconsciousness in a character report.
@@ -334,7 +339,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 6,143 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## What's new in v0.4.0
 

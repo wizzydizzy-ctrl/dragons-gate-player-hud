@@ -1,6 +1,8 @@
-# DGHUD v0.4.47 manual acceptance checklist
+# DGHUD v0.4.48 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.48, upgrade a default World Map with an unsaved edit. Confirm a new active copy, the original edit under My Maps, and no duplicate after reopening. Switch back to the older map and restart. Confirm that choice sticks. Repeat with a personal, renamed, forked, mixed and disabled map. Delay the upgrade during a walk and verify that a failed backup leaves the original open.
 
 For v0.4.47 on macOS, run an automatic refresh in each command echo mode. Check that the original setting survives each send. Replay exact `[sent]` rows from the same batch and an INFO biography wrapped at age, race, weight or flying height. Check that the character panel updates and the main window stays quiet. Type `info` during another pass. Its result, unrelated combat and chat must stay visible.
 
@@ -171,7 +173,7 @@ Mudlet starter UI acceptance: in a disposable Mudlet 5 profile that has the `mud
 
 ## World Map acceptance
 
-1. Install in a disposable empty profile. Verify the included map opens with 6,143 rooms and the mapper-off preference is honored in a separate test.
+1. Install in a disposable empty profile. Verify the included map opens with 6,144 rooms and 643 labels and the mapper-off preference is honored in a separate test.
 2. Upgrade a personal map with notes, a label, a special exit and a recent edit. Check that preview sends no commands and leaves the active map and index unchanged.
 3. Switch, save, reopen, return to My Maps and verify the latest personal edits. Repeat after a restart. Truncated or corrupted files must never replace the active map.
 4. Check zoom in both sizes, icon search, title-bar maximize and restore, return warnings, Stop, blocked doors and detours. Record the OS and Mudlet version used. Keep offline and live travel results separate.

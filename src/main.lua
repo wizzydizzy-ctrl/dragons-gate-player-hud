@@ -1614,9 +1614,16 @@ function Main:setMapperEnabled(enabled)
   return self:mapperEnabled()
 end
 
+function Main:startWorldMap()
+  if not self.settings.world_map or self.world_intro_timer then return end
+  local ok,timer=pcall(function() return require("world_map").start(self) end)
+  if ok then self.world_intro_timer=timer end
+end
+
 function Main:applyMapperEnabled(wasEnabled)
   local enabled=self:mapperEnabled()
   if not enabled then
+    if self.world_intro_timer then self.adapter:cancelTimer(self.world_intro_timer);self.world_intro_timer=nil end
     self:closeLargeMap()
     if self.world_runtime then require("world_embed").close(self) end
     self:callSpecialTransition("cancel","disabled")
@@ -1626,7 +1633,7 @@ function Main:applyMapperEnabled(wasEnabled)
   elseif not wasEnabled then
     if self.deferred_restore then self.deferred_restore() end
     enabled=self:mapperEnabled()
-    if enabled then self:prepareNativeMapper();self:installMapClickHook() end
+    if enabled then self:prepareNativeMapper();self:installMapClickHook();self:startWorldMap() end
     local data=self.adapter:getGMCP(); local info=data and data.Room and data.Room.Info
     if enabled and self.automapper and info then local ok=self:callAutomapper("onRoom",info); if ok and tonumber(info.num) then self.managed_rooms[tonumber(info.num)]=true end end
   end
@@ -2134,6 +2141,7 @@ function Main:removeMapClickHook()
 end
 function Main:start()
   if self.started then return true end
+  self.world_update_cancelled=nil
   self.outgoing_session_confirmed=false
   if self.adapter.hasConfirmedCharacterPrompt then
     local ok,confirmed=pcall(self.adapter.hasConfirmedCharacterPrompt,self.adapter)
@@ -3104,10 +3112,7 @@ function Main:start()
   if self.adapter.isCharacterActive and self.adapter:isCharacterActive() then self:onCharacterEntry() end
   end)
   if not startupOk then pcall(function() self:shutdown() end); return nil,startupErr end
-  if self.settings.world_map then
-    local ok,timer=pcall(function() return require("world_map").start(self) end)
-    if ok then self.world_intro_timer=timer end
-  end
+  self:startWorldMap()
   return true
 end
 function Main:restoreMainInputAlignment()

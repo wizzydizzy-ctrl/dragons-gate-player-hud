@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.47. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.48. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -14,11 +14,13 @@ If a newer release exists, run `dghud update`. For an existing map problem, use 
 
 The **Dragons Gate World Map** comes with DGHUD.
 
-> 6,143 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 **Spur – Administration Building** has a separate map for the eight rooms inside. Enter with `go build` on Shoteron Way (1327). The lobby (1328) leads southwest to the governor’s office and southeast to reception. From reception, go northeast to the council room or southeast to the clerks. Either route reaches the mayor’s office. Use `go door` in either office or retreat, and `go exit` in the lobby to return to Shoteron Way.
 
-If you have an earlier map, DGHUD announces this edition once after you enter the game. You can ignore the message. Run `dghud map world preview` to look around or `dghud map world use` to open an editable copy. Your previous map and its edits remain in **My Maps**.
+Every HUD update includes the World Map. When a new edition arrives and the standard **Dragons Gate World Map** is active, DGHUD saves and verifies your current map, then opens a separate editable copy of the new edition. Your own changes stay on the earlier map under **Options → Change Map → My Maps**. You can switch back and DGHUD will remember your choice. Updating the HUD with the same map edition creates no extra copy.
+
+To keep using your edited map through future releases, rename it under **My Maps**. Personal maps, renamed copies, forks and community maps stay selected. Run `dghud map world preview` to look around or `dghud map world use` to open the included edition. Finish walking or editing first. If verification fails, check **My Maps** before retrying.
 
 **Orange dashed lines** mark drops between rooms on the same map and floor. Hover over the starting room for known landing numbers. When you slip, DGHUD stops walking and clears the attempted movement. It records each room the server reports during a fall. Drops never become travel commands. The mapper also recognizes explicit crossings such as `jump gap`, `squeeze through crack` and `swim across river` when a room change follows.
 
@@ -26,7 +28,7 @@ The World Map includes **Saldaea**, **Tazanda'ar Keep**, **Spur – Sky** and **
 
 Plan ship travel yourself. Go to Silverwake Landing, make the crossing in game and start a new walk on arrival. The World Map leaves scheduled crossings and falls out of automatic routes.
 
-All 6,143 rooms are available offline after installation. The shipyard, warehouse, dry-docked boat and sewers are grouped under **Emjedah**. The ladder down from the warehouse, the grate and the trap have only been recorded in one direction. Check the return route before setting off. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+All 6,144 rooms are available offline after installation. The shipyard, warehouse, dry-docked boat and sewers are grouped under **Emjedah**. The ladder down from the warehouse, the grate and the trap have only been recorded in one direction. Check the return route before setting off. The map is a starting point for exploring. Some exits may have changed since they were recorded.
 
 Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
 
@@ -39,9 +41,7 @@ Open **Options → Change Map** or type `dghud map change`. You can also use **M
 | Download a map another player shared | **Community Maps** to open the shared library. |
 | Edit rooms in Mudlet | **Native Editor**. Choose **Embedded Map** to bring back the HUD view. |
 
-**Existing maps stay selected.** Choose **Keep My Map** to dismiss the introduction. New profiles with an empty map and mapping enabled start on the World Map. If you turned mapping off, it stays off. Run `dghud mapper on` when you want to resume.
-
-If you already have a saved World Map from v0.4.0 or later, updates skip the introduction even if you renamed it or selected a personal map. Use **Options → Change Map** whenever you want to switch. Using the same World Map revision again opens your working copy, including your edits. If a later release offers a new revision, selecting it creates a separate copy. You can still choose your older one in **My Maps**.
+New profiles with an empty map and mapping enabled start on the World Map. If you turned mapping off, it stays off. Run `dghud mapper on` when you want to resume. The new edition opens once mapping is enabled and it is safe to switch.
 
 ### Switching from a hand-drawn or imported map
 

@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.47'
+EXPECTED_VERSION='0.4.48'
 class BuildTest(unittest.TestCase):
     def test_packed_comments_leave_literals_and_source_lines_intact(self):
         import runpy
@@ -26,17 +26,19 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
 
     def test_reviewed_world_map(self):
+        # Before replacing this pin, record the outgoing digest and room count
+        # in PREVIOUS in src/world_map.lua so default copies can upgrade.
         payload=(ROOT/'data'/'WorldMap.json').read_bytes()
         # Change the pin only after reviewing the next public data revision.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         'd2edaad12491419d64ca588b7d1b4e2386921277072bb68e8653903064ddbb06')
+                         '56aea9456f102945f16dfdf93950262c204f8950299a4c84d4b3fc0b2015e834')
         doc=json.loads(payload)
         self.assertEqual((doc['format'],doc['game'],doc['version']),('dghud-world','dragons-gate',1))
         self.assertEqual(len(doc['zones']),32)
-        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),641)
+        self.assertEqual(sum(len(z.get('labels',[])) for z in doc['zones']),643)
         rooms=[r for z in doc['zones'] for r in z['rooms']]
         ids={str(r['id']) for r in rooms}
-        self.assertEqual((len(rooms),len(ids)),(6143,6143))
+        self.assertEqual((len(rooms),len(ids)),(6144,6144))
         indexed={r['id']:r for r in rooms}
         zones={r['id']:z['zone'] for z in doc['zones'] for r in z['rooms']}
         self.assertEqual(len({(zones[r['id']],r['x'],r['y'],r['z']) for r in rooms}),len(rooms))
@@ -88,6 +90,19 @@ class BuildTest(unittest.TestCase):
                 self.assertIn(landing,indexed)
                 self.assertNotEqual(row['id'],landing)
                 self.assertIn('fall',row['callouts'])
+        self.assertEqual(indexed[8613]['exits'], {'west':8612, 'east':8614})
+        self.assertEqual(indexed[8613]['walked'], {'west':True, 'east':True})
+        self.assertEqual(indexed[5919]['exits'], {'north':5920, 'south':5918})
+        self.assertEqual(indexed[5919]['walked'], {})
+        self.assertEqual(indexed[1043]['exits'], {'north':1006, 'east':1044, 'south':1122})
+        for i, key in ((1006,'south'), (1044,'west'), (1122,'north')):
+            self.assertEqual(indexed[i]['exits'][key], 1043)
+        self.assertEqual(indexed[5611]['name'], 'Main Gate, Rathan')
+        self.assertEqual(indexed[3324]['drink'], 'black marble fountain')
+        self.assertEqual(sum('Silverwake Landing' in l['text'] for z in doc['zones']
+                             for l in z.get('labels', [])), 2)
+        self.assertNotIn('northeast', indexed[5904]['exits'])
+        self.assertEqual(indexed[5904]['falls'],[5906])
         self.assertEqual(indexed[5601]['falls'],[8611])
         self.assertEqual(indexed[8611]['falls'],[8613])
         self.assertEqual(indexed[5601]['exits']['northwest'],5602)

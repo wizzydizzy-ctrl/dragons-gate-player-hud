@@ -18,11 +18,11 @@ local function document()
   }}
 end
 
-local function packageFor(f, raw)
+local function packageFor(f, raw, previous)
   f.bytes = raw or '{"test":1}'
   f.digest = SHA.hex(f.bytes)
   return World.new({
-    digest=f.digest, home=function() return "/test profile/" end,
+    digest=f.digest, previous=previous, home=function() return "/test profile/" end,
     fs=f.fs, json_null=null,
     read=function(file) f.path=file; return f.bytes end,
     decode=function(bytes)
@@ -192,7 +192,7 @@ test("World Map defers first install, preserves the blank collection and reuses 
   eq(assert(w.use(f)).id,item.id); eq(f.switches,1)
 end)
 
-test("World Map upgrades recover a missing prompt marker without opening or replacing a map",function()
+test("Unknown map revisions with a missing prompt marker never replace the selected map",function()
   for _,variation in ipairs({"active","inactive","renamed","fork","read-only"}) do
     local f,w,m=fixture()
     local first=assert(w.use(f))
@@ -448,7 +448,7 @@ test("World Map credit fits both pickers and opens the site only on a deliberate
         assert(picker.open(hud,notice))
         local panel,keep,credit,site=labels.panel,labels.keep,labels.credit,labels.website
         local text=(credit.html.." "..site.html):gsub("<br>"," "):gsub("<[^>]+>","")
-        eq(text,"6,143 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
+        eq(text,"6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
         assert(keep.y+keep.height<=credit.y and credit.y+credit.height<=site.y)
         assert(site.y+site.height<=panel.y+panel.height and panel.y+panel.height<=size[2])
         eq(opened,nil)
@@ -492,7 +492,7 @@ test("World Map drop links appear in the preview but never in routable exits",fu
   end
 end)
 
-test("an updated map is offered once after login and never activates over the selected map",function()
+test("an unknown map revision is offered once after login and never activates over the selected map",function()
   local f,w,m=fixture()
   local item=assert(w.use(f))
   local shown,markers=0,{}
@@ -508,4 +508,107 @@ test("an updated map is offered once after login and never activates over the se
   upgrade.offerUpdate(f);upgrade.offerUpdate(f)
   f.world_offer_checked=nil;upgrade.offerUpdate(f)
   eq(shown,1);eq(f.installs,1);eq(f.switches,0);eq(m:active().id,item.id)
+end)
+
+-- Exercise the same path as the packaged map with small, real test digests.
+local function revision()
+  local f,old,m=fixture()
+  local prior=assert(old.use(f))
+  function f.adapter:mapCollectionMarker() return m:active().id end
+  function f:reportMapTransfer(message,failed)
+    self.notice=message
+    self.failed=failed
+  end
+  f.character_entry_started=true
+  local update=packageFor(f,'{"revision":2}',{[prior.source.artifact_id]=3})
+  return f,update,m,prior
+end
+
+test("World Map advances only once, keeping the previous copy and any explicit switch back",function()
+  for _,suffix in ipairs({""," (2)"}) do
+    local f,w,m,prior=revision()
+    assert(m:rename(prior.id,title..suffix));f:save()
+    w.offerUpdate(f);eq(f.notice,nil)
+    w.start(f);eq(f.installs,1);f:flush()
+    local active=m:active()
+    eq(f.installs,2);eq(f.switches,0);eq(f.shown,0);eq(f.failed,false)
+    eq(active.source.artifact_id,f.digest);assert(active.id~=prior.id)
+    eq(m:get(prior.id).snapshot.sha256,prior.snapshot.sha256)
+    eq(m:get(prior.id).name,title..suffix)
+    assert(f.notice:find("My Maps",1,true))
+    w.start(f);f:flush();eq(m:active().id,active.id)
+    assert(f:switchMapCollection(prior.id))
+    w.start(f);f:flush();eq(m:active().id,prior.id)
+    eq(f.installs,2);eq(f.switches,1)
+  end
+end)
+
+test("World Map automatically advances only reviewed default copies",function()
+  for _,change in ipairs({
+    function(f,m,item) assert(m:rename(item.id,"Local notes")) end,
+    function(f,m,item) assert(m:setActive(assert(m:fork(item.id,title)).id)) end,
+    function(f,m,item) assert(m:setActive(f.original.id)) end,
+    function(f,m,item) assert(m:setEditable(item.id,false)) end,
+    function(f,m,item) assert(m:updateSnapshot(item.id,snapshot(item.id,2))) end,
+    function(f,m,item) item.source.artifact_id=string.rep("f",64);assert(m:updateLibrarySource(item.id,item.source)) end,
+    function(f,m,item) f.enabled=false end,
+  }) do
+    local f,w,m,prior=revision()
+    change(f,m,prior);f:save()
+    local id=m:active().id
+    w.start(f);f:flush()
+    eq(m:active().id,id);eq(f.installs,1);eq(f.switches,0);eq(f.decodes,1)
+  end
+end)
+
+test("World Map defers a busy upgrade and respects a choice made while waiting",function()
+  for _,change in ipairs({"resume","keep","disabled","changed","shutdown","handoff","renamed","manager"}) do
+    local f,w,m,prior=revision()
+    f.walking=true
+    w.start(f);f:flush();eq(f.installs,1);eq(#f.scheduled,1)
+    f.walking=false;f.automapper.pending={}
+    f:flush();eq(f.installs,1);eq(#f.scheduled,1)
+    f.automapper.pending=nil
+    if change=="keep" then f.world_update_cancelled=true
+    elseif change=="disabled" then f.enabled=false
+    elseif change=="changed" then m:setActive(f.original.id);f:save()
+    elseif change=="shutdown" then f.started=false
+    elseif change=="handoff" then f.update_handoff=true
+    elseif change=="renamed" then m:rename(prior.id,"Keep");f:save()
+    elseif change=="manager" then f.map_collections=assert(Collections.new(f.saved)) end
+    f:flush()
+    eq(f.installs,change=="resume" and 2 or 1)
+    eq(#f.scheduled,0)
+  end
+end)
+
+test("World Map auto-install refuses partial restores, unsafe ownership and invalid data",function()
+  for _,change in ipairs({
+    function(f) f.rooms[10]=nil end,
+    function(f) f.owners[10]=false end,
+    function(f) f.adapter.mapCollectionMarker=nil end,
+    function(f) f.adapter.mapCollectionMarker=function() return "other" end end,
+    function(f) f.saved.collections[1].name="Changed externally" end,
+    function(f) f.indexError="backup only" end,
+    function(f) f.bytes="corrupt" end,
+    function(f) f.malformed=true end,
+    function(f) f.map_collection_unsafe=true end,
+  }) do
+    local f,w,m,prior=revision()
+    w.start(f);change(f);f:flush()
+    eq(m:active().id,prior.id);eq(f.installs,1);eq(f.switches,0)
+    eq(m:get(prior.id).snapshot.sha256,prior.snapshot.sha256)
+    if not f.map_collection_unsafe then eq(f.failed,true) end
+  end
+end)
+
+test("World Map leaves a failed backup available for retry",function()
+  local f,w,m,prior=revision()
+  f.failInstall=true
+  w.start(f);f:flush()
+  eq(f.failed,true);eq(m:active().id,prior.id);eq(#m:list(),2)
+  assert(f.notice:find("dghud map world use",1,true))
+  f.failInstall=false
+  w.start(f);f:flush()
+  eq(f.failed,false);eq(#m:list(),3);eq(m:active().source.artifact_id,f.digest)
 end)
