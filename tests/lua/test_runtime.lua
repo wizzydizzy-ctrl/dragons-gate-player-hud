@@ -2308,6 +2308,48 @@ test("roundtime deadline expiry resumes a waiting walker without a fresh GMCP pa
   f.epochValue=103; f:fireTimer()
   eq(hud.walker.roundtime,0); eq(#f.sentCommands,2); eq(f.sentCommands[2],"e"); hud:shutdown()
 end)
+test("retreat knockdown keeps the combat panel and shared flags aligned after other triggers",function()
+  local f=fake()
+  local vars={standing=true,sitting=false,unconscious=false}
+  function f:getPostureVariables() return vars end
+  function f:setPostureVariables(s) vars={standing=s.standing,sitting=s.sitting,unconscious=s.unconscious} end
+  local hud=Main.new(f,{layout={}});assert(hud:start())
+  local function input(line) for _,fn in pairs(f.triggers) do fn(line) end end
+  local function check(down)
+    local v=hud.last_state.vitals
+    eq(v.sitting,down);eq(v.standing,not down)
+    eq(vars.sitting,down);eq(vars.standing,not down)
+    for _,columns in ipairs({1,2}) do
+      local text=require("view").detailsContent({},{},{accent="#fff"},{details_columns=columns},v)
+      assert(text:find(down and "Sitting" or "Standing",1,true))
+      eq(text:find(down and "Standing" or "Sitting",1,true),nil)
+    end
+  end
+  local function lateWriter()
+    -- A hunting trigger running after the HUD marks a fall as neither sitting nor standing.
+    vars.standing,vars.sitting=false,false
+    local id=assert(hud.posture.syncTimer)
+    eq(f.timer_delays[id],0)
+    local fn=assert(f.timers[id]); f.timers[id]=nil; fn()
+  end
+  input("You stand up.");check(false)
+  input("You trip while attempting to step back!");lateWriter();check(true)
+  input("    You stumble and fall down!");lateWriter();check(true)
+  input("You claw at the 2nd wild beast!");input("The 2nd wild beast stands up.")
+  f:emit("gmcp.Char.Vitals");hud:refresh();check(true)
+  input("stand");check(true);input("You stand up.");check(false)
+  input("    You stumble and fall down!")
+  local late=assert(f.timers[hud.posture.syncTimer])
+  input("You stand up.");late();check(false)
+  input("    You stumble and fall down!")
+  late=assert(f.timers[hud.posture.syncTimer]);hud.posture:reset();late()
+  eq(vars.sitting,nil);eq(vars.standing,nil)
+  eq(f.sentCommands,nil)
+  input("    You stumble and fall down!")
+  local id=assert(hud.posture.syncTimer)
+  assert(hud:shutdown());eq(f.timers[id],nil)
+end)
+
 test("refresh preserves the posture tracker's confirmed state",function()
   local f=fake(); function f:getPostureVariables() return {standing=true,sitting=false} end
   local hud=Main.new(f,{layout={}}); assert(hud:start()); eq(hud.last_state.vitals.standing,true); eq(hud.last_state.vitals.sitting,false)

@@ -3082,11 +3082,13 @@ function Main:start()
     local saved,_,lesson=self.training_returns:onLine(line,self.insight_identity or self.character_entry_name)
     if lesson and lesson.skill and self.quick_actions then self.quick_actions:timedLesson(lesson) end
     if saved==false and self.adapter.reportQuickAction then self.adapter:reportQuickAction("Return times could not be saved. Check Options > Account Info.") end
-    if self.quiet_refresh and self.quiet_refresh.row==line then return end
+    local quietRow=self.quiet_refresh and self.quiet_refresh.row==line
+    local collectingInfo=self.collector and self.collector.active and self.collector.active.command=="info"
+    pcall(self.posture.onLine,self.posture,line,not collectingInfo,quietRow)
+    if quietRow then return end
     if self.trainers.pending then pcall(self.trainers.onLine,self.trainers,line) end
     local cue=require("combat_events").cue(line)
     if cue then self:setCombatCue(cue) end
-    pcall(self.posture.onLine,self.posture,line,not (self.collector and self.collector.active and self.collector.active.command=="info"))
     pcall(self.tactical.onLine,self.tactical,line)
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
     if self.quick_actions and self.quick_actions:busy() then pcall(self.quick_actions.onLine,self.quick_actions,line) end
@@ -3099,7 +3101,6 @@ function Main:start()
     end
     local observed,changed=pcall(self.assign.observe,self.assign,line)
     if observed and changed and self.view.setAssignNotice then pcall(self.view.setAssignNotice,self.view,self.assign:notice()) end
-    local collectingInfo=self.collector and self.collector.active and self.collector.active.command=="info"
     pcall(self.needs.onLine,self.needs,line,"output",not collectingInfo)
     if self.visibility then pcall(self.visibility.onLine,self.visibility,line,"output",not collectingInfo) end
     if self.assign:isAssign() then
@@ -3133,6 +3134,7 @@ function Main:restoreMainInputAlignment()
   return restored,err
 end
 function Main:shutdown()
+  if self.posture then self.posture:cancelSync() end
   if self.sheets then self.sheets:finish(false) end
   self:retryProfileData(true)
   self.native_mapper_prepared,self.deferred_restore,self.storageCheck=nil,nil,nil

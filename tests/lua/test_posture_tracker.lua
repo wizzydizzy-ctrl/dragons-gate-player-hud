@@ -62,3 +62,53 @@ test("the exact global standing and sitting flags stay mutually exclusive throug
   standing,sitting,unconscious=oldStanding,oldSitting,oldUnconscious
   assert(ok,err)
 end)
+
+test("a retreat trip and an indented fall each establish Sitting before a prompt",function()
+  for _,line in ipairs({
+    "You trip while attempting to step back!",
+    "    You stumble and fall down!",
+    "[8454] 191/214 hp, 56/88 ftg >    You stumble and fall down!",
+    "> \27[31mYou are knocked down!\27[0m",
+  }) do
+    local p=Posture.new(fake(),nil,function() return "Tester" end)
+    assert(p:onLine("You stand up."))
+    assert(p:onLine(line),line)
+    eq(p:status().sitting,true); eq(p:status().standing,false)
+    eq(p:needs("stand"),true);eq(p:needs("sit"),false)
+    for _,other in ipairs({"The 2nd wild beast stands up.","    It stumbles and falls down!",
+        'Scout says, "You stand up."',"Vasha pulls you closer to her attempting to help you up.","stand"}) do
+      eq(p:onLine(other),false);eq(p:status().sitting,true)
+    end
+    assert(p:onLine("You stand up."));eq(p:status().sitting,false);eq(p:status().standing,true)
+  end
+end)
+
+test("only self knockdowns count, including during an interrupted biography",function()
+  local p=Posture.new(fake(),nil,function() return "Tester" end)
+  assert(p:onLine("You stand up."))
+  for _,line in ipairs({"You are knocked back!", "You are thrown off balance!", "You fall...",
+      "You stumble over the furrows.",'Someone says, "You stumble and fall down!"',
+      "The 2nd wild beast is knocked back!","    It stumbles and falls down!",
+      "You stumble and fall down! reads the sign."}) do
+    eq(p:onLine(line),false);eq(p:status().standing,true)
+  end
+  p:onLine("You are Tester, a fighter.")
+  assert(p:onLine("    You stumble and fall down!")); eq(p:status().sitting,true)
+  assert(p:onLine("You stand up."));eq(p:status().standing,true)
+  assert(p:onLine("You are knocked down.",false));eq(p:status().sitting,true)
+  assert(p:onLine("You lose consciousness."));assert(p:onLine("    You stumble and fall down!"))
+  eq(p:status().unconscious,true);eq(p:needs("stand"),false)
+end)
+
+test("silent rows accept direct falls and standing but never descriptions or enemy knockbacks",function()
+  local p=Posture.new(fake())
+  assert(p:onLine("You stand up.",false,true))
+  eq(p:onLine("You are knocked back!",false,true),false)
+  eq(p:onLine("    It stumbles and falls down!",false,true),false)
+  eq(p:status().standing,true)
+  assert(p:onLine("    You stumble and fall down!",false,true))
+  eq(p:onLine("You are standing.",false,true),false)
+  eq(p:status().sitting,true);eq(p:status().standing,false)
+  assert(p:onLine("You stand up.",false,true))
+  eq(p:status().standing,true);eq(p:status().sitting,false)
+end)

@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.52** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.53** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.52
+## What's new in v0.4.53
+
+- **Combat** shows **Sitting** as soon as you trip while stepping back or fall down. It returns to **Standing** when the game confirms you stood up. In compact mode, check the HP bar for the same status.
+- The HUD keeps the `sitting` and `standing` script variables in sync when another trigger clears both during a fall. A knockback by itself leaves your posture unchanged.
+
+## Changes in v0.4.52
 
 - Auto-walk can search for a hidden passage again after rapid movement and an intervening command such as `focus on`.
 - At the overgrown path, the walker searches up to three times, waits for the search delay and continues toward your original destination when it finds the path.

@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.52** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.53** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.52
+## Latest changes — v0.4.53
+
+- **Combat** shows **Sitting** as soon as you trip while stepping back or fall down. It returns to **Standing** when the game confirms you stood up. In compact mode, check the HP bar for the same status.
+- The HUD keeps the `sitting` and `standing` script variables in sync when another trigger clears both during a fall. A knockback by itself leaves your posture unchanged.
+
+## Previous changes — v0.4.52
 
 - Auto-walk can search for a hidden passage again after rapid movement and an intervening command such as `focus on`.
 - At the overgrown path, the walker searches up to three times, waits for the search delay and continues toward your original destination when it finds the path.

@@ -223,6 +223,19 @@ local function combatValue(config,prefix,value)
   return "<span style='"..css.."'>"..text.."</span>"
 end
 
+local function postureName(vitals)
+  return vitals.unconscious and "Unconscious" or vitals.sitting and "Sitting" or vitals.standing and "Standing" or nil
+end
+
+-- Compact mode hides the combat card. Keep the same posture on the HP bar.
+function View.healthLabel(vitals,layout,bars)
+  local hp=vitals.hp
+  local posture=layout.mode=="compact" and postureName(vitals)
+  if posture then return "HP "..hp.current.."/"..hp.maximum.." · "..posture end
+  local short=(tonumber(layout.console_width) or 1200)/bars<150
+  return (short and "HP  " or "Health  ")..hp.current.." / "..hp.maximum
+end
+
 function View.detailsContent(combat,attributes,t,layout,vitals,colors)
   combat=combat or {}; attributes=attributes or {}
   vitals=vitals or {}
@@ -231,7 +244,7 @@ function View.detailsContent(combat,attributes,t,layout,vitals,colors)
   local stance=combatValue(colors,"stance_",combat.stance)
   local offense=combat.or_rating~=nil and "OR <b>"..esc(combat.or_rating).."</b>" or ""
   local timing="Roundtime <b>"..(roundtime==0 and "READY" or esc(roundtime)).."</b>"; local defense=combat.dr~=nil and "DR <b>"..esc(combat.dr).."</b>" or ""
-  local posture=vitals.unconscious and "Unconscious" or vitals.sitting and "Sitting" or vitals.standing and "Standing" or nil
+  local posture=postureName(vitals)
   local status=""
   if vitals.unconscious then
     status="<span style='color:"..(t.hp or "#ef806f").."'><b>Unconscious</b></span>"
@@ -1889,6 +1902,9 @@ function View:applyLayout(layout)
     local vitals=self.last_state and self.last_state.vitals or {}; local bars={self.hp,self.fatigue}
     if vitals.psi and vitals.psi.visible then bars[#bars+1]=self.psi else self.psi:hide() end
     if vitals.web and vitals.web.visible then bars[#bars+1]=self.web else self.web:hide() end
+    if vitals.hp then
+      self.hp:setValue(vitals.hp.current,math.max(vitals.hp.maximum,1),View.healthLabel(vitals,layout,#bars))
+    end
     local inset=layout.vitals_strip_padding or 6; local gap=layout.vitals_strip_gap or 6
     local rows=layout.vitals_strip_rows or 1; local columns=math.ceil(#bars/rows)
     local width=math.max(1,tonumber(layout.console_width) or 1); local usable=math.max(columns,width-inset*2-gap*(columns-1)); local barWidth=usable/columns
@@ -4517,7 +4533,8 @@ function View:update(s)
   self:updateRoundtime(v.roundtime)
   local activeBars=2+(v.psi.visible and 1 or 0)+(v.web.visible and 1 or 0)
   local shortLabels=(tonumber(layout.console_width) or 1200)/activeBars<150
-  self.hp:setValue(v.hp.current,math.max(v.hp.maximum,1),(shortLabels and "HP  " or "Health  ")..v.hp.current.." / "..v.hp.maximum); self.fatigue:setValue(v.fatigue.current,math.max(v.fatigue.maximum,1),(shortLabels and "FAT  " or "Fatigue  ")..v.fatigue.current.." / "..v.fatigue.maximum)
+  if not self.layout then self.hp:setValue(v.hp.current,math.max(v.hp.maximum,1),View.healthLabel(v,layout,activeBars)) end
+  self.fatigue:setValue(v.fatigue.current,math.max(v.fatigue.maximum,1),(shortLabels and "FAT  " or "Fatigue  ")..v.fatigue.current.." / "..v.fatigue.maximum)
   if v.psi.visible then self.psi:setValue(v.psi.current,math.max(v.psi.maximum,1),"PSI  "..v.psi.current.." / "..v.psi.maximum) end; if v.web.visible then self.web:setValue(v.web.current,math.max(v.web.maximum,1),"Web  "..v.web.current.." / "..v.web.maximum) end
   self.room:echo(View.withFont("<span style='color:"..t.accent..";font-size:"..layout.lower_heading_font.."px'><b>"..esc(s.room.name).."</b></span><br><span style='color:"..t.muted.."'>Room "..esc(s.room.num or "—").." · Area "..esc(s.room.area or "—").."</span><br><br>"..esc(s.room.environment).."<br>Players &nbsp; <b>"..#s.room.players.."</b><br>Flags &nbsp; "..esc(table.concat(s.room.flags,", ")),layout.lower_body_font))
   self.compact:echo(View.withFont("<span style='color:"..t.accent.."'><b>"..esc(s.room.name).."</b></span> &nbsp; EXITS "..esc(table.concat(s.room.exits,", ")).." &nbsp; · &nbsp; <span style='color:"..(t.gold or "#e0b84f").."'><b>"..esc(v.gold or 0).."gp</b></span> <span style='color:"..(t.silver or "#c0c0c0").."'><b>"..esc(v.silver or 0).."sp</b></span>",layout.body_font))

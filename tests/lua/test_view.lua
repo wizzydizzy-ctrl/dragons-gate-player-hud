@@ -14,6 +14,21 @@ test("name panel displays only the current language and supports compact and nar
   layout.mode="compact";assert(View.headerContent(layout,t,c.full_name,c.language):find("Go-blin-al",1,true))
   c.language=nil;eq(content():find("Lang",1,true),nil)
 end)
+test("compact HP shows posture while the combat card is hidden",function()
+  local v={hp={current=191,maximum=214}}
+  local layout={mode="compact",console_width=750}
+  eq(View.healthLabel(v,layout,2),"Health  191 / 214")
+  v.sitting=true
+  eq(View.healthLabel(v,layout,4),"HP 191/214 · Sitting")
+  v.unconscious=true
+  eq(View.healthLabel(v,layout,4),"HP 191/214 · Unconscious")
+  v.unconscious,v.sitting,v.standing=false,false,true
+  eq(View.healthLabel(v,layout,2),"HP 191/214 · Standing")
+  layout.mode="wide"
+  eq(View.healthLabel(v,layout,2),"Health  191 / 214")
+  layout.mode="medium";layout.console_width=520
+  eq(View.healthLabel(v,layout,4),"HP  191 / 214")
+end)
 test("rich text receives an explicit responsive font size",function()
   eq(View.withFont("Status",20),"<span style='font-size:20px'>Status</span>")
 end)

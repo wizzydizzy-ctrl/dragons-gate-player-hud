@@ -1,6 +1,8 @@
-# DGHUD v0.4.52 manual acceptance checklist
+# DGHUD v0.4.53 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.53, start standing and replay `You trip while attempting to step back!` and an indented `You stumble and fall down!`. Test each alone and both together, including during a refresh. Expect **Sitting**, `sitting=true` and `standing=false` after any other triggers have run. Test a knockback alone and a nearby monster standing. Check that only your own stand confirmation returns the panel to Standing. Resize to compact mode and back. Verify that posture appears beside HP when the combat panel is hidden. DGHUD should send no commands for the fall.
 
 For v0.4.52, replay a northwest move interrupted by `focus on` before the room changes. Continue through Dense Underbrush with two quick moves, then walk from 8454 to 8455. When `go overgrown` fails, expect one `search room for overgrown`. Confirm that a successful search waits out the delay before crossing. Check that an unfinished burst or a repeated room update cannot trigger a search.
 

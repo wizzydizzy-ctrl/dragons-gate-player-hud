@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.52 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.53 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -252,6 +252,8 @@ Under **Hunting → Compare locations**, sort the last ten saved hunts by kills 
 ### Posture in Mudlet scripts
 
 `standing` and `sitting` are Lua variables in this profile. A confirmed stand sets them to `true` and `false`. Sitting or lying down sets them to `false` and `true`. Check `unconscious` separately. Both posture values can be `nil` before confirmation or after changing characters. Sending a command alone does not confirm posture. A personal INFO or STATUS response can update it even during a quiet refresh.
+
+Check **Combat** for posture, or the HP bar in compact mode. A trip while stepping back or a confirmed knockdown also counts as **Sitting**. A knockback on its own, a creature standing up or someone trying to help you up leaves your posture unchanged. DGHUD waits for your own confirmation and sends no automatic `stand` command.
 
 Use `lua display({standing=standing,sitting=sitting,unconscious=unconscious})` to check the current values.
 
