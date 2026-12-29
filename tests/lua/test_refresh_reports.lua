@@ -848,6 +848,59 @@ test("INFO reads winged Dragons, wrapped measurements and airborne conditions wi
   check(Reports.new("Lira"),'Bee says, "'..full..'"')
 end)
 
+test("Dragon INFO accepts stage commas on whole and wrapped lines",function()
+  local prefix="You are Lira Vale, a massive boned and muscular bodied 125 year old Chaotic Female "
+  local tail=[[ Dragon. You are 12'1" and weigh 978 lbs.]]
+  for _,stage in ipairs({"2nd stage, winged","2nd Stage, winged","4th stage, winged deep blue"}) do
+    local first,rest=stage:match("^(.-,) (.+)$")
+    check(Reports.new("Lira"),prefix..stage..tail,"info")
+    feed(Reports.new("Lira"),"info",{prefix..first,rest..tail})
+    feed(Reports.new("Lira"),"info",{prefix..stage,tail})
+    feed(Reports.new("Lira"),"info",{prefix..stage,tail.." You are lying down. You are immobilized."})
+  end
+  local r=Reports.new("Lira")
+  check(r,prefix.."2nd stage,","info")
+  check(r,"[Abandoned Hall]")
+  check(r,"The guard hits you!")
+  check(r,'Friend says, "winged Dragon."')
+end)
+
+test("immobilization is private to INFO only when attached to its description",function()
+  local prefix="You are Lira Vale, a heavy boned and muscular bodied 125 year old Chaotic Female "
+  local bio=prefix..[[3rd stage, winged ruby Dragon. You are 12'1" and weigh]]
+  local r=Reports.new("Lira")
+  feed(r,"info",{bio,"978 lbs. You are lying down. You are immobilized."})
+  check(r,"You are immobilized.")
+  check(r,"You are unconscious.")
+  check(r,"You are dead.")
+  check(Reports.new("Lira"),bio.." 978 lbs. You are immobilized. The guard hits you!")
+  feed(Reports.new("Lira"),"info",{bio.." 978 lbs. You are lying down. You are","immobilized."})
+end)
+
+test("narrow Dragon INFO can wrap before the age without taking unrelated messages",function()
+  local head="You are Lira Vale, a massive boned and muscular"
+  local rest=[[ bodied 125 year old Chaotic Female 2nd stage, winged Dragon. You are 12'1" and weigh 978 lbs.]]
+  for _,cut in ipairs({""," bodied"," bodied 125"}) do
+    local r=Reports.new("Lira")
+    check(r,head..cut,"info")
+    check(r,"You are immobilized.")
+    check(r,"The guard attacks you!")
+    check(r,"[Hall of the Dragon]")
+    check(r,rest:sub(#cut+2),"info")
+  end
+  check(Reports.new("Lira"),"You are Lira Vale, a traveler")
+  check(Reports.new("Lira"),head.." bodied 125", "info")
+  feed(Reports.new("Lira"),"info",{head.." bodied 125","year old Chaotic Female 2nd stage,","winged Dragon. You are 12'1\" and weigh 978 lbs."})
+end)
+
+test("long cleric INFO can continue through a wrapped order title",function()
+  local r=Reports.new("Lira")
+  feed(r,"info",{"You are Lira Vale, a delicate boned and stocky bodied 38 year",
+    "old Entropic Female adolescent Human Cleric of the Order of the",
+    [[Sword. You are 5'4" and weigh 125 lbs.]]})
+  check(r,"The guard attacks you!")
+end)
+
 test("narrow INFO wraps at age, alignment, sex and race keep interleaved actions visible",function()
   local head="You are Tester Example, a heavy boned and muscular bodied 25 year"
   local tail=[[ old Orderly Male young Leuian. You are 7'1" and weigh 255 lbs.]]

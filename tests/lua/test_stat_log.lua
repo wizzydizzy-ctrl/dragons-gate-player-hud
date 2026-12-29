@@ -48,6 +48,16 @@ test("stat log requires an exact personal welcome or INFO biography",function()
   check(p,{{"Will","First Aid"},{"Manual Dexterity","Hiding"}})
 end)
 
+test("stat log recognizes full winged Dragon INFO and still respects targeted lookups",function()
+  local p=Log.new("alpha")
+  local bio=info:gsub("young Monitanian","2nd stage, winged Dragon")
+  feed(p,">info Alpha",bio,trainer("Hiding"),will)
+  feed(p,">info",bio:sub(1,-2),trainer("Hiding"),will)
+  feed(p,">info",bio,trainer("First Aid"),will)
+  feed(p,bio:gsub("Alpha","Beta"),trainer("Hiding"),dex)
+  check(p,{{"Will","First Aid"}})
+end)
+
 test("stat log ends personal capture at logout, a menu, disconnect or another character",function()
   for _,boundary in ipairs({">logout","exit","    Dragon's Gate Menu","Returning to menu...",
       "[ ALERT ] - Socket got disconnected.","\7 *** Disconnecting due to inactivity.",

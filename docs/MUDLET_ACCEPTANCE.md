@@ -1,6 +1,8 @@
-# DGHUD v0.4.53 manual acceptance checklist
+# DGHUD v0.4.54 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.54, refresh a Dragon with `2nd stage, winged Dragon` in the biography. Repeat with capitalized `Stage`, a color and a wrap after the comma. The name panel should show **Dragon · 2nd Stage**. Check for quiet refreshes when the age, height or weight wraps. Type `info` and confirm the whole report stays visible. Standalone immobilization messages, attacks, room names and chat must remain visible even during a refresh.
 
 For v0.4.53, start standing and replay `You trip while attempting to step back!` and an indented `You stumble and fall down!`. Test each alone and both together, including during a refresh. Expect **Sitting**, `sitting=true` and `standing=false` after any other triggers have run. Test a knockback alone and a nearby monster standing. Check that only your own stand confirmation returns the panel to Standing. Resize to compact mode and back. Verify that posture appears beside HP when the combat panel is hidden. DGHUD should send no commands for the fall.
 

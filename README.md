@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.53** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.54** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.53
+## Latest changes — v0.4.54
+
+- Background refreshes now keep winged Dragon descriptions quiet even when the game wraps a line early or capitalizes **Stage**. Typing `info` still shows the full report. Standalone combat warnings stay visible.
+- The name panel shows the stage for winged Dragons. Character details keep Elf race names together and separate profession titles from the race. Stat history recognizes winged Dragon biographies.
+
+## Previous changes — v0.4.53
 
 - **Combat** shows **Sitting** as soon as you trip while stepping back or fall down. It returns to **Standing** when the game confirms you stood up. In compact mode, check the HP bar for the same status.
 - The HUD keeps the `sitting` and `standing` script variables in sync when another trigger clears both during a fall. A knockback by itself leaves your posture unchanged.

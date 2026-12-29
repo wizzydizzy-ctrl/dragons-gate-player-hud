@@ -200,13 +200,23 @@ function Parser.parseStat(lines)
   return result
 end
 
+-- Some biographies append a profession or an entire clerical order.
+-- Keep multiword races together and retain Dragon stage details verbatim.
+local function infoRace(text)
+  local stage,name=text:match("^(%l+) (%u[%a'%-]* Elf)%f[%A]")
+  if not name then stage,name=text:match("^(%l+) (%u[%a'%-]*) ") end
+  if name then return name,stage end
+  local race=text:match("(%S+)$")
+  if race then return race,trim(text:sub(1,#text-#race)) end
+end
+
 function Parser.parseInfo(lines)
   lines=lines or {}
   local result={physical={},attributes={}}
   local biography=infoBlock(lines,"^You are .-,",64)
   local _,last,full,description,age,alignment,sex,stageAndRace,height,weight=biography:find('^You are ([^,"]+), ([^"]-) (%d+) year old (%S+) (%S+) (.-)%.%s+You are (.-) and weigh (%d+%.?%d*) lbs%.')
   if full then
-    stageAndRace=trim(stageAndRace); local race=stageAndRace:match("(%S+)$"); local stage=trim(stageAndRace:sub(1,#stageAndRace-#tostring(race or "")))
+    local race,stage=infoRace(trim(stageAndRace))
     if race then
       result.character={full_name=full,alignment=alignment,race=race}
       result.physical={description=description,age=tonumber(age),sex=sex,life_stage=stage~="" and stage or nil,height=height,weight=tonumber(weight)}

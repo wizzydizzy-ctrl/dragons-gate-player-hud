@@ -3069,6 +3069,35 @@ test("quiet refresh consumes each matching sent marker once without counting it 
   end)
 end)
 
+test("quiet INFO updates a winged Dragon and leaves manual INFO and combat visible",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    local first=[[You are Tester Example, a heavy boned and muscular bodied 24 year old Orderly Male 2nd Stage,]]
+    local second=[[winged Dragon. You are 7'8" and weigh 262 lbs. You are lying down. You are immobilized.]]
+    f:login()
+    for _,line in ipairs(quietLines) do
+      if line:find("You are Tester",1,true) then
+        eq(f:input(first),true)
+        eq(f:input("The guard strikes you!"),false)
+      elseif line=="thirsty." then
+        eq(f:input(second),true)
+        eq(f:input("You are immobilized."),false)
+      else f:input(line) end
+    end
+    eq(hud.quiet_refresh.active,nil)
+    local data=hud.collector.snapshot.info
+    eq(data.character.race,"Dragon")
+    eq(data.physical.life_stage,"2nd Stage, winged")
+    eq(data.physical.weight,262)
+    f:advance(30)
+    assert(hud.quiet_refresh.active)
+    f:sendCommand("info")
+    eq(f:input(first),false)
+    eq(f:input(second),false)
+    hud:shutdown()
+  end)
+end)
+
 test("typed INFO during a background read keeps its echo and the entire biography visible",function()
   withRoot(function()
     local hud,f=quietRuntime()

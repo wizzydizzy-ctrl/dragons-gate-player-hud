@@ -9,6 +9,19 @@ local skills={"Skill                     Remain Level","Biting                  
 local time={"Current time is: Wed Sep  2 00:40:30 2026 EST.","It is now 3:22 am on the 4th day of the 8th month in the year 362.","You have been adventuring for 14 secs this session.",">"}
 local namedTime={"Server local time is: Mon Sep 14 01:13:51 2026 (pacific).","Today is the 59th day of Majus in the year 362. The time is 4:29.","You have been adventuring for 4 hrs, 50 mins, 30 secs this session.","[9006] 301/301 hp, 173/173 ftg >"}
 
+test("INFO keeps a multiword race or Dragon stage separate from profession titles",function()
+  for _,case in ipairs({
+    {"young Usil Elf","Usil Elf","young"},
+    {"adolescent San Elf Psion","San Elf","adolescent"},
+    {"mature Go-blin-al Psion","Go-blin-al","mature"},
+    {"ancient Human Earth RuneMage","Human","ancient"},
+    {"young Secian Cleric of the Order of the Heart","Secian","young"},
+    {"2nd stage, winged emerald Dragon","Dragon","2nd stage, winged emerald"}
+  }) do
+    local r=Parser.parseInfo({(info[1]:gsub("young Monitanian",case[1]))})
+    eq(r.character.race,case[2]);eq(r.physical.life_stage,case[3])
+  end
+end)
 test("parses inventory items without merging duplicates",function()
   local r=assert(Parser.parseInventory(inventory)); eq(#r.items,3); eq(r.items[1].name,"A wooden torch"); eq(r.items[2].weight,0.1); eq(r.total_weight,1.6)
 end)

@@ -25,7 +25,7 @@ local function changeOwner(self,own)
 end
 
 local function biography(line)
-  local full,tail = line:match("^You are ([%a' %-]+), an? [%a' %-]*%d+ year old [%w' %-]+%.(.*)$")
+  local full,tail = line:match("^You are ([%a' %-]+), an? [%a' %-]*%d+ year old %w[%w' %-,]*%.(.*)$")
   if not full or not Storage.key(full) then return end
   -- The game wraps INFO. Require the whole first sentence, and if present
   -- the height/weight sentence, before accepting the character's first name.

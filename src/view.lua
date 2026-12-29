@@ -145,7 +145,7 @@ function View.identityContent(character,t,layout,needs,visibility)
     visibilityLine="<br><span style='color:"..t.muted.."'>Visibility: </span><span style='color:"..color.."'><b>"..text.."</b>"..(visibility.stale and " · last confirmed" or "").."</span>"
   end
   if tostring(character.race or ""):lower()=="dragon" then
-    local ordinal=tostring(physical.life_stage or ""):lower():match("^(%d+[a-z][a-z])%s+stage$")
+    local ordinal=tostring(physical.life_stage or ""):lower():match("^(%d+[a-z][a-z])%s+stage%f[%A]")
     if ordinal then role=ordinal.." Stage" end
   end
   return View.withFont("<span style='color:"..t.accent..";font-size:"..layout.heading_font.."px'><b>"..esc(character.full_name).."</b></span><br><span style='color:"..t.jade.."'><b>"..esc(character.race).." · "..esc(role).."</b></span>"..languageLine..detail..faith..needsLine..visibilityLine,layout.body_font)

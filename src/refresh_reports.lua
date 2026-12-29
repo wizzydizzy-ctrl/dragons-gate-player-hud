@@ -225,8 +225,9 @@ local conditions = {
 -- Keep only an unfinished, recognized phrase, never a biography or transcript.
 local function conditionTail(s,attached)
   while s ~= "" do
-    -- Standalone death and unconsciousness messages are gameplay.
-    if attached and (s=="You are dead." or s=="You are unconscious.") then return "" end
+    -- These are gameplay alerts unless the biography shares the line
+    -- or has already supplied the beginning of the phrase.
+    if attached and (s=="You are dead." or s=="You are unconscious." or s=="You are immobilized.") then return "" end
     local rest
     local altitude=s:match("^You are currently (%d+)")
     if s=="You are currently" then return s.." " end
@@ -242,7 +243,8 @@ local function conditionTail(s,attached)
       if s:sub(1,#phrase+1) == phrase.." " then rest = s:sub(#phrase+2); break end
     end
     if not rest then return nil end
-    s = rest
+    -- A second condition on this same row is part of the description.
+    s,attached = rest,true
   end
   return ""
 end
@@ -264,12 +266,13 @@ local function measurements(s)
   end
 end
 
+-- Allow commas only in the stage/race field, including at a line wrap.
+-- Keep the original wording for INFO instead of normalizing a particular stage.
+local raceLabel = "^[%w][%w '%-,]*"
 local function raceAndHeight(race)
-  -- Dragon life stages can include a comma, wings and a color.
-  race=race:gsub("^(%d+%a+ stage),","%1")
-  local tail=race:match("^[%w '%-]+%.(.*)$")
+  local tail=race:match(raceLabel.."%.(.*)$")
   if tail then return measurements((tail:gsub("^ ",""))) end
-  if #race<=64 and race:match("^[%w '%-]+$") then return "race",race.." " end
+  if #race<=64 and race:match(raceLabel.."$") then return "race",race.." " end
 end
 
 local function ageAndRace(age)
@@ -284,6 +287,12 @@ end
 local function biography(s)
   local age=s:match("^You are [%a '%-]+, [%a '%-]+ (%d+ year.*)$")
   if age then return ageAndRace(age) end
+  -- Small windows can wrap just before "bodied", the age or "year".
+  -- Require the full build prefix and retain only its unfinished suffix.
+  local body=s:match("^You are [%a '%-]+, an? [%a '%-]+ boned and (.+)$")
+  if body and #body<=48 and (body:match("^[%a' %-]+$") or body:match("^[%a' %-]+ bodied %d+$")) then
+    return "body",body.." "
+  end
 end
 
 local number = "%d+%.?%d*"
@@ -314,10 +323,18 @@ local function info(self, s)
     return true
   end
   if part == "subjects" and s == "PSIONICS)" then self.part = "infoEnd"; self.infoFooter = true; return true end
-  if part=="age" or part=="race" or part=="height" then
+  if part=="body" then
+    local age=(self.wrap..s):match("^[%a '%-]+ bodied (%d+ year.*)$")
+    if not age then return false end
+    local nextPart,wrap=ageAndRace(age)
+    if nextPart then self.part,self.wrap=nextPart,wrap; return true end
+  elseif part=="age" or part=="race" or part=="height" then
     -- A continued race ends with a proper name. A combat sentence or
     -- command after a truncated header must stay visible.
-    if part~="height" and not s:find("%u[%a'%-]*%.") then return false end
+    if part~="height" and not s:find("%u[%a'%-]*%.") then
+      -- Long clerical titles can take another line to reach the order name.
+      if not s:match(" Cleric of the Order of the$") then return false end
+    end
     local parse=part=="age" and ageAndRace or part=="race" and raceAndHeight or measurements
     local nextPart,wrap=parse(self.wrap..s)
     if nextPart then self.part,self.wrap=nextPart,wrap; return true end
