@@ -5,8 +5,9 @@ local Mapper = require("world_mapper")
 local Model = require("mapper_model")
 local Review = {}
 Review.__index = Review
-Review.alias = "^dghud map (review(?: .*)?|favorite(?: .*)?)$"
-local ROOMS, FAILURES, PINS, LIMIT = 512, 64, 32, 65536
+Review.alias = "^dghud map (insights|review(?: .*)?|favorite(?: .*)?)$"
+local ROOMS, FAILURES, PINS, LIMIT = 512, 64, 32, 524288
+local ARCHIVE, WALKS = 16384, 128
 local function id(v)
   if type(v)=="string" and #v<=10 and v:match("^%d+$") then v=tonumber(v) end
   if type(v)=="number" and v>0 and v<=2147483647 and v%1==0 then return v end
@@ -38,18 +39,32 @@ local function encode(leaf,data)
   for _,f in ipairs(data.failures) do
     rows[#rows+1]=table.concat({"F",f.id,f.count,f.to or 0,f.cmd,f.alt or ""},"\t")
   end
+  -- Keep just the visit count once a room drops out of the recent list.
+  local ids={}
+  for n in pairs(data.older) do ids[#ids+1]=n end
+  table.sort(ids)
+  for _,n in ipairs(ids) do rows[#rows+1]="V\t"..n.."\t"..data.older[n] end
+  for _,key in ipairs(data.walks) do rows[#rows+1]="W\t"..key end
   local body=table.concat(rows,"\n").."\n"
   return "DGHUD-Review-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
 end
 
-local function empty() return {rooms={},failures={},pins=0} end
+local function empty() return {rooms={},failures={},pins=0,older={},archived=0,walks={}} end
 local function decode(leaf,bytes)
   if bytes==false then return empty() end
   if type(bytes)~="string" or #bytes>LIMIT then return end
   local data,seen=empty(),{}
   for line in bytes:gmatch("[^\n]+") do
     local k,n,c,a,b,d=line:match("^([RF])\t(%d+)\t(%d+)\t(%d+)\t([^\t]*)\t([^\t]*)$")
-    if k then
+    local room,count=line:match("^V\t(%d+)\t(%d+)$")
+    local walk=line:match("^W\t([a-f0-9]+)$")
+    if room then
+      if data.archived>=ARCHIVE or not id(room) or seen[room] or not id(count) then return end
+      data.older[id(room)],data.archived,seen[room]=id(count),data.archived+1,true
+    elseif walk then
+      if #walk~=64 or #data.walks>=WALKS or seen[walk] then return end
+      data.walks[#data.walks+1],seen[walk]=walk,true
+    elseif k then
       local key=n..(k=="F" and b or "")
       if seen[key] or not id(n) then return end
       seen[key]=true
@@ -104,13 +119,25 @@ local function active(self,key)
 end
 
 -- Most recent last. Only explicit removal can evict a favorite.
-local function touch(list,n,cmd)
+local function touch(list,n,cmd,data)
   local row
   for i=#list,1,-1 do
     if list[i].id==n and list[i].cmd==cmd then row=table.remove(list,i); break end
   end
+  if data and data.older[n] then
+    row={id=n,count=data.older[n],dirs=""}
+    data.older[n],data.archived=nil,data.archived-1
+  end
   if #list>=(cmd and FAILURES or ROOMS) then
-    for i,r in ipairs(list) do if not r.pin then table.remove(list,i); break end end
+    for i,r in ipairs(list) do
+      if not r.pin then
+        table.remove(list,i)
+        if data and r.count>0 and data.archived<ARCHIVE then
+          data.older[r.id],data.archived=r.count,data.archived+1
+        end
+        break
+      end
+    end
   end
   row=row or {id=n,cmd=cmd,count=0,dirs=""}
   list[#list+1]=row
@@ -196,7 +223,7 @@ function events.arrived(self,t)
   local m,map=h.automapper,h.map
   if m.current_id~=n or not map:isOwned(n) then return end
   local data=active(self,t.key)
-  local r=touch(data.rooms,n)
+  local r=touch(data.rooms,n,nil,data)
   local oldDirs,oldArea=r.dirs,r.area
   if t.exits then r.dirs=directions(m.current_exits) end
   if t.new or (r.area and t.area) then r.area=t.area end
@@ -285,10 +312,90 @@ local function favorite(self,data,arg)
   end
   if not map:isOwned(n) then return "Choose a mapped room in this collection." end
   if data.pins>=PINS then return "Favorites full. Toggle a favorite off first." end
-  touch(data.rooms,n).pin=true
+  touch(data.rooms,n,nil,data).pin=true
   data.pins=data.pins+1
   self.dirty=self.dirty+1
   return "Added "..label(map,n).." to favorites."
+end
+
+-- Both surfaces read the same private favorites that the command edits.
+function events.pins(self)
+  local data=active(self,scope(self))
+  if not data then return end
+  local pins={}
+  for _,r in ipairs(data.rooms) do if r.pin then pins[r.id]=true end end
+  return {key=self.key,pins=pins}
+end
+
+function events.summary(self)
+  local p=events.pins(self)
+  if not p then return end
+  local data=self.data
+  p.rows,p.visits,p.unique,p.count={},0,0,data.pins
+  p.current=id(self.hud.automapper.current_id)
+  p.areas={}
+  local api=self.hud.map.api
+  if api.getAreaTable then
+    for title,area in pairs(api.getAreaTable() or {}) do p.areas[area]=title end
+  end
+  local function row(n,count)
+    if count>0 then p.unique=p.unique+1; p.visits=p.visits+count end
+    if count>0 or p.pins[n] then p.rows[#p.rows+1]={id=n,count=count,pin=p.pins[n]} end
+  end
+  for _,r in ipairs(data.rooms) do row(r.id,r.count) end
+  for n,count in pairs(data.older) do row(n,count) end
+  table.sort(p.rows,function(a,b)
+    if a.count==b.count then return a.id<b.id end
+    return a.count>b.count
+  end)
+  return p
+end
+
+function events.place(self,key,n,origin)
+  if not key or key~=scope(self) or not id(n) then return end
+  local h=self.hud
+  if not h.map:isOwned(n) then return {name="Unavailable"} end
+  local name=h.map.api.getRoomUserData(n,"dghud.room_name")
+  local place={name=type(name)=="string" and name~="" and name or "Room"}
+  if h.map.api.getRoomArea then place.area=h.map.api.getRoomArea(n) end
+  if origin and h.automapper.current_id==origin and not h.automapper.pending then
+    place.steps=require("world_preview").distance(h,origin,n)
+  end
+  return place
+end
+
+-- Store only a fingerprint. A remembered answer never supplies a room list
+-- or movement commands and cannot approve a different path or warning.
+function events.permission(self,plan)
+  if plan.returnable or plan.block or plan.failures or plan.drop then return end
+  local data=active(self,scope(self))
+  if not data or self.expected==nil then return end
+  local parts={self.key,tostring(plan.returnable),tostring(plan.inferred),tostring(plan.origin)}
+  for i,cmd in ipairs(plan.commands) do
+    parts[#parts+1]=#cmd..":"..cmd..":"..plan.rooms[i+1]
+  end
+  local digest=require("sha256").hex(table.concat(parts,"|"))
+  for _,v in ipairs(data.walks) do if v==digest then return {digest=digest,saved=true} end end
+  return {digest=digest,saved=false}
+end
+
+function events.remember(self,plan,enable)
+  local check=events.permission(self,plan)
+  if not check or not plan.permission or plan.permission.digest~=check.digest then return false end
+  if check.saved==enable then return true end
+  local saved=self.data.walks
+  local nextList={}
+  for _,v in ipairs(saved) do if v~=check.digest then nextList[#nextList+1]=v end end
+  if enable then
+    if #nextList>=WALKS then table.remove(nextList,1) end
+    nextList[#nextList+1]=check.digest
+  end
+  local dirty=self.dirty
+  self.data.walks,self.dirty=nextList,dirty+1
+  local ok,written=pcall(flush,self)
+  if ok and written then return true end
+  self.data.walks,self.dirty=saved,dirty
+  return false
 end
 
 local sections={"failures","areas","branches","frequent","favorites"}
@@ -360,6 +467,11 @@ local function report(self,data,filter,page)
       end
     end
   end
+  if show("frequent") then
+    for n,count in pairs(data.older) do
+      if map:isOwned(n) then frequent[#frequent+1]={id=n,count=count} end
+    end
+  end
   table.sort(frequent,function(a,b)
     if a.count==b.count then return a.id<b.id end
     return a.count>b.count
@@ -404,6 +516,11 @@ end
 function Review:command(input)
   local ok,text=pcall(command,self,input)
   if not ok then return "Map review unavailable." end
+  local view=self.hud.large_map_view_id
+  if type(view)=="table" and view.ready and view.embed and view.embed.filter and not view.readOnly
+      and type(input)=="string" and input:lower():match("^favorite") then
+    pcall(view.embed.filter,view.embed)
+  end
   local saved,result=pcall(flush,self)
   if not saved or not result or (self.data and self.expected==nil) then
     return text.."\nReview storage unavailable. Changes are session only."

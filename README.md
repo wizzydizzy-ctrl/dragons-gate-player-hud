@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.56** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.57** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,14 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.56
+## Latest changes — v0.4.57
+
+- Open **Options → Map Insights** or type `dghud map insights` to see your most visited rooms, visit counts and mapped steps from your current room. Click a room to preview it.
+- Click **☆** in Insights or **Large Map** to pin a favorite. Matching favorites appear first in one continuous list. Double-click a room in the results to start walking. If a warning appears, review it before continuing.
+- When a route has no confirmed way back, you can check **Remember** before choosing **Walk anyway?**. This applies only to that exact route. Fall warnings still require confirmation.
+- **Map Settings** now groups everyday controls under **Map**, editing and cleanup under **Tools**, and visit history under **Insights**.
+
+## Previous changes — v0.4.56
 
 - The **Practice** panel stays above chat tabs when they redraw. Close it with the larger **×** or type `dghud practice close`. Your pinned skills and practice timer stay intact.
 - **Repair** clears stale reminders when `shop claim` confirms this character has nothing at that shop. Other shops, characters and past repair fees stay intact.

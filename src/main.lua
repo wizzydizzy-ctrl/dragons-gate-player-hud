@@ -2421,7 +2421,7 @@ function Main:start()
     if action=="skill_settings" then return self:skillSettings() end
     if action=="skill_settings_save" then return self:setSkillSettings(key) end
     if action=="send_debug" then return self.failure_reports:submitReport(nil,function(result,sendErr) local message=sendErr and ("Could not send report: "..tostring(sendErr)) or ("Report sent anonymously. Reference: "..tostring(result.report_id or result.number or "received")); if self.view.setSupportStatus then self.view:setSupportStatus(message) end; self:reportMapTransfer(message,sendErr~=nil) end) end
-    if action=="map_settings" then local config={}; for key,value in pairs(self.settings.mapper or {}) do config[key]=value end; local current=self.automapper and self.automapper:currentRoom(); local scope=current and self.map:currentTransferScope(current); if scope then config.current_area_name=scope.area_name; config.current_subarea_name=scope.subarea_name end; return config end
+    if action=="map_settings" then local config={native_zoom=self.native_map==true or not self.settings.world_map}; for key,value in pairs(self.settings.mapper or {}) do config[key]=value end; local current=self.automapper and self.automapper:currentRoom(); local scope=current and self.map:currentTransferScope(current); if scope then config.current_area_name=scope.area_name; config.current_subarea_name=scope.subarea_name end; return config end
     if action=="repair_route" and self.repairs:has(key) then
       local ok,err=self:shopAction("preview",key)
       if not ok and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
@@ -2638,9 +2638,24 @@ function Main:start()
     return true,nil,config,status
   end) end
   if self.view.setMapZoomCallback then self.view:setMapZoomCallback(function(action) return self:mapToolbarAction(action) end) end
-  if self.view.setMapClearAllCallback then self.view:setMapClearAllCallback(function() if self.view.showMapSettings then return self.view:showMapSettings(self.settings.mapper) end; return self:clearAllMapsAction() end) end
+  if self.view.setMapClearAllCallback then self.view:setMapClearAllCallback(function() if self.view.showMapSettings then return self.view:selectOptionsAction("map_settings") end; return self:clearAllMapsAction() end) end
   if self.view.setMapSettingsCallback then self.view:setMapSettingsCallback(function(values) return self:configureMapper(values) end) end
-  if self.view.setMapSettingsActionCallback then self.view:setMapSettingsActionCallback(function(action,value)
+  if self.view.setMapSettingsActionCallback then self.view:setMapSettingsActionCallback(function(action,value,n,origin)
+    if action=="summary" or action=="place" then return self.map_review:observe(action,value,n,origin) end
+    if action=="locate" or action=="pin" then
+      local pins=self.map_review:observe("pins")
+      if not pins or pins.key~=value or type(n)~="number" then return nil,"Map changed. Refresh the list." end
+      if action=="pin" then return self.map_review:command("favorite "..n) end
+      if not self.map:isOwned(n) then return nil,"That room is no longer on this map." end
+      local v=self.large_map_view_id
+      if not v or not v.ready or v.readOnly or not v.known[n] then
+        local err
+        v,err=self:openLargeMap()
+        if not v then return nil,err end
+      end
+      if not v.known[n] then return nil,"Room unavailable on this map." end
+      return v.embed:locate(n)
+    end
     if action=="world_picker" then return self:worldPicker() end
     if action=="map_library" then self:presentMapCollections(); return self.view:showMapLibrary() end
     if action=="clear_all" then return self:clearAllMapsAction() end
@@ -3018,7 +3033,9 @@ function Main:start()
   for _,entry in ipairs(cleanupAliases) do self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias(entry[1],entry[2]) end
   local transferAliases={
     {require("map_review").alias,function(value)
+      if aliasArgument(value)=="insights" then return self.view:selectOptionsAction("map_insights") end
       local text=self.world_runtime and self.map_review:command(aliasArgument(value) or "review") or "Map review requires the current mapper."
+      if self.view.updateMapInsights then self.view:updateMapInsights() end
       self:reportMapTransfer(text,false)
       return text
     end},

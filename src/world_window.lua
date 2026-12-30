@@ -130,7 +130,6 @@ local function selectRoom(self,action,id)
     return self:notice({op="preview",destination=id,status=alternate and "No safe detour found" or Preview.avoid(hud) and "No route avoiding marked falls" or "No known route"})
   end
   local matches=same(old,plan)
-  local changed=old and old.destination==id and not matches
   self.preview=plan
   local warning=plan.returnable~=true
   local message=(alternate and "Detour · " or "")..plan.steps..(plan.steps==1 and " step" or " steps")
@@ -157,14 +156,31 @@ local function selectRoom(self,action,id)
   end
   if plan.firstPassage then message=message.." · "..plan.firstPassage end
   if plan.inferred>0 then message=message.." · "..plan.inferred.." lower confidence" end
+  if warning and self.embed.large and hud.map_review then
+    plan.permission=hud.map_review:observe("permission",plan)
+  end
+  local saved=plan.permission and plan.permission.saved
+  if old and (old.drop~=plan.drop or old.failures~=plan.failures or old.inferred~=plan.inferred
+      or (old.permission and old.permission.digest)~=(plan.permission and plan.permission.digest)) then
+    matches=false
+  end
+  local changed=old and old.destination==id and not matches
+  -- A fresh preview is always required before applying a saved answer.
+  if saved and (matches or action=="preview") then
+    warning=false
+    message=message.." · Return warning acknowledged"
+  end
   local show=action=="preview" or action=="detour" or changed or (warning and (not matches or action~="confirm"))
       or (action=="confirm" and not matches)
   if show then
     if changed and action~="preview" then message="Route changed · "..message end
     return self:notice({op="preview",destination=id,route=plan.rooms,status=message,warning=warning,drop=plan.drop})
   end
+  local remember=action=="confirm" and matches and old.remember and plan.permission and not saved
   local ok,why=hud:walkTo(id,{rooms=plan.rooms,commands=plan.commands},action=="confirm" and matches and plan.drop)
-  if not ok then
+  if ok and remember and not hud.map_review:observe("remember",plan,true) then
+    hud.adapter:reportCommandError("Walk started. Could not save the return warning choice.")
+  elseif not ok then
     self:notice({op="status",status="Route unavailable"})
     hud.adapter:reportCommandError(why or "No route to this room.")
   end

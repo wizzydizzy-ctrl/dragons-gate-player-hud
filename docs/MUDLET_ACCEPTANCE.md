@@ -1,6 +1,8 @@
-# DGHUD v0.4.56 manual acceptance checklist
+# DGHUD v0.4.57 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.57, open Map Insights after revisiting two rooms. Check visit rankings, repeated room updates, step counts and the current room. Star one room, open Large Map, search, scroll to the last result and return to the top. Check favorites after reopening the profile. Test single-click preview and double-click with movement intercepted. Double-click a room in the results to start walking. If a warning appears, review it before continuing. Verify that preview maps never send a movement command. Test Remember and Forget route on a one-way path. Confirm that a different path and a fall risk still ask. Save settings at narrow and wide sizes and verify that the Tools tab keeps deletion behind confirmation.
 
 For v0.4.56, open **Character Insights → Skills → Practice panel**. Drag the × over a chat tab, rebuild the tabs and click ×. Check the panel closes without changing chat tabs, stays closed through refresh and resize, and reopens with the same pins and timer. Check `dghud practice close` with the panel open and closed. Neither method should send a command to the game.
 

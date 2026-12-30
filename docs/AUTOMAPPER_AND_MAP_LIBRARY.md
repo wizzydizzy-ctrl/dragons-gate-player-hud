@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.56. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.57. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -59,8 +59,12 @@ If a backup fails verification, keep the current map open. You can still browse 
    - Double-click the green title to enlarge or restore the window. When the map opens inside Mudlet, dragging the enlarged title restores the smaller window and moves it. If search disappears, make the window wider or taller.
    - On either DGHUD map, drag the map itself to pan. Use a mouse wheel or scroll up and down with two fingers on a trackpad to zoom. Scrolling sideways pans horizontally. Use **Recenter** or **◎** to follow your character again.
 2. Search by room name, room number or service. Try `bank` and press Enter. **Icon legend** filters the list by symbol. **Areas** lets you browse another area.
-3. Hover over a room to see its details. Click a destination to preview the route, distance and special commands from your current room. Short marks on a room show exits with unknown destinations.
+   - Scroll over the results or drag the scrollbar to move through the full list. **↑** returns to the top. Scrolling over the map itself changes the zoom.
+   - On your active map, click **☆** beside a room to pin it. Matching favorites come first. Click **★** to unpin. The star at the bottom filters the list to favorites. **Clear** resets the search and filters.
+3. Hover over a room to see its details. Click a destination to preview the route, distance and special commands from your current room. Short marks on a room show exits with unknown destinations. Double-click a room in the results to start walking. If a warning appears, review it before continuing. A landmark label only centers the map.
 4. Check the return warning before choosing **Walk**. **Walk anyway?** asks you to confirm a marked fall risk or a route without a confirmed return. A mapped return can still be blocked in the game.
+   - To accept the same return warning on future trips, check **Remember**, then choose **Walk anyway?**. DGHUD saves the choice when the walk starts. It checks the starting room, destination, intermediate rooms, commands and warning again each time.
+   - Click the same room from the same starting point and select **Forget route** to restore the prompt. Marked falls, detours and routes with repeated failures do not offer **Remember**.
 5. Click **Stop** or enter `walkstop` to cancel. If the HUD offers **Find detour**, check the alternate path before starting again.
 
 A single click previews a route on an active map. Double-clicking a selected room can start a walk. Use **Preview World Map** for browsing with movement disabled. The game must report your location before the HUD can plan a walk from it.
@@ -103,7 +107,7 @@ It understands:
 
 Revisiting a room updates the existing mapped room instead of creating a duplicate.
 
-Special travel stays on the current map by default. A newly discovered destination is placed beside the room you left; the mapper prefers continuing in your direction of travel, avoids ordinary exits and occupied coordinates, and then chooses the next deterministic adjacent space. Existing rooms keep their saved coordinates. If a travel type should begin a separate submap, enable it under **Options → Map Settings**. Gates, portals, doors, arches, paths, and other special travel can each be enabled independently. The return connection is learned after you travel back through it.
+Special travel stays on the current map by default. A newly discovered destination is placed beside the room you left; the mapper prefers continuing in your direction of travel, avoids ordinary exits and occupied coordinates, and then chooses the next deterministic adjacent space. Existing rooms keep their saved coordinates. If a travel type should begin a separate submap, enable it under **Options → Map Settings → Tools**. Gates, portals, doors, arches, paths, and other special travel can each be enabled independently. The return connection is learned after you travel back through it.
 
 ### Finding services and drops
 
@@ -166,7 +170,7 @@ Shows the mapper's current room, walking status, and latest error.
 
 ## Naming areas and subareas
 
-Stand inside the map you want to name, then open **OPTIONS → MAP SETTINGS**.
+Stand inside the map you want to name, then open **OPTIONS → MAP SETTINGS → TOOLS**.
 
 1. Enter the main area name, such as `Spur`.
 2. Click **NAME CURRENT AREA**.
@@ -186,7 +190,7 @@ If you manually move a mapped room to another area in Mudlet, newly discovered r
 
 ## Special-travel settings
 
-Map Settings lets you decide whether each travel type creates a separate submap:
+Use **Map Settings → Tools** to choose which kinds of travel create a separate submap.
 
 - Gates
 - Portals
@@ -211,10 +215,17 @@ dghud mapper status
 
 ## Review your routes and favorite rooms
 
+Open **Options → Map Insights**, **Map Settings → Insights** or type `dghud map insights`. Visit counts belong to the active map collection in this Mudlet profile. Characters sharing the profile and map contribute to the same totals.
+
+- **Visits** counts arrivals. Repeated updates while you stay in the same room do not count again. Previous visits appear if the HUD still had them saved when you updated.
+- **Steps** estimates how many mapped moves it takes to get there from the room shown at the top. **Here** is your current room. A dash means the HUD could not confirm a route. Click **Refresh** after moving.
+- Click a room name to preview it without moving. Use **☆** beside a room to pin it in the Large Map. The star in the heading switches between favorites and the full ranking.
+
 Type `dghud map review` for a summary of the current map. The review remembers recent observations in this profile, separately for each map collection. It never walks, teleports or changes the map for you.
 
 | Command | What to look for |
 | --- | --- |
+| `dghud map insights` | Open visit rankings, step estimates and favorites. |
 | `dghud map review failures` | Exits that repeatedly failed and any confirmed alternative command for the same destination. |
 | `dghud map review areas` | Newly discovered rooms where a reported area differs from the matching World Map entry. Check before moving a room. |
 | `dghud map review branches` | Directions reported in a room that still lack a mapped connection. Add a page number, for example `dghud map review branches 2`. |
@@ -222,7 +233,7 @@ Type `dghud map review` for a summary of the current map. The review remembers r
 | `dghud map favorite` | While stationary, add or remove this room. Use `dghud map favorite 2579` for a specific mapped room. |
 | `dghud map favorite list` | Show saved favorites. |
 
-The review keeps up to 512 rooms, 64 failure records and 32 favorites per collection. Map exports exclude these personal notes. Replacing the native map outside the collection manager can leave old notes attached to the same collection.
+Each collection keeps details for up to 512 rooms, visit counts for up to 16,384 older rooms, 64 failure records, 32 favorites and 128 remembered routes. Map exports exclude these personal notes. Replacing the native map outside the collection manager can leave old notes attached to the same collection.
 
 For the overgrown passage between rooms 8454 and 8455, seeing **You find an overgrown path.** now lets the walker continue after the delay. It tries up to three searches. A failed special exit can also learn a different command during the session when you try it yourself and the map and game confirm the same destination. Switching maps clears those walking preferences. Always review one-way warnings before continuing.
 
@@ -336,10 +347,10 @@ Before deleting map data, stop any active walk:
 walkstop
 ```
 
-Open **MAP SETTINGS** and use:
+Open **Map Settings → Tools** to find the cleanup controls.
 
 - **DELETE CURRENT MAP** — Remove only the map or submap containing your current room.
-- **WARNING: CLEAR ALL MAPS** — Remove every DGHUD-owned map and start fresh.
+- **Clear all maps…** — Remove every DGHUD-owned map and start fresh.
 
 Cleanup uses a two-step confirmation. Read the preview, wait at least one second when clearing everything, and click the confirmation button again within 30 seconds.
 

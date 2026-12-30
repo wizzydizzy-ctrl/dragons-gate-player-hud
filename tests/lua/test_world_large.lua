@@ -234,13 +234,13 @@ test("Large Map searches all rooms by name, exact ID, area and secondary service
   end)
 end)
 
-test("Large Map pages icon filters and changes area without walking",function()
+test("Large Map scrolls icon filters and changes area without walking",function()
   fixture(function(h)
     local v=assert(Large.open(h,1))
     local e=v.embed
     e.legend.ClickCallback()
-    e.next.ClickCallback(); eq(e.pageNumber,2)
-    e.prev.ClickCallback(); eq(e.pageNumber,1)
+    e.rows[1].WheelCallback({angleDeltaY=-120}); eq(e.scroll.offset,3)
+    e.topButton.ClickCallback(); eq(e.scroll.offset,0)
     for _,row in ipairs(e.rows) do if row.item.icon=="+" then row.ClickCallback(); break end end
     eq(e.icon,"+"); eq(#e.items,1); eq(e.items[1].id,2)
     e.search.Action("gate"); eq(#e.items,0)
@@ -670,12 +670,12 @@ test("Large Map rejects non-primary walks and confirmations without consuming th
   end)
 end)
 
-test("floating resize grip stays separate from the pager and route buttons across compact transitions",function()
+test("floating resize grip stays separate from the list and route buttons across compact transitions",function()
   floating(function(h,ui)
     local v=ui:open()
     local e=v.embed
     local function check()
-      local control=e.compact and e.caption or e.next
+      local control=e.compact and e.caption or e.topButton
       eq(control.hidden,false)
       assert(control.x+control.width<=e.corner.x,control.name)
       if e.compact then
@@ -804,5 +804,102 @@ test("dragging the maximized overlay restores and moves it without interrupting 
     e.header.MoveCallback(pointer(347,228));eq(e.x,47);eq(e.y,28)
     e.header.ReleaseCallback()
     eq(e.grip,nil);eq(#v.requests,0)
+  end)
+end)
+
+local function history(h,files)
+  h.map_collections={active=function() return {id="local-1",created_at=1} end}
+  h.adapter.mapCollectionMarker=function() return "local-1" end
+  h.map_review=require("map_review").new(h,{
+    readData=function(_,leaf) return files[leaf] or false end,
+    writeData=function(_,leaf,expected,bytes)
+      assert(expected==(files[leaf] or false));files[leaf]=bytes;return true
+    end})
+end
+
+test("continuous results recycle rows and drag from the first room to the last, even after resize",function()
+  fixture(function(h,data)
+    for n=21,6161 do data.rooms[#data.rooms+1]={id=n,name="Alley",area=1,z=0} end
+    local v=assert(Large.open(h,1));local e=v.embed
+    assert(#e.rows<32 and #e.items==6144)
+    local row=e.rows[1]
+    row.WheelCallback({angleDeltaY=-20});eq(e.scroll.offset,0)
+    row.WheelCallback({angleDeltaY=-20});eq(e.scroll.offset,1)
+    eq(row.item,e.items[2])
+    e.thumb.ClickCallback({globalY=30});e.thumb.MoveCallback({globalY=9999,buttons={"LeftButton"}})
+    e.thumb.ReleaseCallback()
+    eq(e.rows[e.capacity].item,e.items[6144])
+    e.thumb.MoveCallback({globalY=30});eq(e.scroll.offset,e.scroll.limit)
+    h.h=800;e:resize()
+    eq(e.rows[e.capacity].item,e.items[6144])
+    e.track.ClickCallback({y=0});eq(e.scroll.offset,0)
+    row.WheelCallback({angleDeltaY=-120})
+    e.search.Action("#20");eq(e.scroll.offset,0);eq(row.item.id,20);eq(e.thumb.hidden,true)
+    eq(#v.requests,0)
+  end)
+end)
+
+test("stars in results sort and filter without moving, and follow command favorites after reopening",function()
+  maps(function(h,data)
+    local files={}; history(h,files)
+    local v=assert(Large.open(h,1));local e=v.embed
+    e.areas.ClickCallback()
+    assert(e:locate(2));eq(e.menu,nil);eq(e.selected,2)
+    e.search.Action("Bridge");e.rows[1].star.ClickCallback()
+    eq(e.rows[1].item.pin,true);eq(e.selected,2)
+    e.clear.ClickCallback();eq(e.items[1].id,1)
+    h.map_review:command("favorite 2")
+    e.only.ClickCallback();eq(#e.items,2)
+    e.search.Action("Gate");eq(#e.items,0)
+    e.clear.ClickCallback()
+    h:closeLargeMap();history(h,files)
+    v=assert(Large.open(h,1));e=v.embed
+    e.only.ClickCallback();eq(#e.items,2)
+    e.rows[1].star.ClickCallback();eq(#e.items,1)
+    v=assert(Large.open(h,1,data));e=v.embed
+    eq(e.only.hidden,true);eq(e.rows[1].star.hidden,true)
+    e.rows[1].ClickCallback();e.rows[1].DoubleClickCallback();eq(v.preview,nil)
+  end)
+end)
+
+test("results require a matching first click and ignore changed filters, labels, right clicks and movement",function()
+  maps(function(h)
+    local n=0; function h:walkTo(id) eq(id,20);n=n+1;return true end
+    local v=assert(Large.open(h,1));local e=v.embed
+    local r=e.rows[1]
+    e.search.Action("#20");r.DoubleClickCallback();eq(n,0)
+    r.ClickCallback();eq(n,0);eq(v.preview.destination,20)
+    r.DoubleClickCallback({button="RightButton"});eq(n,0)
+    r.ClickCallback();e.search.Action("#2");r.DoubleClickCallback();eq(n,0)
+    e.search.Action("Market");r.ClickCallback();r.DoubleClickCallback();eq(n,0)
+    e.search.Action("#20");r.ClickCallback();h.moving=true;r.DoubleClickCallback();eq(n,0)
+    h.moving=false;r.ClickCallback();r.DoubleClickCallback();r.DoubleClickCallback();eq(n,1)
+  end)
+end)
+
+test("Walk anyway can remember a validated return warning and forget it without reusing a changed path",function()
+  maps(function(h)
+    local files={};history(h,files)
+    local n=0
+    function h:walkTo(id) eq(id,2);n=n+1;return true end
+    function h.map:route(from,to)
+      if from==2 then return nil,"no route" end
+      return {rooms={from,to},commands={h.cmd or "e"}}
+    end
+    local v=assert(Large.open(h,1));local e=v.embed
+    e.search.Action("#2");local r=e.rows[1]
+    r.ClickCallback();r.DoubleClickCallback()
+    eq(n,0);eq(e.action,"confirm");assert(not e.remember.hidden)
+    e.remember.ClickCallback();eq(n,0);assert(v.preview.remember)
+    h.cmd="go gate";e.caption.ClickCallback();eq(n,0);eq(v.preview.remember,nil)
+    e.remember.ClickCallback();e.caption.ClickCallback();eq(n,1)
+    h:closeLargeMap();history(h,files)
+    v=assert(Large.open(h,1));e=v.embed;e.search.Action("#2");r=e.rows[1]
+    r.ClickCallback();eq(n,1);eq(e.action,"walk");contains(e.remember,"Forget")
+    r.DoubleClickCallback();eq(n,2)
+    r.ClickCallback();e.remember.ClickCallback();eq(e.action,"confirm");eq(n,2)
+    r.ClickCallback();r.DoubleClickCallback();eq(n,2)
+    v.known[2].detail="Fall risk"
+    r.ClickCallback();eq(e.action,"confirm");eq(e.remember.hidden,true)
   end)
 end)

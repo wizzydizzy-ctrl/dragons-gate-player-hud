@@ -7782,3 +7782,55 @@ test("the original skill settings can set a third sort key for each display inde
   eq(saved.sidebar_skill_sort.tertiary,"name");eq(saved.sidebar_skill_sort.tertiary_direction,"desc")
   eq(saved.main_skill_sort.tertiary,"number");eq(saved.main_skill_sort.tertiary_direction,"asc")
 end)
+
+test("Map Settings separates map controls and cleanup, keeps native zoom conditional and preserves draft inputs",function()
+  local v=chatView()
+  v:applyLayout(require("layout").compute(1280,720))
+  local config={enabled=true,zoom_step=3,zoom_min=4,zoom_max=63,transition_submaps={}}
+  assert(v:showMapSettings(config))
+  eq(v.map_settings_clear_all.visible,false)
+  eq(v.map_settings_fields.zoom_step.input.visible,false)
+  v.map_settings_fields.minimum_height.input.text="156"
+  v.map_ui.tabs.Tools.click()
+  assert(v.map_settings_clear_all.visible and v.map_settings_toggles.portal.visible)
+  v.map_settings_toggles.portal.click()
+  v.map_ui.tabs.Map.click()
+  eq(v.map_settings_fields.minimum_height.input.text,"156")
+  eq(v:mapSettingsValues().zoom_step,"3")
+  eq(v:mapSettingsValues().transition_submaps.portal,true)
+  v:hideMapSettings()
+  config.native_zoom=true
+  v:showMapSettings(config)
+  eq(v.map_settings_fields.zoom_step.input.visible,true)
+  v.map_ui.close.click()
+  eq(v.map_settings_visible,false)
+end)
+
+test("Map Insights ranks visits, resolves only visible rows, and pins and locates by room across sizes",function()
+  local v=chatView()
+  v:applyLayout(require("layout").compute(320,260))
+  local lookups,pinned,chosen=0
+  v:setOptionsActionCallback(function(action) eq(action,"map_settings");return {enabled=true} end)
+  v:setMapSettingsActionCallback(function(action,key,n,from)
+    if action=="summary" then
+      local list={}
+      for i=1,120 do list[i]={id=i,count=121-i,pin=pinned==i} end
+      return {key="home",rows=list,visits=7260,unique=120,current=1,count=pinned and 1 or 0,areas={[42]="Spur"}}
+    end
+    eq(key,"home")
+    if action=="place" then
+      lookups=lookups+1;eq(from,1);return {name="Bank <north>",steps=n-1,area=42}
+    elseif action=="pin" then pinned=n;return "Pinned" elseif action=="locate" then chosen=n;return true end
+  end)
+  assert(v:selectOptionsAction("map_insights"))
+  local ui=v.map_ui
+  eq(ui.tab,"Insights");eq(lookups,ui.capacity);assert(lookups<120)
+  assert(ui.rows[1].room.message:find("Bank &lt;north&gt;  ·  Spur",1,true))
+  assert(ui.rows[1].steps.message:find("Here",1,true))
+  ui.scroll:scroll(100)
+  ui.rows[1].star.click();eq(pinned,101);eq(chosen,nil)
+  ui.favorites.click();eq(ui.rows[1].item.id,101)
+  v:applyLayout(require("layout").compute(1600,960));eq(ui.rows[1].item.id,101)
+  ui.rows[1].room.click();eq(chosen,101);eq(v.map_settings_visible,false)
+  eq(ui.rows[1].room.visible,false)
+end)

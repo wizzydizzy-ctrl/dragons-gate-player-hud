@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.56** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.57** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -327,15 +327,13 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md).
 
 > 6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
-**MAP SETTINGS** contains:
+Open **Options → Map Settings** and choose a tab.
 
-- automapping on or off;
-- opt-in separate-submap choices for gates, portals, doors, arches, paths, and other special travel; all default to OFF;
-- map height and zoom settings;
-- walking and special-travel timeouts;
-- area and subarea naming;
-- map cleanup controls; and
-- the built-in Map Library.
+- **Map** lets you choose a map, open the Map Library, turn mapping on or off, set embedded map height and adjust timeouts for walking and special exits. Native zoom settings appear only when using the native mapper. On the World Map use **+** and **−** or scroll over the map to zoom.
+- **Tools** lets you name areas, create separate submaps for selected types of travel and clean up your map. Separate submaps start off for all types of travel.
+- **Insights** shows your most visited rooms and the steps from your current room. Click a room to preview it or click **☆** to pin it to the Large Map. You can also open this tab directly from **Options → Map Insights**.
+
+Choose **Save changes** on Map or Tools to keep edited settings. Favorites save as you select them.
 
 Map cleanup and replacement actions use previews and confirmations because they modify DGHUD-owned map data.
 

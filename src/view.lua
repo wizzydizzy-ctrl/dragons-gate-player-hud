@@ -14,6 +14,7 @@ local Roller=require("autoroller")
 local SkillSort=require("skill_sort")
 local SkillSettingsView=require("skill_settings_view")
 local RefreshSettings=require("settings")
+local MapPanel=require("map_panel")
 local View={}; View.__index=View
 local mainInputAlignmentTooltip="Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."
 function View.withFont(text,size) return "<span style='font-size:"..tonumber(size).."px'>"..text.."</span>" end
@@ -775,6 +776,8 @@ function View.new(settings)
   local actionLabels={command_help="HELP & COMMANDS…",refresh_data="REFRESH CHARACTER DATA",auto_update="AUTOMATIC UPDATES: OFF",base_ui_toggle="MUDLET UI: UNAVAILABLE",text_size="HUD TEXT: NORMAL",auto_main_wrap="AUTO MAIN WRAP: ON",align_main_input="ALIGN INPUT: OFF",chat_settings="CHAT SETTINGS…",keybindings_settings="KEYBINDINGS…",color_settings="COLOR SETTINGS…",map_settings="MAP SETTINGS…",roller_settings="AUTOROLLER…",support="SUPPORT…"}
   if self.settings.world_map then
     local maps=self.option_groups[4]
+    maps[#maps+1]="map_insights"
+    actionLabels.map_insights="MAP INSIGHTS…"
     maps[#maps+1]="world_picker"
     maps[#maps+1]="large_map"
     actionLabels.world_picker="CHANGE MAP…"
@@ -1085,10 +1088,10 @@ function View.new(settings)
   self.map_settings_save=label("DGHUD.MapSettings.Save",self.map_settings_panel,"background:#193024;border:1px solid "..t.jade..";border-radius:5px;color:"..t.jade..";font-weight:700;")
   self.map_settings_cancel=label("DGHUD.MapSettings.Cancel",self.map_settings_panel,"background:#171b18;border:1px solid "..t.border..";border-radius:5px;color:"..t.text..";font-weight:700;")
   self.map_settings_fields={}; self.map_settings_field_order={"minimum_height","height_percent","maximum_height","zoom_step","zoom_min","zoom_max","walk_timeout","special_timeout"}
-  local mapFieldLabels={minimum_height="Minimum map height (90-300 px)",height_percent="Map height share (20-70%)",maximum_height="Maximum map height (140-700 px)",zoom_step="Zoom change per click (0.5-10)",zoom_min="Minimum zoom (3-30)",zoom_max="Maximum zoom (10-100)",walk_timeout="Autowalk timeout (3-60 sec)",special_timeout="Gate/portal detection timeout (3-60 sec)"}
+  local mapFieldLabels={minimum_height="Minimum height (90–300 px)",height_percent="Height share (20–70%)",maximum_height="Maximum height (140–700 px)",zoom_step="Zoom step (0.5–10)",zoom_min="Minimum zoom (3–30)",zoom_max="Maximum zoom (10–100)",walk_timeout="Step timeout (3–60 sec)",special_timeout="Special exit timeout (3–60 sec)"}
   for _,key in ipairs(self.map_settings_field_order) do local caption=label("DGHUD.MapSettings.Caption."..key,self.map_settings_content,"background:transparent;color:"..t.text..";"); local edit=input("DGHUD.MapSettings.Input."..key,self.map_settings_content,self.geyser); self.map_settings_fields[key]={caption=caption,input=edit,label=mapFieldLabels[key]} end
   self.map_settings_toggle_order={"enabled","gate","portal","door","arch","path","other"}; self.map_settings_toggles={}
-  local mapToggleLabels={enabled="AUTOMAPPING",gate="GATES CREATE SUBMAP",portal="PORTALS CREATE SUBMAP",door="DOORS CREATE SUBMAP",arch="ARCHES CREATE SUBMAP",path="PATHS CREATE SUBMAP",other="OTHER SPECIAL TRAVEL CREATES SUBMAP"}
+  local mapToggleLabels={enabled="Automapping",gate="Gates",portal="Portals",door="Doors",arch="Arches",path="Paths",other="Other special exits"}
   for _,key in ipairs(self.map_settings_toggle_order) do local button=label("DGHUD.MapSettings.Toggle."..key,self.map_settings_content); button.option_text=mapToggleLabels[key]; button:setClickCallback(function() self.map_settings_draft[key]=not self.map_settings_draft[key]; self:renderMapSettings(false) end); self.map_settings_toggles[key]=button end
   self.map_settings_clear_current=label("DGHUD.MapSettings.ClearCurrent",self.map_settings_content,"background:#302018;border:1px solid #9b6a42;border-radius:5px;color:#e5b17a;font-weight:700;")
   self.map_settings_clear_all=label("DGHUD.MapSettings.ClearAll",self.map_settings_content,"background:#3a1715;border:1px solid #a94d46;border-radius:5px;color:#ffb0a8;font-weight:700;")
@@ -1115,6 +1118,7 @@ function View.new(settings)
   self.map_settings_rename_area:setClickCallback(function() return renameMapPart("rename_area",self.map_settings_area_name,"current_area_name") end)
   self.map_settings_rename_subarea:setClickCallback(function() return renameMapPart("rename_subarea",self.map_settings_subarea_name,"current_subarea_name") end)
   self.map_settings_visible=false
+  MapPanel.create(self,label)
   self.feedback_overlay=label("DGHUD.Feedback.Overlay",self.root,"background:rgba(0,0,0,0.72);")
   self.feedback_panel=Geyser.Container:new({name="DGHUD.Feedback.Panel",x=0,y=0,width=680,height=430},self.root)
   self.feedback_bg=label("DGHUD.Feedback.Background",self.feedback_panel,"background:"..t.panel..";border:2px solid "..t.accent..";border-radius:8px;")
@@ -3789,25 +3793,10 @@ function View:layoutRollerSettings(layout)
   self:renderRollerSettings(false); View.raiseCards(widgets); return true
 end
 function View:layoutMapSettings(layout)
-  local widgets={self.map_settings_overlay,self.map_settings_panel,self.map_settings_bg,self.map_settings_content,self.map_settings_title,self.map_settings_status,self.map_settings_save,self.map_settings_cancel,self.map_settings_library,self.map_settings_clear_current,self.map_settings_clear_all,self.map_settings_area_name,self.map_settings_subarea_name,self.map_settings_rename_area,self.map_settings_rename_subarea}
-  for _,v in pairs(self.map_settings_fields or {}) do widgets[#widgets+1]=v.caption; widgets[#widgets+1]=v.input end; for _,v in pairs(self.map_settings_toggles or {}) do widgets[#widgets+1]=v end
-  if not self.map_settings_visible then for _,w in ipairs(widgets) do w:hide() end; return true end
-  local width,height=math.max(1,layout.window_width or 1200),math.max(1,layout.window_height or 800); local margin=layout.mode=="compact" and 8 or 18
-  local pw,ph=math.min(780,width-margin*2),math.min(650,height-margin*2); place(self.map_settings_overlay,0,0,"100%","100%"); place(self.map_settings_panel,math.floor((width-pw)/2),math.floor((height-ph)/2),pw,ph); place(self.map_settings_bg,0,0,"100%","100%")
-  local font=math.max(10,math.min(14,(layout.body_font or 14)-3)); place(self.map_settings_title,14,9,pw-28,32); self.map_settings_title:echo(View.withFont("<b>MAP SETTINGS</b>",font+2))
-  local footer=74; place(self.map_settings_content,14,44,pw-28,ph-44-footer); local columns=pw>=600 and 2 or 1; local gap=10; local cw=columns==2 and (pw-38)/2 or pw-28; local row=44; local items={}
-  for _,key in ipairs(self.map_settings_toggle_order) do items[#items+1]={kind="toggle",key=key} end; for _,key in ipairs(self.map_settings_field_order) do items[#items+1]={kind="field",key=key} end
-  for i,item in ipairs(items) do local col=columns==2 and ((i-1)%2) or 0; local r=columns==2 and math.floor((i-1)/2) or i-1; local x=col*(cw+gap); local y=r*row
-    if item.kind=="toggle" then place(self.map_settings_toggles[item.key],x,y+3,cw,row-6) else local f=self.map_settings_fields[item.key]; place(f.caption,x,y,cw,18); place(f.input,x,y+19,cw,row-21); f.input:setStyleSheet("background:#080b0a;border:1px solid "..self.settings.theme.border..";border-radius:3px;color:"..self.settings.theme.text..";font-size:"..font.."px;") end
-  end
-  local rows=math.ceil(#items/columns); local namesY=rows*row+12
-  local inputStyle="background:#080b0a;border:1px solid "..self.settings.theme.border..";border-radius:3px;color:"..self.settings.theme.text..";font-size:"..font.."px;"
-  place(self.map_settings_area_name,0,namesY,cw,30); place(self.map_settings_rename_area,columns==2 and cw+gap or 0,namesY+((columns==1) and 34 or 0),cw,30)
-  place(self.map_settings_subarea_name,0,namesY+((columns==1) and 70 or 36),cw,30); place(self.map_settings_rename_subarea,columns==2 and cw+gap or 0,namesY+((columns==1) and 104 or 36),cw,30)
-  self.map_settings_area_name:setStyleSheet(inputStyle); self.map_settings_subarea_name:setStyleSheet(inputStyle)
-  local libraryY=namesY+((columns==1) and 142 or 74); place(self.map_settings_library,0,libraryY,self.map_settings_change and (pw-38)/2 or pw-28,38)
-  if self.map_settings_change then place(self.map_settings_change,(pw-38)/2+10,libraryY,(pw-38)/2,38) end; local dangerY=libraryY+44; place(self.map_settings_clear_current,0,dangerY,cw,38); place(self.map_settings_clear_all,columns==2 and cw+gap or 0,dangerY+((columns==1) and 44 or 0),cw,38); self.map_settings_content.content_height=dangerY+((columns==1) and 90 or 46)
-  place(self.map_settings_status,14,ph-footer+5,pw-300,28); local bw=120; place(self.map_settings_cancel,pw-14-bw*2-10,ph-42,bw,32); place(self.map_settings_save,pw-14-bw,ph-42,bw,32); self.map_settings_cancel:echo(View.withFont("<center><b>CANCEL</b></center>",font)); self.map_settings_save:echo(View.withFont("<center><b>SAVE</b></center>",font)); self:renderMapSettings(false); View.raiseCards(widgets); return true
+  return MapPanel.layout(self,layout)
+end
+function View:updateMapInsights()
+  MapPanel.refresh(self,true)
 end
 function View:layoutHelp(layout)
   if not self.help_visible then
@@ -4043,7 +4032,12 @@ function View:selectOptionsAction(action)
   if action=="keybindings_settings" then if self.options_action_callback then local config=self.options_action_callback(action); if type(config)=="table" then return self:showKeybindingSettings(config) end; return config end; return nil,"keybinding settings are unavailable" end
   if action=="color_settings" then return self:showColorSettings() end
   if action=="support" then return self:showSupport() end
-  if action=="map_settings" then if self.options_action_callback then local config=self.options_action_callback(action); if type(config)=="table" then return self:showMapSettings(config) end; return config end; return nil,"map settings are unavailable" end
+  if action=="map_settings" or action=="map_insights" then
+    if not self.options_action_callback then return nil,"map settings are unavailable" end
+    local config=self.options_action_callback("map_settings")
+    if type(config)=="table" then return self:showMapSettings(config,action=="map_insights" and "Insights" or "Map") end
+    return config
+  end
   if action=="roller_settings" then if self.options_action_callback then local config=self.options_action_callback(action); if type(config)=="table" then return self:showRollerSettings(config) end; return config end; return nil,"autoroller settings are unavailable" end
   if self.options_action_callback then return self.options_action_callback(action) end
   return nil,"options action is unavailable"
@@ -4197,10 +4191,13 @@ function View:showRollerSettings(config)
   self.roller_session_height=nil
   self:hideHelp(); self:hideMapSettings(); self:hideMapLibrary(); self:hideChatSettings(); if self.feedback_visible then self:hideFeedback() end; if self.color_settings_visible then self:hideColorSettings() end; if self.support_visible then self:hideSupport() end; self.roller_draft=viewCopy(config); self.roller_draft.alerts=viewCopy(alerts); self.roller_draft.min_stats=viewCopy(self.roller_draft.min_stats or {}); if not ({manual=true,game_auto=true,minimums=true})[self.roller_draft.arrange_mode] then self.roller_draft.arrange_mode="manual" end; self.roller_settings_visible=true; self:setColorMenuVisible(false); self.roller_error=nil; self.roller_alert_status=nil; self:renderRollerSettings(true); if self.layout then self:layoutRollerSettings(self.layout) end; return true
 end
-function View:showMapSettings(config)
+function View:showMapSettings(config,tab)
   self:hideSkillSettings()
   self:hideHelp(); self:hideRollerSettings(); self:hideMapLibrary(); self:hideChatSettings(); if self.feedback_visible then self:hideFeedback() end; if self.color_settings_visible then self:hideColorSettings() end; if self.support_visible then self:hideSupport() end; self.map_settings_draft=viewCopy(config or {}); local t=self.map_settings_draft.transition_submaps or {}; for _,key in ipairs({"gate","portal","door","arch","path","other"}) do self.map_settings_draft[key]=t[key]==true end
-  self.map_settings_visible=true; self:setColorMenuVisible(false); self.map_settings_error=nil; self:renderMapSettings(true); if self.layout then self:layoutMapSettings(self.layout) end; return true
+  self.map_settings_visible=true
+  self.map_settings_status_text=nil
+  MapPanel.open(self,tab)
+  self:setColorMenuVisible(false); self.map_settings_error=nil; self:renderMapSettings(true); if self.layout then self:layoutMapSettings(self.layout) end; return true
 end
 function View:hideMapSettings() self.map_settings_visible=false; self.map_settings_draft=nil; self.map_settings_error=nil; if self.layout then self:layoutMapSettings(self.layout) end; return true end
 function View:renderMapSettings(populate)
@@ -4208,9 +4205,12 @@ function View:renderMapSettings(populate)
   for _,key in ipairs(self.map_settings_field_order) do local f=self.map_settings_fields[key]; local value=self.map_settings_draft[key]; if key=="height_percent" then value=(tonumber(value) or .4)*100 end; f.caption:echo(View.withFont(f.label,font)); if populate and f.input.print then f.input:print(tostring(value or "")) end end
   for _,key in ipairs(self.map_settings_toggle_order) do local enabled=self.map_settings_draft[key]==true; local b=self.map_settings_toggles[key]; b:setStyleSheet("background:"..(enabled and "#193024" or "#111512")..";border:1px solid "..(enabled and t.jade or t.border)..";border-radius:4px;color:"..(enabled and t.jade or t.muted)..";font-weight:700;"); b:echo(View.withFont("<center>"..b.option_text.." &nbsp; <b>"..(enabled and "ON" or "OFF").."</b></center>",font)) end
   if populate then if self.map_settings_area_name.print then self.map_settings_area_name:print(tostring(self.map_settings_draft.current_area_name or "")) end; if self.map_settings_subarea_name.print then self.map_settings_subarea_name:print(tostring(self.map_settings_draft.current_subarea_name or "")) end end
-  self.map_settings_rename_area:echo(View.withFont("<center><b>NAME CURRENT AREA</b></center>",font)); self.map_settings_rename_subarea:echo(View.withFont("<center><b>NAME CURRENT SUBAREA</b></center>",font))
-  self.map_settings_library:echo(View.withFont("<center><b>MAP LIBRARY…</b></center>",font)); self.map_settings_clear_current:echo(View.withFont("<center><b>DELETE CURRENT MAP…</b></center>",font)); self.map_settings_clear_all:echo(View.withFont("<center><b>"..(self.map_clear_pending and "CLICK AGAIN TO CLEAR ALL" or "WARNING: CLEAR ALL MAPS…").."</b></center>",font))
-  self.map_settings_status:echo(View.withFont(self.map_settings_error and ("<span style='color:"..t.hp.."'><b>"..safeText(self.map_settings_error).."</b></span>") or safeText(self.map_settings_status_text or "Solid: directions. Dotted: special exits."),font)); return true
+  self.map_settings_rename_area:echo(View.withFont("<center><b>Rename area</b></center>",font)); self.map_settings_rename_subarea:echo(View.withFont("<center><b>Rename subarea</b></center>",font))
+  self.map_settings_library:echo(View.withFont("<center><b>MAP LIBRARY…</b></center>",font)); self.map_settings_clear_current:echo(View.withFont("<center><b>Delete current map…</b></center>",font)); self.map_settings_clear_all:echo(View.withFont("<center><b>"..(self.map_clear_pending and "Confirm clear all" or "Clear all maps…").."</b></center>",font))
+  local hint=self.map_ui.tab=="Insights" and "★ Pin for Large Map   ·   Click a room to preview   ·   — No confirmed route"
+    or self.map_ui.tab=="Tools" and "New submaps apply only to newly discovered destinations."
+    or "Solid: directions. Dotted: special exits."
+  self.map_settings_status:echo(View.withFont(self.map_settings_error and ("<span style='color:"..t.hp.."'><b>"..safeText(self.map_settings_error).."</b></span>") or safeText(self.map_settings_status_text or hint),font)); return true
 end
 function View:mapSettingsValues()
   local values={transition_submaps={}}; for _,key in ipairs(self.map_settings_field_order) do local f=self.map_settings_fields[key]; values[key]=f.input.getText and f.input:getText() or "" end; values.height_percent=(tonumber(values.height_percent) or 0)/100; values.enabled=self.map_settings_draft.enabled~=false; for _,key in ipairs({"gate","portal","door","arch","path","other"}) do values.transition_submaps[key]=self.map_settings_draft[key]==true end; return values
@@ -4798,6 +4798,8 @@ function View.validateReusable(candidate,settings)
     if not (plain and reusableWidget(widget) or not plain and reusableLabel(widget)) or widget.container~=parent then return nil,"preserved HUD autoroller result control is incomplete" end
   end
   if type(candidate.roller_result_dismiss.setClickCallback)~="function" then return nil,"preserved HUD autoroller acknowledgement is incomplete" end
+  if type(candidate.map_ui)~="table" or not reusableLabel(candidate.map_ui.close) or
+      not reusableLabel(candidate.map_ui.thumb) then return nil,"preserved HUD map panel is incomplete" end
   local mapSettingsRequired={"minimum_height","height_percent","maximum_height","zoom_step","zoom_min","zoom_max","walk_timeout","special_timeout"}
   if type(candidate.map_settings_field_order)~="table" or type(candidate.map_settings_fields)~="table" then return nil,"preserved HUD mapper settings are incomplete" end
   for index,name in ipairs(mapSettingsRequired) do local field=candidate.map_settings_fields[name]; if candidate.map_settings_field_order[index]~=name or type(field)~="table" or not reusableLabel(field.caption) or not reusableInput(field.input) then return nil,"preserved HUD mapper settings are incomplete" end end

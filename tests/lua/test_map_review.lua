@@ -297,7 +297,54 @@ test("review caps recent rooms, favorites and failure keys and pages the retaine
   eq(#h.review.data.failures,64)
   has(text,"Favorites (32)")
   has(text,"Unexplored branches (512)")
-  has(text,"Most visited (512)")
+  eq(#h.review.data.rooms,512)
+  eq(h.review.data.archived,28)
+  has(text,"Most visited (540)")
   has(h:show("review favorites 4"),"#1 Bank")
   lacks(h:show("review favorites 1"),"#1 Bank")
+end)
+
+test("map insights retain evicted visits, ignore refresh repeats and share the command's pins",function()
+  local h=fixture()
+  h:room(1)
+  h:room(1)
+  h:room(2); h:room(1)
+  for n=3,527 do h:room(n) end
+  assert(h.review:observe("flush"))
+  h:reload()
+  local s=h.review:observe("summary")
+  eq(s.unique,527); eq(s.visits,528); eq(s.rows[1].id,1); eq(s.rows[1].count,2)
+  eq(s.current,527);has(h:show("review frequent"),"Most visited (527)")
+  has(h:show("favorite 1"),"Added")
+  assert(h.review:observe("pins").pins[1])
+  h:room(1)
+  eq(h.review:observe("summary").rows[1].count,3)
+  assert(h.review:observe("flush"))
+  h:reload()
+  eq(h.review:observe("summary").rows[1].count,3)
+  h.current.id="new-map"
+  eq(h.review:observe("summary").visits,0)
+  eq(h.review:observe("place",s.key,1,527),nil)
+  h.disabled=true;eq(h.review:observe("summary"),nil)
+end)
+
+test("remembered return warnings are private, revocable and exact including all intermediate rooms",function()
+  local h=fixture()
+  local plan={rooms={11,12,13},commands={"go gate","n"},inferred=1,origin=11,destination=13,returnable=false}
+  local function lookup() return h.review:observe("permission",plan) end
+  plan.permission=lookup()
+  eq(plan.permission.saved,false)
+  h.readOnly=true;eq(h.review:observe("remember",plan,true),false);eq(lookup().saved,false)
+  h.readOnly=false;assert(h.review:observe("remember",plan,true))
+  h:reload();eq(lookup().saved,true)
+  lacks(h.files[h.review.leaf],"go gate")
+  plan.rooms[2]=22;eq(lookup().saved,false);plan.rooms[2]=12
+  plan.commands[1]="go door";eq(lookup().saved,false);plan.commands[1]="go gate"
+  plan.returnable=nil;eq(lookup().saved,false);plan.returnable=false
+  plan.returnable=true;eq(lookup(),nil);plan.returnable=false
+  for _,k in ipairs({"failures","drop","block"}) do plan[k]=true;eq(lookup(),nil);plan[k]=nil end
+  h.current.id="local-2";eq(lookup().saved,false)
+  h.current.id="local-1";eq(lookup().saved,true)
+  assert(h.review:observe("remember",plan,false));h:reload()
+  eq(lookup().saved,false)
 end)

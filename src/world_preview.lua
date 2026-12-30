@@ -166,6 +166,15 @@ local function safePreview(...)
   return result, err
 end
 
+-- For visible Insights rows only. Avoid the reverse lookup, isolate Mudlet's
+-- path globals and use the same fall avoidance as the full route preview.
+function Preview.distance(hud,origin,destination)
+  if origin==destination then return 0 end
+  if not hud.map:isOwned(origin) then return end
+  local path=lookup(hud,origin,destination)
+  return path and path.steps
+end
+
 function Preview.compute(hud, destination)
   return safePreview(hud, destination)
 end

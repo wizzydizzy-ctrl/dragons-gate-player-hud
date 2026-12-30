@@ -81,10 +81,14 @@ local function active(self)
   if not self.closed and v==self.window and v and v.ready and self.hud.started then return v end
 end
 
-function Large:filter()
+function Large:filter(keepPosition)
   local v=active(self)
   if not v then return end
   local list={}
+  local review=not self.readOnly and self.hud.map_review
+  self.favorites=review and review:observe("pins") or nil
+  local pins=self.favorites and self.favorites.pins or {}
+  if not self.favorites then self.onlyPins=false end
   if self.menu=="icons" then
     list[1]={title="All icons"}
     for _,pair in ipairs(icons) do
@@ -101,14 +105,14 @@ function Large:filter()
       for word in self.query:lower():gmatch("%S+") do terms[#terms+1]=word end
     end
     for id,r in pairs(v.known) do
-      if (not self.area or self.area==r.area) and (not number or number==id)
+      if (not self.onlyPins or pins[id]) and (not self.area or self.area==r.area) and (not number or number==id)
           and matches(v,r,self.icon,terms,self.query) then
-        list[#list+1]={id=id,key=(r.name or ""):lower(),marked=(r.symbol or "")~=""}
+        list[#list+1]={id=id,pin=pins[id],key=(r.name or ""):lower(),marked=(r.symbol or "")~=""}
       end
     end
     -- A map label has coordinates but no destination. Centre the map
     -- on the label itself and leave the route choice to the player.
-    if not number and #terms>0 and not self.icon then
+    if not self.onlyPins and not number and #terms>0 and not self.icon then
       for i,l in ipairs(v.snapshot and v.snapshot.labels or {}) do
         if (not self.area or l.area==self.area) and type(l.text)=="string"
             and tonumber(l.area) and tonumber(l.z) and tonumber(l.x) and tonumber(l.y) then
@@ -127,37 +131,105 @@ function Large:filter()
     table.sort(list,function(a,b)
       if (a.label~=nil)~=(b.label~=nil) then return a.label==nil end
       if a.label and a.key==b.key then return a.index<b.index end
+      if a.pin~=b.pin then return a.pin==true end
       if a.marked~=b.marked then return a.marked end
       if a.key==b.key then return a.id<b.id end
       return a.key<b.key
     end)
   end
   self.items=list
-  self:page(1)
-end
-
-function Large:page(n)
-  local v=active(self)
-  if not v or not self.items then return end
-  local pages=math.max(1,math.ceil(#self.items/self.capacity))
-  self.pageNumber=math.max(1,math.min(pages,n))
+  if not keepPosition then self.scroll:reset() end
   paint(self.legend,self.menu=="icons" and "Back" or self.icon and names[self.icon] or "Icon legend","#91e4c1")
   paint(self.areas,self.menu=="areas" and "Back" or self.area and areaName(v,self.area) or "Areas","#91e4c1")
-  paint(self.count,#self.items.."   ·   "..self.pageNumber.." / "..pages)
   paint(self.prompt,self.query~="" and self.query or "Name, #ID, service or label","#a2bcb0")
-  for i,row in ipairs(self.rows) do
-    local item=i<=self.capacity and self.items[(self.pageNumber-1)*self.capacity+i]
+  self:layoutResults()
+end
+
+local function paintRoom(row,title,detail,tip,color)
+  row:echo('<div style="margin-left:4px"><nobr><span style="font-size:12px;color:'..color..';">'..
+    escape(title)..'</span></nobr><br><nobr><span style="font-size:10px;color:#a2bcb0;">'..
+    escape(detail)..'</span></nobr></div>')
+  row:setToolTip(escape(tip))
+end
+
+function Large:showRows(offset)
+  local v=active(self)
+  if not v or self.compact then return end
+  self.pressed=nil
+  local count=#self.items
+  local finish=math.min(count,offset+self.capacity)
+  local range=(offset+1).."–"..finish.." / "..count
+  paint(self.count,count==0 and "0 results" or self.side<220 and finish.."/"..count or range,"#abc5ba",range)
+  for i=1,math.min(self.capacity,math.max(count,1)) do
+    local row=self.rows[i]
+    local item=self.items[offset+i]
     row.item=item
     if item and item.id then
       local title,detail=describe(v,v.known[item.id])
-      paint(row,title,nil,title.." · "..detail,detail)
+      local action=self.readOnly and "Click to locate" or self.teleportOnDoubleClick and
+        "Click to preview · Double-click to teleport" or "Click to preview · Double-click to walk"
+      paintRoom(row,title,detail,title.." · "..detail.." · "..action,item.pin and "#ffdc87" or "#def1e8")
+      if self.favorites then
+        paint(row.star,item.pin and "★" or "☆",item.pin and "#ffdc87" or "#8faea1",
+          (item.pin and "Unpin " or "Pin ")..title)
+      end
     elseif item and item.label then
       local l=item.label
       local sub="Label · "..areaName(v,l.area).." · Floor "..l.z
-      paint(row,l.text,"#e9d6a2",l.text.." · "..sub,sub)
+      paintRoom(row,l.text,sub,l.text.." · "..sub,"#e9d6a2")
+      if self.favorites then paint(row.star,"") end
     elseif item then paint(row,item.title)
-    else paint(row,i==1 and "No matching rooms" or "","#abbfb6") end
+    else
+      paint(row,i==1 and (self.onlyPins and "No matching favorites" or "No matching rooms") or "","#abbfb6")
+      if self.favorites then paint(row.star,"") end
+    end
   end
+end
+
+function Large:favorite(item)
+  local v=active(self)
+  if not v or self.readOnly or not self.favorites or not item or not item.id or not v.known[item.id] then return end
+  local review=self.hud.map_review
+  local p=review:observe("pins")
+  if not p or p.key~=self.favorites.key or v.collection~=(self.hud.map_collections:active() or {}).id then return end
+  local result=review:command("favorite "..item.id)
+  if self.hud.view and self.hud.view.updateMapInsights then self.hud.view:updateMapInsights() end
+  paint(self.status,result,"#ffdc87")
+end
+
+function Large:bindRow(row)
+  self.scroll:bind(row)
+  self.scroll:bind(row.star)
+  row.star:setClickCallback(function(e)
+    if Embed.leftButton(e) and not self.compact then self:favorite(row.item) end
+  end)
+  row:setClickCallback(function(e)
+    self.pressed=nil
+    local v=active(self)
+    if not v or self.compact or not Embed.leftButton(e) then return end
+    local item=row.item
+    local idle=not self.readOnly and self.hud.walker and not self.hud.walker:active()
+    self:choose(item)
+    if idle and item and item.id and item==row.item and item.id==self.selected then
+      self.pressed={item=item,origin=v.current}
+    end
+  end)
+  row:setDoubleClickCallback(function(e)
+    local v,press=active(self),self.pressed
+    self.pressed=nil
+    if not v or not press or self.readOnly or self.compact or self.menu or not Embed.leftButton(e)
+        or self.hud.walker:active() or press.item~=row.item or press.origin~=v.current
+        or not v.current or self.selected~=row.item.id or self.selected==v.current then return end
+    local action=self.teleportOnDoubleClick and "teleport" or "walk"
+    v:receive(action.." "..self.selected.."\n")
+  end)
+end
+
+-- An Insights click names a room even when the sidebar is showing a menu.
+function Large:locate(id)
+  if self.menu then self.menu=nil; self:filter() end
+  self.pressed=nil
+  return self:choose({id=id})
 end
 
 function Large:choose(item)
@@ -203,6 +275,7 @@ function Large:choose(item)
     end
   end
   self:display()
+  return true
 end
 
 function Large:put(label,x,y,w,h)
@@ -246,13 +319,25 @@ function Large:display(hint)
   local count=v.snapshot and v.snapshot.rooms and #v.snapshot.rooms or v.room_count
   if not self.items or self.roomCount~=count or self.known~=v.known then
     self.known,self.roomCount=v.known,count
-    self:filter()
+    self:filter(true)
   end
   local r=v.known[self.hover or self.selected or v.current]
   local info=v.frame and areaName(v,v.frame.area).." · Floor "..v.frame.z or "Large Map"
   if r and (not v.frame or (r.area==v.frame.area and r.z==v.frame.z)) then
     local title,detail=describe(v,r)
     info=title.." · "..detail
+  end
+  local plan=v.preview
+  local permission=plan and plan.permission
+  local show=permission and self.selected==plan.destination and (self.action=="confirm" or self.action=="walk")
+  if self.showRemember~=(not not show) then
+    self.showRemember=not not show
+    self:layoutInfo()
+  end
+  if show then
+    local tip="Remember this return warning only for this exact path from #"..plan.origin.." to #"..plan.destination
+    paint(self.remember,permission.saved and "Forget route" or plan.remember and "☑ Remember" or "☐ Remember",
+      "#ffdc87",permission.saved and "Ask again before walking this route" or tip)
   end
   paint(self.info,info,"#e9d6a2")
   self.image:setToolTip(escape(info))
@@ -477,6 +562,48 @@ local function widget(self,key,background,input)
   return obj
 end
 
+function Large:layoutInfo()
+  local extra=self.showRemember and 112 or 0
+  self:put(self.info,5,self.h-56,self.width-extra,22)
+  if self.showRemember then self:put(self.remember,self.width-103,self.h-56,108,22)
+  else self.remember:hide() end
+end
+
+function Large:layoutResults()
+  if self.compact or not self.items then return end
+  local x,side,h=self.w-self.side-5,self.side,self.h
+  local stars=self.favorites and not self.menu
+  local gutter=#self.items>self.capacity and 14 or 0
+  local content=side-gutter
+  local visible=math.min(self.capacity,math.max(1,#self.items))
+  for i=1,self.capacity do
+    local row=self.rows[i]
+    if not row then
+      row=widget(self,"Place"..i,i%2==1 and "#182e26" or "#13251f")
+      self.rows[i]=row
+      row.star=widget(self,"Pin"..i,"#1b342a")
+      self:bindRow(row)
+    end
+    if i<=visible then
+      local y=117+(i-1)*38
+      if stars then self:put(row.star,x,y,25,36) else row.star:hide() end
+      self:put(row,x+(stars and 27 or 0),y,content-(stars and 27 or 0),36)
+    end
+  end
+  for i=visible+1,#self.rows do self.rows[i].item=nil; self.rows[i]:hide(); self.rows[i].star:hide() end
+  local footerWidth=side-(self.corner and cornerGap or 0)
+  local extra=self.favorites and 47 or 0
+  self:put(self.count,x,h-34,footerWidth-extra-40,28)
+  if self.favorites then
+    self:put(self.only,x+footerWidth-extra-37,h-34,44,28)
+    paint(self.only,self.onlyPins and "★ On" or "☆",self.onlyPins and "#ffdc87" or "#b7cebf","Show only favorites")
+  else self.only:hide() end
+  self:put(self.topButton,x+footerWidth-34,h-34,34,28)
+  self.scroll:layout(#self.items,self.capacity,self.capacity*38-2,function(obj,y,height)
+    self:put(obj,x+side-11,117+y,11,height)
+  end)
+end
+
 function Large:layout(size)
   if self.closed then return end
   local w,h,side=self.w,self.h,self.side
@@ -503,11 +630,10 @@ function Large:layout(size)
   self:put(self.close,w-65,5,60,28)
   self:put(self.image,5,38,self.width,self.height)
   if self.compact then
-    for _,key in ipairs({"prompt","search","clear","legend","areas","prev","count","next"}) do self[key]:hide() end
-    for _,row in ipairs(self.rows) do row:hide() end
-    self:put(self.info,5,h-56,self.width,22)
+    for _,key in ipairs({"prompt","search","clear","legend","areas","topButton","count","only","track","thumb"}) do self[key]:hide() end
+    for _,row in ipairs(self.rows) do row:hide(); row.star:hide() end
+    self:layoutInfo()
     footer(self)
-    self.pageSize=nil
     self.visible=true
     return
   end
@@ -518,29 +644,10 @@ function Large:layout(size)
   local half=math.floor(side/2)
   self:put(self.legend,x,87,half-2,26)
   self:put(self.areas,x+half+2,87,side-half-2,26)
-  for i=1,self.capacity do
-    if not self.rows[i] then
-      local row=widget(self,"Place"..i,"#172720")
-      self.rows[i]=row
-      row:setClickCallback(function() self:choose(row.item) end)
-      row:setWheelCallback(function(e)
-        if active(self) and e and e.angleDeltaY and e.angleDeltaY~=0 then self:page(self.pageNumber+(e.angleDeltaY>0 and -1 or 1)) end
-      end)
-    end
-    self:put(self.rows[i],x,117+(i-1)*38,side,36)
-  end
-  for i=self.capacity+1,#self.rows do self.rows[i]:hide() end
-  local pager=side-(self.corner and cornerGap or 0)
-  self:put(self.prev,x,h-34,34,28)
-  self:put(self.count,x+38,h-34,pager-76,28)
-  self:put(self.next,x+pager-34,h-34,34,28)
-  self:put(self.info,5,h-56,self.width,22)
+  self:layoutResults()
+  self:layoutInfo()
   footer(self)
   self.visible=true
-  if self.pageSize~=self.capacity then
-    self.pageSize=self.capacity
-    self:page(self.pageNumber or 1)
-  end
 end
 
 function Large:resize()
@@ -633,7 +740,7 @@ function Large:bind()
   self.clear:setClickCallback(function()
     if not active(self) then return end
     self.search:clear()
-    self.query,self.icon,self.area,self.menu="",nil,nil,nil
+    self.query,self.icon,self.area,self.menu,self.onlyPins="",nil,nil,nil,false
     self:filter()
   end)
   for key,menu in pairs({legend="icons",areas="areas"}) do
@@ -642,8 +749,31 @@ function Large:bind()
       self:filter()
     end)
   end
-  self.prev:setClickCallback(function() if active(self) then self:page(self.pageNumber-1) end end)
-  self.next:setClickCallback(function() if active(self) then self:page(self.pageNumber+1) end end)
+  self.scroll=require("map_list").new(self.track,self.thumb,
+    function() return active(self) and not self.compact end,
+    function(offset) self:showRows(offset) end)
+  self.scroll:bind(self.count)
+  self.topButton:setClickCallback(function() self.scroll:scroll(0) end)
+  self.only:setClickCallback(function()
+    if active(self) and self.favorites then
+      self.onlyPins=not self.onlyPins
+      self.menu=nil
+      self:filter()
+    end
+  end)
+  self.remember:setClickCallback(function(e)
+    local v=active(self)
+    if not v or not self.showRemember or self.readOnly or not Embed.leftButton(e) then return end
+    local plan=v.preview
+    if not plan or not plan.permission or plan.destination~=self.selected then return end
+    if plan.permission.saved then
+      if self.hud.map_review:observe("remember",plan,false) then v:receive("preview "..plan.destination.."\n")
+      else paint(self.status,"Could not forget the route.","#ffb152") end
+    else
+      plan.remember=not plan.remember
+      self:display()
+    end
+  end)
 end
 
 function Large:hide()
@@ -689,13 +819,16 @@ local function create(self,current,data)
     self.bottomEdge:setToolTip("Drag to change height")
   end
 
+  self.track=widget(self,"Track","#11261e")
+  self.thumb=widget(self,"Thumb","#68af91")
   self.search=widget(self,"Search","#253d33",true)
   for _,key in ipairs({"prompt","count","info","status"}) do self[key]=widget(self,key,"transparent") end
   for key,title in pairs({caption="",retry="Retry route",zoomOut="−",zoomIn="+",center="Recenter",close="Close",clear="Clear",
-      legend="Icon legend",areas="Areas",prev="‹",next="›"}) do
+      legend="Icon legend",areas="Areas",topButton="↑",only="☆",remember=""}) do
     self[key]=widget(self,key)
     paint(self[key],title)
   end
+  self.topButton:setToolTip("Back to top")
   self:reset()
   self:bind()
   if self.readOnly then current=nil end
