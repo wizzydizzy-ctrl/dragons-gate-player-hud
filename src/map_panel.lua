@@ -1,7 +1,7 @@
 -- Shared popup for map controls and the current collection's private statistics.
 local List=require("map_list")
 local Panel={}
-local tabs={"Map","Tools","Insights"}
+local tabs={"Map","Tools","Insights","Travel"}
 local function text(s)
   return (tostring(s or ""):gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;"):gsub('"',"&quot;"))
 end
@@ -68,7 +68,7 @@ function Panel.refresh(v,keep)
 end
 
 function Panel.create(v,make)
-  local ui={rows={},elements={},tabs={},sections={},tab="Map"}
+  local ui={travelButtons={},rows={},elements={},tabs={},sections={},tab="Map"}
   v.map_ui=ui
   local function widget(key,parent,style)
     local w=make("DGHUD.MapSettings."..key,parent or v.map_settings_panel,
@@ -86,6 +86,7 @@ function Panel.create(v,make)
       ui.tab=name
       v.map_settings_status_text=nil
       if name=="Insights" then update(v) end
+      if name=="Travel" then ui.travel=action(v,"travelSummary") end
       v:layoutMapSettings(v.layout)
     end)
   end
@@ -255,6 +256,63 @@ local function layoutSettings(v,w,h,font)
   content.content_height=y
 end
 
+-- A separate tab keeps immediate per-character actions out of the map
+-- settings draft. Bind each button to the character and map shown.
+local function layoutTravel(v,w,h)
+  local ui=v.map_ui
+  local t=ui.travel
+  if not t then
+    show(ui.empty,14,90,w-28,42)
+    caption(ui.empty,"Enter the game and enable the mapper to use Travel.")
+    return
+  end
+  local rowHeight=math.min(35,math.max(19,math.floor((h-140)/11)))
+  local top=84
+  local function line(items)
+    local width=math.floor((w-28-(#items-1)*5)/#items)
+    for i,item in ipairs(items) do
+      local key,label,selected=item[1],item[2],item[3]
+      local b=ui.travelButtons[key]
+      if not b then
+        b=ui.widget("Travel."..key)
+        ui.travelButtons[key]=b
+        if key:sub(1,1)~="_" then
+          b:setClickCallback(function()
+            if not v.map_settings_visible or ui.tab~="Travel" or not ui.travel or not b.enabled then return end
+            v.map_settings_status_text=action(v,"travel",key,ui.travel.key,ui.travel) or "Travel unavailable."
+            ui.travel=action(v,"travelSummary")
+            v:layoutMapSettings(v.layout)
+          end)
+        end
+      end
+      b.enabled=label~=""
+      show(b,14+(i-1)*(width+5),top,width,rowHeight-3)
+      local info=key:sub(1,1)=="_"
+      b:setStyleSheet("border-radius:4px;background:"..(info and "#0e1b16" or selected and "#285949" or "#1a3028")..";")
+      caption(b,label,info and "#f3cb87" or selected and "#adffdb" or "#d1e6dd",w<520 and 10 or 12)
+      if b.setToolTip then b:setToolTip(text(label)) end
+    end
+    top=top+rowHeight
+  end
+  line({{"_mode","ROUTE   ·   Preferences save for this character and map"}})
+  line({{"standard","Standard",t.mode=="standard"},{"shortest","Shortest",t.mode=="shortest"},
+    {"fastest","Fastest",t.mode=="fastest"},{"dry",w<530 and "Dry only" or "Avoid swimming",t.mode=="dry"}})
+  line({{"auto","Auto detour "..(t.auto and "ON" or "OFF"),t.auto},{"danger",t.danger and "Unflag here" or "Avoid here",t.danger},
+    {"flags","Flags ("..t.dangerCount..")"}})
+  line({{"sethome","Set home here"},{"home",t.home and "Walk home #"..t.home or "Home unset"},{"return","Return trip"}})
+  line({{"_service","WALK TO NEAREST   ·   Shore shows the room only"}})
+  line({{"bank","Bank"},{"trainer","Trainer"},{"healer","Healer"}})
+  line({{"repair","Repair"},{"merchant","Merchant"},{"shore","Find shore"}})
+  line({{"_stats",("%d steps   ·   %d walked   ·   %d swam"):format(t.steps,t.steps-t.swims,t.swims)}})
+  local coverage=t.total and ("%d rooms seen   ·   %d unseen"):format(t.covered,t.total-t.covered) or "Coverage unavailable"
+  line({{"_count",coverage},{"_issues",t.block and ("Blocks: #"..t.block.." "..t.blockCmd.." ×"..t.blockCount) or "No blocked exits"}})
+  line({{"history","Trip history  ·  Show last 10 routes in the main window"}})
+  for i=1,math.min(10,#t.recent) do
+    if top+rowHeight>h-45 then break end
+    line({{"recent "..i,"Walk   ·   "..t.recent[i]}})
+  end
+end
+
 function Panel.layout(v,layout)
   local ui=v.map_ui
   local widgets={v.map_settings_overlay,v.map_settings_panel,v.map_settings_bg,v.map_settings_content,
@@ -273,7 +331,7 @@ function Panel.layout(v,layout)
   end
   local width,height=layout.window_width or 1200,layout.window_height or 800
   local margin=layout.mode=="compact" and 8 or 18
-  local w,h=math.min(740,width-margin*2),math.min(ui.tab=="Insights" and 596 or 540,height-margin*2)
+  local w,h=math.min(740,width-margin*2),math.min((ui.tab=="Insights" or ui.tab=="Travel") and 596 or 540,height-margin*2)
   local font=math.max(11,math.min(14,(layout.body_font or 14)-2))
   show(v.map_settings_overlay,0,0,width,height)
   show(v.map_settings_panel,math.floor((width-w)/2),math.floor((height-h)/2),w,h)
@@ -285,14 +343,18 @@ function Panel.layout(v,layout)
   for _,wgt in ipairs(ui.elements) do wgt:hide() end
   show(ui.close,w-48,8,34,28)
   caption(ui.close,"×","#e3eee6",18)
-  local widthTab=math.floor((w-40)/3)
+  local widthTab=math.floor((w-28-6*(#tabs-1))/#tabs)
   for i,name in ipairs(tabs) do
     local button=ui.tabs[name]
     show(button,14+(widthTab+6)*(i-1),44,widthTab,32)
     button:setStyleSheet("border-radius:4px;background:"..(name==ui.tab and "#2a5744" or "#14231e")..";")
     caption(button,name,name==ui.tab and "#adf1ca" or "#a9bdb2")
   end
-  if ui.tab=="Insights" then
+  if ui.tab=="Travel" then
+    v.map_settings_content:hide()
+    layoutTravel(v,w,h)
+    show(v.map_settings_status,14,h-44,w-28,36)
+  elseif ui.tab=="Insights" then
     v.map_settings_content:hide()
     layoutInsights(v,w,h)
     show(v.map_settings_status,14,h-44,w-28,36)

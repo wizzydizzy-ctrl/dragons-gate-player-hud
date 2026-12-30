@@ -398,3 +398,122 @@ test("walk counts and stars use a confirmed character, never legacy traffic, ano
   eq(summary().visits,1);eq(summary().rows[1].id,12)
   h.current.id="alternate";eq(summary().count,0);eq(summary().visits,0)
 end)
+
+local Travel=require("travel")
+local Planner=require("world_preview")
+local function journey()
+  local h=fixture()
+  for _,n in ipairs({2,3,4,5,1}) do h:room(n,{},1,"Room "..n) end
+  h.rooms[1].edges={e=2,w=3};h.rooms[2].edges={e=5}
+  h.rooms[3].edges={s=4};h.rooms[4].edges={w=5};h.rooms[5].edges={n=1}
+  local api=h.map.api
+  local get=api.getRoomUserData
+  function api.getRoomUserData(n,key)
+    if key=="dghud.environment" then return n==2 and "Freshwater" or "Plains" end
+    if key=="dghud.chart.detail" then return h.rooms[n].detail or "" end
+    return get(n,key)
+  end
+  function api.setRoomUserData(n,key,value)
+    assert(key=="dghud.chart.detail");h.rooms[n].detail=value;return true
+  end
+  h.started=true;h.world_runtime=true;h.map_review=h.review
+  h.walker={active=function() return false end}
+  h.routeShape=require("main").routeShape
+  function h.adapter:getGMCP() return {Room={Info={num=h.gmcp or 1,name="Room 1"}},Char={Vitals={fatigue=5,fatigue_max=100}}} end
+  return h
+end
+
+test("travel chooses the shortest path or a faster overland route and honors hazards",function()
+  local h=journey()
+  local function plan(mode)
+    Travel.action(h,mode)
+    return Planner.compute(h,5)
+  end
+  local short=assert(plan("shortest"))
+  eq(short.steps,2);eq(short.wetSteps,1);eq(short.seconds,6)
+  local fast=assert(plan("fastest"));eq(fast.steps,3);eq(fast.wetSteps,0)
+  eq(assert(plan("dry")).rooms[2],3)
+  Travel.action(h,"danger 4")
+  eq(Planner.compute(h,5),nil)
+  eq(assert(plan("shortest")).rooms[2],2)
+  h.map.api.hasExitLock=function(n,c) return n==1 and c=="e" end
+  eq(Planner.compute(h,5),nil)
+  Travel.action(h,"danger 4")
+  eq(assert(plan("shortest")).rooms[2],3)
+end)
+
+test("travel flags, home, coverage and trip times survive reload without crossing characters",function()
+  local h=journey()
+  Travel.action(h,"dry"); Travel.action(h,"sethome"); Travel.action(h,"danger 2")
+  local r=h.review
+  local route={rooms={1,3,4},commands={"w","s"}}
+  h.walker.route=route
+  r:observe("depart",route)
+  for i=1,2 do
+    h.walker.index=i
+    local _,t=h:room(route.rooms[i+1],{},1)
+    r:observe("cover",t)
+    r:observe("step",route.rooms[i+1],i==1 and "w" or "swim s")
+  end
+  h:reload()
+  local t=assert(h.review:observe("travel"))
+  eq(t.mode,"dry");eq(t.home,1);eq(t.danger[2],true);eq(t.steps,2);eq(t.swims,1)
+  eq(t.recent[1].from,1);eq(t.recent[1].to,4);eq(t.covered[3],true)
+  h.character_entry_name="Declan"
+  local other=h.review:observe("travel")
+  eq(other.mode,"standard");eq(other.home,nil);eq(other.steps,0);eq(#other.recent,0)
+  h.character_entry_name="Dace";h.current.id="other"
+  eq(h.review:observe("travel").home,nil)
+end)
+
+test("treading water requires current GMCP and keeps service details",function()
+  local h=journey()
+  h.rooms[1].detail="Trainer"
+  local line="You are treading water quite uncomfortably!"
+  h.gmcp=2;eq(Travel.mark(h,line),nil)
+  h.gmcp=1;eq(Travel.mark(h,'Someone says, "'..line..'"'),nil)
+  eq(Travel.mark(h,line),1);eq(Travel.mark(h,line),1)
+  eq(h.rooms[1].detail,"Trainer · Swimming (aqua)")
+  eq(Travel.water(h.map.api,1),true)
+  h.rooms[3].detail="Fountain"
+  eq(Travel.water(h.map.api,3),false)
+  eq(Travel.fatigue(h),5)
+end)
+
+test("nearest services follow reachable routes and waypoints validate before starting",function()
+  local h=journey()
+  h.rooms[2].name="Stream bank"
+  h.rooms[3].name="Merchant Walk"
+  h.rooms[4].detail="Shop · Bank"
+  eq(Travel.service("bank")(h.map.api,2),false)
+  eq(Travel.service("merchant")(h.map.api,3),false)
+  eq(Travel.service("merchant")(h.map.api,4),true)
+  h.repairs={orders={{room=3,shop="Merchant Walk"}}}
+  eq(Travel.service("repair",h)(h.map.api,3),true)
+  Travel.action(h,"shortest")
+  eq(assert(Planner.nearest(h,"bank")).destination,4)
+  local count=0
+  function h:walkTo(id,r) count=count+1;eq(id,5);eq(r.rooms[2],3);eq(r.rooms[3],4);return true end
+  Travel.action(h,"via 3 999");eq(count,0)
+  Travel.action(h,"via 3 4 5");eq(count,1)
+  Travel.action(h,"via 3 4;5");eq(count,1)
+  Travel.action(h,"via 3 5","old");eq(count,1)
+end)
+
+test("recovery detours once only on a confirmed rejection and cancels stale callbacks",function()
+  local h=journey()
+  Travel.action(h,"shortest")
+  local b={reason="wrong direction",confirmedFailure=true,from=1,command="e",destination=5}
+  h.walker.last_interruption=b
+  local callback,count=nil,0
+  function h.adapter:schedule(_,fn) callback=fn;return 1 end
+  function h.adapter:reportQuickAction() end
+  function h:walkTo(n,r,_,retry) eq(n,5);eq(r.rooms[2],3);eq(retry,true);count=count+1;return true end
+  Travel.recover(h,b);Travel.cancel(h);callback();eq(count,0)
+  Travel.recover(h,b);h.gmcp=3;callback();eq(count,0);h.gmcp=1
+  callback=nil;b.reason="The ork blocks you from leaving!"
+  Travel.recover(h,b);eq(callback,nil)
+  b.reason="movement timed out";Travel.recover(h,b);eq(callback,nil)
+  b.reason="wrong direction";Travel.recover(h,b);callback();eq(count,1)
+  callback=nil;Travel.recover(h,b);eq(callback,nil)
+end)

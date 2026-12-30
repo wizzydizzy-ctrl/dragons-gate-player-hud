@@ -119,7 +119,7 @@ test("equipment card retains slot labels, timer and mouseover names",function()
   for _,wh in ipairs({{1280,720},{1366,768},{1680,1050},{1920,1080},{2560,1400}}) do
     local layout=Layout.compute(wh[1],wh[2])
     local html,tip=View.equipmentContent(lit():display(7),theme,layout)
-    for _,value in ipairs({"Right Hand","Left Hand","Body Armor","339m 59s"}) do assert(html:find(value,1,true)) end
+    for _,value in ipairs({"RH","LH","BA","339m 59s"}) do assert(html:find(value,1,true)) end
     for _,value in ipairs({"A short iron dagger","A glowing small lantern","A copper armor"}) do assert(tip:find(value,1,true)) end
     eq(html:find("READY",1,true),nil)
     html=View.equipmentContent({right="A <tag> &"},theme,layout)

@@ -5,7 +5,7 @@ local Mapper = require("world_mapper")
 local Model = require("mapper_model")
 local Review = {}
 Review.__index = Review
-Review.alias = "^dghud map (insights|review(?: .*)?|favorite(?: .*)?)$"
+Review.alias = "^dghud map (insights|travel .+|review(?: .*)?|favorite(?: .*)?)$"
 local ROOMS, FAILURES, PINS, LIMIT = 512, 64, 32, 524288
 local ARCHIVE, WALKS = 16384, 128
 local function id(v)
@@ -31,6 +31,43 @@ local function directions(exits)
   return table.concat(list,",")
 end
 
+local function encodeTravel(rows,t)
+  rows[#rows+1]=table.concat({"T",t.mode,t.home or 0,t.steps,t.swims,t.auto and 1 or 0},"\t")
+  for _,name in ipairs({"danger","covered"}) do
+    local ids={}
+    for n in pairs(t[name]) do ids[#ids+1]=n end
+    table.sort(ids)
+    if #ids>0 then rows[#rows+1]=name.."\t"..table.concat(ids,",") end
+  end
+  for _,r in ipairs(t.recent) do
+    rows[#rows+1]=table.concat({"J",r.from,r.to,r.steps,r.swims,r.total,r.count,r.best,r.last},"\t")
+  end
+end
+local function readTravel(data,line)
+  local mode,home,steps,swims,auto=line:match("^T\t(%a+)\t(%d+)\t(%d+)\t(%d+)\t([01])$")
+  if mode then
+    if data.travel or not require("travel").modes[mode] or (home~="0" and not id(home))
+        or tonumber(steps)>2147483647 or tonumber(swims)>tonumber(steps) then return end
+    data.travel={mode=mode,home=id(home),steps=tonumber(steps),swims=tonumber(swims),auto=auto=="1",danger={},covered={},recent={}}
+    return true
+  end
+  local t=data.travel
+  if not t then return end
+  local name,list=line:match("^(%a+)\t([%d,]+)$")
+  if name=="danger" or name=="covered" then
+    for n in list:gmatch("%d+") do if not id(n) then return end;t[name][id(n)]=true end
+    return true
+  end
+  if not line:match("^J\t") or #t.recent>=10 then return end
+  local a={}
+  for value in line:gmatch("\t(%d+)") do
+    if tonumber(value)>2147483647 then return end
+    a[#a+1]=tonumber(value)
+  end
+  if #a~=8 or not id(a[1]) or not id(a[2]) or not id(a[6]) or a[4]>a[3] then return end
+  t.recent[#t.recent+1]={from=a[1],to=a[2],steps=a[3],swims=a[4],total=a[5],count=a[6],best=a[7],last=a[8]}
+  return true
+end
 local function encode(leaf,data)
   local rows={}
   for _,r in ipairs(data.rooms) do
@@ -45,6 +82,7 @@ local function encode(leaf,data)
   table.sort(ids)
   for _,n in ipairs(ids) do rows[#rows+1]="V\t"..n.."\t"..data.older[n] end
   for _,key in ipairs(data.walks) do rows[#rows+1]="W\t"..key end
+  if data.travel then encodeTravel(rows,data.travel) end
   local body=table.concat(rows,"\n").."\n"
   return "DGHUD-Review-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
 end
@@ -58,7 +96,9 @@ local function decode(leaf,bytes)
     local k,n,c,a,b,d=line:match("^([RF])\t(%d+)\t(%d+)\t(%d+)\t([^\t]*)\t([^\t]*)$")
     local room,count=line:match("^V\t(%d+)\t(%d+)$")
     local walk=line:match("^W\t([a-f0-9]+)$")
-    if room then
+    if line:match("^[TJdc]") then
+      if not readTravel(data,line) then return end
+    elseif room then
       if data.archived>=ARCHIVE or not id(room) or seen[room] or not id(count) then return end
       data.older[id(room)],data.archived,seen[room]=id(count),data.archived+1,true
     elseif walk then
@@ -192,6 +232,113 @@ local function confirmed(map,from,to,cmd)
 end
 
 local events={}
+-- Keep travel preferences and rolling trip statistics separate from the
+-- existing favorites file, including for clients that roll back an update.
+local function travel(self)
+  local key=personalKey(self,scope(self))
+  if not key then return end
+  local file=self.travelFile
+  local data=active(file,key.."/travel")
+  data.travel=data.travel or {mode="standard",danger={},recent={},covered={},steps=0,swims=0,auto=true}
+  local t=data.travel
+  t.key=key
+  return t
+end
+function events.travel(self) return travel(self) end
+
+local function saveTravel(self)
+  local file=self.travelFile
+  file.dirty=file.dirty+1
+  return flush(file)
+end
+
+function events.depart(self,plan)
+  local t=travel(self)
+  self.trip=t and {key=t.key,origin=plan.rooms[1],goal=plan.rooms[#plan.rooms],steps=0,swims=0,start=os.time()}
+end
+
+function events.step(self,room,cmd)
+  local t=travel(self)
+  local trip=self.trip
+  if not trip or not t or trip.key~=t.key or not id(room) then return end
+  trip.steps=trip.steps+1
+  t.steps=t.steps+1
+  if Model.swimDirection(cmd) then trip.swims,t.swims=trip.swims+1,t.swims+1 end
+  self.travelFile.dirty=self.travelFile.dirty+1
+  if room~=trip.goal or self.hud.walker.index~=#self.hud.walker.route.commands then return end
+  local elapsed=math.max(0,os.time()-trip.start)
+  local r={from=trip.origin,to=room,steps=trip.steps,swims=trip.swims,total=0,count=0,best=elapsed}
+  for i,old in ipairs(t.recent) do
+    if old.from==trip.origin and old.to==room then
+      r.total,r.count,r.best=old.total,old.count,math.min(elapsed,old.best)
+      table.remove(t.recent,i)
+      break
+    end
+  end
+  r.total,r.count,r.last=r.total+elapsed,r.count+1,elapsed
+  table.insert(t.recent,1,r)
+  t.recent[11]=nil
+  self.trip=nil
+  saveTravel(self)
+end
+
+function events.cover(self,observation)
+  if not observation or not observation.owner or not observation.id then return end
+  local t=travel(self)
+  if not t or observation.owner~=owner(self) or observation.key~=scope(self) or t.covered[observation.id] then return end
+  if not self.hud.map:isOwned(observation.id) or self.hud.automapper.current_id~=observation.id then return end
+  t.covered[observation.id]=true
+  self.travelFile.dirty=self.travelFile.dirty+1
+  if self.travelFile.dirty>=32 then flush(self.travelFile) end
+end
+
+function events.travelSummary(self)
+  local t=travel(self)
+  if not t then return end
+  local h=self.hud
+  local n=id(h.automapper.current_id)
+  local r={key=t.key,mode=t.mode,home=t.home,auto=t.auto,current=n,danger=t.danger[n],
+    steps=t.steps,swims=t.swims,covered=0,recent={},dangerCount=0,latest=t.recent[1]}
+  for _ in pairs(t.danger) do r.dangerCount=r.dangerCount+1 end
+  local ids=h.map.listRooms and h.map:listRooms()
+  if ids then
+    r.total=#ids
+    for _,room in ipairs(ids) do if t.covered[room] then r.covered=r.covered+1 end end
+  end
+  for i,a in ipairs(t.recent) do
+    r.recent[i]=("#%d → #%d   ·   %d steps   ·   avg %ds   ·   best %ds"):format(a.from,a.to,a.steps,math.floor(a.total/a.count+.5),a.best)
+  end
+  local shared=active(self,scope(self))
+  for _,f in ipairs(shared.failures) do
+    if not r.blockCount or f.count>r.blockCount then r.blockCount,r.block,r.blockCmd=f.count,f.id,f.cmd end
+  end
+  return r
+end
+
+function events.travelEdit(self,action,n)
+  local t=travel(self)
+  if not t then return "Enter the game with a character and select a map first." end
+  local h=self.hud
+  if h.walker and h.walker:active() then return "Finish your walk first." end
+  local current=id(h.automapper.current_id)
+  n=id(n or current)
+  local msg
+  if require("travel").modes[action] then t.mode=action;msg="Route preference saved."
+  elseif action=="auto" then t.auto=not t.auto;msg=t.auto and "Automatic detours enabled." or "Automatic detours disabled."
+  elseif action=="danger" and n and (t.danger[n] or h.map:isOwned(n)) then
+    if t.danger[n] then t.danger[n]=nil;msg="Removed flag on #"..n.."."
+    else
+      local count=0
+      for _ in pairs(t.danger) do count=count+1 end
+      if count>=128 then return "Remove a flag before adding another." end
+      t.danger[n]=true;msg="Avoiding room #"..n.."."
+    end
+  elseif action=="sethome" and n and h.map:isOwned(n) then t.home=n;msg="Home set to #"..n.."."
+  else return "Check the room number and your current map." end
+  if not saveTravel(self) then return "Travel storage unavailable. This change is session only." end
+  return msg
+end
+
 function events.sent(self)
   self.attempt=nil
   local m=self.hud.automapper
@@ -293,6 +440,8 @@ function events.character(self)
   local who=owner(self)
   if self.owner==who then return end
   self.owner=who
+  self.trip=nil
+  flush(self.travelFile)
   self.attempt=nil
   local v=self.hud.large_map_view_id
   if type(v)=="table" and v.ready and not v.readOnly and v.embed and v.embed.filter then
@@ -327,11 +476,13 @@ end
 
 local function saveBoth(self)
   local saved=flush(self.personal)
+  flush(self.travelFile)
   return flush(self) and saved
 end
 
 function events.flush(self)
   self.attempt=nil
+  self.trip=nil
   return saveBoth(self)
 end
 
@@ -340,6 +491,7 @@ function Review.new(hud,store,world)
   local ok,profile=pcall(store.getter)
   return setmetatable({hud=hud,store=store,profile=ok and profile,
     world=world or require("world_map"),dirty=0,
+    travelFile={store=store,profile=ok and profile,dirty=0},
     personal={store=store,profile=ok and profile,dirty=0}},Review)
 end
 

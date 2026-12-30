@@ -174,6 +174,7 @@ end
 local function finish(self, kind, message, isError)
   self.route, self.origin, self.expected, self.index, self.destination, self.waiting_roundtime = nil, nil, nil, nil, nil, nil
   self.retried_step, self.backing_off, self.sent_command = nil, nil, nil
+  self.confirmedFailure=nil
   self.searching, self.search_attempts = nil, nil
   local _, timerError = clearTimer(self)
   local _, generatedError = clearGenerated(self)
@@ -209,6 +210,7 @@ local function interrupt(self, reason, requirement, rejected)
   self.last_interruption = {
     destination = self.destination, reason = reason, from = self.origin, command = self.sent_command,
     failed_to = rejected and self.route.rooms[self.index + 1] or nil,
+    confirmedFailure = rejected or self.confirmedFailure,
     requirement = requirement, awaiting_room = requirement == "location" or nil,
   }
   finish(self, "stopped", "Walk stopped: " .. reason .. " (destination " .. self.destination .. ")", true)
@@ -526,8 +528,11 @@ function Walker:onRoundtime(value)
   return true
 end
 
-function Walker:onWrongDirection()
-  if self.sent_command then return interrupt(self, "wrong direction") end
+function Walker:onWrongDirection(direction)
+  if self.sent_command then
+    self.confirmedFailure=direction and Model.direction(direction)~=nil and Model.direction(direction)==Model.direction(self.sent_command)
+    return interrupt(self, "wrong direction")
+  end
   if self.route then return abort(self, "wrong direction") end
   local blocked = self.last_interruption
   if blocked then blocked.awaiting_room, blocked.failed_to, blocked.manual = nil, nil, nil end
@@ -566,6 +571,7 @@ function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
       if needsSwim and direction then return beginSwim(self,direction) end
       local target=searchTarget(message,self.sent_command)
       if target then return beginSearch(self,target) end
+      if requirement=="door" then self.confirmedFailure=true end
       if not requirement then return interrupt(self,message,nil,true) end
     end
     return interrupt(self, message, requirement)

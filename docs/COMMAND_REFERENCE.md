@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.60 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.61 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -151,6 +151,8 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md) for what each feature highlights
 Each character refresh includes `delay`. DGHUD can also request a separate check after a burst of printed delays. It hides only replies it can identify as its own. Type `delay` yourself to see the remaining time and correct the countdown. See [Roundtime troubleshooting](TROUBLESHOOTING.md#roundtime-is-stuck).
 
 ## Mapper and walking commands
+
+See [Travel commands](AUTOMAPPER_AND_MAP_LIBRARY.md#travel-commands) for route modes, `dghud map travel home`, `dghud map travel return`, `dghud map travel via`, nearby services, room flags and history.
 
 | Command | What it does |
 | --- | --- |

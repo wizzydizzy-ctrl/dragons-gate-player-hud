@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.60** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.61** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,18 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.60
+## Latest changes — v0.4.61
+
+- **Map Settings → Travel** gives each character a choice of Standard, Shortest, Fastest or Avoid swimming. Previews estimate travel and swimming time. The map learns new deep-water locations and warns about low fatigue.
+- **Autowalk** can try one detour after a confirmed obstruction or unexpected arrival. Use **Resume walk** after a creature blocks you.
+- **Travel shortcuts** let you set home, return to your previous starting point, visit multiple rooms, find services, flag dangerous rooms and revisit recent destinations.
+- **Trip history** shows the last ten routes with average and best times. Travel also tracks walking, swimming and map coverage.
+- **Refresh Settings** shows the last successful refresh and gives more detail when TAC or INFO MAGICK is incomplete.
+- **Equipment** uses **RH**, **LH** and **BA** to leave more room for item names. Hover over the card to read the full names.
+
+[Travel commands and settings](docs/AUTOMAPPER_AND_MAP_LIBRARY.md#travel-settings-and-shortcuts)
+
+## Previous changes — v0.4.60
 
 - **Aqua waves (≋)** mark 22 swimming rooms. Search for `swim` or `aqua` on the Large Map to find them.
 - **Autowalk in deep water** — If the game asks you to swim, DGHUD retries the same direction once. For example, a blocked `sw` becomes `swim sw`. After you cross, the walk continues toward your original destination when the delay ends.
@@ -73,7 +84,7 @@ dghud update
 
 ## Previous changes — v0.4.55
 
-- **Equipment** now shows **Right Hand**, **Left Hand** and **Body Armor**. Empty slots show **None**. Hover over the card to read long names.
+- **Equipment** now shows **RH** (right hand), **LH** (left hand) and **BA** (body armor). Empty slots show **None**. Hover over the card to read long names.
 - The HUD checks a newly equipped light once and counts down its remaining minutes. Changing or removing the light clears its timer.
 - The game clock shows **Day** from 6:00 AM through 7:59 PM and **Night** from 8:00 PM through 5:59 AM.
 

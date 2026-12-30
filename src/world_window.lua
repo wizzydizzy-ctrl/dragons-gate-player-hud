@@ -118,18 +118,18 @@ local function selectRoom(self,action,id)
   local old=self.preview
   local block=hud.walker.last_interruption
   local alternate=action=="detour" or ((action=="walk" or action=="confirm") and old and old.block and old.destination==id)
-  local plan
+  local plan,problem
   if alternate then
     if block and block.destination==id and (action=="detour" or old.block==block) then
       plan=Preview.alternate(hud,id,block.from,block.command)
       if plan then plan.block=block end
     end
   else
-    plan=Preview.compute(hud,id)
+    plan,problem=Preview.compute(hud,id)
   end
   if not plan or plan.origin~=self.current then
     self.preview=nil
-    return self:notice({op="preview",destination=id,status=alternate and "No safe detour found" or Preview.avoid(hud) and "No route avoiding marked falls" or "No known route"})
+    return self:notice({op="preview",destination=id,status=alternate and "No safe detour found" or problem and problem:find("No dry route",1,true) and problem or Preview.avoid(hud) and "No route avoiding marked falls" or "No known route"})
   end
   local matches=same(old,plan)
   self.preview=plan
@@ -155,6 +155,14 @@ local function selectRoom(self,action,id)
   if hud.map_review and hud.map_review.observe then
     plan.failures=hud.map_review:observe("risk",plan)
     if plan.failures then message=message.." · "..plan.failures end
+  end
+  if plan.seconds then
+    message=message.." · ETA ~"..plan.seconds.."s"
+    if plan.wetSteps>0 then
+      local percent=require("travel").fatigue(hud)
+      message=message.." · Swim ~"..(plan.wetSteps*5).."s"
+      if percent and percent<25 then message="Low fatigue "..percent.."% · "..message end
+    end
   end
   if plan.firstPassage then message=message.." · "..plan.firstPassage end
   if plan.inferred>0 then message=message.." · "..plan.inferred.." lower confidence" end
@@ -189,9 +197,21 @@ local function selectRoom(self,action,id)
 end
 
 function Window:progress(walker,command)
-  if not self.ready or not walker.index or not walker.route then return end
+  if self.readOnly or not self.ready or not walker.index or not walker.route or not walker.route.rooms then return end
   local index,total=walker.index,#walker.route.commands
   local message="Step "..index.."/"..total.." · #"..walker.origin.." → "..command.." → #"..walker.expected
+  local eta=walker.route.eta
+  if not eta then
+    eta={}
+    local seconds=0
+    for i=total,1,-1 do
+      local wet=require("mapper_model").swimDirection(walker.route.commands[i]) or require("travel").water(self.hud.map.api,walker.route.rooms[i])
+      seconds=seconds+(wet and 5 or .5)
+      eta[i]=math.ceil(seconds)
+    end
+    walker.route.eta=eta
+  end
+  message=message.." · ETA ~"..eta[index].."s"
   return self:notice({op="status",kind="step",status=message,short=index.."/"..total.." · "..command})
 end
 

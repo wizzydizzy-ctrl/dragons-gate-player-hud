@@ -25,8 +25,11 @@ mark("Edgewater Lake",{7856,7861,7864,7871})
 mark("Spurian Cadet Academy, Swimming Pond",{8381,8382,8383})
 
 local swimLabel="Swimming (aqua)"
+function Places.isSwim(id,name)
+  return type(name)=="string" and name:gsub("%.$","")==swimming[id]
+end
 function Places.swimMarker(id,name,symbol,detail)
-  if not swimming[id] or type(name)~="string" or name:gsub("%.$","")~=swimming[id] then
+  if not Places.isSwim(id,name) and not (type(detail)=="string" and detail:find(swimLabel,1,true)) then
     return symbol,detail
   end
   if not symbol or symbol=="" or symbol=="~" then symbol="≋" end

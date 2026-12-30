@@ -913,3 +913,16 @@ test("narrow INFO wraps at age, alignment, sex and race keep interleaved actions
     check(r,"You are dead.")
   end
 end)
+
+test("refresh records the last successful grouped check and explains a missing TAC",function()
+  local h,q=clocked("tac","delay")
+  h:advance(60);h:reply({current,"Lira",ready})
+  local last=assert(q.lastSuccess)
+  h:advance(60);h:reply({ready})
+  eq(q.lastSuccess,last)
+  assert(q:history()[1].reason:find("TAC",1,true))
+  eq(h:advance(2),"tac")
+  h:reply({current,"Lira",">"})
+  eq(q.lastSuccess,last)
+  q:reset();eq(q.lastSuccess,nil)
+end)

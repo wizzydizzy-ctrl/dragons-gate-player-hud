@@ -518,6 +518,7 @@ function Main:clockDisplay()
   local game=self.clock and self.clock:current(self.adapter:epoch())
   local status=self.view and self.view.refresh_page and self.quiet_refresh and self.quiet_refresh:status()
   return {real_time=real,game_time=Clock.format(game),period=game and game.period or "—",auto_refresh=status,
+    refresh_success=status and self.quiet_refresh.lastSuccess,
     refresh_history=status and self.quiet_refresh.history and self.quiet_refresh:history(),
     sidebar_health=self.quiet_refresh and self.quiet_refresh.indicators and self.quiet_refresh:indicators(),
     section_ages=status and self.quiet_refresh:sectionAges()}
@@ -2093,7 +2094,7 @@ function Main:routeShape(fromID,toID,route)
   if tonumber(rooms[1])~=tonumber(fromID) or tonumber(rooms[#rooms])~=tonumber(toID) then return nil,"map route endpoints do not match" end
   return {rooms=rooms,commands=copiedCommands}
 end
-function Main:walkTo(destination,providedRoute,acceptedFall)
+function Main:walkTo(destination,providedRoute,acceptedFall,recovery)
   if not self:mapperEnabled() then return nil,"mapper is disabled" end
   destination=tonumber(destination)
   if not destination or destination<=0 or destination%1~=0 then return nil,"destination room must be a positive integer" end
@@ -2102,12 +2103,25 @@ function Main:walkTo(destination,providedRoute,acceptedFall)
   if self.world_runtime and self.automapper:expirePending() then
     return nil,"Wait for the current move to finish before starting another walk."
   end
-  local route,routeErr=providedRoute,nil; if not route then route,routeErr=self.map:route(current,destination) end
+  local route,routeErr=providedRoute,nil
+  local travel=require("travel")
+  local opts=self.world_runtime and travel.options(self) or {}
+  if not route then
+    if (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
+      route,routeErr=require("world_preview").forward(self,current,destination)
+    else route,routeErr=self.map:route(current,destination) end
+  end
   if not route then return nil,routeErr or "route unavailable" end
   local shaped,shapeErr=self:routeShape(current,destination,route); if not shaped then return nil,shapeErr end
   if self.world_runtime then
     local preview=require("world_preview")
+    for i,cmd in ipairs(shaped.commands) do
+      local from,to=shaped.rooms[i],shaped.rooms[i+1]
+      local allowed,why=travel.allowed(self.map.api,opts,from,to,require("world_mapper").routeCommand(self.map,from,to,cmd))
+      if not allowed then return nil,why end
+    end
     local risk=preview.risk(self.map,shaped.rooms)
+    if route.waypoints and risk then return nil,"Preview fall risks one destination at a time." end
     if risk and preview.avoid(self) and preview.risk(self.map,shaped.rooms,true) then
       local safe,why=preview.compute(self,destination)
       if not safe then return nil,why end
@@ -2118,6 +2132,11 @@ function Main:walkTo(destination,providedRoute,acceptedFall)
     if risk and risk~=acceptedFall then
       return nil,"Fall risk #"..risk..". Preview and confirm the route on the map."
     end
+  end
+  travel.cancel(self)
+  if not recovery then
+    self.travelRecovered,self.travelWarned,self.travelWaypoints=nil,nil,route.waypoints
+    if self.world_runtime and self.map_review then self.map_review:observe("depart",shaped) end
   end
   local ok,err=self.walker:start(shaped,destination); if not ok then return nil,err end
   return true
@@ -2213,6 +2232,7 @@ function Main:start()
   function walkerAdapter:sendCommand(command)
     local large,mini=self.owner.large_map_view_id,self.owner.world_mini
     if not self.owner.walker.searching then
+      if self.owner.world_runtime then pcall(require("travel").warning,self.owner,self.owner.walker,command) end
       if type(large)=="table" and large.progress then pcall(large.progress,large,self.owner.walker,command) end
       if mini then pcall(mini.progress,mini,self.owner.walker,command) end
     end
@@ -2240,6 +2260,10 @@ function Main:start()
       self.automapper:onWrongDirection()
     end
     self:mapperStatus(kind,message,isError)
+    if self.world_runtime and kind=="stopped" then
+      require("travel").cancel(self)
+      require("travel").recover(self,self.walker.last_interruption)
+    end
     if self.world_runtime and isError and self.adapter.reportCommandError then self.adapter:reportCommandError(message) end
   end,mapperSettings.walk_timeout or 12)
   local initialVitals=self.adapter:getGMCP(); initialVitals=initialVitals and initialVitals.Char and initialVitals.Char.Vitals
@@ -2644,6 +2668,22 @@ function Main:start()
   if self.view.setMapClearAllCallback then self.view:setMapClearAllCallback(function() if self.view.showMapSettings then return self.view:selectOptionsAction("map_settings") end; return self:clearAllMapsAction() end) end
   if self.view.setMapSettingsCallback then self.view:setMapSettingsCallback(function(values) return self:configureMapper(values) end) end
   if self.view.setMapSettingsActionCallback then self.view:setMapSettingsActionCallback(function(action,value,n,origin)
+    if action=="travelSummary" then return self.map_review:observe(action) end
+    if action=="travel" then
+      if type(origin)=="table" then
+        local current=self.map_review:observe("travel")
+        if not current or current.key~=n or origin.current~=self.automapper:currentRoom()
+            or current.home~=origin.home or current.recent[1]~=origin.latest then
+          return "Location or trip changed. Check the updated list."
+        end
+      end
+      local msg=require("travel").action(self,value,n)
+      if value=="history" or value=="flags" then
+        self:reportMapTransfer(msg,false)
+        return "See the main window."
+      end
+      return msg
+    end
     if action=="summary" or action=="place" then return self.map_review:observe(action,value,n,origin) end
     if action=="locate" or action=="pin" then
       local pins=self.map_review:observe("pins")
@@ -2864,11 +2904,15 @@ function Main:start()
       if ok and info and tonumber(info.num) then
         self.managed_rooms[tonumber(info.num)]=true
         self.map_review:observe("arrived",observation)
+        if observation then self.map_review:observe("cover",observation) end
       end
     else self:callSpecialTransition("cancel","disabled"); ok=true end
     if self.walker and self.walker:active() then
       if not ok then self.walker:stop(err or "room mapping failed",true)
       else
+        if observation and arrived==self.walker.expected and self.automapper.current_id==arrived then
+          self.map_review:observe("step",arrived,self.walker.sent_command)
+        end
         local _,_,destination=self.walker:onRoom(info and info.num)
         if destination and observation then
           self.map_review:observe("completed",observation,destination)
@@ -2887,7 +2931,7 @@ function Main:start()
     end
     self:refresh()
   end)
-  self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.map_review:observe("failed",nil,direction); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(); self:refresh() end)
+  self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.map_review:observe("failed",nil,direction); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(direction); self:refresh() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
     if self.quiet_refresh and self.quiet_refresh:owned(command) then return end
     self.posture:onOutgoing(command)
@@ -2912,6 +2956,7 @@ function Main:start()
     local canonical=MapperModel.direction(command); local generated=command==self.generated_command
     if generated then self.generated_command=nil end
     if not self.world_runtime or not self.automapper.isReadOnlyCommand(command) then
+      if not generated then require("travel").cancel(self) end
       self.walker:onManualMovement(command,generated)
     end
     if self:mapperEnabled() then
@@ -3047,7 +3092,9 @@ function Main:start()
   local transferAliases={
     {require("map_review").alias,function(value)
       if aliasArgument(value)=="insights" then return self.view:selectOptionsAction("map_insights") end
-      local text=self.world_runtime and self.map_review:command(aliasArgument(value) or "review") or "Map review requires the current mapper."
+      local input=aliasArgument(value) or "review"
+      local arg=input:match("^travel (.+)$")
+      local text=arg and require("travel").action(self,arg) or self.world_runtime and self.map_review:command(input) or "Map review requires the current mapper."
       if self.view.updateMapInsights then self.view:updateMapInsights() end
       self:reportMapTransfer(text,false)
       return text
@@ -3100,8 +3147,12 @@ function Main:start()
   self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
     if not self:mapperEnabled() then return end
     if self.world_runtime then
+      if type(line)=="string" and (line:find("water",1,true) or line:find("swim",1,true)) then
+        pcall(require("travel").mark,self,line)
+      end
       local outcome,_,rejectedCommand,drops=self:callAutomapper("onLine",line)
       if outcome=="fall" then
+        require("travel").cancel(self)
         if self.walker and self.walker:active() then self.walker:stop("slip or fall",true) end
         for _,id in ipairs(drops or {}) do
           for _,view in pairs({self.world_mini,self.large_map_view_id}) do
@@ -3248,6 +3299,7 @@ function Main:shutdown()
     if not stopped then self:captureFailure("keybindings",stopErrors,{operation="shutdown"}) end
   end
   if self.collector then self.collector:shutdown(); self.collector=nil end
+  require("travel").cancel(self)
   if self.walker then self.walker:shutdown(); self.walker=nil end; self.generated_command=nil; self:removeMapClickHook()
   if self.special_transition then self:callSpecialTransition("shutdown"); self.special_transition=nil end
   self.cleanup=nil

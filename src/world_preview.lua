@@ -25,61 +25,27 @@ end
 function Preview.risk(map,rooms,skipOrigin)
   for i,id in ipairs(rooms or {}) do if (not skipOrigin or i>1) and marked(map,id) then return id end end
 end
--- Breadth-first search over persisted exits. Keep one predecessor per room,
--- never change exit weights or locks, and exclude only the specified move.
-local function detour(map, origin, destination, from, blocked, avoid)
-  if from or blocked or not avoid then
-    from, blocked = roomID(from), commandKey(blocked)
-    if not from or not blocked or not map:isOwned(from) then return nil, "invalid blocked exit" end
-  end
-  local api = map.api
-  if not api or not api.getRoomExits or not api.getSpecialExits or not map.validateRouteStep then
-    return nil, "alternate route search is unavailable"
-  end
-
-  local queue, head, parent, moves = {origin}, 1, {[origin]=origin}, {}
-  while head <= #queue and not parent[destination] do
-    local id = queue[head]
-    head = head + 1
-    local function visit(command, target)
-      local to, key = roomID(target), commandKey(command)
-      if not to or parent[to] or not key or (id == from and key == blocked) then return end
-      if avoid and marked(map,to) then return end
-      if map:isOwned(to) and Chart.validateStep(map, id, to, command) == true then
-        parent[to], moves[to] = id, command
-        queue[#queue + 1] = to
-      end
-    end
-    local exits, err = api.getRoomExits(id)
-    if not exits then return nil, err or "room exits unavailable" end
-    for command, to in pairs(exits) do visit(command, to) end
-    local special, specialErr = api.getSpecialExits(id, true)
-    if not special then return nil, specialErr or "special exits unavailable" end
-    for to, commands in pairs(special) do
-      for command, locked in pairs(commands) do
-        if locked == "0" or locked == 0 or locked == false then visit(command, to) end
-      end
-    end
-  end
-  if not parent[destination] then return nil, "no alternate route" end
-  local back, id = {}, destination
-  while id ~= origin do
-    back[#back + 1] = id
-    id = parent[id]
-  end
-  local rooms, commands = {origin}, {}
-  for i = #back, 1, -1 do
-    rooms[#rooms + 1], commands[#commands + 1] = back[i], moves[back[i]]
-  end
-  return {rooms=rooms, commands=commands}
+local Travel=require("travel")
+function Preview.nearest(h,kind)
+  local goal=Travel.service(kind,h)
+  local origin=roomID(h.automapper:currentRoom())
+  if not goal or not origin or not h.map:isOwned(origin) then return end
+  local opts=Travel.options(h)
+  if kind=="shore" then opts={mode="shortest",danger=opts.danger} end
+  return Travel.find(h.map,origin,goal,opts,Preview.avoid(h) and marked)
 end
 
 local function route(hud, origin, destination, alternate, from, blocked)
-  local raw, err
+  local raw,err
+  local opts=Travel.options(hud)
   if alternate then
-    raw, err = detour(hud.map, origin, destination, from, blocked, Preview.avoid(hud))
+    from,blocked=roomID(from),commandKey(blocked)
+    if not from or not blocked or not hud.map:isOwned(from) then return nil,"invalid blocked exit" end
+  end
+  if alternate or (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
+    raw,err=Travel.find(hud.map,origin,destination,opts,Preview.avoid(hud) and marked,from,blocked)
   else
-    raw, err = hud.map:route(origin, destination)
+    raw,err=hud.map:route(origin,destination)
   end
   if not raw then
     -- Only an explicit path miss from the adapter establishes a one-way trip.
@@ -89,7 +55,7 @@ local function route(hud, origin, destination, alternate, from, blocked)
   local shaped, shapeErr = hud:routeShape(origin, destination, raw)
   if not shaped then return nil, shapeErr or "invalid map route" end
   if not alternate and Preview.avoid(hud) and Preview.risk(hud.map,shaped.rooms,true) then
-    shaped,err=detour(hud.map,origin,destination,nil,nil,true)
+    shaped,err=Travel.find(hud.map,origin,destination,opts,marked)
     if not shaped then return nil,"No route avoiding marked falls" end
   end
   local steps = #shaped.commands
@@ -122,6 +88,7 @@ local function route(hud, origin, destination, alternate, from, blocked)
     end
     result.rooms[i + 1], result.commands[i] = to, command
   end
+  result.wetSteps,result.seconds=Travel.estimate(api,result)
   if result.firstSwim then
     local hint = "Swimming required (" .. result.firstSwim .. ")"
     result.firstPassage = result.firstPassage and (result.firstPassage .. " · " .. hint) or hint
@@ -173,6 +140,10 @@ function Preview.distance(hud,origin,destination)
   if not hud.map:isOwned(origin) then return end
   local path=lookup(hud,origin,destination)
   return path and path.steps
+end
+
+function Preview.forward(hud, origin, destination)
+  return lookup(hud,origin,destination)
 end
 
 function Preview.compute(hud, destination)

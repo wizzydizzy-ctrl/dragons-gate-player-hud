@@ -49,6 +49,7 @@ function Embed:recover(v)
     self.note=self.note or ("#"..block.from.." · "..block.command.." · "..(block.reason or "Blocked").." · Goal #"..block.destination)
   end
   if self.action=="detour" and self.selected==block.destination then
+    block.combat=type(block.reason)=="string" and block.reason:lower():find("blocks you from leaving",1,true)~=nil
     self.interruption=block
     return block
   end
@@ -69,7 +70,7 @@ function Embed:retryRoute(e)
   else
     -- The window checks active collection, owned endpoints and the latest
     -- GMCP room. The ordinary Walk action then recomputes the preview again.
-    v:receive("preview "..block.destination.."\n")
+    v:receive((block.combat and "walk " or "preview ")..block.destination.."\n")
     return
   end
   self:display()
@@ -101,8 +102,9 @@ function Embed:display()
   end
   local text=self.message or name
   if block then
-    text="Retry route  │  Find detour"
-    hint="Click left to preview a fresh route or right to avoid the blocked step. · "..hint
+    text=block.combat and "Resume walk  │  Find detour" or "Retry route  │  Find detour"
+    hint=(block.combat and "Click left after combat to resume or right to avoid this step. · "
+      or "Click left to preview a fresh route or right to avoid the blocked step. · ")..hint
   end
   if self.hover and not self.action then text=name end
   local color=self.warning and "#ffb152" or "#a1e5cf"

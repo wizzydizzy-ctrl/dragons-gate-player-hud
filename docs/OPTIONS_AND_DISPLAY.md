@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.60** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.61** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -131,7 +131,13 @@ dghud help
 
 For more explanation than the in-game panel can hold, see the [Command Reference](COMMAND_REFERENCE.md).
 
+## Map Settings → Travel
+
+[Choose a route, save home and view recent trips](AUTOMAPPER_AND_MAP_LIBRARY.md#travel-settings-and-shortcuts). These controls apply immediately for the current character and map.
+
 ## Refresh Character Data
+
+Refresh Settings lists the last successful group check in local time and keeps up to 20 recent results for this session. It can distinguish a room change during TAC, a manual command taking priority, an unrecognized rune row and a missing header. A retry of a single report leaves the group timestamp unchanged. A missing enabled report can retry once while idle. Rest, manual commands and room changes still take precedence.
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all eleven replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 

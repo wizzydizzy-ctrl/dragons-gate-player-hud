@@ -368,7 +368,7 @@ function Large:display(hint)
     if self.width-((self.corner and self.compact) and cornerGap or 0)<285 then
       paint(self.info,help,color,status)
     end
-    paint(self.retry,"Retry route","#91e4c1","Resolve the obstacle, then preview from your current room.")
+    paint(self.retry,block.combat and "Resume walk" or "Retry route","#91e4c1",block.combat and "Resume after combat." or "Resolve the obstacle, then preview from your current room.")
   end
   paint(self.status,brief,color,status)
   paint(self.caption,actions[self.action] or "",color,status)

@@ -53,7 +53,7 @@ function Quiet:reset()
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
   self.prompt=nil; self.notice=nil; self.rowKey=nil
   self.recent={}; self.deferUntil=nil
-  self.lastAuto=nil; self.waiting=nil; self.historyRows={}
+  self.lastAuto=nil; self.lastSuccess=nil; self.waiting=nil; self.historyRows={}
   self.updated={}; self.failures={}; self.pending={}; self.eventAfter=nil; self.lookupUntil=nil
 end
 
@@ -322,7 +322,7 @@ end
 -- Never store reply text. A new list also lets an open options page redraw
 -- only when another check completes.
 local function remember(self,batch,result,missing,retrying)
-  if not (batch.periodic or batch.jobs) then return end
+  if not (batch.periodic or batch.jobs or batch.announce) then return end
   local at=now(self)
   local retried={}
   for _,command in ipairs(batch.commands) do
@@ -330,7 +330,8 @@ local function remember(self,batch,result,missing,retrying)
     if job and job.retry then retried[#retried+1]=command:upper() end
   end
   local rows={{at=at,seconds=math.max(0,at-batch.startedAt),result=result,
-    kind=batch.periodic and "Auto" or #retried>0 and "Retry" or "Event",
+    kind=batch.login and "Login" or batch.announce and "Refresh" or batch.periodic and "Auto" or #retried>0 and "Retry" or "Event",
+    reason=batch.reason,
     missing=table.concat(missing,", "),retrying=retrying, retried=table.concat(retried,", ")}}
   for i=1,math.min(19,#self.historyRows) do rows[i+1]=self.historyRows[i] end
   self.historyRows=rows
@@ -555,6 +556,17 @@ function Quiet:finish(batch,complete)
     else
       if not batch.cancelled and not batch.visible[key] and not (key=="tac" and batch.moved) then self.failures[key]=clock end
       missing[#missing+1]=command:upper()
+      if key=="tac" or key=="info magick" then
+        local reason
+        if batch.visible[key] then reason="Manual report took precedence"
+        elseif key=="tac" and (batch.moved or batch.room~=room(self.hud)) then reason="Room changed"
+        elseif not batch.seen[key] then reason="No matching header"
+        elseif key=="info magick" and batch.reader.badElement then reason="Unrecognized weave row"
+        elseif key=="info magick" and not batch.reader.sawElements then reason="No confirmed rune list"
+        elseif not complete then reason="Reply timed out"
+        else reason="Incomplete report" end
+        batch.reason=(batch.reason and batch.reason.." · " or "")..command:upper().." — "..reason
+      end
       local prior=batch.jobs and batch.jobs[key]
       if not silent and not (prior and prior.retry) and not self.pending[key] and not batch.interrupted
           and not batch.cancelled and period>0 and (not sections or sections[command]~=false)
@@ -572,7 +584,10 @@ function Quiet:finish(batch,complete)
       and batch.expectPrompt and batch.prompts==1 then
     self.tail.vitals=batch.vitals
   end
-  if batch.periodic or batch.jobs then
+  if complete and #missing==0 and rendered and updated and not batch.interrupted and not batch.cancelled and not batch.jobs then
+    self.lastSuccess=clock
+  end
+  if batch.periodic or batch.jobs or batch.announce then
     local count=#batch.commands
     local result="Failed"
     if rendered and updated then
@@ -649,7 +664,7 @@ function Quiet:tick()
   end
   -- Let an imminent regular group absorb pending reads. Never pull its
   -- deadline forward, push it back or issue WHO for a partial update.
-  if self.active or not next(self.pending) or self.loginPending then return end
+  if self.active or not next(self.pending) or self.loginPending or h.travelRecovery then return end
   local jobs={}
   for key,job in pairs(self.pending) do
     if key=="tac" and (job.room~=room(h) or job.smart and not (h.view and h.view.skills_runes_active=="tactical")) then self.pending[key]=nil

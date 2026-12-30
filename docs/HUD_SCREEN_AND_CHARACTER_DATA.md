@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.60 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.61 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -355,7 +355,7 @@ Food, Water, and visibility use independent current-character identity when read
 
 ## Equipment
 
-The panel shows **Right Hand**, **Left Hand** and **Body Armor** from the equipped section of `inventory`. A shield on your shield arm appears in **Left Hand** when that hand is free. Items in your bags and other characters’ equipment stay out of this panel. **None** means the slot is empty. Hold the pointer over the panel to read full names.
+The panel shows **RH** (right hand), **LH** (left hand) and **BA** (body armor) from the equipped section of `inventory`. A shield on your shield arm appears in **Left Hand** when that hand is free. Items in your bags and other characters’ equipment stay out of this panel. **None** means the slot is empty. Hold the pointer over the panel to read full names.
 
 When you light a lantern or torch, or a refresh finds one already equipped, the HUD quietly checks it once with a command such as `look at lantern`. A matching response starts an estimated countdown in minutes and seconds. The timer uses real elapsed time. Refreshing the same item leaves the timer running. Removing or extinguishing the light clears it. The check waits while you rest. If the game does not confirm a matching light and a time, the panel keeps the item name without guessing the remaining minutes.
 

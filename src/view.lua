@@ -285,7 +285,7 @@ function View.attributeStripContent(attributes,t,layout)
   end
   return View.withFont(table.concat(parts," &nbsp; "),layout.attribute_strip_font or layout.small_font)
 end
-local gearRows={{"Right Hand","right"},{"Left Hand","left"},{"Body Armor","armor"}}
+local gearRows={{"RH","right","Right Hand"},{"LH","left","Left Hand"},{"BA","armor","Body Armor"}}
 function View.equipmentContent(slots,t,layout)
   slots=slots or {}
   local width=(layout.left or 400)-2*((layout.panel_padding or 0)+(layout.equipment_padding or 0))-4
@@ -301,11 +301,11 @@ function View.equipmentContent(slots,t,layout)
   end
   local rows={"<table width='100%' cellspacing='0' cellpadding='0'><tr><td><span style='color:"..t.accent.."'><b>EQUIPMENT</b></span></td><td align='right'>"..timer.."</td></tr></table>"}
   rows[#rows+1]="<table width='100%' cellspacing='0' cellpadding='0'>"
-  local limit=math.max(6,math.floor((width/font-5.6)/.54))
+  local limit=math.max(6,math.floor((width/font-2.1)/.54))
   for _,row in ipairs(gearRows) do
     local value=slots[row[2]]
     local text=value or "None"
-    tip[#tip+1]=row[1].."   "..safeText(text)
+    tip[#tip+1]=row[3].."   "..safeText(text)
     if #text>limit then text=text:gsub("^An? ","") end
     if #text>limit then text=text:gsub("^glowing ",""):gsub("^flaming ","") end
     if #text>limit then
@@ -2367,11 +2367,14 @@ local function refreshHistory(view,width,font,top)
     count=count+n
   end
   local t=view.settings.theme
-  line("Last 20 automatic checks",t.accent)
+  line(view.refresh_success and ("Last successful refresh · "..os.date("%b %d %H:%M:%S",view.refresh_success))
+    or "Waiting for a successful refresh",t.text)
+  line("Last 20 checks",t.accent)
   if #items==0 then line("No completed checks yet.",t.muted) end
   for _,e in ipairs(items) do
     local brief=os.date("%H:%M:%S",e.at).."  "..e.kind.."  "..e.result.."  "..(e.seconds==0 and "<1" or e.seconds).."s"
     line(brief,e.missing=="" and t.text or t.accent)
+    if e.reason then line(e.reason,t.muted) end
     if e.retried~="" then line("Retried "..e.retried,t.muted) end
     if e.missing~="" then line("Missing "..e.missing..(e.retrying and " · retry queued" or ""),t.accent) end
   end
@@ -4586,6 +4589,7 @@ function View:updateClock(clock)
   if self.account_page then self:updateAccountInfo() end
   if self.refresh_page and self.color_menu_visible and clock and clock.refresh_history
       and self.refresh_history~=clock.refresh_history then
+    self.refresh_success=clock.refresh_success
     self.refresh_history=clock.refresh_history
     self:layoutColorMenu(self.layout)
   end
