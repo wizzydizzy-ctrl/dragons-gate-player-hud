@@ -10,7 +10,7 @@ function Clock.new(settings,now)
   return setmetatable({
     speed=positive(settings.speed,2),
     sunrise_hour=math.max(0,math.min(23,math.floor(tonumber(settings.sunrise_hour) or 6))),
-    sunset_hour=math.max(0,math.min(23,math.floor(tonumber(settings.sunset_hour) or 18))),
+    sunset_hour=math.max(0,math.min(23,math.floor(tonumber(settings.sunset_hour) or 20))),
     days_per_month=math.max(1,math.floor(tonumber(settings.days_per_month) or 30)),
     months_per_year=math.max(1,math.floor(tonumber(settings.months_per_year) or 12)),
     now=type(now)=="function" and now or os.time,
@@ -38,7 +38,7 @@ function Clock:current(epoch)
   local dayIndex=(self.base.day-1)+days
   local monthIndex=(self.base.month-1)+math.floor(dayIndex/self.days_per_month)
   return {hour=hour,minute=total%60,day=dayIndex%self.days_per_month+1,month=monthIndex%self.months_per_year+1,year=self.base.year+math.floor(monthIndex/self.months_per_year),
-    period=(hour>=self.sunrise_hour and hour<self.sunset_hour) and "Daytime" or "Night"}
+    period=(hour>=self.sunrise_hour and hour<self.sunset_hour) and "Day" or "Night"}
 end
 
 function Clock.format(value,seconds)

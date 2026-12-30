@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.54** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.55** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.54
+## Latest changes — v0.4.55
+
+- **Equipment** now shows **Right Hand**, **Left Hand** and **Body Armor**. Empty slots show **None**. Hover over the card to read long names.
+- The HUD checks a newly equipped light once and counts down its remaining minutes. Changing or removing the light clears its timer.
+- The game clock shows **Day** from 6:00 AM through 7:59 PM and **Night** from 8:00 PM through 5:59 AM.
+
+## Previous changes — v0.4.54
 
 - Background refreshes now keep winged Dragon descriptions quiet even when the game wraps a line early or capitalizes **Stage**. Typing `info` still shows the full report. Standalone combat warnings stay visible.
 - The name panel shows the stage for winged Dragons. Character details keep Elf race names together and separate profession titles from the race. Stat history recognizes winged Dragon biographies.
@@ -627,7 +633,7 @@ Only recognized refresh replies are hidden. Unrecognized or interleaved output s
 
 ### Other features
 
-The header shows your computer’s local time and the Dragons Gate clock. Between `time` readings, game time advances locally at 2× speed by default. The header shows **Daytime** from 6:00 AM through 5:59 PM and **Night** otherwise.
+The header shows your computer’s local time and the Dragons Gate clock. Between `time` readings, game time advances locally at 2× speed by default. The header shows **Day** from 6:00 AM through 7:59 PM and **Night** otherwise.
 
 The compact `OPTIONS ▾` control includes Automatic Updates, a **MUDLET UI** toggle, persistent `HUD TEXT`, and **AUTO MAIN WRAP** toggles, plus Help & Commands, Color Settings, Map Settings, Autoroller, and Support. Automatic updates are off by default. Mudlet's optional starter dock (its extra map/chat/vitals panel) is hidden by default when the HUD first encounters it; turn **MUDLET UI** on if you want that dock, and Mudlet remembers your choice across sessions and HUD updates. This does not hide game text or the command line. Automatic main-window wrapping is on by default; turn it off to keep full manual control of Mudlet's profile wrap preference. `HUD TEXT` cycles through Small, Normal, and Large for the side cards without changing the main game-console font. Each section opens its own responsive settings box, so the top menu stays short and every related change can be made in one place. Every highlight is on by default and can be toggled independently in Color Settings: room titles, exits/directions, currency, travel objects, attacks aimed at you, damage received, danger/movement blocks, recovery, ongoing costs, spell threats, and discoveries/loot. Normal room prose and chat remain unchanged. Preferences survive HUD reloads and updates without changing personal Mudlet triggers or colors.
 

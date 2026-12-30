@@ -615,6 +615,16 @@ function Main:refreshClock()
   end
   local clock=self:clockDisplay()
   if self.last_state then self.last_state.clock=clock end
+  -- The game reports minutes of fuel. Count real seconds, independent of
+  -- the accelerated world clock, and repaint only this card on a tick.
+  local slots=self.last_state and self.last_state.equipment and self.last_state.equipment.slots
+  if slots and self.equipped then
+    local seconds=self.equipped:remaining(self.adapter:epoch())
+    if seconds~=slots.seconds then
+      slots.seconds=seconds
+      if self.view and self.view.updateEquipment then self.view:updateEquipment(slots) end
+    end
+  end
   if self.view and type(self.view.updateClock)=="function" then self.view:updateClock(clock) end
   if self.world_mini and not self.world_mini:isRunning() then
     require("world_embed").close(self)
@@ -628,6 +638,7 @@ end
 function Main:refresh()
   if self.quiet_refresh and self.quiet_refresh.applying then return true end
   local normalized=State.normalize(self.adapter:getGMCP(),self.collector and self.collector.snapshot or {})
+  if self.equipped then normalized.equipment.slots=self.equipped:display(self.adapter:epoch()) end
   local posture=self.posture and self.posture:status() or nil
   if not posture and self.adapter.getPostureVariables then local ok,value=pcall(self.adapter.getPostureVariables,self.adapter); if ok and type(value)=="table" then posture=value end end
   if type(posture)=="table" then normalized.vitals.standing=posture.standing; normalized.vitals.sitting=posture.sitting; normalized.vitals.unconscious=posture.unconscious end
@@ -1265,6 +1276,7 @@ function Main:onCharacterEntry(name)
   return ok,err
 end
 function Main:onCharacterExit(reason)
+  self.equipped=require("equipment_tracker").new()
   if self.sheets then self.sheets:finish(true) end
   if self.map_review then self.map_review:observe("flush") end
   if self.trainers then self.trainers:start(nil) end
@@ -2337,6 +2349,7 @@ function Main:start()
     return self.character_entry_name
   end
   self.tactical.identity=selfIdentity
+  self.equipped=require("equipment_tracker").new()
   self.posture=PostureTracker.new(self.adapter,function() if self.started then self:refresh() end end,selfIdentity)
   self.posture.resting=self.resume_rest or nil
   self.resume_rest=nil
@@ -2651,6 +2664,7 @@ function Main:start()
   if self.view.setCopyTextCallback then self.view:setCopyTextCallback(function(text) return self.adapter:copyText(text) end) end
   self:applyResponsiveLayout()
   self.collector=Collector.new(self.adapter,Parser,function(snapshot,key,parsed)
+    if key=="inventory" then self.equipped:inventory(parsed) end
     if self.quiet_refresh and key~="runes" then self.quiet_refresh:recordManual(key,parsed) end
     if key=="stat" and parsed and parsed.posture_message then self.posture:onLine(parsed.posture_message) end
     if self.insight_identity and parsed then
@@ -2697,6 +2711,7 @@ function Main:start()
   self.rune_variables=RuneVariables.new(rawget(_G,"DGHUD"))
   self.rune_learning=require("rune_learning").new(self)
   self.collector.onCaptureBegin=function(command,active)
+    if command=="inventory" then self.equipped.changedDuringRead=nil end
     if command=="info magick" and self.rune_variables then
       local check=active and not active.batch and self.rune_learning:take()
       if check then
@@ -3086,6 +3101,10 @@ function Main:start()
     local collectingInfo=self.collector and self.collector.active and self.collector.active.command=="info"
     pcall(self.posture.onLine,self.posture,line,not collectingInfo,quietRow)
     if quietRow then return end
+    if self.character_entry_started and self.equipped:onLine(line) then
+      self.equipped.changedDuringRead=true
+      self:refresh()
+    end
     if self.trainers.pending then pcall(self.trainers.onLine,self.trainers,line) end
     local cue=require("combat_events").cue(line)
     if cue then self:setCombatCue(cue) end

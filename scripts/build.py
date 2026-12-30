@@ -15,7 +15,7 @@ def migration_source_version():
     if not match: raise ValueError('could not determine migration bridge version')
     return match.group(1)
 MODULES.append('roundtime')
-MODULES.append('roundtime_check')
+MODULES.extend(('roundtime_check','equipment_tracker'))
 MODULES.extend(('autoroller_audio','autoroller_alerts'))
 MODULES.extend(('roll_insights','roll_context','roll_history','roll_insights_view'))
 MODULES.append('skill_display')

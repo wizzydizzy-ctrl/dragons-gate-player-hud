@@ -1689,7 +1689,9 @@ local refreshCommands={
   ["info religion"]=true,["info runespells"]=true,["info languages"]=true,time=true,["info magick"]=true,
 }
 function Adapter:sendRefreshCommand(command,api)
-  if type(command)~="string" or not refreshCommands[command] then return nil,"Invalid character refresh command" end
+  if type(command)~="string" or not (refreshCommands[command] or require("equipment_tracker").commands[command]) then
+    return nil,"Invalid character refresh command"
+  end
   if api==nil then api=_G end
   if type(api)~="table" or type(api.send)~="function" then return nil,"Mudlet send API is unavailable" end
   -- Mudlet's Always mode overrides send(command,false). Only the enhanced

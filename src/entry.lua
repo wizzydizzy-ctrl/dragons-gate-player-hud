@@ -77,6 +77,7 @@ moduleNames[#moduleNames+1]="color_styles"; moduleNames[#moduleNames+1]="color_p
 moduleNames[#moduleNames+1]="skill_display"
 moduleNames[#moduleNames+1]="skill_sort"; moduleNames[#moduleNames+1]="skill_settings_view"
 moduleNames[#moduleNames+1]="roundtime_check"
+moduleNames[#moduleNames+1]="equipment_tracker"
 moduleNames[#moduleNames+1]="autoroller_audio"; moduleNames[#moduleNames+1]="autoroller_alerts"
 moduleNames[#moduleNames+1]="roll_context"; moduleNames[#moduleNames+1]="roll_history"
 for _,name in ipairs({'tactical','prepared_spells','refresh_reports','quiet_refresh','roll_builds','roll_rules','assign_assistant','character_insights','stat_log','stat_import','stat_progress','practice_records','skill_outcomes','stance_insights','combat_details','insight_details_view','combat_events','recovery_events','hunt','hunt_history','character_dashboard','training_assistant','smart_alerts','healing_estimate','character_storage','character_insights_view','shop_parser','shopping','server_time','character_roster','training_returns','character_sheet','bank_observer','shop_stock','account_tools','account_reports','account_view','journal','journal_view','repairs','inventory_care_view','backpack'}) do moduleNames[#moduleNames+1]=name end

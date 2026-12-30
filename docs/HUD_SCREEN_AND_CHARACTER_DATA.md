@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.54 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.55 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -15,9 +15,9 @@ The header contains:
 - **DRAGONS GATE**;
 - STR, INT, WIS, DEX, AGI, CON, CHA, WIL, PRE, PER, and LUK;
 - your computer's local real time; and
-- synchronized Dragons Gate time with **Daytime** or **Night**.
+- synchronized Dragons Gate time with **Day** or **Night**.
 
-The HUD syncs the game clock automatically. Type `time` to see the full reply. Between readings, DGHUD estimates game time locally at twice real speed by default. It labels 6:00 AM through 5:59 PM as Daytime and 6:00 PM through 5:59 AM as Night.
+The HUD syncs the game clock automatically. Type `time` to see the full reply. Between readings, DGHUD estimates game time locally at twice real speed by default. It labels 6:00 AM through 7:59 PM as Day and 8:00 PM through 5:59 AM as Night.
 
 ## Main display and command input
 
@@ -353,14 +353,13 @@ A complete wrapped **own** INFO description can confirm Hidden. Missing concealm
 
 Food, Water, and visibility use independent current-character identity when reading INFO. Inspecting another character must not replace your indicators. Visibility uses the regular `info` response without sending another command.
 
-## Equipment readiness
+## Equipment
 
-The Equipment section intentionally shows only:
+The panel shows **Right Hand**, **Left Hand** and **Body Armor** from the equipped section of `inventory`. A shield on your shield arm appears in **Left Hand** when that hand is free. Items in your bags and other characters’ equipment stay out of this panel. **None** means the slot is empty. Hold the pointer over the panel to read full names.
 
-- weapon ready or not ready; and
-- shield ready or not ready.
+When you light a lantern or torch, or a refresh finds one already equipped, the HUD quietly checks it once with a command such as `look at lantern`. A matching response starts an estimated countdown in minutes and seconds. The timer uses real elapsed time. Refreshing the same item leaves the timer running. Removing or extinguishing the light clears it. The check waits while you rest. If the game does not confirm a matching light and a time, the panel keeps the item name without guessing the remaining minutes.
 
-These are current GMCP readiness flags. Item names printed by `stat` are not used as the equipment display.
+You can still type `look at lantern` yourself to see the game’s answer. Use `inventory` to refresh the slots after an equipment change.
 
 Equipment is optional at shorter window heights and may hide before more important panels do.
 

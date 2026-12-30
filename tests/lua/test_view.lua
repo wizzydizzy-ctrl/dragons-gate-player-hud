@@ -172,7 +172,7 @@ test("dragon identity displays its lifecycle stage instead of an empty class",fu
   end
 end)
 test("equipment uses its smaller dedicated font",function()
-  local html=View.equipmentContent({weapon_readied=true,shield_readied=false},{},{accent="#da5",jade="#7b8"},{body_font=20,equipment_font=15})
+  local html=View.equipmentContent({},{accent="#da5",jade="#7b8"},{body_font=20,equipment_font=15})
   eq(html:find("font%-size:15px")~=nil,true)
   eq(html:find("<br><br>",1,true),nil)
 end)
@@ -247,13 +247,15 @@ test("identity details render while attributes move to the top strip",function()
   local theme={accent="#d8ae53",jade="#72bd82",muted="#91a098"}; local layout={body_font=20,heading_font=25}
   local identity=View.identityContent({full_name="Test Tester",race="Monitanian",class="Fighter",alignment="entropy",physical={age=28,sex="Male",height="6'10\""}},theme,layout)
   local details=View.detailsContent({body_armor=4,or_rating=18,dr=70,stance="Aggressive"},{STR="Good",APP="Fair"},theme,layout,{roundtime=8,position=1})
-  local equipment=View.equipmentContent({weapon_readied=true,shield_readied=true},{"A spear","A shield"},theme,layout)
+  local equipment=View.equipmentContent({right="A spear",left="A shield"},theme,layout)
   local strip=View.attributeStripContent({STR="Good",APP="Fair"},theme,{attribute_strip_font=12})
   eq(identity:find("28",1,true)~=nil,true); eq(details:find("Aggressive",1,true)~=nil,true); eq(details:find("STR",1,true),nil)
   eq(details:find("COMBAT",1,true)~=nil,true); eq(details:find("CHARACTER",1,true),nil)
   eq(details:find("Roundtime",1,true)~=nil,true); eq(details:find("Position",1,true)~=nil,true)
   eq(strip:find("STR",1,true)~=nil,true); eq(strip:find("Good",1,true)~=nil,true); eq(strip:find("APP",1,true)~=nil,true); eq(strip:find("Fair",1,true)~=nil,true)
-  eq(equipment:find("A spear",1,true),nil); eq(equipment:find("Weapon",1,true)~=nil,true); eq(equipment:find("Shield",1,true)~=nil,true)
+  assert(equipment:find("A spear",1,true) and equipment:find("A shield",1,true))
+  for _,label in ipairs({"Right Hand","Left Hand","Body Armor","None"}) do assert(equipment:find(label,1,true)) end
+  eq(equipment:find("READY",1,true),nil)
 end)
 test("attribute strip includes MP only when INFO confirmed its rank",function()
   local theme={muted="#91a098"}; local layout={attribute_strip_font=12}

@@ -3128,3 +3128,75 @@ test("late sent receipts never become INFO content or consume the player's promp
     h:shutdown()
   end)
 end)
+
+test("login refresh populates equipment and one quiet fuel check without extra sends",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login()
+    for _,line in ipairs(quietLines) do
+      if line:find("(right hand)",1,true) then
+        for _,row in ipairs({"  A short iron dagger [1.1 lb] (right hand)",
+            "  A glowing small lantern [2.5 lbs] (left hand)","  A copper armor [33.0 lbs] (body armor)"}) do
+          assert(f:input(row))
+        end
+      else f:input(line) end
+    end
+    local function slots() return f.view.state.equipment.slots end
+    eq(slots().right,"A short iron dagger");eq(slots().left,"A glowing small lantern");eq(slots().armor,"A copper armor")
+    f:advance(1);eq(f.quiet[fullCount+1],"look at lantern")
+    eq(f:input("[sent] look at lantern"),true)
+    eq(f:input("It looks like a glowing small lantern."),true)
+    eq(f:input("The eagle claws at you!"),false)
+    eq(f:input("It appears to have 340 minute(s) worth of light left."),true)
+    eq(f:input(">"),true);eq(slots().seconds,340*60)
+    f:advance(8);eq(slots().seconds,340*60-8);eq(#f.quiet,fullCount+1)
+    f:sendCommand("look at lantern")
+    eq(f:input("It looks like a glowing small lantern."),false)
+    eq(f:input("It appears to have 235 minute(s) worth of light left."),false)
+    eq(f:input("You extinguish your glowing small lantern."),false)
+    eq(slots().left,nil);eq(slots().seconds,nil)
+    f:input("You strap the iron shield to your left arm.");eq(slots().left,"iron shield")
+    h:shutdown()
+  end)
+end)
+
+test("light check waits through rest and cancels on character exit",function()
+  withRoot(function()
+    local h,f=quietRuntime();f:login()
+    for _,line in ipairs(quietLines) do f:input(line) end
+    f:input("You light the wooden torch.")
+    f:input("You settle in to rest.");f:advance(3);eq(#f.quiet,fullCount)
+    f:input("You stir from your rest.");f:advance(1);eq(f.quiet[fullCount+1],"look at torch")
+    f:input("Dragon's Gate Menu")
+    eq(f:input("It looks like a flaming wooden torch."),false)
+    eq(f:input("It appears to have 10 minute(s) worth of light left."),false)
+    eq(h.equipped:display(f.clock).left,nil)
+    h:shutdown()
+  end)
+end)
+
+test("an earlier inventory in the refresh cannot restore a light removed before the batch ends",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    f:login()
+    f:input("You light the wooden torch.")
+    for _,row in ipairs(quietLines) do
+      if row:find("(right hand)",1,true) then
+        f:input("  A flaming wooden torch [1.0 lb] (left hand)")
+      else f:input(row) end
+      if row=="You have 3 second(s) remaining!" then
+        f:input("You extinguish your flaming wooden torch.")
+      end
+    end
+    f:advance(1)
+    eq(h.last_state.equipment.slots.left,nil)
+    eq(#f.quiet,fullCount)
+    f:sendCommand("inventory")
+    for _,row in ipairs({"Items equipped:","  A wooden shield [3.0 lbs] (shield arm)",
+      "Items carried:","  A wooden torch [1.0 lb]","Your inventory totals 4.0 lbs.",">"}) do
+      eq(f:input(row),false)
+    end
+    eq(h.last_state.equipment.slots.left,"A wooden shield")
+    h:shutdown()
+  end)
+end)

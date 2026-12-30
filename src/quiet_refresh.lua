@@ -239,6 +239,7 @@ function Quiet:owned(command)
 end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
+  if self.hud.equipped then self.hud.equipped:manual(command) end
   self.pack:onOutgoing(command,now(self))
   local key=report(command)
   if key then self.late=nil end
@@ -292,7 +293,7 @@ function Quiet:busy()
   local c=h.collector
   local check=h.roundtime_check
   local display=h.skill_display
-  return self.active or self.pack.request or not c or c.active or c.sequence_index or c:lookupPending()
+  return self.active or self.pack.request or (h.equipped and h.equipped.request) or not c or c.active or c.sequence_index or c:lookupPending()
     or (self.lookupUntil and now(self)<self.lookupUntil)
     or (h.quick_actions and h.quick_actions:busy())
     or (display and (display.response or display.pending or display:filterPending()))
@@ -605,7 +606,10 @@ function Quiet:tick()
   if checking and not (self.pack.request or self.pack.queued) and self.pack:unconfirmed() then
     h:refresh()
   end
-  if not (self.active or self.pack.queued or self.pack.request or next(self.pending) or self.due and clock>=self.due) then return end
+  local gear=h.equipped
+  if gear then gear:expire(clock) end
+  local inspect=gear and gear.light and gear.light.queued
+  if not (inspect or self.active or self.pack.queued or self.pack.request or next(self.pending) or self.due and clock>=self.due) then return end
   if self.adapter.isCharacterActive and not self.adapter:isCharacterActive() then
     self:reset()
     self:settingsChanged()
@@ -615,6 +619,16 @@ function Quiet:tick()
   -- Drain replies already in flight. Leave overdue reads for one normal
   -- group after waking instead of issuing a catch-up request per interval.
   if resting(h) then return end
+  -- One read per equipped light, outside the inventory batch. A timer
+  -- refresh must never wake the player or resend a LOOK on every tick.
+  if inspect and not self.loginPending and not self:busy() then
+    self.tail=nil
+    self.sending=gear:begin(clock)
+    local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,self.sending)
+    self.sending=nil
+    if not ok or not sent then gear.request=nil end
+    return
+  end
   if self.due and clock>=self.due then
     self:request(self.loginPending,false,true)
     return
@@ -670,6 +684,19 @@ end
 function Quiet:onLine(value)
   self.row=nil; self.prompt=nil; self.rowKey=nil
   observe(self,value)
+  local gear=self.hud.equipped
+  if gear and gear.request then
+    local clock=now(self)
+    local owned,complete=gear:reply(value,clock)
+    if owned then
+      self.row=value
+      if complete then
+        self.tail={clock=clock,left=0,prompts=1,expires=clock+1}
+        self.hud:refresh()
+      end
+      return true
+    end
+  end
   if self.pack.request then
     local clock=now(self)
     local owned,complete=self.pack:onLine(value,clock)
@@ -786,6 +813,7 @@ function Quiet:onLine(value)
     if batch.reader:ended(blank) then batch.closed=key
     elseif not blank then batch.closed=nil end
     if not batch.seen[key] then
+      if key=="inventory" and gear then gear.changedDuringRead=nil end
       batch.seen[key]=true; batch.prompts=batch.prompts+1
       batch.expectPrompt=true
     elseif not blank and not batch.expectPrompt then

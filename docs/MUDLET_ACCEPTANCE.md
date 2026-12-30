@@ -1,6 +1,8 @@
-# DGHUD v0.4.54 manual acceptance checklist
+# DGHUD v0.4.55 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.55, refresh with a right-hand dagger, left-hand lantern and body armor. Expect one quiet light inspection and a countdown that survives subsequent inventory refreshes. Remove the lantern and equip a shield. Check that empty slots read **None**, someone else's visible equipment cannot replace yours and the timer clears. A manual look must stay visible. Verify **Day** at 6:00 AM and **Night** at 8:00 PM in game time.
 
 For v0.4.54, refresh a Dragon with `2nd stage, winged Dragon` in the biography. Repeat with capitalized `Stage`, a color and a wrap after the comma. The name panel should show **Dragon · 2nd Stage**. Check for quiet refreshes when the age, height or weight wraps. Type `info` and confirm the whole report stays visible. Standalone immobilization messages, attacks, room names and chat must remain visible even during a refresh.
 
@@ -130,7 +132,7 @@ Feed synthetic local mixed lists into the real trigger path: a store/pawnshop/ta
 
 Use only a new disposable Mudlet profile, not an existing game profile. Do not send representational game messages solely to create test traffic: use already-observed output or synthetic local lines in the disposable profile.
 
-Enter `time` manually and verify the visible reply synchronizes the clock. The header's Real Time must match the computer timezone and tick every second. Game Time must advance one minute per 30 real seconds, show `Daytime` from 6:00 AM through 5:59 PM and `Night` otherwise. Resize through wide, medium, and compact modes and confirm both lines remain inside the header.
+Enter `time` manually and verify the visible reply synchronizes the clock. The header's Real Time must match the computer timezone and tick every second. Game Time must advance one minute per 30 real seconds, show `Day` from 6:00 AM through 7:59 PM and `Night` otherwise. Resize through wide, medium, and compact modes and confirm both lines remain inside the header.
 
 Input alignment acceptance: turn **OPTIONS → ALIGN INPUT** on with an unsent draft. Confirm only the native input's left edge follows the main display, while native Search and status controls remain visible on the right. Resize and verify the draft survives and the input ends before those controls. Turn alignment off and confirm the original stylesheet and compact-input preference return. Repeat from a saved 0.3.58 aligned state (compact input plus both margins), then verify upgrade/reload keeps the saved choice but uses left-only alignment without accumulating margins.
 

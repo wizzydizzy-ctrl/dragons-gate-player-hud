@@ -284,11 +284,45 @@ function View.attributeStripContent(attributes,t,layout)
   end
   return View.withFont(table.concat(parts," &nbsp; "),layout.attribute_strip_font or layout.small_font)
 end
-function View.equipmentContent(v,items,t,layout)
-  if layout==nil then layout=t; t=items; items={} end
-  local function ready(value) return value and "<span style='color:"..t.jade.."'><b>READY</b></span>" or "<span style='color:#c85b4b'><b>NOT READY</b></span>" end
-  local body="Weapon &nbsp; "..ready(v.weapon_readied).."<br>Shield &nbsp; "..ready(v.shield_readied)
-  return View.withFont("<span style='color:"..t.accent.."'><b>EQUIPMENT</b></span><br>"..body,layout.equipment_font or layout.body_font)
+local gearRows={{"Right Hand","right"},{"Left Hand","left"},{"Body Armor","armor"}}
+function View.equipmentContent(slots,t,layout)
+  slots=slots or {}
+  local width=(layout.left or 400)-2*((layout.panel_padding or 0)+(layout.equipment_padding or 0))-4
+  local font=math.max(10,math.min(layout.equipment_font or layout.body_font,math.floor(width/14.8)))
+  local timer=""
+  local tip={}
+  if slots.seconds then
+    local minutes=math.floor(slots.seconds/60)
+    local time=string.format("%dm %02ds",minutes,slots.seconds%60)
+    local color=minutes<5 and "#ff9a76" or t.gold or t.accent
+    timer="<span style='color:"..color.."'><b>"..(width>=font*16 and "Light " or "")..time.."</b></span>"
+    tip[1]="Light remaining (estimated)   "..time
+  end
+  local rows={"<table width='100%' cellspacing='0' cellpadding='0'><tr><td><span style='color:"..t.accent.."'><b>EQUIPMENT</b></span></td><td align='right'>"..timer.."</td></tr></table>"}
+  rows[#rows+1]="<table width='100%' cellspacing='0' cellpadding='0'>"
+  local limit=math.max(6,math.floor((width/font-5.6)/.54))
+  for _,row in ipairs(gearRows) do
+    local value=slots[row[2]]
+    local text=value or "None"
+    tip[#tip+1]=row[1].."   "..safeText(text)
+    if #text>limit then text=text:gsub("^An? ","") end
+    if #text>limit then text=text:gsub("^glowing ",""):gsub("^flaming ","") end
+    if #text>limit then
+      -- Keep the identifying noun in view. Full names remain in the tooltip.
+      local tail=text:sub(2-limit):gsub("^[\128-\191]+","")
+      if text:sub(1-limit,1-limit)~=" " then tail=tail:match("^%S+ (.+)$") or tail end
+      text="…"..tail
+    end
+    local color=value and t.jade or t.muted or "#91a098"
+    rows[#rows+1]="<tr><td nowrap>"..row[1].."&nbsp;</td><td align='right' nowrap><span style='color:"..color.."'>"..safeText(text).."</span></td></tr>"
+  end
+  rows[#rows+1]="</table>"
+  return View.withFont(table.concat(rows),font),table.concat(tip,"\n")
+end
+function View:updateEquipment(slots)
+  local html,tip=View.equipmentContent(slots,self.settings.theme,self.layout or {body_font=14})
+  self.equipment:echo(html)
+  if self.equipment.setToolTip then self.equipment:setToolTip(tip) end
 end
 function View.inventoryContent(inventory,vitals,t,layout,capacity)
   inventory=inventory or {}; vitals=vitals or {}
@@ -1640,7 +1674,7 @@ function View:applyLayout(layout)
   self.identity:setStyleSheet("background:"..t.panel..";border-right:1px solid "..t.border..";border-bottom:1px solid "..t.border..";color:"..t.text..";padding:"..p.."px;font-size:"..layout.body_font.."px;qproperty-alignment: 'AlignTop | AlignLeft';")
   self.details:setStyleSheet("background:"..t.panel..";border:1px solid "..t.border..";border-radius:7px;color:"..t.text..";padding:"..(layout.combat_padding or layout.equipment_padding or p).."px;font-size:"..(layout.combat_font or layout.equipment_font or layout.body_font).."px;qproperty-alignment: 'AlignTop | AlignLeft';")
   self.left:setStyleSheet("background:"..t.panel..";border-left:1px solid "..t.border..";color:"..t.text..";padding:"..p.."px;font-size:"..layout.body_font.."px;")
-  self.equipment:setStyleSheet("background:#101713;border:1px solid "..t.border..";border-radius:7px;color:"..t.text..";padding:"..(layout.equipment_padding or p).."px;font-size:"..(layout.equipment_font or layout.body_font).."px;")
+  self.equipment:setStyleSheet("background:#101713;border:1px solid "..t.border..";border-radius:7px;color:"..t.text..";padding:2px "..(layout.equipment_padding or p).."px;font-size:"..(layout.equipment_font or layout.body_font).."px;")
   for _,card in ipairs({self.inventory,self.runes,self.skills}) do card:setStyleSheet("background:#101713;border:1px solid "..t.border..";border-radius:7px;color:"..t.text..";padding:"..(layout.list_padding or p).."px;font-size:"..layout.body_font.."px;") end
   for _,title in ipairs({self.inventory_title,self.runes_title,self.skills_title}) do title:setStyleSheet("background:transparent;color:"..t.accent..";font-size:"..layout.list_title_font.."px;font-weight:700;") end
   for _,footer in ipairs({self.inventory_footer,self.inventory_scroll_footer}) do
@@ -4529,7 +4563,7 @@ function View:update(s)
     self.attribute_strip:echo(View.attributeStripContent(s.attributes,t,layout))
   elseif layout.compact_minimal_header then self:updateClock(s.clock) end
   self.identity:echo(View.identityContent(s.character,t,layout,s.needs,not (self.settings.display and self.settings.display.visibility_status==false) and s.visibility or nil))
-  self.equipment:echo(View.equipmentContent(v,s.equipment.items,t,layout))
+  self:updateEquipment(s.equipment.slots)
   self:updateRoundtime(v.roundtime)
   local activeBars=2+(v.psi.visible and 1 or 0)+(v.web.visible and 1 or 0)
   local shortLabels=(tonumber(layout.console_width) or 1200)/activeBars<150

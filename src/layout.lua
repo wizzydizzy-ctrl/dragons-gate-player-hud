@@ -162,7 +162,9 @@ local function metrics(width,height,layout,chatSettings,mapperSettings,vitals,di
   end
   layout.details_columns=Layout.detailsColumns(inner-2*layout.details_inset,layout.combat_font)
   layout.details_height=layout.combat_line_height*Layout.detailsCardRows(layout.details_columns)+layout.combat_padding*2+4
-  layout.equipment_height=layout.equipment_font+2*layout.equipment_line_height+layout.equipment_padding*2+10
+  -- Four compact rows, with extra leading at larger text scales.
+  layout.equipment_padding=math.min(layout.equipment_padding,layout.left<225 and 3 or layout.left<275 and 5 or 8)
+  layout.equipment_height=4*layout.equipment_line_height+4+math.max(0,layout.equipment_font-14)
   layout.title_height=layout.heading_font+30
   layout.room_height=layout.heading_font+layout.body_font*6+54; layout.exit_height=layout.small_font+16
   -- Allow a full name and six detail rows, including language and visibility.

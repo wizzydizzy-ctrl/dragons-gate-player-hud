@@ -1,7 +1,7 @@
 local Clock=require("game_clock")
 
 test("game clock advances at configured two-times speed",function()
-  local clock=Clock.new({speed=2,sunrise_hour=6,sunset_hour=18},function() return 100 end)
+  local clock=Clock.new({speed=2,sunrise_hour=6,sunset_hour=20},function() return 100 end)
   clock:sync({hour=3,minute=22,day=4,month=8,year=362},100)
   local value=clock:current(130)
   eq(value.hour,3); eq(value.minute,23); eq(value.period,"Night")
@@ -16,11 +16,11 @@ test("game clock adopts the named six-month sixty-day calendar",function()
 end)
 
 test("game clock handles noon midnight and calendar rollover",function()
-  local clock=Clock.new({speed=2,sunrise_hour=6,sunset_hour=18},function() return 0 end)
-  clock:sync({hour=17,minute=59,day=4,month=8,year=362},0)
+  local clock=Clock.new({speed=2,sunrise_hour=6,sunset_hour=20},function() return 0 end)
+  clock:sync({hour=19,minute=59,day=4,month=8,year=362},0)
   eq(clock:current(30).period,"Night")
   clock:sync({hour=5,minute=59,day=4,month=8,year=362},0)
-  eq(clock:current(30).period,"Daytime")
+  eq(clock:current(30).period,"Day")
   clock:sync({hour=23,minute=59,day=4,month=8,year=362},0)
   local value=clock:current(30); eq(value.hour,0); eq(value.minute,0); eq(value.day,5)
 end)
@@ -31,4 +31,14 @@ test("game clock resynchronization corrects drift",function()
   eq(clock:current(160).minute,24)
   clock:sync({hour=3,minute=23,day=4,month=8,year=362},160)
   eq(clock:current(190).minute,24)
+end)
+
+test("game clock defaults are Day from 06:00 to 19:59 and Night otherwise",function()
+  local c=Clock.new()
+  for _,hour in ipairs({0,5,6,12,18,19,20,23}) do
+    assert(c:sync({hour=hour,minute=59},0))
+    eq(c:current(29).period,(hour>=6 and hour<20) and "Day" or "Night")
+    local h=(hour+1)%24
+    eq(c:current(30).period,(h>=6 and h<20) and "Day" or "Night")
+  end
 end)

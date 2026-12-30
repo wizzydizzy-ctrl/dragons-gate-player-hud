@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.54** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.55** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.54
+## What's new in v0.4.55
+
+- **Equipment** now shows **Right Hand**, **Left Hand** and **Body Armor**. Empty slots show **None**. Hover over the card to read long names.
+- The HUD checks a newly equipped light once and counts down its remaining minutes. Changing or removing the light clears its timer.
+- The game clock shows **Day** from 6:00 AM through 7:59 PM and **Night** from 8:00 PM through 5:59 AM.
+
+## Changes in v0.4.54
 
 - Background refreshes now keep winged Dragon descriptions quiet even when the game wraps a line early or capitalizes **Stage**. Typing `info` still shows the full report. Standalone combat warnings stay visible.
 - The name panel shows the stage for winged Dragons. Character details keep Elf race names together and separate profession titles from the race. Stat history recognizes winged Dragon biographies.

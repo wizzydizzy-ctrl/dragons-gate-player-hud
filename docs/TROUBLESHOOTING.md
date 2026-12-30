@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.54** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.55** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -196,7 +196,7 @@ Check **Options → Refresh Settings → Game Time**. Login and `dghud refresh` 
 time
 ```
 
-DGHUD recognizes the current month-name format, for example `Today is the 59th day of Majus in the year 362. The time is 4:29.`, and the older `It is now ...` format. Real Time comes from the computer's local clock and timezone, not the server's timezone line. Daytime/Night uses the configured game-time boundaries (6 AM and 6 PM by default), not a measured sunrise/sunset event.
+DGHUD recognizes the current month-name format, for example `Today is the 59th day of Majus in the year 362. The time is 4:29.`, and the older `It is now ...` format. Real Time comes from the computer's local clock and timezone, not the server's timezone line. Day/Night uses the configured game-time boundaries (6 AM and 8 PM by default), not a measured sunrise/sunset event.
 
 ## Colors do not appear
 

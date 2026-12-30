@@ -1,0 +1,128 @@
+local Equipment=require("equipment_tracker")
+local Parser=require("command_parser")
+local Adapter=require("mudlet_adapter")
+local View=require("view")
+local Layout=require("layout")
+local function inventory(left)
+  local lines={"Items equipped:","","  A short iron dagger [1.1 lb] (right hand)"}
+  if left then lines[#lines+1]="  "..left.." [2.5 lbs] (left hand)" end
+  for _,line in ipairs({"  A copper armor [33.0 lbs] (body armor)","Items carried:",
+      "  A lantern [1.0 lb]","  A spear [1.0 lb]","Your inventory totals 38.6 lbs."}) do lines[#lines+1]=line end
+  return assert(Parser.parseInventory(lines))
+end
+local function lit()
+  local gear=Equipment.new()
+  gear:inventory(inventory("A glowing small lantern"))
+  eq(gear:begin(5),"look at lantern")
+  eq(gear:reply("It looks like a glowing small lantern.",6),true)
+  eq(gear:reply("It appears to have 340 minute(s) worth of light left.",6),true)
+  return gear
+end
+test("inventory slots survive refresh without restarting the light timer",function()
+  local gear=lit()
+  local slots=gear:display(7)
+  eq(slots.right,"A short iron dagger");eq(slots.left,"A glowing small lantern")
+  eq(slots.armor,"A copper armor");eq(slots.seconds,340*60-1)
+  gear:inventory(inventory("A glowing small lantern"))
+  eq(gear:begin(66),nil);eq(gear:remaining(66),339*60)
+  eq(gear:remaining(30000),0);eq(gear:begin(30000),nil)
+  gear:inventory(inventory(nil))
+  eq(gear:remaining(100),nil);eq(gear:display(100).left,nil)
+end)
+test("refresh uses staff slots, falls back to shield arm, and clears missing armor",function()
+  local gear=lit()
+  local result=assert(Parser.parseInventory({"Items equipped:",
+    ' [1] "An iron shield" (0d0+0, +AR 0%) [2.0 lbs] (shield arm)',
+    ' [2] "A brass helm" [1.0 lb] (head)','Your inventory totals 3.0 lbs.'}))
+  gear:inventory(result)
+  local slots=gear:display(101)
+  eq(slots.left,"An iron shield");eq(slots.right,nil);eq(slots.armor,nil);eq(slots.seconds,nil)
+  gear:inventory({items={},incomplete=true,total_weight=0})
+  eq(gear:display(105).left,"An iron shield")
+  gear:inventory({items={},total_weight=0})
+  eq(gear:display(106).left,nil)
+end)
+test("real equipment confirmations replace items immediately",function()
+  local gear=Equipment.new()
+  gear:onLine("The short iron dagger is now your ready weapon.")
+  gear:onLine("You put on the copper armor.")
+  gear:onLine("You strap the iron shield to your left arm.")
+  gear:onLine("You put on a plain cotton shirt.")
+  gear:onLine("You remove the copper armor from your open sack.")
+  local slots=gear:display(1)
+  eq(slots.right,"short iron dagger");eq(slots.left,"iron shield");eq(slots.armor,"copper armor")
+  gear:onLine("You remove your damaged iron shield.")
+  gear:onLine("You remove your copper armor.")
+  gear:onLine("You return your short iron dagger.")
+  slots=gear:display(2);eq(slots.right,nil);eq(slots.left,nil);eq(slots.armor,nil)
+end)
+test("each new light owns one inspection and old answers cannot update a replacement",function()
+  local gear=lit()
+  gear:onLine("You extinguish your glowing small lantern.")
+  eq(gear:display(40).left,nil);eq(gear:remaining(40),nil)
+  gear:onLine("You light the wooden torch.")
+  eq(gear:begin(41),"look at torch");eq(gear:begin(42),nil)
+  gear:onLine("Your spent flaming wooden torch winks out.")
+  eq(gear:reply("It appears to have 10 minute(s) worth of light left.",42),false)
+  eq(gear:display(42).left,nil);eq(gear:remaining(42),nil)
+  gear:onLine("You light the small lantern.")
+  eq(gear:begin(43),"look at lantern")
+  gear:onLine("You strap the bone shield to your left arm.")
+  eq(gear:reply("It looks like a glowing small lantern.",44),false)
+  eq(gear:display(44).left,"bone shield")
+end)
+test("a light check never takes a shop appraisal, manual look or an unrelated response",function()
+  for _,kind in ipairs({"wrong","manual","late"}) do
+    local g=Equipment.new();g:onLine("You light the wooden torch.")
+    eq(g:begin(4),"look at torch")
+    eq(g:reply("It has 60 minutes of light left.",5),false)
+    eq(g:reply("It appears to have 55 minute(s) worth of light left.",5),false)
+    if kind=="wrong" then eq(g:reply("It looks like a glowing small lantern.",5),false)
+    elseif kind=="manual" then g:manual("look at torch")
+    else g:expire(10) end
+    eq(g:reply("It looks like a flaming wooden torch.",11),false)
+    eq(g:reply("It appears to have 55 minute(s) worth of light left.",11),false)
+    eq(g:remaining(11),nil);eq(g:begin(14),nil)
+  end
+end)
+test("a left hand dart and a carried lantern never cause an inspection",function()
+  for _,item in ipairs({"A light simple wooden dart","A quiver of simple wooden darts","A spent wooden torch","An unlit lamp"}) do
+    local g=Equipment.new();g:inventory(inventory(item));eq(g:display(2).left,item);eq(g:begin(2),nil)
+  end
+  local a=Adapter.new()
+  for cmd in pairs(Equipment.commands) do
+    assert(a:sendRefreshCommand(cmd,{send=function(c,echo) eq(c,cmd);eq(echo,false) end}))
+  end
+  for _,cmd in ipairs({"look at lantern;quit","look at staff","look at lamp\n","look at 2 lantern"}) do
+    eq(a:sendRefreshCommand(cmd,{send=function() error("unexpected send") end}),nil)
+  end
+end)
+test("only a self reflection can update equipment from the visible equipment table",function()
+  local g=Equipment.new()
+  local function rows()
+    g:onLine("                        Visible Equipment")
+    g:onLine("A short iron dagger                                (right hand)")
+    g:onLine("A glowing small lantern                            (left hand)")
+    g:onLine("A copper armor                                     (body armor)")
+    g:onLine("A grey sash of Unknown                             (on belt)")
+    g:onLine("")
+  end
+  rows();eq(g:display(0).left,nil)
+  g:onLine("You find something suitably reflective and gaze into it...")
+  g:onLine("You have no apparent injuries, but look weakened and tired.")
+  rows();local slots=g:display(0)
+  eq(slots.right,"A short iron dagger");eq(slots.left,"A glowing small lantern");eq(slots.armor,"A copper armor")
+  eq(g:begin(0),"look at lantern")
+end)
+test("equipment card retains slot labels, timer and mouseover names",function()
+  local theme={accent="#dd0",jade="#4e4",muted="#777"}
+  for _,wh in ipairs({{1280,720},{1366,768},{1680,1050},{1920,1080},{2560,1400}}) do
+    local layout=Layout.compute(wh[1],wh[2])
+    local html,tip=View.equipmentContent(lit():display(7),theme,layout)
+    for _,value in ipairs({"Right Hand","Left Hand","Body Armor","339m 59s"}) do assert(html:find(value,1,true)) end
+    for _,value in ipairs({"A short iron dagger","A glowing small lantern","A copper armor"}) do assert(tip:find(value,1,true)) end
+    eq(html:find("READY",1,true),nil)
+    html=View.equipmentContent({right="A <tag> &"},theme,layout)
+    eq(html:find("<tag>",1,true),nil);assert(html:find("None",1,true))
+  end
+end)

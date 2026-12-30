@@ -7,7 +7,7 @@ return {
   view_contract = "__DGHUD_VIEW_CONTRACT__",
   edition = "player",
   package_name = "DragonsGateHUD",
-  version = "0.4.54",
+  version = "0.4.55",
   world_map = true,
   layout = { left_width = 190, right_width = 270, min_console_width = 520 },
   display = { side_text_scale = 1.0, auto_wrap = true, align_input = false, main_skills = true, skill_filter = true,
@@ -59,7 +59,7 @@ return {
     world_arrival_color={90,165,105},
     world_departure_color={205,62,62},
   },
-  time = { speed=2, sunrise_hour=6, sunset_hour=18 },
+  time = { speed=2, sunrise_hour=6, sunset_hour=20 },
   roller = {
     schema=4,
     target_total=53, hard_stop=62, max_rolls=nil, reroll_delay=.1, reroll_command="reroll",

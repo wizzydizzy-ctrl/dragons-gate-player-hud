@@ -12,6 +12,7 @@ function eq(actual, expected)
 end
 
 dofile(root .. "/tests/lua/test_command_parser.lua")
+dofile(root .. "/tests/lua/test_equipment.lua")
 dofile(root .. "/tests/lua/test_game_clock.lua")
 dofile(root .. "/tests/lua/test_repairs.lua")
 dofile(root .. "/tests/lua/test_training_returns.lua")
