@@ -1,6 +1,8 @@
-# DGHUD v0.4.57 manual acceptance checklist
+# DGHUD v0.4.58 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.58, walk through two intermediate rooms and verify that only the final destination gains a walk. Test cancellation, a manual arrival after an interruption, repeated room reports and a teleport. Change characters with Map Insights and Large Map open and check that stars and counts switch with the character. Reopen the profile and verify both characters. On upgrade, import shared favorites on only one character and check that old traffic never appears as completed walks.
 
 For v0.4.57, open Map Insights after revisiting two rooms. Check visit rankings, repeated room updates, step counts and the current room. Star one room, open Large Map, search, scroll to the last result and return to the top. Check favorites after reopening the profile. Test single-click preview and double-click with movement intercepted. Double-click a room in the results to start walking. If a warning appears, review it before continuing. Verify that preview maps never send a movement command. Test Remember and Forget route on a one-way path. Confirm that a different path and a fall risk still ask. Save settings at narrow and wide sizes and verify that the Tools tab keeps deletion behind confirmation.
 

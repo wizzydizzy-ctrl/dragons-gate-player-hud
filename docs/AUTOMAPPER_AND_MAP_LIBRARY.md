@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.57. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.58. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -215,25 +215,30 @@ dghud mapper status
 
 ## Review your routes and favorite rooms
 
-Open **Options → Map Insights**, **Map Settings → Insights** or type `dghud map insights`. Visit counts belong to the active map collection in this Mudlet profile. Characters sharing the profile and map contribute to the same totals.
+Open **Options → Map Insights**, **Map Settings → Insights** or type `dghud map insights`. DGHUD saves walk counts and favorites separately for each character and map in this Mudlet profile.
 
-- **Visits** counts arrivals. Repeated updates while you stay in the same room do not count again. Previous visits appear if the HUD still had them saved when you updated.
+- **Walks** counts completed autowalks. A 30-step walk adds one to the destination. The starting room and the 29 rooms along the way get zero. Manual movement, teleports, canceled walks and interrupted walks you finish yourself add nothing.
 - **Steps** estimates how many mapped moves it takes to get there from the room shown at the top. **Here** is your current room. A dash means the HUD could not confirm a route. Click **Refresh** after moving.
-- Click a room name to preview it without moving. Use **☆** beside a room to pin it in the Large Map. The star in the heading switches between favorites and the full ranking.
+- Click a room name to preview it without moving. Use **☆** beside a room to pin it in the Large Map. The star in the heading switches between favorites and the full ranking. You can star a room before walking there. It appears in favorites with zero walks until you complete an autowalk to it.
+
+**Updating from v0.4.57**
+
+Old visit totals included every room along a route, so walk counts start fresh. To keep the old shared stars for a character, log in with that character, select the map and type `dghud map favorite import`. This adds missing favorites up to the 32-room limit. Other characters keep their own choices.
 
 Type `dghud map review` for a summary of the current map. The review remembers recent observations in this profile, separately for each map collection. It never walks, teleports or changes the map for you.
 
 | Command | What to look for |
 | --- | --- |
-| `dghud map insights` | Open visit rankings, step estimates and favorites. |
+| `dghud map insights` | Open destination rankings, step estimates and favorites. |
 | `dghud map review failures` | Exits that repeatedly failed and any confirmed alternative command for the same destination. |
 | `dghud map review areas` | Newly discovered rooms where a reported area differs from the matching World Map entry. Check before moving a room. |
 | `dghud map review branches` | Directions reported in a room that still lack a mapped connection. Add a page number, for example `dghud map review branches 2`. |
-| `dghud map review frequent` | Rooms visited most often in the retained observations. |
+| `dghud map review frequent` | Your character’s most frequent completed autowalk destinations. |
 | `dghud map favorite` | While stationary, add or remove this room. Use `dghud map favorite 2579` for a specific mapped room. |
-| `dghud map favorite list` | Show saved favorites. |
+| `dghud map favorite list` | Show this character’s favorites on the active map. |
+| `dghud map favorite import` | Copy old shared stars to the active character without changing walk counts. |
 
-Each collection keeps details for up to 512 rooms, visit counts for up to 16,384 older rooms, 64 failure records, 32 favorites and 128 remembered routes. Map exports exclude these personal notes. Replacing the native map outside the collection manager can leave old notes attached to the same collection.
+Each character can save 32 favorites per map and walk counts for 512 recent destinations and up to 16,384 older destinations. Each map keeps 64 failure records and 128 remembered routes. Map exports exclude these personal notes. Replacing the native map outside the collection manager can leave old notes attached to the same collection.
 
 For the overgrown passage between rooms 8454 and 8455, seeing **You find an overgrown path.** now lets the walker continue after the delay. It tries up to three searches. A failed special exit can also learn a different command during the session when you try it yourself and the map and game confirm the same destination. Switching maps clears those walking preferences. Always review one-way warnings before continuing.
 

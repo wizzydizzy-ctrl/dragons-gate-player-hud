@@ -1052,3 +1052,16 @@ test("loss of consciousness or a lock cancels a pending hidden passage retry",fu
     eq(#a.sent,2); eq(w:active(),false)
   end
 end)
+
+test("only a successful final command yields a destination, including after a previous timeout",function()
+  local w,a=fixture()
+  local function report(n) local _,_,dest=w:onRoom(n);return dest end
+  assert(w:start(route(),3))
+  eq(report(2),nil);assert(a:fire())
+  a:fire();eq(w:active(),false)
+  eq(report(3),nil)
+  lastStatus(a,"arrived","Arrived at 3")
+  assert(w:start(route(),3))
+  eq(report(2),nil);assert(a:fire());eq(report(3),3)
+  eq(report(3),nil)
+end)

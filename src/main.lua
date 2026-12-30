@@ -1136,6 +1136,7 @@ local function startInsights(hud,name)
     if hud.accountTools and hud.sheets.active then hud.accountTools.orders[hud.sheets.active.key]=nil end
   end
   hud.insight_identity=first
+  if hud.map_review then hud.map_review:observe("character") end
   hud.insight_checkpoint=os.time()+60
 end
 
@@ -1250,6 +1251,7 @@ function Main:onCharacterEntry(name)
   -- the posture variables that the existing tracker just handed back to us.
   if name~="" then resetTemporaryStatus(self) end
   startInsights(self,name)
+  if self.map_review then self.map_review:observe("character") end
   if name=="" and self.sheets and self.insight_identity then
     -- Only a reload in an already active session can reuse the GMCP cache.
     local g=self.adapter:getGMCP()
@@ -1304,6 +1306,7 @@ function Main:onCharacterExit(reason)
   if self.rune_variables then self.rune_variables:clear() end
   if self.collector then self.collector.snapshot.runes={items={}}; self.collector.lookup=nil end
   self.character_entry_started=false; self.character_entry_name=nil; self.roundtime_character=nil
+  if self.map_review then self.map_review:observe("character") end
   if self.roller and self.roller.onDisconnect then self.roller:onDisconnect() end
   if self.roller_alerts then self.roller_alerts:clear() end
   if self.roundtime_check then self.roundtime_check:reset() end
@@ -2644,8 +2647,9 @@ function Main:start()
     if action=="summary" or action=="place" then return self.map_review:observe(action,value,n,origin) end
     if action=="locate" or action=="pin" then
       local pins=self.map_review:observe("pins")
-      if not pins or pins.key~=value or type(n)~="number" then return nil,"Map changed. Refresh the list." end
+      if not pins or pins.key~=value or type(n)~="number" then return nil,"Character or map changed. Refresh the list." end
       if action=="pin" then return self.map_review:command("favorite "..n) end
+      if not self.settings.world_map then return nil,"Room previews require the DGHUD Large Map." end
       if not self.map:isOwned(n) then return nil,"That room is no longer on this map." end
       local v=self.large_map_view_id
       if not v or not v.ready or v.readOnly or not v.known[n] then
@@ -2850,8 +2854,9 @@ function Main:start()
       self.walker:onRoom(arrived,true)
       self.automapper:onWrongDirection()
     end
+    local observation
     if self:mapperEnabled() then
-      local observation=self.world_runtime and self.map_review:observe("beforeRoom",info)
+      observation=self.world_runtime and self.map_review:observe("beforeRoom",info)
       local transition=self:callSpecialTransition("onRoom",info and info.num)
       if transition then self:callAutomapper("onSpecialTransition",transition) end
       ok,err=self:callAutomapper("onRoom",info)
@@ -2861,7 +2866,14 @@ function Main:start()
       end
     else self:callSpecialTransition("cancel","disabled"); ok=true end
     if self.walker and self.walker:active() then
-      if not ok then self.walker:stop(err or "room mapping failed",true) else self.walker:onRoom(info and info.num) end
+      if not ok then self.walker:stop(err or "room mapping failed",true)
+      else
+        local _,_,destination=self.walker:onRoom(info and info.num)
+        if destination and observation then
+          self.map_review:observe("completed",observation,destination)
+          if self.view and self.view.updateMapInsights then self.view:updateMapInsights() end
+        end
+      end
     end
     if ok and arrived and self.world_runtime and not self.walker:active() and self.walker.last_interruption then
       self.walker:onRoom(arrived)

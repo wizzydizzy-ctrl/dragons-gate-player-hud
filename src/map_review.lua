@@ -118,6 +118,30 @@ local function active(self,key)
   return self.data
 end
 
+-- Map diagnostics and saved route confirmations belong to the collection.
+-- Finished walks and stars belong to one confirmed character in that map.
+-- A separate key leaves legacy room traffic and shared stars untouched.
+local function character(self)
+  local h=self.hud
+  if not h.character_entry_started then return end
+  local name=h.character_entry_name or h.insight_identity
+  local first=type(name)=="string" and name:match("^%s*(%S+)")
+  if Storage.key(first) then return first end
+end
+
+local function owner(self)
+  return Storage.key(character(self))
+end
+
+local function personalKey(self,key)
+  local who=owner(self)
+  if key and who then return key.."/walker/"..who end
+end
+
+local function personal(self)
+  return active(self.personal,personalKey(self,scope(self)))
+end
+
 -- Most recent last. Only explicit removal can evict a favorite.
 local function touch(list,n,cmd,data)
   local row
@@ -213,7 +237,7 @@ function events.beforeRoom(self,info)
   if not key or not n then return end
   local m=h.automapper
   local a=live(self,key)
-  return {key=key,id=n,from=m.current_id,exits=type(info.exits)=="table",area=id(info.area),
+  return {key=key,owner=owner(self),id=n,from=m.current_id,exits=type(info.exits)=="table",area=id(info.area),
     new=h.map.api.roomExists(n)==false and not h.map:isOwned(n),attempt=a and m.pending==a.intent and a}
 end
 
@@ -231,7 +255,6 @@ function events.arrived(self,t)
   self.dirty=self.dirty+1
   local changed=false
   if t.from~=n then
-    r.count=math.min(r.count+1,2147483647)
     local a=self.attempt
     self.attempt=nil
     if a and a==t.attempt and m.clock()<a.intent.deadline and not m.pending
@@ -250,6 +273,37 @@ function events.arrived(self,t)
     end
   end
   if changed or self.dirty%24==0 then flush(self) end
+end
+
+function events.completed(self,t,destination)
+  if not t or t.done or t.id~=destination or not id(t.from) or t.from==destination or not t.owner then return end
+  t.done=true
+  if t.owner~=owner(self) or t.key~=scope(self) or self.hud.automapper.current_id~=destination
+      or not self.hud.map:isOwned(destination) then return end
+  local data=personal(self)
+  if not data then return end
+  local r=touch(data.rooms,destination,nil,data)
+  r.count=math.min(r.count+1,2147483647)
+  self.personal.dirty=self.personal.dirty+1
+  flush(self.personal)
+  return true
+end
+
+function events.character(self)
+  local who=owner(self)
+  if self.owner==who then return end
+  self.owner=who
+  self.attempt=nil
+  local v=self.hud.large_map_view_id
+  if type(v)=="table" and v.ready and not v.readOnly and v.embed and v.embed.filter then
+    v.embed.onlyPins,v.embed.pressed=false,nil
+    v.embed:filter()
+  end
+  local view=self.hud.view
+  if view and view.updateMapInsights then
+    if view.map_ui and view.map_ui.tab=="Insights" then view.map_settings_status_text=nil end
+    view:updateMapInsights()
+  end
 end
 
 function events.risk(self,route)
@@ -271,16 +325,22 @@ function events.risk(self,route)
   end
 end
 
+local function saveBoth(self)
+  local saved=flush(self.personal)
+  return flush(self) and saved
+end
+
 function events.flush(self)
   self.attempt=nil
-  return flush(self)
+  return saveBoth(self)
 end
 
 function Review.new(hud,store,world)
   store=store or Storage.new()
   local ok,profile=pcall(store.getter)
   return setmetatable({hud=hud,store=store,profile=ok and profile,
-    world=world or require("world_map"),dirty=0},Review)
+    world=world or require("world_map"),dirty=0,
+    personal={store=store,profile=ok and profile,dirty=0}},Review)
 end
 
 -- Optional bookkeeping cannot interrupt a walk or consume a game event.
@@ -306,7 +366,7 @@ local function favorite(self,data,arg)
   for _,r in ipairs(data.rooms) do
     if r.id==n and r.pin then
       r.pin,data.pins=false,data.pins-1
-      self.dirty=self.dirty+1
+      self.personal.dirty=self.personal.dirty+1
       return "Removed #"..n.." from favorites."
     end
   end
@@ -314,24 +374,25 @@ local function favorite(self,data,arg)
   if data.pins>=PINS then return "Favorites full. Toggle a favorite off first." end
   touch(data.rooms,n,nil,data).pin=true
   data.pins=data.pins+1
-  self.dirty=self.dirty+1
+  self.personal.dirty=self.personal.dirty+1
   return "Added "..label(map,n).." to favorites."
 end
 
 -- Both surfaces read the same private favorites that the command edits.
 function events.pins(self)
-  local data=active(self,scope(self))
+  local data=personal(self)
   if not data then return end
   local pins={}
   for _,r in ipairs(data.rooms) do if r.pin then pins[r.id]=true end end
-  return {key=self.key,pins=pins}
+  return {key=self.personal.key,pins=pins}
 end
 
-function events.summary(self)
+function events.summary(self,onlyFavorites)
   local p=events.pins(self)
   if not p then return end
-  local data=self.data
+  local data=self.personal.data
   p.rows,p.visits,p.unique,p.count={},0,0,data.pins
+  p.character=character(self)
   p.current=id(self.hud.automapper.current_id)
   p.areas={}
   local api=self.hud.map.api
@@ -340,7 +401,7 @@ function events.summary(self)
   end
   local function row(n,count)
     if count>0 then p.unique=p.unique+1; p.visits=p.visits+count end
-    if count>0 or p.pins[n] then p.rows[#p.rows+1]={id=n,count=count,pin=p.pins[n]} end
+    if count>0 or (onlyFavorites and p.pins[n]) then p.rows[#p.rows+1]={id=n,count=count,pin=p.pins[n]} end
   end
   for _,r in ipairs(data.rooms) do row(r.id,r.count) end
   for n,count in pairs(data.older) do row(n,count) end
@@ -352,7 +413,7 @@ function events.summary(self)
 end
 
 function events.place(self,key,n,origin)
-  if not key or key~=scope(self) or not id(n) then return end
+  if not key or key~=personalKey(self,scope(self)) or not id(n) then return end
   local h=self.hud
   if not h.map:isOwned(n) then return {name="Unavailable"} end
   local name=h.map.api.getRoomUserData(n,"dghud.room_name")
@@ -400,7 +461,7 @@ end
 
 local sections={"failures","areas","branches","frequent","favorites"}
 local titles={failures="Repeated failures",areas="New rooms with area differences",
-  branches="Unexplored branches",frequent="Most visited",favorites="Favorites"}
+  branches="Unexplored branches",frequent="Autowalk destinations",favorites="Favorites"}
 
 local function branches(api,r)
   local exits=api.getRoomExits(r.id)
@@ -444,15 +505,11 @@ local function report(self,data,filter,page)
     end
   end
   local lookup,frequent=nil,{}
-  if filter~="failures" then
+  if show("areas") or show("branches") then
     for i=#data.rooms,1,-1 do
       local r=data.rooms[i]
       local n=r.id
-      if r.pin and show("favorites") then
-        add("favorites",map:isOwned(n) and label(map,n) or "#"..n.." (unavailable)")
-      end
-      if filter~="favorites" and map:isOwned(n) then
-        if show("frequent") and r.count>0 then frequent[#frequent+1]=r end
+      if map:isOwned(n) then
         if show("areas") and r.area and h.settings.world_map then
           if lookup==nil then lookup=self.world.areaLookup(h) or false end
           local expected=lookup and id(lookup(n))
@@ -467,8 +524,18 @@ local function report(self,data,filter,page)
       end
     end
   end
-  if show("frequent") then
-    for n,count in pairs(data.older) do
+  local mine=(show("frequent") or show("favorites")) and personal(self)
+  if mine then
+    for i=#mine.rooms,1,-1 do
+      local r=mine.rooms[i]
+      if r.pin and show("favorites") then
+        add("favorites",map:isOwned(r.id) and label(map,r.id) or "#"..r.id.." (unavailable)")
+      end
+      if show("frequent") and r.count>0 and map:isOwned(r.id) then frequent[#frequent+1]=r end
+    end
+  end
+  if mine and show("frequent") then
+    for n,count in pairs(mine.older) do
       if map:isOwned(n) then frequent[#frequent+1]={id=n,count=count} end
     end
   end
@@ -494,6 +561,9 @@ local function report(self,data,filter,page)
   end
   if lookup==false then lines[#lines+1]="Area check skipped. World Map unavailable." end
   if #rows.areas>0 then lines[#lines+1]="Preview the reference · dghud map world preview" end
+  if show("favorites") and data.pins>0 then
+    lines[#lines+1]="Copy old shared favorites to this character · dghud map favorite import"
+  end
   lines[#lines+1]="Toggle · dghud map favorite [ROOM]    List · dghud map favorite list"
   return table.concat(lines,"\n")
 end
@@ -504,7 +574,22 @@ local function command(self,input)
   if not data then return "Map review needs an active, verified map collection and enabled mapper." end
   local verb,arg=input:lower():match("^(%a+) *(.-) *$")
   if verb~="review" and verb~="favorite" then return "Use dghud map review." end
-  if verb=="favorite" and arg~="list" then return favorite(self,data,arg) end
+  if verb=="favorite" then
+    local mine=personal(self)
+    if not mine then return "Enter the game with a character to use map favorites." end
+    if arg=="import" then
+      local added=0
+      local pins=events.pins(self).pins
+      for _,r in ipairs(data.rooms) do
+        if r.pin and not pins[r.id] and mine.pins<PINS and self.hud.map:isOwned(r.id) then
+          favorite(self,mine,tostring(r.id))
+          added=added+1
+        end
+      end
+      return "Copied "..added.." shared favorites to this character."..(mine.pins>=PINS and " Favorites full." or "")
+    end
+    if arg~="list" then return favorite(self,mine,arg) end
+  end
   if verb=="favorite" then arg="favorites" end
   local filter,page=arg:match("^(%a*) *(%d*)$")
   if not filter or (filter~="" and not titles[filter]) or (filter=="" and page~="") then
@@ -521,8 +606,9 @@ function Review:command(input)
       and type(input)=="string" and input:lower():match("^favorite") then
     pcall(view.embed.filter,view.embed)
   end
-  local saved,result=pcall(flush,self)
-  if not saved or not result or (self.data and self.expected==nil) then
+  local saved,result=pcall(saveBoth,self)
+  if not saved or not result or (self.data and self.expected==nil)
+      or (self.personal.data and self.personal.expected==nil) then
     return text.."\nReview storage unavailable. Changes are session only."
   end
   return text

@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.57** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.58** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -331,9 +331,9 @@ Open **Options → Map Settings** and choose a tab.
 
 - **Map** lets you choose a map, open the Map Library, turn mapping on or off, set embedded map height and adjust timeouts for walking and special exits. Native zoom settings appear only when using the native mapper. On the World Map use **+** and **−** or scroll over the map to zoom.
 - **Tools** lets you name areas, create separate submaps for selected types of travel and clean up your map. Separate submaps start off for all types of travel.
-- **Insights** shows your most visited rooms and the steps from your current room. Click a room to preview it or click **☆** to pin it to the Large Map. You can also open this tab directly from **Options → Map Insights**.
+- **Insights** ranks the current character’s completed autowalk destinations and the steps from your current room. Click a room to preview it or click **☆** to pin it to the Large Map. You can also open this tab directly from **Options → Map Insights**.
 
-Choose **Save changes** on Map or Tools to keep edited settings. Favorites save as you select them.
+Choose **Save changes** on Map or Tools to keep edited settings. Favorites save immediately for this character and map.
 
 Map cleanup and replacement actions use previews and confirmations because they modify DGHUD-owned map data.
 

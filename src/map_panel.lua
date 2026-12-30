@@ -51,7 +51,7 @@ end
 
 local function update(v,keep)
   local ui=v.map_ui
-  ui.data=action(v,"summary")
+  ui.data=action(v,"summary",ui.only)
   ui.list={}
   if ui.data then
     for _,r in ipairs(ui.data.rows) do
@@ -150,8 +150,9 @@ local function layoutInsights(v,w,h)
   show(ui.refresh,w-86,84,72,28)
   caption(ui.refresh,"Refresh")
   local function amount(n,unit) return n.." "..unit..(n==1 and "" or "s") end
-  local title=data and (amount(data.visits,"visit").."  ·  "..amount(data.unique,"room")..(small and "" or
-    "  ·  "..amount(data.count,"favorite").."  ·  Steps from "..(data.current and "#"..data.current or "—"))) or "Map unavailable"
+  local title=data and (amount(data.visits,"walk").."  ·  "..amount(data.unique,small and "goal" or "destination")..(small and "" or
+    "  ·  "..amount(data.count,"favorite").."  ·  Steps from "..(data.current and "#"..data.current or "—"))) or "No active character or map"
+  if data and data.character and w>=600 then title=data.character.."  ·  "..title end
   caption(ui.totals,title,"#efcc83",small and 10 or 12)
   local function cols(r,y,heading)
     show(heading and r.favorites or r.star,left,y,28,26)
@@ -162,14 +163,15 @@ local function layoutInsights(v,w,h)
   cols(ui,116,true)
   caption(ui.favorites,ui.only and "★" or "☆","#ffd276",16)
   ui.favorites:setToolTip(ui.only and "Show all rooms" or "Show favorites only")
-  caption(ui.room,ui.only and "Favorites" or "Most visited")
-  caption(ui.visits,"Visits")
+  caption(ui.room,ui.only and "Favorites" or "Autowalk destinations")
+  caption(ui.visits,"Walks")
+  ui.visits:setToolTip("Completed autowalks to this destination by the current character.")
   caption(ui.steps,"Steps")
   ui.steps:setToolTip("Mapped steps from your current room. A dash means no route was confirmed.")
   if #ui.list==0 then
     show(ui.empty,14,146,w-28,math.max(28,h-196))
-    caption(ui.empty,not data and "Enable mapping and select a map first." or
-      ui.only and "Star a room to pin it here." or "Visit a mapped room to begin.")
+    caption(ui.empty,not data and "Enter the game and enable mapping." or
+      ui.only and "Star a room to pin it here." or "Finish an autowalk to begin.")
   else
     for i=1,math.min(ui.capacity,#ui.list) do cols(ui.rows[i] or newRow(v,i),146+(i-1)*28) end
   end

@@ -484,7 +484,10 @@ function Walker:onRoom(value,rememberDestination)
   if not self.expected or actual ~= self.expected then return abort(self, "unexpected room " .. tostring(value)) end
 
   if actual == self.destination and self.index == #self.route.commands then
-    return finish(self, "arrived", "Arrived at " .. actual)
+    -- Only this last expected step completes a walk. A late or manual
+    -- arrival after an interruption can report "arrived" without counting.
+    local ok,err=finish(self, "arrived", "Arrived at " .. actual)
+    return ok,err,ok and actual or nil
   end
   self.origin, self.expected, self.index = actual, nil, self.index + 1
   self.retried_step, self.sent_command = nil, nil

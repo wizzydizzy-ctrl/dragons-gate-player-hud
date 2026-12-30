@@ -233,8 +233,8 @@ local function submapSettings()
   return Settings.merge(Defaults,{mapper={transition_submaps={gate=true,portal=true,door=true,arch=true,path=true,other=true}}})
 end
 
-test("HUD release defaults are ready for version 0.4.57",function()
-  eq(Defaults.version,"0.4.57"); eq(Defaults.view_schema,5); eq(Defaults.mapper.enabled,true); eq(Defaults.mapper.walk_timeout,12)
+test("HUD release defaults are ready for version 0.4.58",function()
+  eq(Defaults.version,"0.4.58"); eq(Defaults.view_schema,5); eq(Defaults.mapper.enabled,true); eq(Defaults.mapper.walk_timeout,12)
   eq(Defaults.chat.all_sources.COMBAT,false); eq(Defaults.chat.all_sources.ROOM,true); eq(Defaults.chat.all_sources.STAFF,true); eq(Defaults.chat.all_sources.WORLD,true)
   eq(Defaults.theme.hp,"#ba5147"); eq(Defaults.theme.fatigue,"#b08f18")
   eq(Defaults.time.speed,2); eq(Defaults.time.sunrise_hour,6); eq(Defaults.time.sunset_hour,20)
@@ -335,12 +335,30 @@ test("special submaps persist canonical rooms zoom and mixed walking end to end"
     assert(valid,canonical); eq(canonical,command)
   end
   local walk=assert(findAlias(f,"^walkto\\s+(\\d+)$")); local sentBefore=#world.sent
+  hud.character_entry_started=true;hud.character_entry_name="Dace"
+  hud.map_collections={active=function() return {id="training",created_at=1} end}
+  function f:mapCollectionMarker() return "training" end
+  function hud.map.api.roomExists(n) return world.rooms[n]~=nil end
+  local files={}
+  hud.map_review=require("map_review").new(hud,{
+    readData=function(_,name) return files[name] or false end,
+    writeData=function(_,name,_,bytes) files[name]=bytes;return true end})
+  local function stats() return assert(hud.map_review:observe("summary")) end
+  arrive(f,900,{"north"})
+  eq(stats().visits,0)
   assert(walk("100")); eq(#world.sent,sentBefore+1); eq(world.sent[#world.sent],"n")
   observeCommand(f,"n"); arrive(f,901,{"south"}); eq(#world.sent,sentBefore+1)
   settleStep(f,hud); eq(#world.sent,sentBefore+2); eq(world.sent[#world.sent],"go arch")
   observeCommand(f,"go arch"); arrive(f,1200,{"out"}); eq(#world.sent,sentBefore+2)
+  eq(stats().visits,0)
   settleStep(f,hud); eq(#world.sent,sentBefore+3); eq(world.sent[#world.sent],"out")
   observeCommand(f,"out"); arrive(f,100,{"in"}); eq(hud.walker:active(),false); eq(#world.sent,sentBefore+3); eq(count(world.special),3)
+  eq(stats().visits,1);eq(stats().rows[1].id,100);eq(#stats().rows,1)
+  arrive(f,100,{"in"})
+  observeCommand(f,"go door");arrive(f,900,{"north"})
+  assert(walk("100"));assert(hud.walker:stop("requested"))
+  arrive(f,901,{"south"});arrive(f,100,{"in"})
+  eq(stats().visits,1);eq(stats().unique,1)
 end)
 
 test("mapping walking reload and shutdown preserve personal map and runtime",function()

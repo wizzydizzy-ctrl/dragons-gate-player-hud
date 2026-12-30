@@ -808,6 +808,7 @@ test("dragging the maximized overlay restores and moves it without interrupting 
 end)
 
 local function history(h,files)
+  h.character_entry_started=true; h.character_entry_name="Dace"
   h.map_collections={active=function() return {id="local-1",created_at=1} end}
   h.adapter.mapCollectionMarker=function() return "local-1" end
   h.map_review=require("map_review").new(h,{
@@ -856,6 +857,11 @@ test("stars in results sort and filter without moving, and follow command favori
     v=assert(Large.open(h,1));e=v.embed
     e.only.ClickCallback();eq(#e.items,2)
     e.rows[1].star.ClickCallback();eq(#e.items,1)
+    local old=e.favorites.key
+    h.character_entry_name="Muthulas";h.map_review:observe("character")
+    assert(e.favorites.key~=old);eq(e.onlyPins,false);eq(next(e.favorites.pins),nil)
+    h.character_entry_name="Dace";h.map_review:observe("character")
+    eq(e.favorites.key,old);eq(e.items[1].pin,true)
     v=assert(Large.open(h,1,data));e=v.embed
     eq(e.only.hidden,true);eq(e.rows[1].star.hidden,true)
     e.rows[1].ClickCallback();e.rows[1].DoubleClickCallback();eq(v.preview,nil)

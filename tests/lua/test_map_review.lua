@@ -10,7 +10,7 @@ local function lacks(text,part) assert(not text:find(part,1,true),text.." contai
 -- Exercise the actual intent queue, GMCP normalization, rejection classifier
 -- and native route checks. Only the mapper gets a turn to write to the fake.
 local function fixture()
-  local h={settings={world_map=true},adapter={},map_collections={},now=10,rooms={},files={},
+  local h={character_entry_started=true,character_entry_name="Dace",settings={world_map=true},adapter={},map_collections={},now=10,rooms={},files={},
     current={id="local-1",created_at=2,source={kind="local_map"}},profile="player",reads=0}
   function h:mapperEnabled() return not h.disabled end
   function h.map_collections:active() return h.current end
@@ -82,7 +82,13 @@ local function fixture()
     self.mapping=false
     if ok then self.review:observe("arrived",token) end
     assert(not self.illegal)
-    return ok
+    return ok,token
+  end
+  function h:destination(n,exits)
+    local ok,token=self:room(n,exits)
+    assert(ok)
+    assert(self.review:observe("completed",token,n))
+    eq(self.review:observe("completed",token,n),nil)
   end
   function h:send(cmd)
     if m:onOutgoing(cmd) then self.review:observe("sent") end
@@ -199,7 +205,7 @@ test("review compares numeric game areas only for new rooms against verified can
   has(h:show(),"area differences (0)")
 end)
 
-test("review branches track advertised unmapped directions and visits ignore same-room refreshes",function()
+test("review keeps advertised directions without counting manual visits or same-room refreshes",function()
   local h=fixture()
   h:room(11,{"north","s","north","go gate","east"})
   h:room(11,{"n","s","e"}); h:room(11)
@@ -209,7 +215,7 @@ test("review branches track advertised unmapped directions and visits ignore sam
   h.rooms[11].special[12]={["swim north"]=false}
   lacks(h:show(),"n, s")
   h:room(11,{"s"}); h:room(11,{"s"})
-  has(h:show(),"#11 Bank  ×2")
+  has(h:show(),"Autowalk destinations (0)")
   lacks(h:show(),"n, s")
   h.rooms[11].edges.s=13
   has(h:show(),"Unexplored branches (0)")
@@ -258,7 +264,7 @@ test("review discards an in-flight room when the active collection changes durin
   lacks(h:show(),"#22")
   h.current.id="local-1"
   lacks(h:show(),"#22")
-  has(h:show(),"#11 Bank")
+  has(h:show(),"Autowalk destinations (0)")
 end)
 
 test("review rejects raw text, unsafe pins and damaged or unwritable profile data without replacing it",function()
@@ -268,7 +274,8 @@ test("review rejects raw text, unsafe pins and damaged or unwritable profile dat
   has(h:show("favorite 11;quit"),"Use dghud")
   h:send("n"); has(h:show("favorite here"),"when stationary")
   h:wrong(); lacks(h:show("favorite here"),"bad")
-  local leaf,bytes=next(h.files)
+  local leaf=h.review.personal.leaf
+  local bytes=h.files[leaf]
   lacks(bytes,"bad")
   local body="F\t11\t2\t12\tgo gate;quit\t\n"
   local unsafe="DGHUD-Review-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
@@ -285,8 +292,9 @@ end)
 
 test("review caps recent rooms, favorites and failure keys and pages the retained results",function()
   local h=fixture()
+  h:room(999)
   for i=1,540 do
-    h:room(i,{"n"})
+    h:destination(i,{"n"})
     if i<=32 then has(h:show("favorite"),"Added") end
     if i==33 then has(h:show("favorite"),"full") end
   end
@@ -298,26 +306,27 @@ test("review caps recent rooms, favorites and failure keys and pages the retaine
   has(text,"Favorites (32)")
   has(text,"Unexplored branches (512)")
   eq(#h.review.data.rooms,512)
-  eq(h.review.data.archived,28)
-  has(text,"Most visited (540)")
+  eq(h.review.personal.data.archived,28)
+  has(text,"Autowalk destinations (540)")
   has(h:show("review favorites 4"),"#1 Bank")
   lacks(h:show("review favorites 1"),"#1 Bank")
 end)
 
-test("map insights retain evicted visits, ignore refresh repeats and share the command's pins",function()
+test("map insights retain completed destinations beyond the recent list and share the command pins",function()
   local h=fixture()
+  h:room(999)
+  h:destination(1)
   h:room(1)
-  h:room(1)
-  h:room(2); h:room(1)
-  for n=3,527 do h:room(n) end
+  h:destination(2); h:destination(1)
+  for n=3,527 do h:destination(n) end
   assert(h.review:observe("flush"))
   h:reload()
   local s=h.review:observe("summary")
   eq(s.unique,527); eq(s.visits,528); eq(s.rows[1].id,1); eq(s.rows[1].count,2)
-  eq(s.current,527);has(h:show("review frequent"),"Most visited (527)")
+  eq(s.current,527);has(h:show("review frequent"),"Autowalk destinations (527)")
   has(h:show("favorite 1"),"Added")
   assert(h.review:observe("pins").pins[1])
-  h:room(1)
+  h:destination(1)
   eq(h.review:observe("summary").rows[1].count,3)
   assert(h.review:observe("flush"))
   h:reload()
@@ -347,4 +356,45 @@ test("remembered return warnings are private, revocable and exact including all 
   h.current.id="local-1";eq(lookup().saved,true)
   assert(h.review:observe("remember",plan,false));h:reload()
   eq(lookup().saved,false)
+end)
+
+test("walk counts and stars use a confirmed character, never legacy traffic, another map or the last login",function()
+  local h=fixture()
+  h:room(11)
+  h:room(12)
+  h:room(13)
+  assert(h.review:observe("flush"))
+  local shared=h.review.leaf
+  local body="R\t11\t100\t1\t0\t\nR\t12\t3\t0\t0\t\nV\t13\t40\n"
+  local legacy="DGHUD-Review-1\t"..Storage.checksum(shared.."\n"..body).."\n"..body
+  h.files[shared]=legacy
+  h:reload()
+  local function summary(only) return h.review:observe("summary",only) end
+  eq(summary().visits,0); eq(#summary().rows,0);eq(summary().count,0)
+  has(h:show("favorite import"),"Copied 1")
+  has(h:show("favorite import"),"Copied 0")
+  eq(summary().visits,0);eq(#summary().rows,0)
+  eq(summary(true).rows[1].id,11)
+  eq(h.files[shared],legacy)
+  h:destination(12)
+  local before=summary()
+  eq(before.visits,1);eq(before.unique,1);eq(before.rows[1].id,12)
+  eq(before.pins[11],true)
+  local _,pending=h:room(13)
+  h.character_entry_name="Muthulas"
+  eq(h.review:observe("completed",pending,13),nil)
+  eq(summary().visits,0);eq(summary().count,0)
+  eq(h.review:observe("place",before.key,11,13),nil)
+  has(h:show("favorite 13"),"Added")
+  h:destination(11)
+  h:reload()
+  eq(summary().pins[13],true);eq(summary().rows[1].id,11);eq(summary().pins[11],nil)
+  h.character_entry_started=false
+  eq(summary(),nil);eq(h.review:observe("pins"),nil)
+  has(h:show("favorite 13"),"Enter the game")
+  h.character_entry_started=true;h.character_entry_name=nil;h.insight_identity="dACE"
+  h:reload()
+  eq(summary().pins[11],true);eq(summary().pins[13],nil)
+  eq(summary().visits,1);eq(summary().rows[1].id,12)
+  h.current.id="alternate";eq(summary().count,0);eq(summary().visits,0)
 end)

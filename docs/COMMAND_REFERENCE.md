@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.57 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.58 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -222,7 +222,7 @@ Tokens expire after 30 seconds. There is no force-delete command.
 
 ## Map review and favorites
 
-Open `dghud map insights` to rank rooms by visits, check mapped steps and star favorites for the Large Map. Use `dghud map review` to inspect repeated failures, area differences, open branches, frequent rooms and favorites. `dghud map favorite` toggles the current room. `dghud map favorite list` shows saved rooms. See the [map review commands](AUTOMAPPER_AND_MAP_LIBRARY.md#review-your-routes-and-favorite-rooms).
+Open `dghud map insights` to rank destinations by completed autowalks, check mapped steps and star favorites for the Large Map. Use `dghud map review` to inspect repeated failures, area differences, open branches, frequent destinations and favorites. `dghud map favorite` toggles the current room. `dghud map favorite list` shows the current character’s saved rooms. Use `dghud map favorite import` to copy old shared stars to this character. See the [map review commands](AUTOMAPPER_AND_MAP_LIBRARY.md#review-your-routes-and-favorite-rooms).
 
 ## Mapper diagnostics
 

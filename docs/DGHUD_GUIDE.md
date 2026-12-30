@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.57** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.58** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.57
+## What's new in v0.4.58
+
+- **Map Insights** ranks completed autowalk destinations. Each walk adds one to its final room. Intermediate rooms, manual movement, teleports and stops don't count.
+- **Favorites** and walk counts save separately for each character on each map. To copy your old shared stars to the character you're playing, type `dghud map favorite import`. Old room visits stay out of the new rankings.
+
+## Changes in v0.4.57
 
 - Open **Options → Map Insights** or type `dghud map insights` to see your most visited rooms, visit counts and mapped steps from your current room. Click a room to preview it.
 - Click **☆** in Insights or **Large Map** to pin a favorite. Matching favorites appear first in one continuous list. Double-click a room in the results to start walking. If a warning appears, review it before continuing.
