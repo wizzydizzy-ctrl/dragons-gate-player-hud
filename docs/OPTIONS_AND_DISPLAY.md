@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.55** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.56** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -75,7 +75,7 @@ Open **Summary → Dashboard** to compare days, weeks, sessions and personal rec
 
 ### Practice panel
 
-Open **Character Insights → Skills → Practice panel** (or **Panel** on a small screen). Pin skills in **Training Assistant**. Drag the header to move the panel. Click **Pinned** to see only confirmed ready skills, use the arrows for more pages, or choose **Edit** to change pins. The timer counts from the last practice reset.
+Open **Character Insights → Skills → Practice panel** (or **Panel** on a small screen). Pin skills in **Training Assistant**. Drag the header to move the panel. Click **Pinned** to see only confirmed ready skills, use the arrows for more pages, or choose **Edit** to change pins. The timer counts from the last practice reset. Close the panel with **×** or `dghud practice close`. Your timer keeps running and your pins stay saved.
 
 Pace and estimated time use the same recent skill readings as Training Assistant. A dash means there is too little data. Stale readings stay out of the ready filter. The panel closes on character change or reload. Your pins stay saved.
 

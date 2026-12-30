@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.55** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.56** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.55
+## What's new in v0.4.56
+
+- The **Practice** panel stays above chat tabs when they redraw. Close it with the larger **×** or type `dghud practice close`. Your pinned skills and practice timer stay intact.
+- **Repair** clears stale reminders when `shop claim` confirms this character has nothing at that shop. Other shops, characters and past repair fees stay intact.
+
+## Changes in v0.4.55
 
 - **Equipment** now shows **Right Hand**, **Left Hand** and **Body Armor**. Empty slots show **None**. Hover over the card to read long names.
 - The HUD checks a newly equipped light once and counts down its remaining minutes. Changing or removing the light clears its timer.

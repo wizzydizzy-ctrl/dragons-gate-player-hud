@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.55** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.56** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.55
+## Latest changes — v0.4.56
+
+- The **Practice** panel stays above chat tabs when they redraw. Close it with the larger **×** or type `dghud practice close`. Your pinned skills and practice timer stay intact.
+- **Repair** clears stale reminders when `shop claim` confirms this character has nothing at that shop. Other shops, characters and past repair fees stay intact.
+
+## Previous changes — v0.4.55
 
 - **Equipment** now shows **Right Hand**, **Left Hand** and **Body Armor**. Empty slots show **None**. Hover over the card to read long names.
 - The HUD checks a newly equipped light once and counts down its remaining minutes. Changing or removing the light clears its timer.

@@ -42,6 +42,7 @@ local prefix="The smithy accepts your "
 local claimPrefix="You can claim your "
 local pickupPrefix="You claim your "
 local proprietor="You step forward and speak with the proprietor..."
+local emptyShop="You have nothing waiting to be claimed at this shop."
 local function receipt(line)
   local price,name,delay=line:match("^The smithy accepts your (%S+) and takes your (.-) to repair it%. Return in (.-) to pick it up%.$")
   if not price or not (price:match("^%d+gp%+%d+sp$") or price:match("^%d+[gs]p$")) or not validName(name) then return end
@@ -161,9 +162,9 @@ end
 function Repairs:reset()
   if self.leaf and self.unsaved and (self.expected~=nil or self.retryRead) then
     self.waiting[self.leaf]={leaf=self.leaf,store=self.store,expected=self.expected,
-      orders=self.orders,history=self.history,unsaved=true,retryRead=self.retryRead}
+      orders=self.orders,history=self.history,unsaved=true,retryRead=self.retryRead,clearedRooms=self.clearedRooms}
   end
-  self.retryRead,self.report=nil,nil
+  self.retryRead,self.report,self.clearedRooms=nil,nil,nil
   self.leaf,self.expected,self.unsaved,self.partial,self.nextDue=nil,nil,nil,nil,nil
   self.orders,self.history={},history()
 end
@@ -192,6 +193,7 @@ function Repairs:start(name)
   if pending then
     self.orders,self.history,self.expected=pending.orders,pending.history,pending.expected
     self.retryRead,self.unsaved,self.waiting[leaf]=pending.retryRead,true,nil
+    self.clearedRooms=pending.clearedRooms
   else
     local bytes=self.store:readData(leaf,LIMIT)
     local orders,h=decode(leaf,bytes)
@@ -215,6 +217,16 @@ function Repairs:pendingFor(key)
   return pending and pending.orders
 end
 
+-- An explicit empty-shop reply supersedes estimates, including ones
+-- waiting on TIME. Never match a shop by name or by an unknown room.
+local function clearRoom(orders,room)
+  local count=#orders
+  for i=count,1,-1 do
+    if orders[i].room==room then table.remove(orders,i) end
+  end
+  return #orders~=count
+end
+
 local function recover(record)
   if not record.unsaved then return end
   if record.retryRead then
@@ -222,6 +234,10 @@ local function recover(record)
     local saved,h=decode(record.leaf,bytes)
     if not saved then return end
     local changed=#record.orders>0 or record.history.count>0
+    -- Apply empties to previously unread data before adding newer receipts.
+    for room in pairs(record.clearedRooms or {}) do
+      if clearRoom(saved,room) then changed=true end
+    end
     for _,o in ipairs(inReceiptOrder(record.orders)) do
       -- A claim is a correction. Two paid receipts can be identical.
       local prior=o.claimOnly and matchingOrder(saved,o.name,o,o.due)
@@ -240,6 +256,7 @@ local function recover(record)
     end
     table.sort(saved,sooner)
     record.orders,record.history,record.expected,record.retryRead=saved,h,bytes,nil
+    record.clearedRooms=nil
     record.nextDue=0
     if not changed then record.unsaved=nil;return true end
   end
@@ -321,23 +338,47 @@ function Repairs:onLine(raw)
   local first=line:gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *",""):gsub("^> *","")
   local isClaim=first:sub(1,#claimPrefix)==claimPrefix
   local isPickup=first:sub(1,#pickupPrefix)==pickupPrefix
+  local promptRoom=tonumber(line:match("^%[(%d+)%]"))
   if first==proprietor then
-    self.report={at=now,room=location(self.adapter),now=self.clock:now(now),used={}}
+    local room=location(self.adapter)
+    self.report={at=now,room=room,now=self.clock:now(now),used={},
+      canClear=room>0 and (not promptRoom or promptRoom==room)}
     return
   end
   local report=self.report
-  if report and (now-report.at>3 or (line~="" and not part and not isClaim and not isPickup)) then
-    report,self.report=nil,nil
-  end
-  if isClaim or isPickup or first:sub(1,#prefix)==prefix then
+  if report and now-report.at>3 then report,self.report=nil,nil end
+  if report and report.canClear and first:find("You have nothing",1,true)==1 then
+    self.report=nil
+    if promptRoom and promptRoom~=report.room then return end
+    part={at=report.at,room=report.room,text=first,lines=1,empty=true}
+  elseif isClaim or isPickup or first:sub(1,#prefix)==prefix then
+    if not isClaim and not isPickup then report,self.report=nil,nil end
+    if report then report.canClear=false end
     local room,shop=location(self.adapter)
-    local promptRoom=tonumber(line:match("^%[(%d+)%]"))
     if isPickup and ((promptRoom and promptRoom~=room) or (report and report.room~=room)) then return end
     part={at=now,room=room,shop=shop,lines=1,text=first,claim=isClaim,pickup=isPickup,report=report}
   elseif part and now-part.at<=3 and part.lines<5 and line~="" and first==line then
     part.text=part.text.." "..line
     part.lines=part.lines+1
-  else return end
+  else
+    if line~="" then self.report=nil end
+    return
+  end
+  if part.empty then
+    if part.text~=emptyShop then
+      if emptyShop:sub(1,#part.text+1)==part.text.." " then self.partial=part end
+      return
+    end
+    if location(self.adapter)~=part.room then return end
+    if self.retryRead then
+      self.clearedRooms=self.clearedRooms or {}
+      self.clearedRooms[part.room]=true
+    end
+    if not clearRoom(self.orders,part.room) then return end
+    self.nextDue=#self.orders>0 and 0 or nil
+    save(self)
+    return true
+  end
   if #part.text>384 or part.text:find('[<>":!?]') then return end
   if part.pickup then
     if not part.text:match("%.$") then self.partial=part;return end
@@ -377,8 +418,8 @@ function Repairs:onLine(raw)
   return true,fee~=nil,order
 end
 
--- Identical items can be waiting at different shops. Only an explicit
--- acknowledgement removes a ready order, never an inventory refresh.
+-- Inventory refreshes never remove orders. Only the matching shop
+-- confirmation or a manual pickup can dismiss a reminder.
 function Repairs:has(order)
   for _,o in ipairs(self.orders) do if o==order then return true end end
   return false

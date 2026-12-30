@@ -1,6 +1,10 @@
-# DGHUD v0.4.55 manual acceptance checklist
+# DGHUD v0.4.56 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.56, open **Character Insights → Skills → Practice panel**. Drag the × over a chat tab, rebuild the tabs and click ×. Check the panel closes without changing chat tabs, stays closed through refresh and resize, and reopens with the same pins and timer. Check `dghud practice close` with the panel open and closed. Neither method should send a command to the game.
+
+With repair reminders at two shops, run `shop claim` at the original location. Verify that an empty reply after the proprietor greeting clears only that room for this character. Confirm fees, other shops and other characters survive reopening. A refusal or incomplete report must leave all reminders alone.
 
 For v0.4.55, refresh with a right-hand dagger, left-hand lantern and body armor. Expect one quiet light inspection and a countdown that survives subsequent inventory refreshes. Remove the lantern and equip a shield. Check that empty slots read **None**, someone else's visible equipment cannot replace yours and the timer clears. A manual look must stay visible. Verify **Day** at 6:00 AM and **Night** at 8:00 PM in game time.
 

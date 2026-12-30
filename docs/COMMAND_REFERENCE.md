@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.55 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.56 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -51,6 +51,7 @@ See [Shopping and rune renewals](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-r
 | `dghud insights alerts` | Choose visual and sound notices and adjust the limits. |
 | `dghud hunt reset` | Immediately clear only the hunt timer and counters. Tracking stays on or off. |
 | `dghud insights combat` | Check [damage and defense](HUD_SCREEN_AND_CHARACTER_DATA.md#reading-combat-insights), hit rates, fumbles and [First Aid and Lay Hands](HUD_SCREEN_AND_CHARACTER_DATA.md#healing-estimates). |
+| `dghud practice close` | Close the floating Practice panel and keep your timer and pins. |
 | `dghud insights skills` | Open **Training Assistant** to pin skills and estimate time to zero uses. [Restart the practice interval](HUD_SCREEN_AND_CHARACTER_DATA.md#combat-and-skill-practice) to time a new run. |
 | `dghud shop` | Review purchases, sales, renewals and unanswered requests. |
 | `dghud shop find <text>` | Find previous purchases and prices. |
@@ -58,6 +59,7 @@ See [Shopping and rune renewals](HUD_SCREEN_AND_CHARACTER_DATA.md#shopping-and-r
 | `dghud shop remove <item>` | Remove it from the list. |
 | `dghud shop budget 500sp` | Set a reminder per visit. Also accepts gold such as `5gp`, or `off`. |
 | `dghud shop clear` | Show how to clear shopping history for this character. |
+| `shop claim` | At a repair shop, collect ready items and update the remaining pickup times. An explicit empty reply clears this character’s reminders for this shop. |
 
 ## Rune renewal and training shortcuts
 

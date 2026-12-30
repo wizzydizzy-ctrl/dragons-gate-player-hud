@@ -317,3 +317,85 @@ test("older unfinished mail stays put and a new ticket after removal is last eve
   assert(r:onLine(collectedMail));assert(not r:onLine(collectedMail))
   eq(#r.orders,1);eq(r.orders[1].fee,556)
 end)
+
+local emptyShop="You have nothing waiting to be claimed at this shop."
+test("a confirmed empty shop clears this character's ready and future tickets here only",function()
+  local r,f=fixture()
+  assert(r.clock:sync(line))
+  f.room={num=1633,name="The Hammer and Anvil"}
+  assert(r:onLine(mail));r:start("Other");assert(r:onLine(mail));r:start("Tester")
+  f.now=f.now+21*3600
+  assert(r:onLine(mail))
+  r:onLine(proprietor)
+  assert(r:onLine("You can claim your copper armor in 1 day, 5 hrs, 59 mins, 53 secs."))
+  f.room.num=83;assert(r:onLine(wood));local elsewhere=r.orders[2]
+  f.room.num=1633;eq(#r.orders,4)
+  local writes,write=0,f.writeData
+  function f:writeData(...) writes=writes+1;return write(self,...) end
+  r:onLine(">shop claim");r:onLine(proprietor);r:onLine("")
+  assert(r:onLine(emptyShop));eq(#r.orders,1);eq(r.orders[1],elsewhere);eq(writes,1)
+  r:onLine(proprietor);assert(not r:onLine(emptyShop));eq(writes,1)
+  f.now=f.now+21600;assert(r:tick());assert(elsewhere.ready)
+  r:start("Other");eq(#r.orders,1);eq(r.orders[1].room,1633)
+  r:start("Tester");eq(#r.orders,1);eq(r.orders[1].room,83)
+  eq(r.history.spent,1262);eq(r.history.count,3);eq(r.history.items["leather mail"],2)
+end)
+
+test("empty confirmation accepts wrapped text and a matching prompt without TIME",function()
+  local r,f=fixture()
+  assert(r:onLine(mail));assert(r.orders[1].pending)
+  f.room.num=nil;assert(r:onLine(wood));f.room.num=10539
+  r:onLine("[10539] 10/10 hp, 20/20 ftg >"..proprietor);r:onLine(" ")
+  r:onLine("> \27[32mYou have nothing waiting to be\27[0m")
+  assert(r:onLine("  claimed at this shop."))
+  eq(#r.orders,1);eq(r.orders[1].room,0);eq(r.history.spent,706)
+  r:reset();r:start("Tester");eq(#r.orders,1);eq(r.orders[1].room,0)
+end)
+
+test("empty shop requires a fresh unambiguous reply for the same room",function()
+  local r,f=fixture()
+  assert(r:onLine(mail))
+  for _,s in ipairs({"There is no shop here!", "Sorry, we don't repair things here.",
+    "You need to unready that item so I can look at it.","This object is beyond repair!",
+    "You have nothing waiting to be claimed at this shop. Later.", ">", "A friend says, "..emptyShop,
+    "[GM] Someone: "..emptyShop, "[999] 10/10 hp, 20/20 ftg >"..emptyShop,
+    "You can claim your leather mail in 9 hrs, 8 mins, 43 secs.","You claim your bone shield."}) do
+    r:onLine(proprietor);r:onLine(s);assert(not r:onLine(emptyShop));eq(#r.orders,1)
+  end
+  r:onLine(proprietor);f.now=f.now+4;assert(not r:onLine(emptyShop))
+  r:onLine("[999] 10/10 hp, 20/20 ftg >"..proprietor);assert(not r:onLine(emptyShop))
+  f.room.num=55;r:onLine(proprietor);f.room.num=10539;assert(not r:onLine(emptyShop))
+  f.room.num=nil;r:onLine(proprietor);assert(not r:onLine(emptyShop))
+  f.room.num=10539;r:onLine(proprietor);r:onLine("You have nothing waiting")
+  f.room.num=66;assert(not r:onLine("to be claimed at this shop."))
+  f.room.num=10539;r:onLine(proprietor);r:start("Other");assert(r:onLine(wood))
+  assert(not r:onLine(emptyShop));eq(#r.orders,1);r:start("Tester");eq(#r.orders,1)
+end)
+
+test("empty shop survives write retries and a temporary read fault without losing later handoffs",function()
+  local r,f=fixture()
+  assert(r:onLine(mail));local write=f.writeData
+  f.writeData=function() return nil end
+  r:onLine(proprietor);assert(r:onLine(emptyShop));assert(r.unsaved);eq(#r.orders,0)
+  r:start("Other");f.writeData=write;assert(r:retry())
+  r:start("Tester");eq(#r.orders,0);eq(r.history.spent,556)
+  assert(r:onLine(mail));f.room.num=33;assert(r:onLine(mail));f.room.num=10539
+  r:reset();local read=f.readData; f.readData=function() return nil end
+  r:start("Tester");r:onLine(proprietor);r:onLine(emptyShop);assert(r:onLine(wood))
+  r:start("Other");f.readData=read;assert(r:retry());r:start("Tester")
+  eq(#r.orders,2);eq(r.orders[1].name,"simple wooden boomerang");eq(r.orders[2].room,33)
+  eq(r.history.spent,1818);eq(r.history.count,4)
+end)
+
+test("an empty-shop correction survives a deferred merge when the saved list is full",function()
+  local r,f=fixture()
+  local data="1798289798\t10539\tAcademy Pawn\tleather mail\n"..("1798289798\t88\tOther Shop\tbone shield\n"):rep(255)
+  f.files[r.leaf]="DGHUD-Repairs-1\t"..require("character_storage").checksum(r.leaf.."\n"..data).."\n"..data
+  local read=f.readData; f.readData=function() return nil end
+  r:reset();r:start("Tester");r:onLine(proprietor);r:onLine(emptyShop)
+  assert(r:onLine(wood));f.room.num=92;assert(r:onLine(mail))
+  f.readData=read;assert(not r:retry());assert(r.unsaved)
+  r:onLine(proprietor);assert(r:onLine(emptyShop));assert(r:retry())
+  r:reset();r:start("Tester");eq(#r.orders,256);eq(r.history.count,2)
+  for _,order in ipairs(r.orders) do assert(order.name~="leather mail") end
+end)

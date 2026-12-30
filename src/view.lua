@@ -1201,6 +1201,7 @@ function View:applyChatVisibility()
     for _,widget in ipairs(widgets) do widget:show() end
   end
   self.chat_resize_handle:raise()
+  if self.practice_visible then self:raisePracticePanel() end
   for _,button in ipairs(self.chat_buttons or {}) do button:show() end
   if self.chat_tabs_refresh_pending then self:renderChatTabs(self.chat_categories,self.chat_active_filter) end
   return true
@@ -1425,6 +1426,7 @@ function View:renderChatTabs(categories,activeFilter)
     end)
     self.chat_overflow_button=button; self.chat_buttons[#self.chat_buttons+1]=button
   end
+  if self.practice_visible then self:raisePracticePanel() end
 end
 local function listTabs(view,buttons,keys,active,x,y,width,height,gap)
   local theme=view.settings.theme

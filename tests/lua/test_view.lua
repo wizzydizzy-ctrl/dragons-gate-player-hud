@@ -7614,6 +7614,34 @@ test("practice panel reuses pins, pages, filters stale rows, moves, resizes and 
   v.character_panel.practicePanel.click();q.close.click();eq(v.practice_visible,false)
 end)
 
+test("Practice stays above rebuilt chat tabs and closes through redraws without resetting pins",function()
+  local v=chatView()
+  local d={rows={{name="First Aid",level=3,remain=5,pinned=true}},seconds=85}
+  v:setOptionsActionCallback(function(a) eq(a,"practice_panel"); return d end)
+  v:applyLayout(require("layout").compute(750,498))
+  v.practice_visible=true; v:renderPracticePanel()
+  local q=v.practice_panel
+  local top
+  for _,item in ipairs(q.controls) do
+    function item:raise() top=self end
+  end
+  v:renderChatTabs({"ROOM","MENTAL","COMBAT"},"ROOM")
+  eq(top,q.close); assert(q.close.width>=32 and q.title.width<q.close.x)
+  top=nil; v:applyChatVisibility(); eq(top,q.close)
+  top=nil; v:setColorMenuVisible(true)
+  v:renderChatTabs({"ROOM","MENTAL"},"ROOM"); eq(top,nil)
+  v:updateClock({}); assert(not q.painted)
+  v:setColorMenuVisible(false); v:updateClock({}); eq(top,q.close)
+  q.title.click({x=1,y=1,button="LeftButton"}); assert(q.drag)
+  q.close.release(); eq(q.drag,nil); eq(q.painted,nil); eq(v.practice_visible,false)
+  top=nil; v:renderChatTabs({"ROOM"},"ROOM"); v:updateClock({})
+  v:applyLayout(require("layout").compute(1280,720))
+  eq(top,nil);eq(q.box.visible,false)
+  v.practice_visible=true;v:renderPracticePanel();eq(q.box.visible,true)
+  assert(q.body.message:find("First Aid") and d.rows[1].pinned and d.seconds==85)
+  q.close.click();q.close.release();v:updateClock({});eq(q.box.visible,false)
+end)
+
 test("account tools keep query entry local, preserve selected character and handle small viewports",function()
   local v=chatView()
   local files={}

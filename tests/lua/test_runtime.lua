@@ -662,9 +662,10 @@ test("cleanup reconciliation requires a valid fresh current room after mutation"
 end)
 
 test("reload and shutdown remove hunt, cleanup and transfer aliases",function()
-  local f=fake(); local hud=Main.new(f,{layout={}}); assert(hud:start()); local before=f:count(f.aliases); eq(before,#Events.aliases+40)
+  local f=fake(); local hud=Main.new(f,{layout={}}); assert(hud:start()); local before=f:count(f.aliases); eq(before,#Events.aliases+41)
   assert(aliasCallback(f,"^dghud shop(?: (.*))?$"))
   assert(aliasCallback(f,"^dghud trainers$"))
+  assert(aliasCallback(f,"^dghud practice close$"))
   assert(aliasCallback(f,require("map_review").alias))
   local function huntId()
     local found
@@ -3174,7 +3175,7 @@ end
 
 test("skill prefix alias uses scoped case insensitive capture and owns exactly one registration across reload",function()
   withSkillPrefix(true,function(f,hud)
-    eq(f:count(f.aliases),#Events.aliases+40)
+    eq(f:count(f.aliases),#Events.aliases+41)
     local callback=assert(aliasCallback(f,skillPrefixPattern))
     eq(aliasCallback(f,"^skill$"),nil); eq(aliasCallback(f,"^(?i:skill)$"),nil)
     local seen={}; hud.requestSkills=function(_,query) seen[#seen+1]=query; return true end
@@ -3183,8 +3184,8 @@ test("skill prefix alias uses scoped case insensitive capture and owns exactly o
     _G.matches={"sKiLl Sh","Sh"}; local ok,err=pcall(callback); _G.matches=previous; assert(ok,err)
     eq(#seen,3); for _,query in ipairs(seen) do eq(query,"Sh") end
     local owned; for id,alias in pairs(f.aliases) do if alias.pattern==skillPrefixPattern then owned=id end end
-    assert(hud:start()); eq(f:count(f.aliases),#Events.aliases+40)
-    assert(hud:reload()); eq(f.killed[owned],true); eq(f:count(f.aliases),#Events.aliases+40)
+    assert(hud:start()); eq(f:count(f.aliases),#Events.aliases+41)
+    assert(hud:reload()); eq(f.killed[owned],true); eq(f:count(f.aliases),#Events.aliases+41)
     local count=0; for _,alias in pairs(f.aliases) do if alias.pattern==skillPrefixPattern then count=count+1 end end; eq(count,1)
   end)
 end)

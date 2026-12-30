@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.55 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.56 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -434,6 +434,8 @@ The Repair tab and Account Info show pickup times in your computer’s local tim
 If you left an item before installing the HUD or need to check a pickup time, return to the original shop and type `shop claim`. When the shop says `You can claim your leather mail in 1 hr, 57 mins, 58 secs.`, DGHUD adds that wait to the server time at the check. It creates a missing reminder or updates the matching one for this character and shop. If several items share a name at that shop, DGHUD updates the closest pickup time. The HUD never sends `shop claim` for you.
 
 Repairs stay on this character's list across logins even while the item is absent from inventory. When the game says `You claim your leather mail.`, DGHUD clears the oldest ready **Leather Mail** reminder for this character in the original shop room. With four ready copies, two confirmations remove the first two logged and leave two. The list still displays pickup times in order. For repairs saved before v0.4.49, DGHUD uses their previous saved order because the original handoff order was not recorded. A countdown updates a separate copy, and items at other shops stay on the list. Your repair fees and lifetime totals stay intact.
+
+When the proprietor replies `You have nothing waiting to be claimed at this shop.`, DGHUD clears this character’s remaining reminders for that room, even if a timer still has time left. This also updates Account Info. You keep your repair history and spending totals. A missing room number, an interrupted reply, or a shop that refuses repairs won’t clear your list.
 
 If DGHUD misses the pickup, cannot confirm the room or has no server time yet, use **Mark picked up** once the reminder is ready. The button only changes the local list. If storage is unavailable, new reminders last only for this session.
 

@@ -1424,6 +1424,28 @@ test("inventory repair keeps the last good condition list until a completed empt
     assert(h:shutdown())
   end)
 end)
+test("a visible empty shop report refreshes the Repair tab without sending any commands",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime(false,false,{})
+    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={hp=10,hp_max=10}},
+      Room={Info={num=1633,name="The Hammer and Anvil"}}}
+    f:login();groupReply(f)
+    f.view.inventory_active="repair"
+    f:input("The smithy accepts your 4gp+90sp and takes your copper armor to repair it.  Return in 1 day and 6 hours to pick it up.")
+    eq(#f.view.state.inventory.repairs,1)
+    local count,quiet=#f.sent,#f.quiet
+    local prev=f.view.state
+    f:sendCommand("shop claim")
+    for _,s in ipairs({"You step forward and speak with the proprietor...","",
+        "You have nothing waiting to be claimed at this shop.",">"}) do eq(f:input(s),false) end
+    assert(f.view.state~=prev)
+    eq(#f.view.state.inventory.repairs,0);eq(f.view.state.inventory.repair_history.spent,490)
+    eq(#f.sent,count+1);eq(#f.quiet,quiet)
+    assert(h:shutdown())
+  end)
+end)
+
 test("inventory repair captures a visible shop claim without hiding or confusing a second equipped copy",function()
   withRoot(function()
     _G.DGHUD={}
@@ -1685,6 +1707,20 @@ test("only real matching Char.Vitals events supply healing samples without extra
     aid();v.hp=140;f.gmcp.Char.Status.name="Other";f:event("gmcp.Char.Vitals");f:advance(3)
     eq(data().aidSamples,1);eq(data().aidTotal,9)
     eq(#f.quiet,fullCount);eq(#f.sent,1)
+    assert(h:shutdown())
+  end)
+end)
+
+test("dghud practice close is local and leaves the current practice interval alone",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    local close
+    function f.view:hidePracticePanel() self.practice_visible=false; return true end
+    f.view.practice_visible=true
+    for _,a in pairs(f.aliases) do if a.pattern=="^dghud practice close$" then close=a.fn end end
+    local run=h.insights.run
+    assert(close());eq(f.view.practice_visible,false)
+    assert(close());eq(h.insights.run,run);eq(#f.sent,0);eq(#f.quiet,0)
     assert(h:shutdown())
   end)
 end)

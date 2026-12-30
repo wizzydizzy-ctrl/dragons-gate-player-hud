@@ -1059,7 +1059,18 @@ function panel.attach(View,helpers)
   function View:hidePracticePanel()
     self.practice_visible=false
     local q=self.practice_panel
-    if q then q.drag=nil; q.box:hide(); q.painted=nil end
+    if q then q.drag=nil; q.painted=nil; q.box:hide() end
+    return true
+  end
+
+  -- A Geyser container does not own a native window. Newly created chat
+  -- tabs can take clicks from the floating labels even after the first show.
+  function View:raisePracticePanel()
+    local q=self.practice_panel
+    if not q or not q.painted or not self.practice_visible or self.disposed or self:overlayOpen() then return end
+    for _,item in ipairs(q.controls) do
+      if item.raise then item:raise(false) end
+    end
   end
 
   local function position(q,x,y)
@@ -1082,6 +1093,7 @@ function panel.attach(View,helpers)
     control("body")
     control("title",function(e)
       if e and e.x and e.y and require("world_embed").leftButton(e) then
+        view:raisePracticePanel()
         q.drag={x=e.x,y=e.y,gx=e.globalX,gy=e.globalY,x0=q.x,y0=q.y}
       end
     end)
@@ -1098,7 +1110,13 @@ function panel.attach(View,helpers)
       if q.title.setOnLeave then q.title:setOnLeave(function() if q.drag then q.drag.left=true end end) end
     end
     if q.title.setToolTip then q.title:setToolTip("Drag to move. Timer since practice reset.") end
-    control("close",function() view:hidePracticePanel() end)
+    local function close()
+      if visible() then view:hidePracticePanel() end
+    end
+    control("close")
+    q.close:setClickCallback(close)
+    if q.close.setReleaseCallback then q.close:setReleaseCallback(close) end
+    if q.close.setToolTip then q.close:setToolTip("Close Practice (dghud practice close)") end
     control("filter",function() q.ready=not q.ready; q.pageNumber=1; view:renderPracticePanel() end)
     control("prev",function() move(-1) end)
     control("next",function() move(1) end)
@@ -1109,6 +1127,7 @@ function panel.attach(View,helpers)
         view:renderCharacterInsights(true)
       end
     end)
+    q.controls={q.body,q.title,q.edit,q.filter,q.prev,q.next,q.close}
     return q
   end
 
@@ -1151,7 +1170,7 @@ function panel.attach(View,helpers)
       q.box:resize(w,h)
       position(q,q.x or (q.maxX-(l.right or 0)-6),q.y or ((l.top or 0)+6))
       q.box:show()
-      place(q.title,0,0,w-28,25); place(q.close,w-27,0,27,25)
+      place(q.title,0,0,w-37,25); place(q.close,w-36,0,36,25)
       place(q.body,0,26,w,h-53)
       place(q.edit,0,h-26,44,26); place(q.filter,45,h-26,w-103,26)
       place(q.prev,w-57,h-26,28,26); place(q.next,w-28,h-26,28,26)
@@ -1161,7 +1180,9 @@ function panel.attach(View,helpers)
     caption(q.title,"Practice · "..duration(data.seconds))
     caption(q.body,table.concat(lines,"<br><br>"))
     caption(q.filter,(q.ready and "Ready" or "Pinned").." · "..q.pageNumber.."/"..q.pages)
-    caption(q.prev,"‹"); caption(q.next,"›"); caption(q.close,"×"); caption(q.edit,"Edit")
+    caption(q.prev,"‹"); caption(q.next,"›"); caption(q.edit,"Edit")
+    put(q.close,"<center><b>×</b></center>",16)
+    self:raisePracticePanel()
   end
 
   local function create(view)
