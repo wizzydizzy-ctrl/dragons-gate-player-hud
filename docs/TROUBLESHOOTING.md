@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.58** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.59** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -79,7 +79,7 @@ The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
 DGHUD generally keeps the previous valid value when a response is incomplete. Rune requests intentionally clear the old rune variables and list first, then repopulate them when the elemental table ends or the final prompt arrives. Renewal shortcuts still require a complete, validated response before sending commands.
 
-If `shoprenewmissing` skips a rune, it may be full or its maximum may be unknown for this profile, character and class. To teach the HUD, renew the rune normally and wait for the [post-renewal check](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts). There is no default cap.
+Dragons can use `shoprenewmissing` without a class starting with v0.4.59. If `shoprenewmissing` skips a rune, it may be full or its maximum may be unknown for this profile, character and class. To teach the HUD, renew the rune normally and wait for the [post-renewal check](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts). There is no default cap.
 
 If `shoprenewall` rejects normal modifier or shape output, update to v0.3.100 or newer and try again after login refresh finishes.
 

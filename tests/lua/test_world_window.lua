@@ -136,16 +136,19 @@ test("failed first paint and failed redraw close the affected view without walki
   end)
 end)
 
-test("room clicks preview routes and one-way walks require a fresh confirmation",function()
+test("double-click accepts the displayed one-way route once and refuses a changed path",function()
   fixture(function(h,v,e)
     h.noReturn=true
     local hit={x=140,y=90,button="LeftButton"}
     e.image.ClickCallback(hit);e.image.ReleaseCallback(hit)
     eq(#h.walks,0);eq(v.preview.steps,1);eq(e.warning,true);eq(e.selected,2)
     eq(v.highlights.selected,2);eq(v.highlights.route[2],2);eq(v.preview.inferred,1)
-    e.image.DoubleClickCallback(hit);eq(#h.walks,0)
+    e.image.DoubleClickCallback(hit);eq(#h.walks,1)
+    e.image.DoubleClickCallback(hit);eq(#h.walks,1)
+    h.walks={};h.moving=false
+    e.image.ClickCallback(hit);e.image.ReleaseCallback(hit)
     h.command="go gate"
-    e.caption.ClickCallback()
+    e.image.DoubleClickCallback(hit)
     eq(#h.walks,0);eq(v.preview.special,1);assert(e.note:find("Route changed",1,true))
     e.caption.ClickCallback()
     eq(#h.walks,1);eq(h.plan.commands[1],"go gate")

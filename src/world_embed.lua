@@ -200,6 +200,12 @@ function Embed.leftButton(e)
   return not e or not e.button or e.button=="LeftButton"
 end
 
+-- The first click previews the route. A double-click accepts that same
+-- preview, subject to the route and location checks in World Window.
+function Embed:walkAction()
+  return self.action=="confirm" and "confirm" or "walk"
+end
+
 function Embed:bind()
   local image=self.image
   image:setClickCallback(function(e)
@@ -261,7 +267,7 @@ function Embed:bind()
     if not v or self.dragged or v.pendingFrame or not Embed.leftButton(e)
         or (drag and (drag.moved or drag.walking)) then return end
     local id=self:hit(e)
-    if id and id==self.selected and id~=v.current and self.action~="detour" then v:receive("walk "..id.."\n") end
+    if id and id==self.selected and id~=v.current and self.action~="detour" then v:receive(self:walkAction().." "..id.."\n") end
   end)
   image:setWheelCallback(function(e)
     local v=active(self)

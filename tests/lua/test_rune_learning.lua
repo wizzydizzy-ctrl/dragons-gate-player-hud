@@ -60,3 +60,23 @@ test("renewals never infer missing, zero or unsafe maxima and never replace a ve
   store.failSave=nil;store.failLoad=true;l:reset();renew(100)
   eq(store.writes,1);eq(l:limits(),nil)
 end)
+
+test("classless Dragons learn per-character maxima without accepting unrelated missing classes",function()
+  local l,store,hud,status=setup()
+  status.race="Dragon";status.class="None"
+  local check=assert(l:context());eq(check.owner,"tester:dragon")
+  l:confirmed("war",check)
+  assert(l:observe(l:take(),sample(100)))
+  l=Learning.new(hud,store)
+  for _,class in ipairs({"","None","-", "Unknown","Dragon"}) do
+    status.class=class;eq(l:limits().war,100)
+  end
+  status.class=nil;status.race="DRAGON";eq(l:limits().war,100)
+  status.name="Other";eq(l:limits(),nil)
+  hud.insight_identity="Other";eq(l:limits().war,nil)
+  status.name="Tester";hud.insight_identity="Tester"
+  status.race="Leuian";eq(l:limits(),nil)
+  status.race="Dragon";status.class="RuneMage";eq(l:limits().war,nil)
+  status.class=nil;hud.character_entry_started=false;eq(l:limits(),nil)
+  eq(store.writes,1)
+end)

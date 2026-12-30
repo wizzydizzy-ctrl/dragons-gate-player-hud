@@ -1,6 +1,10 @@
-# DGHUD v0.4.58 manual acceptance checklist
+# DGHUD v0.4.59 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.59, use an offline Dragon with no class. Simulate confirmed renewals, a fresh rune report and a profile restart. Verify `shoprenewmissing` skips full and unknown limits and sends one request for one depleted rune. Switch characters and verify the limits stay separate. Check that a missing identity shows just one error.
+
+On a one-way route, click once for a preview and double-click the destination on either map or in the Large Map results to walk without a third click. Verify a changed route waits for another selection. Test marked falls with avoidance both on and off.
 
 For v0.4.58, walk through two intermediate rooms and verify that only the final destination gains a walk. Test cancellation, a manual arrival after an interruption, repeated room reports and a teleport. Change characters with Map Insights and Large Map open and check that stars and counts switch with the character. Reopen the profile and verify both characters. On upgrade, import shared favorites on only one character and check that old traffic never appears as completed walks.
 

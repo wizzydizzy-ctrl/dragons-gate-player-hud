@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.58. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.59. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -61,8 +61,8 @@ If a backup fails verification, keep the current map open. You can still browse 
 2. Search by room name, room number or service. Try `bank` and press Enter. **Icon legend** filters the list by symbol. **Areas** lets you browse another area.
    - Scroll over the results or drag the scrollbar to move through the full list. **↑** returns to the top. Scrolling over the map itself changes the zoom.
    - On your active map, click **☆** beside a room to pin it. Matching favorites come first. Click **★** to unpin. The star at the bottom filters the list to favorites. **Clear** resets the search and filters.
-3. Hover over a room to see its details. Click a destination to preview the route, distance and special commands from your current room. Short marks on a room show exits with unknown destinations. Double-click a room in the results to start walking. If a warning appears, review it before continuing. A landmark label only centers the map.
-4. Check the return warning before choosing **Walk**. **Walk anyway?** asks you to confirm a marked fall risk or a route without a confirmed return. A mapped return can still be blocked in the game.
+3. Hover over a room to see its details. Click a destination to preview the route, distance and special commands from your current room. Short marks on a room show exits with unknown destinations. A landmark label only centers the map.
+4. Double-click a room on either map or in the Large Map results to start walking. This accepts the displayed return or fall warning for that walk. A single click still previews the route. After a single click, choose **Walk** or **Walk anyway?** to continue. If the route changes between clicks, check the new preview before starting. **Avoid Fall Risks** still applies.
    - To accept the same return warning on future trips, check **Remember**, then choose **Walk anyway?**. DGHUD saves the choice when the walk starts. It checks the starting room, destination, intermediate rooms, commands and warning again each time.
    - Click the same room from the same starting point and select **Forget route** to restore the prompt. Marked falls, detours and routes with repeated failures do not offer **Remember**.
 5. Click **Stop** or enter `walkstop` to cancel. If the HUD offers **Find detour**, check the alternate path before starting again.
@@ -71,7 +71,7 @@ A single click previews a route on an active map. Double-clicking a selected roo
 
 ### Falls and interrupted walks
 
-Check the room number in the fall warning. A marked crossing needs a separate confirmation even if the map has a return route. Turn on **Options → Avoid Fall Risks** to look for a route around marked rooms. If none exists, the HUD stays put. This setting starts off. It cannot detect unmarked hazards.
+Check the room number in the fall warning. To review a marked crossing before walking, click once. Double-clicking to walk accepts the warning for that trip. Turn on **Options → Avoid Fall Risks** to look for a route around marked rooms. If none exists, the HUD stays put. This setting starts off. It cannot detect unmarked hazards.
 
 An unexpected arrival stops the walk and keeps the destination. Wait for the game to confirm the new room, then review **Retry route** or **Find detour**. The HUD never resumes automatically after a fall. A preview can show an exit that failed at least twice on this map. Use `dghud map review failures` to check the list.
 

@@ -151,7 +151,10 @@ function QuickActions:_live(operation)
   return not self.closed and self.current==operation and operation.generation==self.generation
 end
 function QuickActions:_notify(message)
-  if type(self.options.notify)=="function" then pcall(self.options.notify,message) end
+  if type(self.options.notify)=="function" then
+    local ok,shown=pcall(self.options.notify,message)
+    return ok and shown~=false
+  end
 end
 function QuickActions:_enabled(operation)
   local ok,enabled=pcall(self.options.enabled,operation.name)
@@ -192,7 +195,7 @@ function QuickActions:_stop(message,finished)
   if timer and timer.id~=nil then
     ok,cancelled,err=pcall(self.adapter.cancelTimer,self.adapter,timer.id)
   end
-  self:_notify(message)
+  operation.reported=self:_notify(message)
   if not ok or cancelled==false or err~=nil then
     return nil,operation.name.." stopped; a pending delay could not be cleared. No further actions will run."
   end
@@ -232,7 +235,7 @@ end
 function QuickActions:_fail(operation,reason,stage)
   local message=failureMessage(operation.name,reason,stage)
   if self:_live(operation) then self:_stop(message) end
-  return nil,operation.error or message
+  return nil,operation.error or message,operation.reported
 end
 function QuickActions:shutdown()
   self.closed=true

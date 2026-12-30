@@ -34,7 +34,7 @@ test("mini pan, inspect, preview, walk and confirmation have distinct callbacks"
   eq(v.request,"preview 2\n")
   v.preview={returnable=false,steps=2}
   e:notice({op="preview",route={1,2},destination=2,warning=true})
-  l.setDoubleClickCallbackValue(hit);eq(v.request,"walk 2\n")
+  l.setDoubleClickCallbackValue(hit);eq(v.request,"confirm 2\n")
   e.caption.setClickCallbackValue();eq(v.request,"confirm 2\n")
   l.setWheelCallbackValue({angleDeltaX=-120,angleDeltaY=3});eq(v.sent.op,"pan");eq(v.sent.dx,-40)
   l.setWheelCallbackValue({angleDeltaY=-120});eq(v.sent.op,"out")
@@ -206,7 +206,7 @@ test("mini only accepts primary-button room and route actions",function()
     eq(v.request,nil); eq(e.action,"confirm")
   end
   e.caption.setClickCallbackValue(left); eq(v.request,"confirm 2\n")
-  image.setDoubleClickCallbackValue(left); eq(v.request,"walk 2\n")
+  image.setDoubleClickCallbackValue(left); eq(v.request,"confirm 2\n")
 end)
 
 test("wheel hover follows the new hitbox in both maps and other camera changes clear it",function()

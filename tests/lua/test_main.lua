@@ -1547,6 +1547,59 @@ local function runeShop()
   h.rune_learning.store=store
   return h,f,store
 end
+test("classless Dragon renewals survive reload and only a fresh deficit costs coins",function()
+  withRoot(function()
+    local h,f,store=runeShop()
+    f.gmcp.Char.Status={name="Tester",race="Dragon",class="None"}
+    function store:load(name,class)
+      eq(name,"tester");eq(class,"dragon");return self.values
+    end
+    function store:save(name,class,values)
+      eq(name,"tester");eq(class,"dragon");self.values=values;return true
+    end
+    local function report(vigor)
+      f:input(runeHeader)
+      f:input(" dragon - 100 weaves remain   vigor - "..vigor.." weaves remain")
+      f:input(runeFooter);f:input(">")
+    end
+    assert(h:runQuickAction("shoprenewall"));report(39)
+    for _,rune in ipairs({"dragon","vigor"}) do
+      fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew "..rune)
+      f:input("You step forward and speak with the proprietor...")
+      f:input("The RuneMage accepts your 9sp and presses a glowing tube against the rune.  There is a slight stinging sensation and then the tube is removed.")
+      f:sendCommand("info runespell");f:sendCommand("info magic")
+      f:input("The "..rune.." rune has been renewed as requested.")
+      f:input(">");f:input("You have prepared the following corridors...");f:input(">")
+      report(rune=="vigor" and 100 or 39)
+    end
+    -- The last INFO was requested before the receipt. A later fresh
+    -- report is required to learn that last rune.
+    f:advance(3);eq(f.quiet[fullCount+1],"info magick");report(100)
+    eq(store.values.dragon,100);eq(store.values.vigor,100)
+    h.rune_learning:reset();f.gmcp.Char.Status.class=nil
+    local before=#f.sent
+    assert(h:runQuickAction("shoprenewmissing"));report(100)
+    eq(#f.sent,before+1);eq(f.sent[#f.sent],"info magick");eq(h.quick_actions:busy(),false)
+    assert(h:runQuickAction("shoprenewmissing"));report(98)
+    fireRenewal(h,f);eq(f.sent[#f.sent],"shop renew vigor");eq(h.quick_actions:busy(),false)
+    assert(h:shutdown())
+  end)
+end)
+test("shoprenewmissing reports a missing identity only once and sends nothing",function()
+  withRoot(function()
+    local h,f=runeShop()
+    local notes={}
+    function f:reportQuickAction(message) notes[#notes+1]=message end
+    function f:reportCommandError(message) notes[#notes+1]=message end
+    f.gmcp.Char.Status.class=nil
+    local before=#f.sent
+    for _,entry in pairs(f.aliases) do
+      if entry.pattern=="^(?i:shoprenewmissing)$" then assert(not entry.fn()) end
+    end
+    eq(#notes,1);eq(#f.sent,before);eq(h.quick_actions:busy(),false)
+    assert(h:shutdown())
+  end)
+end)
 test("shoprenewmissing learns only confirmed rune maxima in one quiet check and spends only on a fresh deficit",function()
   withRoot(function()
     local h,f,store=runeShop()

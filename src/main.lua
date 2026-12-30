@@ -2744,7 +2744,8 @@ function Main:start()
     runeLimits=function() return self.rune_learning:limits() end,
     notify=function(message)
       if self.quiet_refresh then self.quiet_refresh:onEvent("quick",message) end
-      if self.adapter.reportQuickAction then self.adapter:reportQuickAction(message) end
+      if not self.adapter.reportQuickAction then return false end
+      self.adapter:reportQuickAction(message)
     end,
   })
   self.map_review=require("map_review").new(self)
@@ -2936,8 +2937,8 @@ function Main:start()
   for _,name in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall"}) do
     local action=name
     self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^(?i:"..action..")$",function()
-      local ok,err=self:runQuickAction(action)
-      if not ok and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
+      local ok,err,reported=self:runQuickAction(action)
+      if not ok and not reported and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
       return ok,err
     end)
   end

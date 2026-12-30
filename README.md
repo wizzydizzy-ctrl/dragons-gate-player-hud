@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.58** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.59** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.58
+## Latest changes — v0.4.59
+
+- **Rune renewals** now work for Dragons without a class. After a confirmed renewal and a fresh rune count, `shoprenewmissing` skips full runes and renews only those below their known maximum.
+- **Map controls** — Double-click a room on either map or in the Large Map results to start walking. This accepts the displayed return or fall warning for that walk. A single click still previews the route.
+
+## Previous changes — v0.4.58
 
 - **Map Insights** ranks completed autowalk destinations. Each walk adds one to its final room. Intermediate rooms, manual movement, teleports and stops don't count.
 - **Favorites** and walk counts save separately for each character on each map. To copy your old shared stars to the character you're playing, type `dghud map favorite import`. Old room visits stay out of the new rankings.
@@ -52,8 +57,8 @@ dghud update
 ## Previous changes — v0.4.57
 
 - Open **Options → Map Insights** or type `dghud map insights` to see your most visited rooms, visit counts and mapped steps from your current room. Click a room to preview it.
-- Click **☆** in Insights or **Large Map** to pin a favorite. Matching favorites appear first in one continuous list. Double-click a room in the results to start walking. If a warning appears, review it before continuing.
-- When a route has no confirmed way back, you can check **Remember** before choosing **Walk anyway?**. This applies only to that exact route. Fall warnings still require confirmation.
+- Click **☆** in Insights or **Large Map** to pin a favorite. Matching favorites appear first in one continuous list. Double-click a room in the results to start walking.
+- When a route has no confirmed way back, you can check **Remember** before choosing **Walk anyway?**. This applies only to that exact route. The HUD never saves permission to cross a marked fall.
 - **Map Settings** now groups everyday controls under **Map**, editing and cleanup under **Tools**, and visit history under **Insights**.
 
 ## Previous changes — v0.4.56

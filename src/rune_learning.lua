@@ -16,6 +16,9 @@ function Learning:identity()
   local status=data and data.Char and data.Char.Status
   local first=Storage.key(status and status.name)
   local class=Storage.key(status and status.class)
+  -- Dragons have no profession. Only a confirmed Dragon may use this
+  -- fallback, never a missing class on an ordinary character during login.
+  if not class and Storage.key(status and status.race)=="dragon" then class="dragon" end
   if not first or not class or first~=h.insight_identity:lower() then return end
   return first..":"..class,first,class
 end

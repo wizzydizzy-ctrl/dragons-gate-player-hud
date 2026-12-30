@@ -894,7 +894,7 @@ test("Walk anyway can remember a validated return warning and forget it without 
     end
     local v=assert(Large.open(h,1));local e=v.embed
     e.search.Action("#2");local r=e.rows[1]
-    r.ClickCallback();r.DoubleClickCallback()
+    r.ClickCallback()
     eq(n,0);eq(e.action,"confirm");assert(not e.remember.hidden)
     e.remember.ClickCallback();eq(n,0);assert(v.preview.remember)
     h.cmd="go gate";e.caption.ClickCallback();eq(n,0);eq(v.preview.remember,nil)
@@ -904,8 +904,10 @@ test("Walk anyway can remember a validated return warning and forget it without 
     r.ClickCallback();eq(n,1);eq(e.action,"walk");contains(e.remember,"Forget")
     r.DoubleClickCallback();eq(n,2)
     r.ClickCallback();e.remember.ClickCallback();eq(e.action,"confirm");eq(n,2)
-    r.ClickCallback();r.DoubleClickCallback();eq(n,2)
+    r.ClickCallback();r.DoubleClickCallback();eq(n,3)
+    r.ClickCallback();eq(e.action,"confirm");eq(n,3)
     v.known[2].detail="Fall risk"
     r.ClickCallback();eq(e.action,"confirm");eq(e.remember.hidden,true)
+    r.DoubleClickCallback();eq(n,4)
   end)
 end)
