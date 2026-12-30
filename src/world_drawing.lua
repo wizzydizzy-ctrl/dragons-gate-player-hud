@@ -4,7 +4,7 @@ local Drawing={}
 Drawing.__index=Drawing
 local min,max,floor,sqrt=math.min,math.max,math.floor,math.sqrt
 local ink,gold,mint,sky,amber="#0b1315","#f7c76e","#69e0bf","#87cfff","#ff9e33"
-local services={["$"]=gold,["¤"]=gold,P=gold,G=gold,["+"]=mint}
+local services={["$"]=gold,["¤"]=gold,P=gold,G=gold,["+"]=mint,["≋"]="#34e0da"}
 local compass={{0,-1},{1,-1},{-1,-1},{1,0},{-1,0},{0,1},{1,1},{-1,1}}
 
 local function number(v)

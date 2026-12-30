@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.59** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.60** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.59
+## Latest changes — v0.4.60
+
+- **Aqua waves (≋)** mark 22 swimming rooms. Search for `swim` or `aqua` on the Large Map to find them.
+- **Autowalk in deep water** — If the game asks you to swim, DGHUD retries the same direction once. For example, a blocked `sw` becomes `swim sw`. After you cross, the walk continues toward your original destination when the delay ends.
+
+## Previous changes — v0.4.59
 
 - **Rune renewals** now work for Dragons without a class. After a confirmed renewal and a fresh rune count, `shoprenewmissing` skips full runes and renews only those below their known maximum.
 - **Map controls** — Double-click a room on either map or in the Large Map results to start walking. This accepts the displayed return or fall warning for that walk. A single click still previews the route.

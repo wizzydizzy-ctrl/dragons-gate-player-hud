@@ -4624,6 +4624,52 @@ test("A fast approach interrupted by focus still searches and crosses the overgr
   eq(hud.automapper.pending,nil); assert(hud:shutdown())
 end)
 
+test("New South Lake autowalk swims after the deep-water reply, learns only on arrival and continues after delay",function()
+  local f=fake(); f.gmcp=gmcpRoom(175)
+  f.route={rooms={175,176,177,1219},commands={"go lake","sw","w"}}
+  local hud=Main.new(f,{layout={},world_map=true})
+  assert(hud:start())
+  local notes={}
+  hud.map.api={
+    getRoomUserData=function(id,key) return notes[id..key] end,
+    setRoomUserData=function(id,key,value) notes[id..key]=value; return true end,
+  }
+  for i,id in ipairs({176,177,1219}) do
+    assert(hud.map:ensureRoom({id=id,area_key="1",exits={}}, {x=-i,y=-1,z=0},"1"))
+  end
+  hud.map.special[1]={from=175,to=176,command="go lake"}
+  assert(hud.map:connect(176,177,"sw",false)); assert(hud.map:connect(177,1219,"w",false))
+  function f:sendCommand(cmd)
+    self.sentCommands=self.sentCommands or {}
+    table.insert(self.sentCommands,cmd)
+    self:emit("sysDataSendRequest","sysDataSendRequest",cmd)
+    return true
+  end
+  local function input(line) for _,fn in pairs(f.triggers) do fn(line) end end
+  local function enter(id) f.gmcp=gmcpRoom(id); f:emit("gmcp.Room.Info") end
+  local function fire()
+    local id=assert(hud.walker.timer).id
+    local fn=assert(f.timers[id]); f.timers[id]=nil; fn()
+  end
+  local prompt="You are in deep water!  Use the swimming command to move around!"
+  assert(hud:walkTo(1219)); eq(f.sentCommands[1],"go lake")
+  enter(176); fire(); eq(f.sentCommands[2],"sw")
+  input(prompt); input(">")
+  eq(hud.automapper.pending,nil); eq(hud.walker.expected,nil); eq(hud.walker.destination,1219)
+  fire(); eq(f.sentCommands[3],"swim sw"); eq(hud.automapper.pending.command,"swim sw")
+  eq(#hud.automapper.queue,0); eq(notes["176dghud.swim.sw"],nil)
+  input("You are swimming quite uncomfortably!"); enter(177); input("[6 sec. delay]")
+  eq(notes["176dghud.swim.sw"],"177"); eq(hud.walker.roundtime,6)
+  eq(hud.walker.timer,nil); eq(#f.sentCommands,3)
+  hud:onRoundtime(0,"delay"); fire(); eq(f.sentCommands[4],"w"); enter(1219)
+  eq(hud.last_mapper_status,"Arrived at 1219"); eq(hud.walker:active(),false)
+  enter(176); f.route={rooms={176,177},commands={"sw"}}
+  assert(hud:walkTo(177)); eq(f.sentCommands[5],"swim sw"); enter(177)
+  f:emit("sysDataSendRequest","sysDataSendRequest","sw"); input(prompt)
+  eq(hud.automapper.pending,nil); eq(#f.sentCommands,5); eq(hud.walker:active(),false)
+  assert(hud:shutdown())
+end)
+
 test("World Map automatically searches a hidden passage and resumes the original multi-step walk after roundtime",function()
   for _,example in ipairs({{"shaft","a dark shaft",8326},{"path","a path",2805}}) do
     local object,description,goal=unpack(example)

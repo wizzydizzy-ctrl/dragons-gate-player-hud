@@ -75,6 +75,27 @@ local function fixture(fn)
   assert(ok,err)
 end
 
+test("existing maps display aqua swim rooms in both views without editing the saved map",function()
+  fixture(function(h,old)
+    old:close()
+    h.map.listRooms=function() return {1112,1093,1110} end
+    h.map.api.getRoomUserData=function(id,key)
+      if key=="dghud.room_name" then return id==1110 and "Plains along forest" or "New South Lake" end
+      if key=="dghud.chart.detail" and id==1093 then return "Water" end
+    end
+    h.map.api.getRoomChar=function(id) return id==1093 and "~" or "" end
+    h.map.api.getRoomCoordinates=function(id) return id==1112 and 0 or id==1093 and 1 or 2,0,0 end
+    for _,large in ipairs({true,false}) do
+      local v=assert(Window.open(h,1112,surface(h,large)))
+      eq(v.known[1112].symbol,"≋"); eq(v.known[1093].symbol,"≋");eq(v.known[1110].symbol,"")
+      eq(v.known[1093].detail,"Water · Swimming (aqua)")
+      assert(h.images[#h.images].svg:find('fill="#34e0da"',1,true))
+      eq(h.map.api.getRoomChar(1093),"~");eq(#h.walks,0)
+      v:close()
+    end
+  end)
+end)
+
 test("portable map paints geometry and follows location without sending exit commands",function()
   fixture(function(h,v,e)
     local data=v.snapshot

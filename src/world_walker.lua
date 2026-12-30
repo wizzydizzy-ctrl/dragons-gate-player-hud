@@ -33,7 +33,7 @@ local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
 -- generated flag. onLine accepts raw game output for movement errors. For an
 -- explicit movement-limit rejection, the second argument must be true only
 -- when Main retired the outstanding move. The third argument is the retired
--- command for one unambiguous block, used for searches and manual corrections.
+-- command for one unambiguous block, used for swims, searches and manual corrections.
 -- onStatus(kind, message, isError) reports walking, paused, arrived, stopped,
 -- or error (a start request was rejected).
 -- start accepts a replacement only between sends. After each intermediate
@@ -323,15 +323,31 @@ local function settle(self)
   return true
 end
 
-local function beginSearch(self,target)
-  if (self.search_attempts or 0)>=SEARCH_LIMIT then
-    return interrupt(self,"Passage still missing after three searches","search",true)
-  end
+local function retireStep(self)
   local ok,why=clearTimer(self)
   if not ok then return abort(self,why) end
   ok,why=clearGenerated(self)
   if not ok then return abort(self,why) end
   self.expected=nil
+  return true
+end
+
+local function beginSwim(self,direction)
+  local ok,why=retireStep(self)
+  if not ok then return nil,why end
+  -- Change only our private copy. sendNext rechecks the room, exit and
+  -- roundtime. The mapper learns the verb only after a confirmed crossing.
+  self.route.commands[self.index]="swim "..direction
+  self.sent_command,self.retried_step=nil,nil
+  return settle(self)
+end
+
+local function beginSearch(self,target)
+  if (self.search_attempts or 0)>=SEARCH_LIMIT then
+    return interrupt(self,"Passage still missing after three searches","search",true)
+  end
+  local ok,why=retireStep(self)
+  if not ok then return nil,why end
   self.searching={target=target,phase="ready"}
   self.search_attempts=self.search_attempts or 0
   return settle(self)
@@ -533,7 +549,7 @@ function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
     end
     return true
   end
-  local message, kind, requirement = ChartMapper.movementFailure(line, self.sent_command)
+  local message, kind, requirement, needsSwim = ChartMapper.movementFailure(line, self.sent_command)
   -- Never search, retry or fall back to the original after a correction fails.
   if (kind == "blocked" or kind == "movement_limit") and sentAlias(self) then
     return interrupt(self, message, requirement)
@@ -541,6 +557,13 @@ function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
   if kind == "blocked" then
     if self.expected and self.adapter.confirmedRoom and rejectedCommand and
         ChartMapper.commandKey(rejectedCommand)==ChartMapper.commandKey(self.sent_command) then
+      -- commandKey treats "swim sw" and "sw" as the same mapped exit.
+      -- A rejected swim must never become another swim or a search for "sw".
+      if Model.swimDirection(self.sent_command) or Model.swimDirection(rejectedCommand) then
+        return interrupt(self,message,requirement)
+      end
+      local direction=Model.direction(self.sent_command)
+      if needsSwim and direction then return beginSwim(self,direction) end
       local target=searchTarget(message,self.sent_command)
       if target then return beginSearch(self,target) end
       if not requirement then return interrupt(self,message,nil,true) end

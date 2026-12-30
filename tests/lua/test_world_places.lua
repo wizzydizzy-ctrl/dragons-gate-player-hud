@@ -31,6 +31,25 @@ test("chart places retain every service but assign one marker per room",function
   eq(#model.rooms[5].special_exits,1); eq(#model.rooms[1].poi,0)
 end)
 
+test("swimming markers distinguish confirmed crossings from shorelines and generic water",function()
+  local places=convert({
+    room(1112,"New South Lake"),room(1083,"New South Lake.",{water=true}),
+    room(8381,"Spurian Cadet Academy, Swimming Pond."),room(8380,"Spurian Cadet Academy, Pondside"),
+    room(7861,"Edgewater Lake"),room(7784,"Croston Lagoon"),room(1096,"New South Lake",{water=true}),
+    room(1093,"My custom room"),room(1095,"New South Lake",{callouts={"fall"}})
+  })
+  for _,id in ipairs({1112,1083,8381,7861,7784}) do
+    eq(places[id].kind,"swimming"); eq(places[id].symbol,"≋")
+    assert(places[id].detail:find("Swimming (aqua)",1,true))
+  end
+  eq(places[8380],nil);eq(places[1093],nil);eq(places[1096].kind,"water")
+  eq(places[1095].symbol,"!");eq(places[1095].detail,"Fall risk · Swimming (aqua)")
+  local icon,detail=Places.swimMarker(1112,"New South Lake","X","My stop")
+  eq(icon,"X");eq(detail,"My stop · Swimming (aqua)")
+  local again,shown=Places.swimMarker(1112,"New South Lake",icon,detail)
+  eq(again,icon);eq(shown,detail)
+end)
+
 test("chart temple icons follow altar reachability without marking an entire temple",function()
   local p=convert({
     room(1,"Temple of Taath",{exits={west=4,east=2}}),

@@ -698,6 +698,74 @@ local function passageWalk(command, second, rooms)
   return w,a
 end
 
+local deepWater = "You are in deep water!  Use the swimming command to move around!"
+
+test("swimming requests retry only the current direction, including consecutive lake rooms",function()
+  for _,line in ipairs({deepWater, "[123] 99/100 hp, 44/55 ftg >\27[36mYou are in deep water! Use the swimming command to move around!\27[0m",
+      "You must swim.", "You need to swim!", "You must swim in that direction.",
+      "You must swim to go that way.", "You must swim to go in that direction."}) do
+    local w,a=fixture()
+    a.room=11
+    function a:confirmedRoom() return self.room end
+    local route={rooms={11,12,13,14},commands={"southwest","s","w"}}
+    assert(w:start(route))
+    local stale=a.timers[1].callback
+    assert(w:onLine(line,false,"sw"))
+    eq(w.expected,nil); eq(w.index,1); eq(w.destination,14); eq(a.generated,nil)
+    eq(route.commands[1],"southwest")
+    stale(); assert(w:onLine(line,false,nil)); eq(#a.sent,1)
+    assert(a:fire()); eq(a.sent[2],"swim sw"); eq(w.expected,12)
+    assert(w:onLine("You are swimming quite uncomfortably!"))
+    eq(w.index,1); eq(#a.sent,2)
+    a.room=12; assert(w:onRoom(12))
+    assert(w:onRoundtime(6)); eq(next(a.timers),nil)
+    assert(w:onRoundtime(0)); assert(a:fire()); eq(a.sent[3],"s")
+    assert(w:onLine(deepWater,false,"s")); assert(a:fire()); eq(a.sent[4],"swim s")
+    a.room=13; assert(w:onRoom(13)); assert(a:fire()); eq(a.sent[5],"w")
+    a.room=14; assert(w:onRoom(14)); lastStatus(a,"arrived","Arrived at 14")
+    eq(#a.sent,5); eq(next(a.timers),nil)
+  end
+end)
+
+test("swim retries require one matching plain direction and never loop or search for compass words",function()
+  for _,case in ipairs({{"go lake","go lake"},{"swim sw","swim sw"},{"sw","swim sw"},
+      {"sw","s"},{"sw",nil},{"sw","sw","You cannot swim in that direction."},
+      {"sw","sw","The water here is too shallow to swim in."}}) do
+    local w,a=passageWalk(case[1])
+    eq(w:onLine(case[3] or deepWater,false,case[2]),nil)
+    eq(#a.sent,1); eq(w:active(),false); eq(next(a.timers),nil)
+  end
+  for _,line in ipairs({deepWater,"You cannot swim in that direction.",missingPassage}) do
+    local w,a=passageWalk("sw")
+    assert(w:onLine('Someone says, "'..deepWater..'"',false,"sw")); eq(w.expected,2)
+    assert(w:onLine("You are treading water quite comfortably!",false,"sw")); eq(w.expected,2)
+    assert(w:onLine(deepWater,false,"sw")); assert(a:fire())
+    eq(w:onLine(line,false,"swim sw"),nil)
+    eq(w:active(),false); eq(#a.sent,2); eq(next(a.timers),nil)
+  end
+end)
+
+test("a pending swim checks roundtime, cancellation, location and the stored exit before sending",function()
+  for _,event in ipairs({"manual","stop","shutdown","moved","removed","wrong","delay"}) do
+    local w,a=passageWalk("se")
+    assert(w:onLine(deepWater,false,"se"))
+    local stale=a.timers[1].callback
+    if event=="manual" then w:onManualMovement("w",false)
+    elseif event=="stop" then w:stop("requested")
+    elseif event=="shutdown" then w:shutdown()
+    elseif event=="wrong" then w:onWrongDirection()
+    elseif event=="delay" then w:onRoundtime(5)
+    else
+      if event=="moved" then a.room=99 else a.removedTo=2 end
+      eq(a:fire(),nil)
+    end
+    stale(); eq(#a.sent,1); eq(next(a.timers),nil)
+    if event=="delay" then
+      assert(w:onRoundtime(0)); assert(a:fire()); eq(a.sent[2],"swim se")
+    else eq(w:active(),false) end
+  end
+end)
+
 local function beginSearch(w,a,command,noun)
   local count = #a.sent
   local old = assert(a.timers[1]).callback

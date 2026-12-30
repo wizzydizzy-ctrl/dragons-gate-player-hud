@@ -12,6 +12,29 @@ local symbols = {
   stream={"≈","Stream"}, drink={"o","Drinking water"}, stairs={"=","Stairs"}, ladder={"#","Ladder"},
   trapdoor={"V","Trapdoor"}, hole={"@","Hole"}, fall={"!","Drop"},
 }
+-- Observed swimming or treading water. Match the game ID and title so a
+-- personal room that reuses an ID does not inherit a swimming marker.
+-- Apply these at display time too. Existing map copies keep edits and pins.
+local swimming={}
+local function mark(name,ids)
+  for _,id in ipairs(ids) do swimming[id]=name end
+end
+mark("New South Lake",{1083,1086,1088,1090,1093,1095,1112,1114})
+mark("Croston Lagoon",{7745,7753,7761,7769,7776,7784,7788})
+mark("Edgewater Lake",{7856,7861,7864,7871})
+mark("Spurian Cadet Academy, Swimming Pond",{8381,8382,8383})
+
+local swimLabel="Swimming (aqua)"
+function Places.swimMarker(id,name,symbol,detail)
+  if not swimming[id] or type(name)~="string" or name:gsub("%.$","")~=swimming[id] then
+    return symbol,detail
+  end
+  if not symbol or symbol=="" or symbol=="~" then symbol="≋" end
+  if not detail or detail=="" then detail=swimLabel
+  elseif not detail:find(swimLabel,1,true) then detail=detail.." · "..swimLabel end
+  return symbol,detail
+end
+
 local function text(value,limit)
   if type(value)=="string" and #value<=limit and value:find("%S") and not value:find("[%z\1-\31\127]") then
     return value:match("^%s*(.-)%s*$")
@@ -151,7 +174,11 @@ function Places.collect(rooms,sources,callouts)
     if temples[id] then
       deity=(altar[id] or entrances[id] and not reachable[id]) and temples[id] or nil
     end
-    result[id]=place(room,sources[id],callouts[id],incoming[id],deity,transition[id])
+    local item=place(room,sources[id],callouts[id],incoming[id],deity,transition[id])
+    local symbol,detail=Places.swimMarker(id,room.name,item and item.symbol,item and item.detail)
+    if symbol then
+      result[id]={kind=symbol=="≋" and "swimming" or item.kind,symbol=symbol,detail=detail}
+    end
   end
   return result
 end
@@ -166,7 +193,7 @@ function Places.apply(map,places)
       local set,why=api.setRoomChar(id,item.symbol)
       if not set then return nil,why end
       if api.setRoomCharColor then
-        local color=item.kind=="bank" and {255,221,84} or item.kind=="heal" and {127,255,179}
+        local color=item.kind=="swimming" and {52,224,218} or item.kind=="bank" and {255,221,84} or item.kind=="heal" and {127,255,179}
           or item.kind=="shop" and {255,240,184} or {181,235,255}
         api.setRoomCharColor(id,color[1],color[2],color[3])
       end
@@ -182,7 +209,8 @@ function Places.describe(map,id,count)
   local read=map.api.getRoomUserData
   local name=text(read(id,"dghud.room_name"),512) or "Room"
   local detail=text(read(id,"dghud.chart.detail"),512)
-  return name:gsub("%.$","").." ("..id..")"..(detail and "\n"..detail or ""),true,false,255,226,159
+  local _,shown=Places.swimMarker(id,name,nil,detail)
+  return name:gsub("%.$","").." ("..id..")"..(shown and "\n"..shown or ""),true,false,255,226,159
 end
 
 function Places.install(map)

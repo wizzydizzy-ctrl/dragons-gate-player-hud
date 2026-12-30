@@ -1,5 +1,6 @@
 -- Shared controller for both map sizes. Only the canvas paints the map.
 local Canvas=require("world_canvas")
+local Places=require("world_places")
 local Preview=require("world_preview")
 local Window={}
 Window.__index=Window
@@ -23,9 +24,10 @@ local function room(api,id)
   table.sort(stubs); table.sort(ordinary); table.sort(special)
   local falls=require("world_mapper").drops(api,id)
   local name=api.getRoomUserData(id,"dghud.room_name")
+  local symbol,detail=Places.swimMarker(id,name,api.getRoomChar(id),api.getRoomUserData(id,"dghud.chart.detail"))
   return {id=id,area=area,x=x,y=y,z=z,name=name and name~="" and name or "Room",
-    falls=falls,detail=require("world_import").describeFalls(api.getRoomUserData(id,"dghud.chart.detail"),falls),
-    symbol=api.getRoomChar(id),
+    falls=falls,detail=require("world_import").describeFalls(detail,falls),
+    symbol=symbol,
     stubs=#stubs>0 and stubs or nil,exits=#ordinary>0 and ordinary or nil,special=#special>0 and special or nil}
 end
 

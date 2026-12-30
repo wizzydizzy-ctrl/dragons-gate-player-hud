@@ -10,7 +10,7 @@ local icons={
   {"*","Magick"},{"π","Psionics"},{"R","Runes"},{"i","Sign"},{"‡","Religion"},
   {"†","Altar of Taath"},{"S","Altar of Sa"},{"§","Altar of Set"},{"E","Altar of Elindale"},
   {"∞","Altar of Rinanni"},{"Ω","Altar of Odarous"},{"?","Altar of Unknown"},
-  {"~","Water"},{"o","Drinking water"},{"F","Fountain"},{"W","Well"},{"O","Pond or pool"},
+  {"≋","Swimming (aqua)"},{"~","Water"},{"o","Drinking water"},{"F","Fountain"},{"W","Well"},{"O","Pond or pool"},
   {"≈","Stream"},{"=","Stairs"},{"#","Ladder"},{"V","Trapdoor"},{"@","Hole"},{"!","Drop"}
 }
 local names,symbols={},{}

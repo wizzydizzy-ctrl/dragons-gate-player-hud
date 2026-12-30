@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.59. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.60. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -83,9 +83,17 @@ If another command interrupts a move, the mapper waits for the outstanding room 
 
 A different object does not count as a discovery. If three attempts miss, the response never arrives, the exit changes, or your location is uncertain, the walker stops. **Stop**, `walkstop`, manual movement or a disconnect cancels pending attempts. Ordinary compass failures and locked doors stay manual. No keys, combat actions or unlock commands are sent.
 
+### Crossing deep water
+
+An **aqua wave (≋)** marks a room where swimming or treading water has been observed. Look for it on either map. In the Large Map, search for `swim` or `aqua`, or select **Swimming (aqua)** in the icon legend. A water source alone does not qualify. The icon shows the room, and the walker learns each direction separately.
+
+When the game tells you to swim during an autowalk, DGHUD retries the blocked direction once. For example, if the game rejects `sw` at New South Lake, the walker sends `swim sw`. It waits for the next room and any movement delay before continuing your route. The map remembers the swim for that direction after a successful crossing. Other exits still use their own commands.
+
+If the game refuses the swim, the walk stops. You can cancel a pending swim with `walkstop`. Directions you type yourself stay manual.
+
 ### Recovering a walk and browsing the map
 
-After standing, resolving a door problem or checking a swimming requirement, use **Retry route** to review the walk again from your confirmed room. **Find detour** avoids the blocked step. Clicking your current room also stops a walk.
+If a walk stops because you need to stand, open a door or resolve a failed swim, handle the obstacle and choose **Retry route** to review the walk from your confirmed room. **Find detour** avoids the blocked step. Clicking your current room also stops a walk.
 
 Search the large map by room number, name, service or a word on a map label. A label takes you to its position on the map. Select an actual room to plan a route. Use `dghud map area Emjedah` to browse the embedded map and `dghud map area here` to return. Drag to pan, scroll vertically to zoom or use a horizontal trackpad gesture to pan.
 

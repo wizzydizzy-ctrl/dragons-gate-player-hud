@@ -1,6 +1,8 @@
-# DGHUD v0.4.59 manual acceptance checklist
+# DGHUD v0.4.60 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.60, verify the aqua wave on both maps at New South Lake #1112 and the Swimming filter in the Large Map legend. Check that a saved custom icon survives an upgrade. Then replay `You are in deep water!  Use the swimming command to move around!` during a southwest autowalk step. Check that one `swim sw` follows, that the walker waits for room confirmation and the six-second delay, and that the next land step is a normal move. Check that a refused swim, `walkstop` or a manually typed direction never starts a retry.
 
 For v0.4.59, use an offline Dragon with no class. Simulate confirmed renewals, a fresh rune report and a profile restart. Verify `shoprenewmissing` skips full and unknown limits and sends one request for one depleted rune. Switch characters and verify the limits stay separate. Check that a missing identity shows just one error.
 

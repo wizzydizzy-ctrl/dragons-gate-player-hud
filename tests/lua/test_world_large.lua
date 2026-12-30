@@ -234,6 +234,21 @@ test("Large Map searches all rooms by name, exact ID, area and secondary service
   end)
 end)
 
+test("Large Map swimming search and legend include secondary swim details",function()
+  fixture(function(h)
+    local v=assert(Large.open(h,1))
+    local e=v.embed
+    v.known[1].symbol="≋"
+    v.known[2].detail="Bank · Swimming (aqua)"
+    for _,query in ipairs({"aqua","swim"}) do e.search.Action(query);eq(#e.items,2) end
+    e.clear.ClickCallback();e.legend.ClickCallback()
+    local found
+    for _,item in ipairs(e.items) do if item.icon=="≋" then found=true end end
+    assert(found);e.menu=nil;e.icon="≋";e:filter()
+    eq(#e.items,2);eq(#v.requests,0)
+  end)
+end)
+
 test("Large Map scrolls icon filters and changes area without walking",function()
   fixture(function(h)
     local v=assert(Large.open(h,1))

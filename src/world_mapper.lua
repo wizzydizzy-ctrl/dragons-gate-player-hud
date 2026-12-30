@@ -28,11 +28,17 @@ local requirements = {
   ["you must stand up first"]="stand", ["you need to stand up first"]="stand",
   ["you must be standing first"]="stand",
   ["you cannot swim in that direction"]="swim", ["you cannot swim that way"]="swim",
-  ["you must swim in that direction"]="swim", ["you must swim to go that way"]="swim",
-  ["you must swim to go in that direction"]="swim", ["you need to swim"]="swim",
-  ["you must swim"]="swim", ["the water here is too shallow to swim in"]="swim",
+  ["the water here is too shallow to swim in"]="swim",
   ["trying to swim without water is pretty silly don't you think"]="swim",
   ["how do you think you can swim while you are flying above the water"]="swim",
+}
+-- Only a request to use the swim verb authorizes a retry. Swimming
+-- refusals above still stop the walk and show the swimming hint.
+local swimRequests = {
+  ["you are in deep water! use the swimming command to move around"]=true,
+  ["you must swim in that direction"]=true, ["you must swim to go that way"]=true,
+  ["you must swim to go in that direction"]=true, ["you need to swim"]=true,
+  ["you must swim"]=true,
 }
 local barrierStates = {
   closed=true, locked=true, shut=true, barred=true, blocked=true,
@@ -84,6 +90,7 @@ function ChartMapper.movementFailure(line, command)
   if value:match("^you cannot move more than %d+ uds per turn!$") then return message, "movement_limit" end
   value = value:gsub("[.!?]$", ""):gsub("^you can't ", "you cannot "):gsub("^it's ", "it is ")
   if value:find(" says ", 1, true) or value:find(" reads ", 1, true) then return nil end
+  if swimRequests[value:gsub(" +", " ")] then return message, "blocked", "swim", true end
   if requirements[value] then return message, "blocked", requirements[value] end
   local missing = value:match("^there is no (.+) here$")
   if missing then
