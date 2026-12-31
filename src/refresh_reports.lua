@@ -522,6 +522,16 @@ function Reports:line(raw, wanted)
       if wanted then self.foreign = true end
       return nil, false
     end
+    -- One ordered group can contain only one inventory. A new list before
+    -- the next heading belongs to another request, even with no prompt.
+    if wanted and key=="inventory" then
+      if self.inventoryHeader and (self.inventoryHeader=="Items carried:" or self.part=="total"
+          or s=="Items equipped:") then
+        self.foreign=true
+        return nil, false
+      end
+      self.inventoryHeader=s
+    end
     if self.ownRank and (self.part ~= "rankEnd" or not s:match("^Standing behind you ")) then self.ownRank = nil end
     self.foreign, self.hasRows = nil, nil
     if key==LANGUAGES then self.language=Parser.languageLine(s) end

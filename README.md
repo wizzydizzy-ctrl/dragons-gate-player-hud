@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.62** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.63** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.62
+## Latest changes — v0.4.63
+
+- **Backpack** now updates quietly when the game sends a bell before the item list, including lists that wrap across lines. Looking inside a bag yourself still shows its contents and leaves the Backpack tab alone.
+- **Inventory** keeps the background list and extra prompts out of the main window when you request your own inventory during an ordered automatic refresh. If the replies are ambiguous, the HUD leaves them visible.
+
+## v0.4.62 — Reset to World Map
 
 If your map is blank or looks wrong after an update, open **Options → Map Settings → Map → Reset to World Map** or type `dghud map world reset`. Choose **Reset Map** to confirm.
 

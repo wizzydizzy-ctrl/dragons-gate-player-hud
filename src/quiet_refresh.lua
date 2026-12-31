@@ -237,6 +237,12 @@ end
 function Quiet:owned(command)
   return self.sending and type(command)=="string" and self.sending==command:lower():match("^%s*(.-)%s*$")
 end
+local function yieldReport(batch,key)
+  batch.interrupted=true
+  batch.preservePrompts=true
+  batch.visible[key]=true
+  batch.rows[key]=nil
+end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
   if self.hud.equipped then self.hud.equipped:manual(command) end
@@ -262,8 +268,15 @@ function Quiet:onOutgoing(command)
   if self.prompt or (key and self.rowKey==key) then self.row=nil; self.prompt=nil end
   local batch=self.active
   if batch then
+    -- A plain inventory queued behind a periodic group will follow its
+    -- later reports. Only use that ordering when inventory is in the middle
+    -- of the group. Targeted lookups and ambiguous replies stay public.
+    local queued=key=="inventory" and aliases[command]=="inventory" and batch.periodic
+      and not batch.discard and not batch.interrupted and not batch.rejected
+      and batch.wanted.inventory and batch.commands[1]~="inventory" and batch.final~="inventory"
+    if queued then batch.queuedInventory=true end
     if not (batch.who and command=="who all") then
-      if batch.periodic and not key then
+      if batch.periodic and (not key or queued) then
         -- An action can be queued behind the whole quiet group. Discard
         -- earlier separators, but let newly recognized hidden reports
         -- account for their own bare prompts. Vitals stay public.
@@ -278,13 +291,7 @@ function Quiet:onOutgoing(command)
       batch.public=true
       batch.reader:rankBoundary()
     end
-    if key then
-      -- A typed command (or another script) wins. The game provides no
-      -- request ID, so never hide either copy of an ambiguous response.
-      batch.interrupted=true
-      batch.visible[key]=true
-      batch.rows[key]=nil
-    end
+    if key and not queued then yieldReport(batch,key) end
   end
   return false
 end
@@ -744,13 +751,17 @@ function Quiet:onLine(value)
       end
     end
   end
+  if batch and value:find("Type-ahead queue full.",1,true) then
+    batch.rejected=true
+    if batch.queuedInventory then yieldReport(batch,"inventory") end
+  end
   -- Some clients also pass a tagged send receipt through normal triggers.
   -- Consume at most one exact receipt per issued command in this batch.
   -- A receipt is not report data and must never confirm a refresh.
   if batch and batch.echoes and #value<=128 and value:find("[",1,true) then
     local cmd=value:gsub("\27%[[%d;]*m",""):lower():match("^%s*%[sent%]%s+([a-z ]-)%s*$")
     local key=batch.echoes[cmd]
-    if key and not batch.visible[key] then
+    if key and not batch.visible[key] and not (key=="inventory" and batch.queuedInventory) then
       batch.echoes[cmd]=nil
       self.row=value; self.rowKey=key
       return true
@@ -820,6 +831,10 @@ function Quiet:onLine(value)
     if blank and not batch.interrupted and batch.count<=3 then self.row=value; return true end
     return false
   end
+  if key=="inventory" and batch.queuedInventory and (not batch.last or batch.interrupted) then
+    -- No preceding quiet section, or another report broke the sequence.
+    yieldReport(batch,key)
+  end
   batch.last=key
   local owned=not batch.visible[key]
   batch.public=not owned
@@ -829,7 +844,15 @@ function Quiet:onLine(value)
     elseif not blank then batch.closed=nil end
     if not batch.seen[key] then
       if key=="inventory" and gear then gear.changedDuringRead=nil end
-      batch.seen[key]=true; batch.prompts=batch.prompts+1
+      batch.seen[key]=true
+      -- A competing inventory can arrive mid-list. Only the weight total
+      -- earns a separator in this case, even with chat between item rows.
+      if key~="inventory" or not batch.queuedInventory then
+        batch.prompts=batch.prompts+1
+        batch.expectPrompt=true
+      end
+    elseif key=="inventory" and batch.queuedInventory and not blank and batch.reader.part=="total" then
+      batch.prompts=batch.prompts+1
       batch.expectPrompt=true
     elseif not blank and not batch.expectPrompt then
       -- More report text after a prompt means it was not a section boundary.

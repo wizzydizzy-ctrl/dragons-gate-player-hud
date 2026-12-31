@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.62** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.63** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.62
+## What's new in v0.4.63
+
+- **Backpack** now updates quietly when the game sends a bell before the item list, including lists that wrap across lines. Looking inside a bag yourself still shows its contents and leaves the Backpack tab alone.
+- **Inventory** keeps the background list and extra prompts out of the main window when you request your own inventory during an ordered automatic refresh. If the replies are ambiguous, the HUD leaves them visible.
+
+## v0.4.62 — Reset to World Map
 
 If your map is blank or looks wrong after an update, open **Options → Map Settings → Map → Reset to World Map** or type `dghud map world reset`. Choose **Reset Map** to confirm.
 

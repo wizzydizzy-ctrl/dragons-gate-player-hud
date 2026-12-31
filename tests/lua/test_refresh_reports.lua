@@ -607,6 +607,27 @@ test("quiet manual ownership cancels a pending or overlapping retry and keeps pr
   q:reset();eq(q:sectionAges()["info magick"],"—")
 end)
 
+test("only an ordered inventory inside a periodic group can precede a queued self check",function()
+  for _,mode in ipairs({"alone","first","omitted","target","rejected","repeated","late","mid","after"}) do
+    local h,q
+    if mode=="alone" then h,q=clocked("inventory")
+    elseif mode=="omitted" then h,q=clocked("status","delay")
+    else h,q=clocked("status","inventory","delay") end
+    h:advance(60)
+    local rows=sections[4][2]
+    if mode~="alone" and mode~="first" then h:reply(sections[3][2]);h:reply({">"}) end
+    if mode=="mid" then h:reply({rows[1]})
+    elseif mode=="after" then h:reply(rows);h:reply({">"}) end
+    q:onOutgoing(mode=="target" and "inventory other" or "inventory")
+    if mode=="rejected" then h:reply({"* Type-ahead queue full.  Command not processed."},true)
+    elseif mode=="repeated" then h:reply(rows);h:reply({">"})
+    elseif mode=="late" then h:advance(11)
+    elseif mode=="mid" then h:reply({unpack(rows,2)});h:reply({">",ready})
+    elseif mode=="after" then h:reply({ready}) end
+    h:reply(rows,true);h:reply({">"},true)
+  end
+end)
+
 test("quiet event bursts coalesce on idle, preserve the clock and ignore chat and combat",function()
   local h,q=clocked("skills","inventory","info magick")
   h:reply({'You pick up Lira\'s mental link, "ok"','Friend says, "You drop a pouch."',

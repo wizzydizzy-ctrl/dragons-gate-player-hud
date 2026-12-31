@@ -89,7 +89,7 @@ function Pack:onLine(value,clock)
   self:expire(clock)
   local pending=self.request
   if not pending then return end
-  local line=value:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("%s+"," "):match("^%s*(.-)%s*$")
+  local line=value:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("^\7+",""):gsub("%s+"," "):match("^%s*(.-)%s*$")
   if not pending.echo and line:lower()=="[sent] "..Pack.command then
     pending.echo=true
     return true

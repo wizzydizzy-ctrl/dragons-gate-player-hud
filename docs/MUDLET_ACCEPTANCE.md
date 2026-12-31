@@ -1,6 +1,8 @@
-# DGHUD v0.4.62 manual acceptance checklist
+# DGHUD v0.4.63 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.63, replay a wrapped backpack reply prefixed by a bell. Verify the contents update quietly and a manual look stays visible. Request inventory during an automatic refresh. Check that the ordered background list and its prompts stay hidden, that the requested list appears once, and that a queue rejection or an ambiguous lookup stays visible.
 
 For v0.4.62, start with mapping off and a personal map. Cancel a reset and verify nothing changed. Confirm a reset, check both map views and recover the original from **My Maps**. Repeat after editing the World Map. Check the selected copy on restart and simulate a failed save to verify rollback.
 

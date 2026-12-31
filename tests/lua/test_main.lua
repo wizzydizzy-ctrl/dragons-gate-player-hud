@@ -1222,6 +1222,29 @@ test("login, timer and refresh read only the first open backpack and commit comp
     h:shutdown()
   end)
 end)
+test("bell-prefixed quiet backpack replies are captured without hiding manual looks or warnings",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local h,f=quietRuntime()
+    f:login();packReply(f)
+    f:sendCommand("invoke 1 at target")
+    eq(f:input("* Type-ahead queue full.  Command not processed."),false)
+    eq(f:input("\7"..packHeading.."a pelt, a pelt, a pelt, and a buckler."),true)
+    local inv=h.last_state.inventory
+    eq(#inv.backpack.items,4);eq(inv.backpack.items[4].name,"a buckler")
+    assert(h:refreshCharacterData());packReply(f)
+    eq(f:input("\27[32m\7\7"..packHeading.."a broken bone shield and a wooden"),true)
+    eq(f:input("\7boomerang.\27[0m"),true)
+    local saved=h.last_state.inventory.backpack
+    eq(saved.items[2].name,"a wooden boomerang")
+    assert(h:refreshCharacterData());packReply(f)
+    f:sendCommand("l in 2 back")
+    eq(f:input("\7"..packHeading.."a second bag."),false)
+    eq(h.last_state.inventory.backpack,saved)
+    assert(h:shutdown())
+  end)
+end)
+
 test("confirmed inventories check one backpack each during sustained shield practice",function()
   withRoot(function()
     _G.DGHUD={}
@@ -2046,6 +2069,31 @@ test("periodic refresh overlapping gameplay hides only its own ten or eleven sep
           "[7 sec. delay]",">","I don't see what you are referring to.","[Practice Yard]",">"}) do
         eq(f:input(line),false)
       end
+      assert(h:shutdown())
+    end)
+  end
+end)
+
+test("periodic inventory followed by a visible self check shows only the requested list",function()
+  for _,cmd in ipairs({"inventory","INV","i"}) do
+    withRoot(function()
+      local h,f=reloadedQuietRuntime();groupReply(f);f:advance(30)
+      f:sendCommand(cmd)
+      eq(f:input(">"..cmd),false)
+      local prompts=0
+      for _,line in ipairs(quietLines) do
+        if quietBoundary(line) and prompts<8 then
+          eq(f:input(">"),true);prompts=prompts+1
+        end
+        if line=="Items carried:" then eq(f:input('Friend says, "Hi!"'),false) end
+        local hidden=f:input(line)
+        if line~="" then assert(hidden,line) end
+      end
+      eq(prompts,8);eq(h.quiet_refresh.active,nil)
+      for _,line in ipairs({"Items equipped:","Items carried:","  A new cloak [1.0 lb]",
+          "Your inventory totals 1.0 lb.",">"}) do eq(f:input(line),false) end
+      eq(#f.sent,1)
+      if cmd~="i" then eq(f.view.state.inventory.items[1].name,"A new cloak") end
       assert(h:shutdown())
     end)
   end
