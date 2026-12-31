@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.65. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.66. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -55,9 +55,11 @@ If a backup fails verification, keep the current map open. You can still browse 
 
 Open **Map Settings → Travel** while logged in. Changes on this tab save immediately for your character and the selected map. **Standard** keeps the usual map routing. **Shortest** counts steps. **Fastest** estimates the cost of crossing water. **Avoid swimming** excludes known swim exits and rooms marked as water. If no dry route is available, choose a different mode. You can keep **Avoid Fall Risks** enabled in Options with any mode.
 
-Travel time is an estimate using about half a second per ordinary step and five seconds per likely swim. Delays, searches, combat and incomplete map data can change it. New deep-water notices can add an aqua marker to a confirmed room. The walker still learns the actual swim direction from a successful crossing. Unmarked water may still require a swim.
+Travel estimates start at half a second per step and five seconds per swim. As you autowalk, the HUD learns separate walking and swimming times for this character on this map. **Travel** shows each average once it has samples. **Fastest**, the preview and the progress display use the same estimates. A shallow crossing or a named exit like `go shore` counts as an ordinary step unless the command calls for swimming. Delays, searches, combat and incomplete map data can change it. New deep-water notices can add an aqua marker to a confirmed room. The walker still learns the actual swim direction from a successful crossing. Unmarked water may still require a swim.
 
-At less than 25% fatigue, the walker warns you when approaching or crossing water. **Find shore** reports the nearest reachable room with known land terrain. It leaves the decision to move to you. Use `walkstop` before asking for another route.
+Below **25% fatigue**, new routes favor land. When water is unavoidable, the walker prefers fewer water steps and warns you before crossing. **Avoid swimming** still blocks ordinary routes through known water.
+
+If you are in water, use `walkstop` to end any active walk, then choose **Map Settings → Travel → Find shore**. Check the destination, step count and swims. **Emergency Shore** starts that one trip if you confirm within 30 seconds. It leaves your saved route mode alone, respects room flags and locks, and refuses a marked fall. If the route changes or the offer expires, preview again.
 
 **Auto detour** starts on. After a confirmed blocked passage, a matching wrong direction or a confirmed unexpected arrival, the walker can try one new path. It checks the current room, requires a mapped return and skips automatic detours through marked falls. Multi-stop walks keep their waypoints and stop for your input. A timeout alone never authorizes another move. Resolve a creature block before selecting **Resume walk**.
 
@@ -70,7 +72,8 @@ At less than 25% fatigue, the walker warns you when approaching or crossing wate
 | `dghud map travel return` | Walks back to the start of your most recent completed trip. |
 | `dghud map travel via 1049 1058 1054` | Visits the mapped rooms in order, up to ten. Replace the example numbers with your own. The HUD checks every leg before starting. |
 | `dghud map travel bank` | Walks to a reachable bank. You can also use `healer`, `trainer`, `merchant` or `repair`. Repair locations include the Hammer and Anvil and shops identified by your open repair tickets. |
-| `dghud map travel shore` | Shows a candidate shore and distance without moving. Check the room before walking. |
+| `dghud map travel shore` | Preview a route to the nearest known land without moving. |
+| `dghud map travel escape 1047` | Confirm the one-time trip within 30 seconds. Replace 1047 with the exact room number from the preview. |
 | `dghud map travel danger 1234` | Flags room 1234 for avoidance. Repeat to clear that flag. Omit the number for your current room. |
 | `dghud map travel flags` | Lists flagged rooms. |
 | `dghud map travel history` | Shows up to ten recent origin and destination pairs. Times cover completed trips while that pair remains in the list. |

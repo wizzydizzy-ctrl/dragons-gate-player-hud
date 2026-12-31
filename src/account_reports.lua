@@ -191,6 +191,11 @@ local function compare(q,line,t)
   end
 end
 
+Reports.readyLabel="READY TO PLAY"
+function Reports.playable(r)
+  return r.minutes==0 and not r.active
+end
+
 function Reports.countdown(seconds,ready)
   if not seconds then return "Waiting for TIME" end
   if seconds<=0 then return ready end
@@ -225,7 +230,7 @@ function Reports.timers(q,line,t)
   local function append(r,due,label,tab,unsaved)
     if unsaved then label=label.." · Not saved yet" end
     if q.filter=="Ready" and (not due or due>now) then return end
-    list[#list+1]={r=r,due=due,label=label,target=jump(r,tab)}
+    list[#list+1]={r=r,due=due,label=label,target=jump(r,tab),character=tab=="Overview"}
     if due and due>now then
       local left=math.ceil(due-now)
       q.nextDue=math.min(q.nextDue or math.huge,os.time()+(left<=60 and 1 or (left-1)%60+1))
@@ -249,8 +254,10 @@ function Reports.timers(q,line,t)
   if #list==0 then line("No matching timers","",t.muted) end
   for _,x in ipairs(list) do
     local mins=x.due and math.max(0,math.ceil((x.due-now)/60))
-    local state=Reports.countdown(x.due and x.due-now,"Due")
-    line("› "..x.r.name.." · "..x.label,state..(x.due and " · "..Server.formatLocal(x.due) or ""),mins==0 and t.jade or nil,false,x.target)
+    local playable=x.character and mins==0 and not x.r.active
+    local ended=playable and Reports.readyLabel or x.character and "In game" or "Ready for pickup"
+    local state=Reports.countdown(x.due and x.due-now,ended)
+    line("› "..x.r.name.." · "..x.label,state..(x.due and " · "..Server.formatLocal(x.due) or ""),mins==0 and t.jade or nil,false,x.target,playable)
   end
 end
 function Reports.links(q,line,t)

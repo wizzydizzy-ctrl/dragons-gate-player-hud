@@ -72,7 +72,7 @@ function Returns:retry()
     local changed=next(self.rows) or next(self.removed)
     for key in pairs(self.removed) do saved[key]=nil end
     for key,row in pairs(self.rows) do
-      if row.reconciled and saved[key] then
+      if row.reconciled and saved[key] and saved[key].due>row.reconciled then
         saved[key].due=row.due
       else saved[key]=row end
     end
@@ -90,6 +90,19 @@ function Returns:now()
   return self.clock:now() or os.time()
 end
 
+-- Mudlet may show the choice beside the prompt without sending the echo
+-- through line triggers. Keep only the fact that option 1 was chosen.
+function Returns:onChoice(command)
+  local menu=self.menu
+  if not menu then return end
+  if os.time()>menu.expiry or type(command)~="string" or not command:match("^%s*1%s*$") then
+    self.menu=nil
+    return
+  end
+  menu.selected=true
+  menu.expiry=os.time()+15
+end
+
 function Returns:onLine(raw,character)
   if type(raw)~="string" or #raw>512 then self.menu=nil;return end
   if not self.pending and not self.menu and not raw:find("Your active character is:",1,true) and not raw:find("There you are given",1,true) and not raw:find("It will take about",1,true)
@@ -97,8 +110,8 @@ function Returns:onLine(raw,character)
   local line=raw:gsub("\27%[[0-?]*[ -/]*[@-~]",""):gsub("\7",""):gsub("%s+"," "):gsub("^ *>? *",""):gsub(" $","")
   -- Only trust the immediately preceding menu identity and enter choice.
   -- A denial alone says nothing about the cause of the timeout.
-  if not character then
-    local first=line:match("^Your active character is: (%S+)")
+  local first=line:match("^Your active character is: (%S+)")
+  if first or self.menu then
     local menu=self.menu
     if Storage.key(first) then
       self.menu={name=first,expiry=os.time()+60}
@@ -106,19 +119,29 @@ function Returns:onLine(raw,character)
       return
     elseif menu and os.time()<=menu.expiry then
       if line=="" then return end
-      if not menu.selected and line=="Your selection? 1" then
-        menu.selected=true
-        menu.expiry=os.time()+15
-        return
+      if line=="Your selection?" then menu.prompt=true;return end
+      if line=="Your selection? 1" or (menu.prompt and line=="1") then
+        return self:onChoice("1")
       end
       self.menu=nil
-      local stamp=menu.selected and line:match("^Sorry, but this character is out%-of%-play until (.-) %(")
+      if menu.selected then line=line:gsub("^Your selection%? *","") end
+      if menu.partial then line=menu.partial.." "..line end
+      local prefix="^Sorry, but this character is out%-of%-play until "
+      local stamp=menu.selected and line:match(prefix.."(.-) %(")
+      if menu.selected and not menu.partial and not stamp and #line<96 and line:match(prefix) then
+        menu.partial=line
+        self.menu=menu
+        return
+      end
       local due=stamp and Server.parseTimestamp(stamp)
       if due then
         local key=Storage.key(menu.name)
         local old=self.rows[key]
-        if old and old.due==due then return end
-        local row=old or {name=menu.name,skill="Timeout",reconciled=true}
+        local now=self:now()
+        if due<=now or (old and old.due==due) then return end
+        -- A correction to an active lesson keeps the original details.
+        -- After expiry the player may have trained elsewhere or died.
+        local row=old and old.due>now and old or {name=menu.name,skill="Timeout",reconciled=now}
         row.due=due
         self.rows[key]=row
         return self:save()

@@ -340,6 +340,7 @@ local function beginSwim(self,direction)
   -- Change only our private copy. sendNext rechecks the room, exit and
   -- roundtime. The mapper learns the verb only after a confirmed crossing.
   self.route.commands[self.index]="swim "..direction
+  self.route.eta=nil
   self.sent_command,self.retried_step=nil,nil
   return settle(self)
 end

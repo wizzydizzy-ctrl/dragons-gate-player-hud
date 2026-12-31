@@ -42,7 +42,7 @@ local function route(hud, origin, destination, alternate, from, blocked)
     from,blocked=roomID(from),commandKey(blocked)
     if not from or not blocked or not hud.map:isOwned(from) then return nil,"invalid blocked exit" end
   end
-  if alternate or (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
+  if alternate or opts.low or (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
     raw,err=Travel.find(hud.map,origin,destination,opts,Preview.avoid(hud) and marked,from,blocked)
   else
     raw,err=hud.map:route(origin,destination)
@@ -88,7 +88,7 @@ local function route(hud, origin, destination, alternate, from, blocked)
     end
     result.rooms[i + 1], result.commands[i] = to, command
   end
-  result.wetSteps,result.seconds=Travel.estimate(api,result)
+  result.wetSteps,result.seconds,result.swimSeconds=Travel.estimate(api,result,nil,opts.pace)
   if result.firstSwim then
     local hint = "Swimming required (" .. result.firstSwim .. ")"
     result.firstPassage = result.firstPassage and (result.firstPassage .. " · " .. hint) or hint

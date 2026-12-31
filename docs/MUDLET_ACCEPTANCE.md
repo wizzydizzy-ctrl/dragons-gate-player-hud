@@ -1,6 +1,8 @@
-# DGHUD v0.4.65 manual acceptance checklist
+# DGHUD v0.4.66 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.66, keep Account Info open as a timer expires. Verify READY TO PLAY in the roster, Timers, Ready and Overview. Check that a due repair does not increase the character count. Replay an entry refusal after expiry and verify the new local time without the old skill after restart. Test the one-time shore confirmation with Avoid swimming enabled. Check low-fatigue routing, learned travel times and the ADVANCE, RETREAT and IN RANGE cues.
 
 For v0.4.65, check room 1089 on the embedded and Large Map after an upgrade. Replay 1083 → 1093 → 1089 → 1096 → 1111. Expect three immediate `swim sw` commands followed by `sw`, with one move per arrival after each delay. Verify `go shore` retains its verb and that a personal room using the same ID with another name stays dry. Repeat after a restart.
 

@@ -7555,7 +7555,18 @@ test("account popup keeps timers, changes character on the same tab and lays out
   assert(b.box.width<=240 and b.list.y+b.list.height<=b.box.height)
   rows={{key="ash",name="Ash",skill="First Aid",minutes=0,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
   view:updateClock({})
-  assert(text():find("Ready"))
+  assert(text():find("READY TO PLAY"))
+  assert(b.title.message:find("1 READY") and b.cells[2].left.style:find("#8affb1",1,true))
+  view:applyLayout(require("layout").compute(800,600))
+  assert(b.cells[2].right.style:find("#8affb1",1,true))
+  b.cells[2].left.click()
+  assert(text():find("READY TO PLAY") and b.title.message:find("READY"))
+  b.back.click()
+  rows={{key="ash",name="Ash",kind="timeout",minutes=87,localTime="Thu Dec 31 2026 16:16:40 EST"}}
+  view:updateClock({})
+  assert(text():find("Out until") and text():find("16:16:40 EST"))
+  assert(not text():find("First Aid") and not text():find("READY"))
+  assert(not b.title.message:find("READY") and not b.cells[2].right.style:find("#8affb1",1,true))
   rows={{key="ash",name="Ash",kind="death",minutes=3,localTime="Mon Dec 28 2026 00:27:10 GMT"}}
   view:updateClock({})
   assert(text():find("Death timeout") and not text():find("First Aid"))
@@ -7828,6 +7839,33 @@ test("Map Settings separates map controls and cleanup, keeps native zoom conditi
   eq(v.map_settings_fields.zoom_step.input.visible,true)
   v.map_ui.close.click()
   eq(v.map_settings_visible,false)
+end)
+
+test("Find shore previews a separate one-time action and shows only measured pace",function()
+  local v=chatView()
+  v:applyLayout(require("layout").compute(800,600))
+  local offer,confirmed=nil,0
+  v:setOptionsActionCallback(function(action) eq(action,"map_settings");return {enabled=true} end)
+  v:setMapSettingsActionCallback(function(action,key,n,from)
+    if action=="travelSummary" then
+      return {key="trip",mode="dry",steps=4,swims=2,dangerCount=0,current=1089,
+        recent={},auto=true,shore=offer,pace={walkCount=0,swimCount=2,swim=3500}}
+    end
+    eq(action,"travel");eq(n,"trip")
+    if key=="shore" then offer=1047;return "Shore #1047" end
+    eq(key,"escape");eq(from.shore,1047)
+    confirmed=confirmed+1;offer=nil;return "Heading to shore"
+  end)
+  assert(v:selectOptionsAction("map_settings"))
+  local ui=v.map_ui
+  ui.tabs.Travel.click()
+  local buttons=ui.travelButtons
+  assert(buttons.shore.visible and not buttons.escape)
+  assert(buttons._stats.message:find("Swim 3.5s",1,true) and not buttons._stats.message:find("Walk "))
+  buttons.shore.click();eq(confirmed,0)
+  assert(buttons.escape.visible and buttons.escape.message:find("#1047"))
+  buttons.escape.click();eq(confirmed,1)
+  eq(buttons.escape.visible,false);eq(ui.travel.mode,"dry")
 end)
 
 test("Map Insights ranks visits, resolves only visible rows, and pins and locates by room across sizes",function()

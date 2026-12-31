@@ -24,8 +24,14 @@ end
 local function timer(r)
   local m=r.minutes
   if not m then return r.active and "In game" or "No recorded timer" end
+  if r.kind=="timeout" and m>0 and r.localTime then
+    return "Out until "..r.localTime..(r.unsaved and " · Not saved yet" or "")
+  end
   local label=Reports.returnLabel(r,true)
-  local left=Reports.countdown(r.seconds or m*60,"Ready")
+  if Reports.playable(r) then
+    return Reports.readyLabel.."  ·  "..label..(r.unsaved and " · Not saved yet" or ""),r.localTime
+  end
+  local left=Reports.countdown(r.seconds or m*60,"In game")
   return label.."  ·  "..left..(r.unsaved and " · Not saved yet" or ""),r.localTime
 end
 
@@ -65,7 +71,7 @@ local function details(page,line,t)
   if tab=="Overview" then
     local r=page.selected
     local state,due=timer(r)
-    line(r.details or r.name,state,r.minutes==0 and t.jade or t.accent,true)
+    line(r.details or r.name,state,t.accent,true,nil,Reports.playable(r))
     if due then line("Local return time",due) end
     if not next(parts) then
       line("No saved readings yet","Play this character to start saving details.",t.muted)
@@ -331,11 +337,19 @@ function Panel.attach(View,label,place,wrap,input)
     control("back",q.fromFind and "‹ Find" or q.bank and "‹ Banks" or q.key and "‹ List" or "‹ Options",7,top,edge)
     control("close","Close",w-edge-7,top,edge)
     local title=q.selected and q.selected.name or "Account Info"
+    local ready=0
+    if q.selected then
+      if Reports.playable(q.selected) then title=title.."  ·  READY";ready=1 end
+    else
+      for _,r in ipairs(q.rows) do if Reports.playable(r) then ready=ready+1 end end
+      if ready>0 then title=title.."  ·  "..ready.." READY" end
+    end
     local slot=w-2*edge-24
     local fitted,nTitle=wrap(title,slot,font)
     local titleHeight=math.max(step-3,nTitle*(font+4))
     p.title:echo(View.withFont("<center><b>"..fitted.."</b></center>",font))
-    p.title:setStyleSheet("color:"..t.accent..";background:transparent;")
+    local highlight="background:#12452e;color:#8affb1;"
+    p.title:setStyleSheet(ready>0 and highlight.."border-radius:4px;" or "color:"..t.accent..";background:transparent;")
     place(p.title,edge+12,top,slot,titleHeight)
     top=top+titleHeight+3
     for _,group in ipairs({tabs,filters,extra}) do for _,key in ipairs(group) do p[key]:hide() end end
@@ -374,7 +388,7 @@ function Panel.attach(View,label,place,wrap,input)
     end
     place(p.list,7,top+2,w-14,math.max(14,h-top-10))
     local y,used,width=0,0,w-40
-    local function line(left,right,color,heading,key)
+    local function line(left,right,color,heading,key,playable)
       used=used+1
       local c=p.cells[used]
       if not c then
@@ -413,14 +427,16 @@ function Panel.attach(View,label,place,wrap,input)
       local a,n=wrap(left,lw-8,font)
       local b,m=wrap(right or "",rw-8,font)
       if key or heading then a="<b>"..a.."</b>" end
+      if playable then b="<b>"..b.."</b>" end
       if not split and b~="" then a=a.."<br>"..b;n=n+m end
       local height=(split and math.max(n,m) or n)*(font+6)+(key and 14 or 8)
       local style="background:"..(heading and "#17362c" or used%2==0 and "#12211c" or t.panel)..";border:none;padding:0 4px;color:"
-      c.left:setStyleSheet(style..(color or t.text)..";")
+      local bright=playable and highlight.."border:none;padding:0 4px;"
+      c.left:setStyleSheet(bright or style..(color or t.text)..";")
       c.left:echo(View.withFont(a,font))
       place(c.left,0,y,lw,height)
       if split then
-        c.right:setStyleSheet(style..(heading and t.text or color or t.text)..";")
+        c.right:setStyleSheet(bright or style..(heading and t.text or color or t.text)..";")
         c.right:echo(View.withFont("<div align='right'>"..b.."</div>",font))
         place(c.right,lw,y,rw,height)
       else c.right:hide() end
@@ -436,11 +452,11 @@ function Panel.attach(View,label,place,wrap,input)
       line(#q.rows.." characters on this profile","Choose a name  ·  Local time",t.accent,true)
       local count=0
       for _,r in ipairs(q.rows) do
-        if q.filter=="All" or q.filter=="Timers" and r.minutes or q.filter=="Ready" and r.minutes==0 then
+        if q.filter=="All" or q.filter=="Timers" and r.minutes or q.filter=="Ready" and Reports.playable(r) then
           local state,due=timer(r)
           local extra=r.details and r.details~="— · —" and "  ·  "..r.details or ""
           line("›  "..r.name..extra,state..(due and "  ·  "..due or ""),
-            (r.active or r.minutes==0) and t.jade or r.kind=="death" and "#ff9588" or t.text,false,r.key)
+            r.active and t.jade or r.kind=="death" and "#ff9588" or t.text,false,r.key,Reports.playable(r))
           count=count+1
         end
       end

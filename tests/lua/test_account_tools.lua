@@ -110,11 +110,18 @@ test("account timers combine training, death and repairs with quiet once-only no
   eq(q.tools.mode,"off");q.tools:tick();eq(next(store.files),nil)
   assert(q.tools:cycle());assert(q.tools:cycle());q.tools=Tools.new(h);eq(q.tools.mode,"sound")
   clock.time=clock.time+5;h.quiet_refresh={active=true};q.tools:tick();eq(#h.adapter.msgs,0)
+  local ready=draw(q)
+  assert(ready:find("READY TO PLAY") and ready:find("Ready for pickup"))
+  local _,count=ready:gsub("READY TO PLAY","");eq(count,1)
   h.quiet_refresh.active=false;q.tools:tick();eq(#h.adapter.msgs,2);eq(h.chat_sounds.count,1)
   clock.time=clock.time+5;q.tools:tick();eq(#h.adapter.msgs,2)
   q.rows[2].kind="death";q.rows[2].skill=nil;q.rows[2].due=clock.time+3
   clock.time=clock.time+4;q.tools:tick()
-  eq(#h.adapter.msgs,3);assert(draw(q):find("Death timeout"))
+  eq(#h.adapter.msgs,3);assert(draw(q):find("Death timeout") and draw(q):find("READY TO PLAY"))
+  q.rows[2].kind="timeout";q.rows[2].due=clock.time+1
+  assert(not draw(q):find("READY TO PLAY"))
+  clock.time=clock.time+1
+  assert(draw(q):find("READY TO PLAY"))
   assert(q.tools:cycle());eq(q.tools.mode,"off")
 end)
 test("account shopping compares latest observed lot prices and ignores unknown prices and sales",function()

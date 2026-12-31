@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.65 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.66 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -152,7 +152,7 @@ Each character refresh includes `delay`. DGHUD can also request a separate check
 
 ## Mapper and walking commands
 
-See [Travel commands](AUTOMAPPER_AND_MAP_LIBRARY.md#travel-commands) for route modes, `dghud map travel home`, `dghud map travel return`, `dghud map travel via`, nearby services, room flags and history.
+See [Travel commands](AUTOMAPPER_AND_MAP_LIBRARY.md#travel-commands) for route modes, `dghud map travel home`, `dghud map travel return`, `dghud map travel via`, the `dghud map travel shore` preview and one-time escape, nearby services, room flags and history.
 
 | Command | What it does |
 | --- | --- |

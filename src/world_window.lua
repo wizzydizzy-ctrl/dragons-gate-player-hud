@@ -160,7 +160,7 @@ local function selectRoom(self,action,id)
     message=message.." · ETA ~"..plan.seconds.."s"
     if plan.wetSteps>0 then
       local percent=require("travel").fatigue(hud)
-      message=message.." · Swim ~"..(plan.wetSteps*5).."s"
+      message=message.." · Swim ~"..plan.swimSeconds.."s"
       if percent and percent<25 then message="Low fatigue "..percent.."% · "..message end
     end
   end
@@ -203,12 +203,8 @@ function Window:progress(walker,command)
   local eta=walker.route.eta
   if not eta then
     eta={}
-    local seconds=0
-    for i=total,1,-1 do
-      local wet=require("mapper_model").swimDirection(walker.route.commands[i]) or require("travel").water(self.hud.map.api,walker.route.rooms[i])
-      seconds=seconds+(wet and 5 or .5)
-      eta[i]=math.ceil(seconds)
-    end
+    local travel=require("travel")
+    travel.estimate(self.hud.map.api,walker.route,index,travel.options(self.hud).pace,eta)
     walker.route.eta=eta
   end
   message=message.." · ETA ~"..eta[index].."s"

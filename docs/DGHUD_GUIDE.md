@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.65** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.66** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.65
+## What's new in v0.4.66
+
+- **Account Info** highlights characters in bright green with **READY TO PLAY** when their timers end. The heading counts ready characters. Repairs show **Ready for pickup** separately.
+- **Trained on another device?** If the old timer expired and the game still denies entry, Account Info shows **Out until** with the new local date and time. It clears the old skill, level and duration. A correction to a running timer keeps its details.
+- **Emergency Shore** gives you a way back to land with Avoid swimming on. Open **Map Settings → Travel → Find shore** to preview the trip. Confirm within 30 seconds to allow just that crossing. Your route preference stays saved.
+- **Smarter travel** favors land below 25% fatigue. Travel estimates learn your walking and swimming pace for each character and map. Shallow steps and named exits like `go shore` use ordinary travel time.
+- **Combat cues** show **ADVANCE**, **RETREAT** or **IN RANGE** beside roundtime. Combat Insights counts paired move-closer and advance warnings once.
+
+## v0.4.65 — Automatic swimming from marked rooms
 
 - **Autowalk swims on the first move** when leaving a marked swimming room in any compass direction. You can still use regular directions in shallow water and named exits like `go shore`.
 - **New South Lake** now marks room 1089 with an aqua wave (≋) on both maps. Search for `swim` or `aqua` on the Large Map to see all 23 confirmed swimming rooms. Your existing map picks up the change automatically.
@@ -173,7 +181,7 @@ To open the new map, choose **Options → Change Map → Use World Map** or run 
 
 ## Previous changes — v0.4.41
 
-- **Account Info** shows the exact local return time, including seconds and time zone. Watch the final minute count down in seconds. If the game denies entry and identifies the character, the HUD can restore or correct the deadline. An unknown reason appears as **Timeout**.
+- **Account Info** shows the exact local return time, including seconds and time zone. Watch the final minute count down in seconds. If the game denies entry and identifies the character, the HUD can restore or correct the deadline. If a new lockout follows an expired timer, the roster shows **Out until** with the new local time and clears the previous lesson details.
 - **Training, repairs and character records** retry temporary save failures while your profile stays open, even at the character menu. Give a **Not saved yet** warning time to clear before closing Mudlet. A damaged or externally changed file stays protected.
 - **Character History** reconnects to your current room when you switch saving back on. Fresh bank and shop reports work without leaving the room.
 - **Mapper** switches now agree. Turning the mapper off closes the large map and stops walking. Starting with it off leaves native map information and room labels alone.

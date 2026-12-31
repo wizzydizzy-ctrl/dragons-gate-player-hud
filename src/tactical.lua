@@ -7,9 +7,11 @@ Tactical.MAX_ENTRIES=128
 local REPLY_SECONDS,HINT_SECONDS,FRESH_SECONDS=10,12,30
 
 local approach="You must move closer to your opponent's rank to engage in combat."
+local advance="You must advance to that target."
 local retreat="You must retreat to that target."
 local failures={
   [approach]="Approach the target",
+  [advance]="Advance to the target",
   [retreat]="Retreat to the target",
   ["You try, but find you don't have enough energy to do that!"]="No energy · recover fatigue",
   ["You cannot use your claws when both your hands are full."]="Hands full · free a hand",
@@ -237,8 +239,13 @@ function Tactical:onLine(raw)
   local hint=failures[line]
   if hint then
     self.hint=hint; self.hintUntil=now(self)+HINT_SECONDS
-    if self.ranks and (line==approach or line==retreat) then self.stale="Range" end
+    if self.ranks and (line==approach or line==advance or line==retreat) then self.stale="Range" end
     return self:publish()
+  end
+  if self.hint and (self.hint==failures[advance] or self.hint==failures[approach] or self.hint==failures[retreat])
+      and (line:match("^You advance%f[%A]") or line:match("^You retreat%f[%A]") or Combat.cue(line)=="IN RANGE") then
+    self.hint,self.hintUntil=nil,nil
+    self:publish()
   end
   if line=="You begin concentrating on all your attacks!" or line=="You no longer concentrate on all your attacks!" then
     self.focus=line:find("^You begin")~=nil

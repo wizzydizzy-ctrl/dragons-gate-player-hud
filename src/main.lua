@@ -2128,13 +2128,16 @@ function Main:walkTo(destination,providedRoute,acceptedFall,recovery)
   local travel=require("travel")
   local opts=self.world_runtime and travel.options(self) or {}
   if not route then
-    if (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
+    if opts.low or (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
       route,routeErr=require("world_preview").forward(self,current,destination)
     else route,routeErr=self.map:route(current,destination) end
   end
   if not route then return nil,routeErr or "route unavailable" end
   local shaped,shapeErr=self:routeShape(current,destination,route); if not shaped then return nil,shapeErr end
+  local escape=self.world_runtime and travel.consumeShore(route,opts,current,destination)
   if self.world_runtime then
+    -- Only this confirmed crossing may bypass Avoid swimming.
+    if escape then opts.mode="shortest" end
     local preview=require("world_preview")
     for i,cmd in ipairs(shaped.commands) do
       local from,to=shaped.rooms[i],shaped.rooms[i+1]
@@ -2142,6 +2145,7 @@ function Main:walkTo(destination,providedRoute,acceptedFall,recovery)
       if not allowed then return nil,why end
     end
     local risk=preview.risk(self.map,shaped.rooms)
+    if escape and risk then return nil,"Shore route changed. Check the map for fall risks." end
     if route.waypoints and risk then return nil,"Preview fall risks one destination at a time." end
     if risk and preview.avoid(self) and preview.risk(self.map,shaped.rooms,true) then
       local safe,why=preview.compute(self,destination)
@@ -2156,7 +2160,9 @@ function Main:walkTo(destination,providedRoute,acceptedFall,recovery)
   end
   travel.cancel(self)
   if not recovery then
-    self.travelRecovered,self.travelWarned,self.travelWaypoints=nil,nil,route.waypoints
+    -- The player already confirmed this route to shore. Never send them
+    -- another shore prompt or detour onto an unconfirmed route.
+    self.travelRecovered,self.travelWarned,self.travelWaypoints=escape,escape,route.waypoints
     if self.world_runtime and self.map_review then self.map_review:observe("depart",shaped) end
   end
   local ok,err=self.walker:start(shaped,destination); if not ok then return nil,err end
@@ -2252,6 +2258,7 @@ function Main:start()
   local walkerAdapter={owner=self}
   function walkerAdapter:sendCommand(command)
     local large,mini=self.owner.large_map_view_id,self.owner.world_mini
+    if self.owner.world_runtime then self.owner.map_review:observe("moving",command) end
     if not self.owner.walker.searching then
       if self.owner.world_runtime then pcall(require("travel").warning,self.owner,self.owner.walker,command) end
       if type(large)=="table" and large.progress then pcall(large.progress,large,self.owner.walker,command) end
@@ -2698,6 +2705,10 @@ function Main:start()
           return "Location or trip changed. Check the updated list."
         end
       end
+      if value=="escape" then
+        if not origin or not origin.shore then return "Select Find shore first." end
+        value="escape "..origin.shore
+      end
       local msg=require("travel").action(self,value,n)
       if value=="history" or value=="flags" then
         self:reportMapTransfer(msg,false)
@@ -2918,6 +2929,7 @@ function Main:start()
       self.walker:onRoom(arrived,true)
       self.automapper:onWrongDirection()
     end
+    if self.shoreOffer and arrived~=self.shoreOffer.route.rooms[1] then self.shoreOffer=nil end
     local observation
     if self:mapperEnabled() then
       observation=self.world_runtime and self.map_review:observe("beforeRoom",info)
@@ -2957,6 +2969,7 @@ function Main:start()
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.wrong,function(_,direction) self:callSpecialTransition("cancel","wrong_direction"); self.map_review:observe("failed",nil,direction); self.automapper:onWrongDirection(direction); self.walker:onWrongDirection(direction); self:refresh() end)
   self.runtime.events[#self.runtime.events+1]=self.adapter:addEvent(Events.mapper.outgoing,function(_,command)
     if self.quiet_refresh and self.quiet_refresh:owned(command) then return end
+    if self.training_returns and self.training_returns.menu then self.training_returns:onChoice(command) end
     self.posture:onOutgoing(command)
     self.sheets:outgoing(command)
     self.trainers:onOutgoing(command)
@@ -3214,7 +3227,9 @@ function Main:start()
     end
     if self.trainers.pending then pcall(self.trainers.onLine,self.trainers,line) end
     local cue=require("combat_events").cue(line)
-    if cue then self:setCombatCue(cue) end
+    if cue then self:setCombatCue(cue)
+    elseif self.view and (self.view.combat_cue=="ADVANCE" or self.view.combat_cue=="RETREAT")
+        and (line:match("^You advance%f[%A]") or line:match("^You retreat%f[%A]")) then self:setCombatCue(nil) end
     pcall(self.tactical.onLine,self.tactical,line)
     if self.insight_identity then pcall(self.insights.onLine,self.insights,line) end
     if self.quick_actions and self.quick_actions:busy() then pcall(self.quick_actions.onLine,self.quick_actions,line) end

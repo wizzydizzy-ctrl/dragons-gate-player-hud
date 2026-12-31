@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.65** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.66** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.65
+## Latest changes — v0.4.66
+
+- **Account Info** highlights characters in bright green with **READY TO PLAY** when their timers end. The heading counts ready characters. Repairs show **Ready for pickup** separately.
+- **Trained on another device?** If the old timer expired and the game still denies entry, Account Info shows **Out until** with the new local date and time. It clears the old skill, level and duration. A correction to a running timer keeps its details.
+- **Emergency Shore** gives you a way back to land with Avoid swimming on. Open **Map Settings → Travel → Find shore** to preview the trip. Confirm within 30 seconds to allow just that crossing. Your route preference stays saved.
+- **Smarter travel** favors land below 25% fatigue. Travel estimates learn your walking and swimming pace for each character and map. Shallow steps and named exits like `go shore` use ordinary travel time.
+- **Combat cues** show **ADVANCE**, **RETREAT** or **IN RANGE** beside roundtime. Combat Insights counts paired move-closer and advance warnings once.
+
+## v0.4.65 — Automatic swimming from marked rooms
 
 - **Autowalk swims on the first move** when leaving a marked swimming room in any compass direction. You can still use regular directions in shallow water and named exits like `go shore`.
 - **New South Lake** now marks room 1089 with an aqua wave (≋) on both maps. Search for `swim` or `aqua` on the Large Map to see all 23 confirmed swimming rooms. Your existing map picks up the change automatically.

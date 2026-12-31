@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.65** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.66** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -10,13 +10,15 @@ The **OPTIONS** button is at the far left of the header. The current DGHUD versi
 
 Open **Options → Account Info** to see characters across accounts used in this Mudlet profile. The roster combines the character selection lists with names already saved in Character Insights. Race and class fill in as the game reports them when you play. No account usernames or passwords are stored by the roster.
 
-**In game** marks the active character. **No recorded timer** means the HUD has no confirmed return time for that character. Each timed entry shows the skill being trained or **Death timeout**, your computer’s local return date and time, and the time left. Characters due back soonest appear first. A green **Ready** entry stays until that character enters the world again. Returning clears the timer and keeps the character on the list.
+**In game** marks the active character. **No recorded timer** means the HUD has no confirmed return time for that character. Each timed entry shows the skill being trained or **Death timeout**, your computer’s local return date and time, and the time left. Characters due back soonest appear first. When a timer ends, the character’s row turns bright green and shows **READY TO PLAY**. The heading counts ready characters. Choose **Ready** to see expired timers and repairs marked **Ready for pickup**. Repairs never increase the character count. The HUD keeps the character marked ready until you enter the world or the server reports a new return time. Returning clears the timer and keeps the character on the list.
 
 The character list, **Overview** and **Timers** show the skill, level change, full training time, time left and local return time. For example, **First Aid · Lv 8 → 9 · 2h total · 45m left** means you started at level 8 and are training toward level 9. Learning a new skill shows **Lv 1**.
 
 The HUD uses your latest personal skills report for the starting level and the trainer’s real-time estimate for the total. If automatic refresh is off, run `skills` before you train. Older timers keep their return times. Details the HUD never saw stay blank.
 
 DGHUD saves the real-world return time from the game’s out-of-play message after training or death. A death without a timed lockout and an instant lesson leave the list unchanged. Switching characters or restarting Mudlet keeps the list. No extra game commands are sent.
+
+If you start a new lesson on another device, choose the character and try to enter the game in Mudlet. If the server gives a future return time after the old timer expired, **Ready** changes to **Out until** with the new date and time in your local time zone. The HUD clears the previous skill, level, duration and reason. If the original timer is still running, a corrected return time keeps the known details.
 
 ### Looking up a character while offline
 

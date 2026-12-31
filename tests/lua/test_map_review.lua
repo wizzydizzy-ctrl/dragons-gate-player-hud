@@ -419,12 +419,14 @@ local function journey()
   h.started=true;h.world_runtime=true;h.map_review=h.review
   h.walker={active=function() return false end}
   h.routeShape=require("main").routeShape
-  function h.adapter:getGMCP() return {Room={Info={num=h.gmcp or 1,name="Room 1"}},Char={Vitals={fatigue=5,fatigue_max=100}}} end
+  function h.adapter:getGMCP() return {Room={Info={num=h.gmcp or 1,name="Room 1"}},Char={Vitals={fatigue=h.fatigue or 5,fatigue_max=100}}} end
   return h
 end
 
 test("travel chooses the shortest path or a faster overland route and honors hazards",function()
   local h=journey()
+  h.fatigue=80
+  h.rooms[2].detail="Swimming (aqua)"
   local function plan(mode)
     Travel.action(h,mode)
     return Planner.compute(h,5)
@@ -516,4 +518,98 @@ test("recovery detours once only on a confirmed rejection and cancels stale call
   b.reason="movement timed out";Travel.recover(h,b);eq(callback,nil)
   b.reason="wrong direction";Travel.recover(h,b);callback();eq(count,1)
   callback=nil;Travel.recover(h,b);eq(callback,nil)
+end)
+
+test("low fatigue selects dry land first without overriding the saved mode or stranding a swimmer",function()
+  local h=journey()
+  h.rooms[2].detail="Swimming (aqua)"
+  Travel.action(h,"shortest")
+  h.fatigue=25
+  eq(assert(Planner.compute(h,5)).rooms[2],2)
+  h.fatigue=24
+  eq(assert(Planner.compute(h,5)).rooms[2],3)
+  eq(h.review:observe("travel").mode,"shortest")
+  Travel.action(h,"standard")
+  eq(assert(Planner.compute(h,5)).rooms[2],3)
+  Travel.action(h,"danger 4")
+  local route=assert(Planner.compute(h,5))
+  eq(route.commands[2],"swim e")
+  Travel.action(h,"dry");eq(Planner.compute(h,5),nil)
+end)
+
+test("freshwater shallows and named shore exits use walking time in previews and live progress",function()
+  local h=journey()
+  h.fatigue=80
+  Travel.action(h,"fastest")
+  local path=assert(Planner.compute(h,5))
+  eq(path.rooms[2],2);eq(path.wetSteps,0);eq(path.seconds,1)
+  h.rooms[2].detail="Swimming (aqua)"
+  local eta={}
+  local wet,total,secs=Travel.estimate(h.map.api,{rooms={1,2,5},commands={"e","go shore"}},1,nil,eta)
+  eq(wet,0);eq(total,1);eq(secs,0);eq(eta[2],1)
+  local plan={rooms={1,2,5},commands={"e","e"}}
+  wet,total,secs=Travel.estimate(h.map.api,plan,1,{walk=400,swim=2300},eta)
+  eq(total,3);eq(wet,1);eq(secs,3);eq(eta[1],3)
+  h.review:observe("travel").pace={walk=700,swim=1100}
+  eq(assert(Planner.compute(h,5)).rooms[2],2)
+end)
+
+test("emergency shore requires a matching preview and bypasses only swimming for that one route",function()
+  local h=journey()
+  h.rooms[1].detail="Swimming (aqua)"
+  h.walkTo=require("main").walkTo
+  local calls=0
+  function h.walker:start(route,to)
+    calls=calls+1;eq(route.commands[1],"swim w");eq(to,3);return true
+  end
+  Travel.action(h,"dry")
+  has(Travel.action(h,"escape 3"),"preview")
+  has(Travel.action(h,"shore"),"escape 3")
+  eq(h.review:observe("travelSummary").shore,3)
+  eq(calls,0)
+  has(Travel.action(h,"escape 3"),"Heading")
+  eq(calls,1);eq(h.review:observe("travel").mode,"dry")
+  h.fatigue=10
+  function h.adapter:reportQuickAction() error("redundant shore prompt during escape") end
+  Travel.warning(h,{origin=1,expected=3},"swim w")
+  h.fatigue=80
+  has(Travel.action(h,"escape 3"),"preview")
+  has(Travel.action(h,"via 3"),"No dry")
+  has(Travel.action(h,"shore"),"escape 3")
+  h.shoreOffer.expires=os.time()-1
+  has(Travel.action(h,"escape 3"),"expired")
+  Travel.action(h,"shore");h.gmcp=4
+  has(Travel.action(h,"escape 3"),"preview");h.gmcp=1
+  Travel.action(h,"shore");h.character_entry_name="Bee"
+  has(Travel.action(h,"escape 3"),"preview");h.character_entry_name="Dace"
+  Travel.action(h,"shore");h.rooms[3].detail="Fall risk"
+  has(Travel.action(h,"escape 3"),"preview");h.rooms[3].detail=nil
+  Travel.action(h,"shore");h.map.api.hasExitLock=function(n,c) return c=="w" end
+  has(Travel.action(h,"escape 3"),"preview");h.map.api.hasExitLock=nil
+  Travel.action(h,"shore");h.review:observe("travel").danger[3]=true
+  has(Travel.action(h,"escape 3"),"preview")
+  eq(calls,1)
+end)
+
+test("learned walking and swimming pace ignores unconfirmed moves and long stalls and survives a reload",function()
+  local h=journey()
+  local r=h.review
+  function h.adapter:chatSoundTime() return h.now end
+  local plan={rooms={1,2,5,1,2,5},commands={"e","swim e","n","e","swim e"}}
+  h.walker.route=plan
+  r:observe("depart",plan)
+  for i,delta in ipairs({0,.32,3.2,48,.78}) do
+    h.walker.index,h.walker.origin=i,plan.rooms[i]
+    h.now=h.now+delta
+    r:observe("moving",plan.commands[i])
+    if i~=4 then r:observe("step",plan.rooms[i+1],plan.commands[i]) end
+  end
+  local pace=r:observe("travel").pace
+  eq(pace.walkCount,1);eq(pace.walk,320);eq(pace.swimCount,1);eq(pace.swim,3200)
+  h:reload()
+  eq(h.review:observe("travel").pace.swim,3200)
+  h.character_entry_name="Other"
+  eq(h.review:observe("travel").pace.swim,5000)
+  h.character_entry_name="Dace";h.current.id="second"
+  eq(h.review:observe("travel").pace.walk,500)
 end)

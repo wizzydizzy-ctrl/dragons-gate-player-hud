@@ -20,24 +20,35 @@ function Travel.water(api,id)
 end
 
 function Travel.options(h)
-  return h.map_review and h.map_review.observe and h.map_review:observe("travel") or {}
+  local t=h.map_review and h.map_review.observe and h.map_review:observe("travel") or {}
+  -- Never write a temporary routing decision into a saved preference.
+  local percent=Travel.fatigue(h)
+  return {mode=t.mode,low=percent and percent<25,pace=t.pace,key=t.key,auto=t.auto,
+    danger=t.danger,home=t.home,recent=t.recent}
 end
 
 local function blocked(opts,id)
   return opts.danger and opts.danger[id]
 end
 
+local function swimming(cmd)
+  return Model.swimDirection(cmd) or cmd:lower():match("^swim%s+")
+end
+
 function Travel.allowed(api,opts,from,to,cmd)
   if blocked(opts,to) then return nil,"Avoiding flagged room #"..to end
-  if opts.mode=="dry" and (Travel.water(api,to) or Model.swimDirection(cmd)) then
+  if opts.mode=="dry" and (Travel.water(api,to) or swimming(cmd)) then
     return nil,"No dry route. Choose another travel mode."
   end
   return true
 end
 
 local function less(a,b)
+  if a.wet~=b.wet then return a.wet<b.wet end
   return a.cost<b.cost or (a.cost==b.cost and a.id<b.id)
 end
+
+local defaults={walk=500,swim=5000}
 local function push(q,item)
   local i=#q+1
   while i>1 do
@@ -73,8 +84,9 @@ function Travel.find(map,origin,destination,opts,avoid,from,command)
     return nil,"alternate route search is unavailable"
   end
   local match=type(destination)=="function" and destination
-  local q={{id=origin,cost=0}}
-  local cost,parent,move,wet={[origin]=0},{},{},{}
+  local q={{id=origin,cost=0,wet=0}}
+  local best,parent,move,wet={[origin]=q[1]},{},{},{}
+  local pace=opts.pace or defaults
   local function water(id)
     if wet[id]==nil then wet[id]=Travel.water(api,id) end
     return wet[id]
@@ -82,19 +94,23 @@ function Travel.find(map,origin,destination,opts,avoid,from,command)
   local function expand(id)
     local function visit(cmd,target)
       local to=tonumber(target)
-      if not to or to<1 or to%1~=0 or blocked(opts,to) or (cost[to] and cost[to]<=cost[id]+1) then return end
+      if not to or to<1 or to%1~=0 or blocked(opts,to) then return end
+      local prev,old=best[id],best[to]
+      if old and (old.wet<prev.wet or (old.wet==prev.wet and old.cost<=prev.cost)) then return end
       if id==from and Chart.commandKey(cmd)==command then return end
       if not map:isOwned(to) or (avoid and avoid(map,to)) then return end
       local ok,stored=Chart.validateStep(map,id,to,cmd)
       if not ok then return end
-      local swim=Model.swimDirection(stored or cmd)
+      local swim=swimming(stored or cmd)
       if opts.mode=="dry" and (swim or water(to)) then return end
-      -- Half-second units. A typical swim takes about five seconds.
-      local weight=opts.mode=="fastest" and (swim or water(id)) and 10 or 1
-      local value=cost[id]+weight
-      if cost[to] and cost[to]<=value then return end
-      cost[to],parent[to],move[to]=value,id,cmd
-      push(q,{id=to,cost=value})
+      -- Low fatigue prefers land, then the fewest wet moves available.
+      -- Only a swimming command costs swim time, even on freshwater.
+      local wetStep=opts.low and (swim or water(to))
+      local weight=opts.mode=="fastest" and (swim and pace.swim or pace.walk) or 1
+      local nextStep={id=to,cost=prev.cost+weight,wet=prev.wet+(wetStep and 1 or 0)}
+      if old and not less(nextStep,old) then return end
+      best[to],parent[to],move[to]=nextStep,id,stored or cmd
+      push(q,nextStep)
     end
     local exits,err=api.getRoomExits(id)
     if not exits then return nil,err or "room exits unavailable" end
@@ -111,7 +127,7 @@ function Travel.find(map,origin,destination,opts,avoid,from,command)
   while #q>0 do
     local at=pop(q)
     local id=at.id
-    if at.cost==cost[id] then
+    if at==best[id] then
       if id==destination or (match and id~=origin and match(api,id)) then
         local nodes={}
         while id~=origin do nodes[#nodes+1]=id;id=parent[id] end
@@ -165,12 +181,18 @@ function Travel.fatigue(h)
   if ft and max and max>0 and ft>=0 then return math.floor(100*ft/max) end
 end
 
-function Travel.estimate(api,plan,start)
-  local swims=0
-  for i=start or 1,#plan.commands do
-    if Model.swimDirection(plan.commands[i]) or Travel.water(api,plan.rooms[i]) then swims=swims+1 end
+function Travel.estimate(api,plan,start,pace,remaining)
+  pace=pace or defaults
+  local swims,total=0,0
+  local map={api=api}
+  for i=#plan.commands,start or 1,-1 do
+    local cmd=Chart.routeCommand(map,plan.rooms[i],plan.rooms[i+1],plan.commands[i])
+    local swim=swimming(cmd)
+    if swim then swims=swims+1 end
+    total=total+(swim and pace.swim or pace.walk)
+    if remaining then remaining[i]=math.ceil(total/1000) end
   end
-  return swims,math.ceil((#plan.commands-(start or 1)+1-swims)*.5+swims*5)
+  return swims,math.ceil(total/1000),math.ceil(swims*pace.swim/1000)
 end
 
 function Travel.mark(h,line)
@@ -203,7 +225,7 @@ end
 function Travel.warning(h,walker,cmd)
   local n=Travel.fatigue(h)
   if not n or n>=25 or h.travelWarned or not walker.origin then return end
-  local wet=Travel.water(h.map.api,walker.origin) or Model.swimDirection(cmd)
+  local wet=swimming(cmd)
   if wet or (walker.expected and Travel.water(h.map.api,walker.expected)) then
     h.travelWarned=true
     h.adapter:reportQuickAction("Fatigue "..n.."% · "..(wet and "Swimming." or "Water ahead.")..
@@ -212,6 +234,7 @@ function Travel.warning(h,walker,cmd)
 end
 
 function Travel.cancel(h)
+  h.shoreOffer=nil
   local ticket=h.travelRecovery
   h.travelRecovery=nil
   if ticket and ticket.id then pcall(h.adapter.cancelTimer,h.adapter,ticket.id) end
@@ -278,6 +301,63 @@ local function visit(h,stops)
   return ok and "Walking to #"..origin.."." or why or "Route unavailable."
 end
 
+-- A preview is not a movement request. Only the fresh, matching route
+-- can carry a one-use exemption from Avoid swimming into walkTo.
+local shorePass={}
+local function currentWater(h,origin)
+  local g=h.adapter and h.adapter.getGMCP and h.adapter:getGMCP()
+  local info=g and g.Room and g.Room.Info
+  return origin and info and tonumber(info.num)==origin and not h.map_collection_unsafe
+    and h.map:isOwned(origin) and Travel.water(h.map.api,origin)
+end
+
+function Travel.offeredShore(h,t,origin)
+  local a=h.shoreOffer
+  if a and a.key==t.key and a.mode==t.mode and a.route.rooms[1]==origin and os.time()<=a.expires then
+    return a.route.destination
+  end
+end
+
+function Travel.consumeShore(plan,t,origin,destination)
+  local pass=plan[shorePass]
+  if not pass then return end
+  plan[shorePass]=nil
+  return pass.key==t.key and pass.from==origin and pass.to==destination
+end
+
+local function shore(h,t,requested)
+  local origin=h.automapper:currentRoom()
+  local offer=h.shoreOffer
+  h.shoreOffer=nil
+  local retry="Shore preview changed or expired. Use dghud map travel shore."
+  if requested then
+    if not offer or offer.key~=t.key or offer.mode~=t.mode or offer.route.rooms[1]~=origin
+        or os.time()>offer.expires or offer.route.destination~=requested
+        or not currentWater(h,origin) then return retry end
+    if h.posture and h.posture:restProtected() then return "Finish resting before walking." end
+  end
+  local P=require("world_preview")
+  local plan=P.nearest(h,"shore")
+  if not plan then return "No reachable shore found." end
+  if requested then
+    local prior=offer.route
+    if plan.destination~=requested or #plan.commands~=#prior.commands or P.risk(h.map,plan.rooms) then return retry end
+    for i,c in ipairs(plan.commands) do
+      if c~=prior.commands[i] or plan.rooms[i+1]~=prior.rooms[i+1] then return retry end
+    end
+    plan[shorePass]={key=t.key,from=origin,to=requested}
+    local ok,why=h:walkTo(requested,plan)
+    return ok and "Heading to shore #"..requested.."." or why or "Route unavailable."
+  end
+  local to=plan.destination
+  local label="Shore #"..to.." · "..#plan.commands..(#plan.commands==1 and " step" or " steps")
+  if not currentWater(h,origin) then return label..". Use dghud map travel via "..to.."." end
+  if P.risk(h.map,plan.rooms) then return label..". Check the fall risk on the map." end
+  h.shoreOffer={route=plan,key=t.key,mode=t.mode,expires=os.time()+30}
+  local swims=Travel.estimate(h.map.api,plan,1,t.pace)
+  return label.." · "..swims..(swims==1 and " swim" or " swims")..". Confirm within 30s with dghud map travel escape "..to.."."
+end
+
 function Travel.action(h,arg,key)
   local t=Travel.options(h)
   if not t.key or not h.world_runtime then return "Enter the game and select a map first." end
@@ -300,6 +380,9 @@ function Travel.action(h,arg,key)
     return #list>0 and "Avoided rooms: "..table.concat(list,", ") or "No flagged rooms."
   end
   if h.walker:active() or h.automapper:expirePending() then return "Finish your current move first." end
+  if action=="shore" and extra=="" then return shore(h,t) end
+  if action=="escape" and extra:match("^%d+$") then return shore(h,t,tonumber(extra)) end
+  h.shoreOffer=nil
   if (action=="danger" or action=="sethome") and (extra=="" or extra:match("^%d+$"))
       or (Travel.modes[action] or action=="auto") and extra=="" then
     return h.map_review:observe("travelEdit",action,extra~="" and extra or nil)
@@ -322,10 +405,6 @@ function Travel.action(h,arg,key)
     if Travel.service(action,h) then
       local plan=require("world_preview").nearest(h,action)
       if not plan then return "No matching reachable location." end
-      if action=="shore" then
-        -- Display the choice. Never divert a live swim or start a second walk.
-        return "Nearest mapped shore #"..plan.destination.." · "..#plan.commands.." steps. Use dghud map travel via "..plan.destination.."."
-      end
       return visit(h,{plan.destination})
     end
   end

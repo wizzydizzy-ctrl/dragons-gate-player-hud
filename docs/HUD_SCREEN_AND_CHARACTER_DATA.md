@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.65 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.66 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -210,7 +210,7 @@ Choose **Session**, **Since Reset** or **Lifetime**. **Restart** clears only the
 
 ### Reading the new combat cues
 
-Beside roundtime, look for **IN RANGE**, **MOVE CLOSER**, **RETREAT REQUIRED** or **LOW ENERGY**. These cues summarize your latest attack or the game's response. They clear after six seconds or a room change. The roundtime countdown continues independently.
+Beside roundtime, **ADVANCE** means you need to move closer, **RETREAT** means you need to back up, and **IN RANGE** appears when you start an attack. **LOW ENERGY** warns that you lack energy for the action. These hints never move you. They clear after six seconds or a room change. Advancing or retreating also clears the movement hint. When the game asks you to move closer and immediately says you must advance, Combat Insights counts one positioning problem.
 
 In **Character Insights → Combat**, estimated self-healing per minute divides uncapped gains by minutes online in the selected period. The last heal can show why the HUD skipped a measurement, such as overlapping treatments or a stale HP reading. Wounds by body part are available for this session and since the last practice reset.
 

@@ -353,8 +353,19 @@ function Combat:line(raw,t)
     if defense then return defense end
   end
   local field
-  if line=="you must move closer to your opponent's rank to engage in combat." then field="closing"
-  elseif line=="you must retreat to that target." then field="retreats"
+  if line=="you must move closer to your opponent's rank to engage in combat." then
+    self.closingAt=tonumber(t)
+    field="closing"
+  elseif line=="you must advance to that target." then
+    -- A failed retreat can immediately follow the original range warning.
+    -- Show the new cue, but count that engagement only once.
+    local before=self.closingAt
+    self.closingAt=nil
+    if before and type(t)=="number" and t>=before and t-before<=6 then
+      self:interrupt(true);self.pending=nil;return
+    end
+    field="closing"
+  elseif line=="you must retreat to that target." then self.closingAt=nil;field="retreats"
   elseif line=="you try, but find you don't have enough energy to do that!" then field="noEnergy"
   elseif line:match("^%*%* warning: current fatigue below %d+%%!$") then field="lowFatigue" end
   if field then
@@ -370,6 +381,9 @@ function Combat:line(raw,t)
   if line:find('["():]') or line:find("^%[") and not line:match("^%[%d+ sec%. delay%]$") then
     self.pending=nil
     return
+  end
+  if self.closingAt and (line:match("^you advance ") or line:match("^you retreat ") or opener(line)) then
+    self.closingAt=nil
   end
   if bridge(line) then return end
   if not self.pending and not line:match("^you ") and not line:match("^your ")
@@ -391,8 +405,8 @@ end
 function Combat.cue(raw)
   if type(raw)~="string" or #raw>512 or not raw:find("You ",1,true) then return end
   local line=raw:gsub("\27%[[%d;]*m",""):gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg *> *",""):gsub("^%s*>?%s*",""):gsub("%s+$","")
-  if line=="You must move closer to your opponent's rank to engage in combat." then return "MOVE CLOSER" end
-  if line=="You must retreat to that target." then return "RETREAT REQUIRED" end
+  if line=="You must move closer to your opponent's rank to engage in combat." or line=="You must advance to that target." then return "ADVANCE" end
+  if line=="You must retreat to that target." then return "RETREAT" end
   if line=="You try, but find you don't have enough energy to do that!" then return "LOW ENERGY" end
   if line:sub(1,4)=="You " and opener(line:lower()) then return "IN RANGE" end
 end

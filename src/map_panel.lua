@@ -304,10 +304,21 @@ local function layoutTravel(v,w,h)
   line({{"auto","Auto detour "..(t.auto and "ON" or "OFF"),t.auto},{"danger",t.danger and "Unflag here" or "Avoid here",t.danger},
     {"flags","Flags ("..t.dangerCount..")"}})
   line({{"sethome","Set home here"},{"home",t.home and "Walk home #"..t.home or "Home unset"},{"return","Return trip"}})
-  line({{"_service","WALK TO NEAREST   ·   Shore shows the room only"}})
+  if t.shore then
+    line({{"escape","Emergency Shore   ·   Go to #"..t.shore.." once",true}})
+  else
+    line({{"_service","WALK TO NEAREST   ·   Find shore previews first"}})
+  end
   line({{"bank","Bank"},{"trainer","Trainer"},{"healer","Healer"}})
   line({{"repair","Repair"},{"merchant","Merchant"},{"shore","Find shore"}})
-  line({{"_stats",("%d steps   ·   %d walked   ·   %d swam"):format(t.steps,t.steps-t.swims,t.swims)}})
+  local pace=t.pace
+  local stats=("%d steps   ·   %d walked   ·   %d swam"):format(t.steps,t.steps-t.swims,t.swims)
+  if pace and (pace.walkCount>0 or pace.swimCount>0) then
+    if w<520 then stats=("%d steps · %d swims"):format(t.steps,t.swims) end
+    if pace.walkCount>0 then stats=stats..("  ·  Walk %.2fs"):format(pace.walk/1000) end
+    if pace.swimCount>0 then stats=stats..("  ·  Swim %.1fs"):format(pace.swim/1000) end
+  end
+  line({{"_stats",stats}})
   local coverage=t.total and ("%d rooms seen   ·   %d unseen"):format(t.covered,t.total-t.covered) or "Coverage unavailable"
   line({{"_count",coverage},{"_issues",t.block and ("Blocks: #"..t.block.." "..t.blockCmd.." ×"..t.blockCount) or "No blocked exits"}})
   line({{"history","Trip history  ·  Show last 10 routes in the main window"}})

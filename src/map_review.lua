@@ -82,6 +82,11 @@ local function encode(leaf,data)
   table.sort(ids)
   for _,n in ipairs(ids) do rows[#rows+1]="V\t"..n.."\t"..data.older[n] end
   for _,key in ipairs(data.walks) do rows[#rows+1]="W\t"..key end
+  -- Pace samples have a separate file so older clients can still read trips.
+  if data.pace then
+    local p=data.pace
+    rows[#rows+1]=table.concat({"P",p.walk,p.walkCount,p.swim,p.swimCount},"\t")
+  end
   if data.travel then encodeTravel(rows,data.travel) end
   local body=table.concat(rows,"\n").."\n"
   return "DGHUD-Review-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
@@ -98,6 +103,11 @@ local function decode(leaf,bytes)
     local walk=line:match("^W\t([a-f0-9]+)$")
     if line:match("^[TJdc]") then
       if not readTravel(data,line) then return end
+    elseif line:match("^P\t") then
+      local a,b,c,d=line:match("^P\t(%d+)\t(%d+)\t(%d+)\t(%d+)$")
+      a,b,c,d=tonumber(a),tonumber(b),tonumber(c),tonumber(d)
+      if data.pace or not a or a<150 or a>3000 or c<1000 or c>15000 or b>32 or d>32 then return end
+      data.pace={walk=a,walkCount=b,swim=c,swimCount=d}
     elseif room then
       if data.archived>=ARCHIVE or not id(room) or seen[room] or not id(count) then return end
       data.older[id(room)],data.archived,seen[room]=id(count),data.archived+1,true
@@ -241,6 +251,11 @@ local function travel(self)
   local data=active(file,key.."/travel")
   data.travel=data.travel or {mode="standard",danger={},recent={},covered={},steps=0,swims=0,auto=true}
   local t=data.travel
+  if not t.pace then
+    local stats=active(self.paceFile,key.."/pace")
+    stats.pace=stats.pace or {walk=500,swim=5000,walkCount=0,swimCount=0}
+    t.pace=stats.pace
+  end
   t.key=key
   return t
 end
@@ -257,10 +272,42 @@ function events.depart(self,plan)
   self.trip=t and {key=t.key,origin=plan.rooms[1],goal=plan.rooms[#plan.rooms],steps=0,swims=0,start=os.time()}
 end
 
+-- Time between sends includes the preceding step's server delay and the
+-- walker's settle timer. A final arrival has no reliable next-send clock.
+function events.moving(self,cmd)
+  local trip,h=self.trip,self.hud
+  if not trip or not h.adapter.chatSoundTime then return end
+  local w=h.walker
+  local t=travel(self)
+  if not t or t.key~=trip.key or not w.route then return end
+  local now=h.adapter:chatSoundTime()
+  local last=trip.sample
+  trip.sample=nil
+  if not now or w.retried_step or w.backing_off or w.searching then return end
+  if last and last.route==w.route and last.confirmed==w.origin and last.index+1==w.index then
+    local ms=math.floor((now-last.at)*1000+.5)
+    local swim=last.kind=="swim"
+    if (swim and ms>=1000 and ms<=15000) or (not swim and ms>=150 and ms<=3000) then
+      local p,k=t.pace,last.kind
+      local n=math.min(32,p[k.."Count"]+1)
+      p[k]=math.floor((p[k]*(n-1)+ms)/n+.5)
+      p[k.."Count"]=n
+      local file=self.paceFile
+      file.dirty=file.dirty+1
+      if file.dirty>=32 then flush(file) end
+    end
+  end
+  local kind=Model.swimDirection(cmd) and "swim" or Model.isCompass(Model.direction(cmd)) and "walk"
+  if kind then trip.sample={kind=kind,route=w.route,index=w.index,at=now,cmd=cmd} end
+end
+
 function events.step(self,room,cmd)
   local t=travel(self)
   local trip=self.trip
   if not trip or not t or trip.key~=t.key or not id(room) then return end
+  local sample=trip.sample
+  if sample and sample.cmd==cmd and sample.route==self.hud.walker.route and sample.index==self.hud.walker.index
+      and room==sample.route.rooms[sample.index+1] then sample.confirmed=room end
   trip.steps=trip.steps+1
   t.steps=t.steps+1
   if Model.swimDirection(cmd) then trip.swims,t.swims=trip.swims+1,t.swims+1 end
@@ -279,6 +326,7 @@ function events.step(self,room,cmd)
   table.insert(t.recent,1,r)
   t.recent[11]=nil
   self.trip=nil
+  flush(self.paceFile)
   saveTravel(self)
 end
 
@@ -299,6 +347,8 @@ function events.travelSummary(self)
   local n=id(h.automapper.current_id)
   local r={key=t.key,mode=t.mode,home=t.home,auto=t.auto,current=n,danger=t.danger[n],
     steps=t.steps,swims=t.swims,covered=0,recent={},dangerCount=0,latest=t.recent[1]}
+  r.pace=t.pace
+  r.shore=require("travel").offeredShore(h,t,n)
   for _ in pairs(t.danger) do r.dangerCount=r.dangerCount+1 end
   local ids=h.map.listRooms and h.map:listRooms()
   if ids then
@@ -442,6 +492,8 @@ function events.character(self)
   self.owner=who
   self.trip=nil
   flush(self.travelFile)
+  flush(self.paceFile)
+  self.hud.shoreOffer=nil
   self.attempt=nil
   local v=self.hud.large_map_view_id
   if type(v)=="table" and v.ready and not v.readOnly and v.embed and v.embed.filter then
@@ -477,6 +529,7 @@ end
 local function saveBoth(self)
   local saved=flush(self.personal)
   flush(self.travelFile)
+  flush(self.paceFile)
   return flush(self) and saved
 end
 
@@ -491,6 +544,7 @@ function Review.new(hud,store,world)
   local ok,profile=pcall(store.getter)
   return setmetatable({hud=hud,store=store,profile=ok and profile,
     world=world or require("world_map"),dirty=0,
+    paceFile={store=store,profile=ok and profile,dirty=0},
     travelFile={store=store,profile=ok and profile,dirty=0},
     personal={store=store,profile=ok and profile,dirty=0}},Review)
 end
