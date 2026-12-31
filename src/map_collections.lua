@@ -113,6 +113,20 @@ function Collections:fork(id,name)
   local fork,forkErr=self:create(name,original.source,true); if not fork then return nil,forkErr end
   local _,stored=self:_index(fork.id); stored.forked_from=original.id; stored.snapshot=copy(original.snapshot); return copy(stored)
 end
+-- The old working copy becomes a personal fork of the same edition. Keep
+-- its ID, native snapshot, custom name and every existing fork intact.
+function Collections:preserveCopy(oldId,baseId)
+  local _,old=self:_index(oldId)
+  local _,base=self:_index(baseId)
+  if not old or not base or old==base or old.forked_from or base.forked_from
+      or not old.snapshot or not base.snapshot or old.source.kind~="library"
+      or base.source.kind~="library" or old.source.publisher~=base.source.publisher
+      or old.source.slug~=base.source.slug or old.source.artifact_id~=base.source.artifact_id then
+    return nil,"Could not preserve the previous map copy."
+  end
+  old.forked_from=base.id
+  return true
+end
 function Collections:rename(id,name)
   if not plain(name,LIMITS.name) then return nil,"collection name is invalid" end
   local _,item=self:_index(id); if not item then return nil,"collection does not exist" end

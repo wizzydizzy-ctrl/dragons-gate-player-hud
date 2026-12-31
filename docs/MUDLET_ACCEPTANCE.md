@@ -1,6 +1,8 @@
-# DGHUD v0.4.61 manual acceptance checklist
+# DGHUD v0.4.62 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.62, start with mapping off and a personal map. Cancel a reset and verify nothing changed. Confirm a reset, check both map views and recover the original from **My Maps**. Repeat after editing the World Map. Check the selected copy on restart and simulate a failed save to verify rollback.
 
 For v0.4.61, switch characters and maps in **Map Settings → Travel**. Check saved home, room flags, route modes and recent trips after reopening. Compare a water shortcut with a dry detour. Test wrong directions, timeouts, a changed room and a manual stop during recovery. Verify Equipment shows RH, LH and BA and full hover names. Simulate one missing TAC reply and check the retry and last successful group time.
 

@@ -266,7 +266,7 @@ local function guarded(failure, fn, ...)
   return result, err
 end
 
-local function selectCopy(hud, current, digest, load)
+local function selectCopy(hud, current, digest, load, reset)
   local source = {kind="library", publisher=PUBLISHER, slug=SLUG, artifact_id=digest}
   local items = hud.map_collections:list()
   local names, found = {}, nil
@@ -280,8 +280,10 @@ local function selectCopy(hud, current, digest, load)
   end
   if found then
     if not found.editable or not found.snapshot then return nil, STORAGE end
-    if current.id == found.id then return found end
-    return hud:switchMapCollection(found.id)
+    if not reset then
+      if current.id == found.id then return found end
+      return hud:switchMapCollection(found.id)
+    end
   end
   if #items >= 100 then return nil, "There is no room for another map collection." end
   -- Only a new installation needs to decode the bundled file. An existing
@@ -295,13 +297,16 @@ local function selectCopy(hud, current, digest, load)
   end
   -- Even a previous revision with the original name may contain local edits.
   -- A different digest always gets a separate, editable working copy.
-  local item, err = hud:installMapCollection(name, source, model, details)
+  local item, err = hud:installMapCollection(name, source, model, details, found and found.id)
   return item, err, true
 end
 
-local function refresh(hud, installed)
-  if installed and hud.callAutomapper then
-    hud:callAutomapper("onDisconnect")
+local function refresh(hud, installed, enabling)
+  if installed and hud.callAutomapper then hud:callAutomapper("onDisconnect") end
+  if enabling then
+    -- This applies the current room and redraws the newly enabled panel.
+    hud:applyMapperEnabled(false)
+  elseif installed and hud.callAutomapper then
     local data = hud.adapter:getGMCP()
     local info = data and data.Room and data.Room.Info
     if hud:mapperEnabled() and info then hud:callAutomapper("onRoom", info) end
@@ -369,25 +374,58 @@ local function new(options)
     return guarded(STORAGE, introduction, hud, options.fs or require("character_storage").filesystem(), true)
   end
 
-  local function activate(hud, current)
-    local item, err, installed = selectCopy(hud, current, digest, load)
+  local function activate(hud, current, reset, enabling)
+    local item, err, installed = selectCopy(hud, current, digest, reset or load, reset)
     if not item then
       if type(err) ~= "string" then return nil, "Could not open the World Map." end
       return nil, err
     end
     -- The transaction has committed. A UI failure cannot turn it into a failed install.
-    local updated = pcall(refresh, hud, installed)
     local marked, why = World.keep(hud)
+    local updated = pcall(refresh, hud, installed, enabling)
     if hud.reportMapTransfer and (not updated or not marked) then
       pcall(hud.reportMapTransfer, hud, why or "World Map loaded. Could not refresh the map display.", true)
     end
     return item
   end
 
-  function World.use(hud)
-    local current, err = guarded(UNSAFE, safety, hud, true)
+  local function open(hud, reset, enabling)
+    local current, err, count = safety(hud, true)
     if not current then return nil, err end
-    return guarded("Could not open the World Map.", activate, hud, current)
+    if reset and current.snapshot and count < current.snapshot.room_count then
+      return nil, "The current map looks incomplete. Its saved copy was kept. Check My Maps."
+    end
+    return activate(hud, current, reset, enabling)
+  end
+
+  function World.use(hud)
+    return guarded(UNSAFE, open, hud, false)
+  end
+
+  -- Reset is explicitly confirmed. Delay layout, mapping the current room and
+  -- startup offers until the verified switch succeeds, even after an offline start.
+  function World.reset(hud)
+    if not hud.started or hud.update_handoff or hud.map_collection_unsafe or not hud.map_collections
+        or hud.world_restore_timer then return nil, UNSAFE end
+    local why = busy(hud)
+    if why then return nil, why end
+    -- Validate and decode exactly once, before altering the profile.
+    local model, details = guarded(INVALID, load, hud)
+    if not model then return nil, details end
+    local function fresh() return model, details end
+    if hud:mapperEnabled() then return guarded(UNSAFE, open, hud, fresh) end
+    local enabled, reason = hud:storeMapperEnabled(true)
+    if not enabled then return nil, reason end
+    local item, problem = guarded(UNSAFE, function()
+      if hud.deferred_restore then hud.deferred_restore() end
+      return open(hud, fresh, true)
+    end)
+    if not item then
+      local restored, detail = hud:storeMapperEnabled(false)
+      if not restored then return nil, tostring(problem).." "..tostring(detail) end
+      return nil, problem
+    end
+    return item
   end
 
   local function introduce(hud)

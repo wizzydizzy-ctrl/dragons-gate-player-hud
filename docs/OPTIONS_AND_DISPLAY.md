@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.61** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.62** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -332,6 +332,8 @@ See [Color Highlighting](COLOR_HIGHLIGHTING.md).
 **Change Map** opens your maps and the included World Map. **Large Map** opens a separate window when supported. Use **Smaller** and **Larger** to resize the window and **−** and **+** to zoom. See [Choosing a map](AUTOMAPPER_AND_MAP_LIBRARY.md#choosing-a-map).
 
 > 6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+
+To recover a blank or incorrect map, choose **Options → Map Settings → Map → Reset to World Map** and confirm with **Reset Map**. This turns mapping on, keeps your current map under **My Maps** and opens a fresh copy of the included World Map.
 
 Open **Options → Map Settings** and choose a tab.
 

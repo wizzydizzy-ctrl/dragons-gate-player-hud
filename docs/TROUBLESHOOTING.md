@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.61** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.62** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -214,6 +214,14 @@ dghud colors illumination on
 ```
 
 Color matching uses specific safe wording. If a new game line remains uncolored, submit the exact copied line, not only a paraphrase.
+
+## My map looks wrong after an update
+
+If your map is blank or looks wrong after an update, open **Options → Map Settings → Map → Reset to World Map** or type `dghud map world reset`. Choose **Reset Map** to confirm.
+
+DGHUD saves and verifies your current map, turns mapping on and opens a fresh copy of the included World Map. Your edits stay on the previous copy under **Options → Change Map → My Maps**. To reopen your existing World Map without creating another copy, choose **Use World Map**.
+
+If the backup cannot be verified, leave the profile open and check **My Maps**. Avoid clearing or deleting maps.
 
 ## “This map includes rooms outside DGHUD”
 

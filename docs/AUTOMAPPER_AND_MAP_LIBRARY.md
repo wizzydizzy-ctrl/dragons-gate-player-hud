@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.61. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.62. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -288,6 +288,14 @@ dghud map library
 ```
 
 The library has two sections: **MY MAPS** and **SHARED LIBRARY**.
+
+### Reset to World Map
+
+If the map is blank or looks wrong after an update, finish walking and open **Options → Map Settings → Map → Reset to World Map**. You can also use **Options → Change Map → Reset to World Map** or type `dghud map world reset`. All three show the same confirmation.
+
+Choose **Reset Map** to turn on the mapper and open a fresh copy of the World Map included with your installed HUD. The HUD saves your current map and checks the backup first. Your edits stay on the previous copy. To switch back, open **Options → Change Map → My Maps**, select that copy and choose **Use**.
+
+Each reset adds a separate map to this profile. **Use World Map** reopens your existing copy if you just want to switch maps.
 
 ### My Maps
 

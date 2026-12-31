@@ -272,7 +272,7 @@ function Main:newPersonalMap()
   return item,err
 end
 
-function Main:installMapCollection(name,source,model,chart)
+function Main:installMapCollection(name,source,model,chart,previousCopy)
   local allowed,reason=self:canChangeMap()
   if not allowed then return nil,reason end
   if not model and (source.kind~="local_map" or chart) then return nil,"Missing map data." end
@@ -311,6 +311,10 @@ function Main:installMapCollection(name,source,model,chart)
     end
     local snapshot,snapshotErr=self.map_collections:updateSnapshot(item.id,metadata)
     if not snapshot then return nil,snapshotErr end
+    if previousCopy then
+      local kept,reason=self.map_collections:preserveCopy(previousCopy,item.id)
+      if not kept then return nil,reason end
+    end
     self.map_collections:setActive(item.id)
     return self:saveMapCollectionIndex()
   end
@@ -1622,15 +1626,20 @@ function Main:prepareNativeMapper()
     elseif cleanupResult==nil then self:mapperStatus("warning","Map label cleanup failed: "..tostring(cleanupErr),true) end
   end
 end
-function Main:setMapperEnabled(enabled)
-  enabled=enabled==true
-  local wasEnabled=self:mapperEnabled()
-  if wasEnabled==enabled then return enabled end
+function Main:storeMapperEnabled(enabled)
   local candidate={}; for key,value in pairs(self.settings.mapper or {}) do candidate[key]=value end; candidate.enabled=enabled
   if self.adapter.saveMapperSettings then local saved,err=self.adapter:saveMapperSettings(candidate); if not saved then return nil,"Could not save mapper setting: "..tostring(err) end end
   self.settings.mapper=type(self.settings.mapper)=="table" and self.settings.mapper or {}; self.settings.mapper.enabled=enabled
   local root=rawget(_G,"DGHUD")
   if root then root.user_settings=type(root.user_settings)=="table" and root.user_settings or {}; root.user_settings.mapper=type(root.user_settings.mapper)=="table" and root.user_settings.mapper or {}; root.user_settings.mapper.enabled=enabled end
+  return true
+end
+function Main:setMapperEnabled(enabled)
+  enabled=enabled==true
+  local wasEnabled=self:mapperEnabled()
+  if wasEnabled==enabled then return enabled end
+  local ok,err=self:storeMapperEnabled(enabled)
+  if not ok then return nil,err end
   self:applyMapperEnabled(wasEnabled)
   return self:mapperEnabled()
 end
@@ -2701,6 +2710,7 @@ function Main:start()
       return v.embed:locate(n)
     end
     if action=="world_picker" then return self:worldPicker() end
+    if action=="world_reset" then return require("world_picker").action(self,"reset") end
     if action=="map_library" then self:presentMapCollections(); return self.view:showMapLibrary() end
     if action=="clear_all" then return self:clearAllMapsAction() end
     if action=="clear_current" then local current=self.automapper and self.automapper:currentRoom(); return self:previewCleanup("previewCurrent",current) end
@@ -3003,7 +3013,7 @@ function Main:start()
   if self.world_runtime then
     if self.settings.world_map then
       self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map (?:world|change)$",function() return self:worldPicker() end)
-      self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map world (preview|use|keep)$",function(value)
+      self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^dghud map world (preview|use|keep|reset)$",function(value)
         return require("world_picker").action(self,aliasArgument(value))
       end)
     end

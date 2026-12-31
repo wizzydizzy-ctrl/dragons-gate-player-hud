@@ -1107,6 +1107,9 @@ function View.new(settings)
     self.map_settings_change=label("DGHUD.MapSettings.Change",self.map_settings_content,"background:#193024;border:1px solid #66957e;border-radius:4px;color:#edf5ee;")
     self.map_settings_change:echo("<center><b>CHANGE MAP…</b></center>")
     self.map_settings_change:setClickCallback(function() return self.map_settings_action_callback("world_picker") end)
+    self.map_settings_reset=label("DGHUD.MapSettings.Reset",self.map_settings_content,"background:#17231c;border:1px solid #aa8750;border-radius:4px;color:#efcb86;")
+    self.map_settings_reset:echo("<center><b>RESET TO WORLD MAP…</b></center>")
+    self.map_settings_reset:setClickCallback(function() return self.map_settings_action_callback("world_reset") end)
   end
   self.map_settings_library:setClickCallback(function() if self.map_settings_action_callback then return self.map_settings_action_callback("map_library") end end)
   local function renameMapPart(action,input,key)
@@ -4804,6 +4807,8 @@ function View.validateReusable(candidate,settings)
   if type(candidate.roller_result_dismiss.setClickCallback)~="function" then return nil,"preserved HUD autoroller acknowledgement is incomplete" end
   if type(candidate.map_ui)~="table" or not reusableLabel(candidate.map_ui.close) or
       not reusableLabel(candidate.map_ui.thumb) then return nil,"preserved HUD map panel is incomplete" end
+  if settings.world_map and (not reusableLabel(candidate.map_settings_change)
+      or not reusableLabel(candidate.map_settings_reset)) then return nil,"preserved HUD map selection is incomplete" end
   local mapSettingsRequired={"minimum_height","height_percent","maximum_height","zoom_step","zoom_min","zoom_max","walk_timeout","special_timeout"}
   if type(candidate.map_settings_field_order)~="table" or type(candidate.map_settings_fields)~="table" then return nil,"preserved HUD mapper settings are incomplete" end
   for index,name in ipairs(mapSettingsRequired) do local field=candidate.map_settings_fields[name]; if candidate.map_settings_field_order[index]~=name or type(field)~="table" or not reusableLabel(field.caption) or not reusableInput(field.input) then return nil,"preserved HUD mapper settings are incomplete" end end

@@ -77,6 +77,15 @@ local function fixture()
   end
   function f:worldPicker(first) eq(first,true); self.shown=self.shown+1; return true end
   function f:mapperEnabled() return self.enabled end
+  function f:storeMapperEnabled(value)
+    if self.failSetting then return nil,"settings locked" end
+    self.enabled=value
+    return true
+  end
+  function f:applyMapperEnabled(wasEnabled)
+    eq(wasEnabled,false)
+    self.redrawn=manager:active().id
+  end
   function f.walker:active() return f.walking==true end
   function f.special_transition:pending() return f.transition end
   function f.map.api.getRooms() return f.rooms end
@@ -84,7 +93,7 @@ local function fixture()
   function f.map.api.getAreaTable() return f.areas end
   function f.map.api.getMapLabels(id) return f.labels end
   function f.map:isOwned(id) return f.owners[id]==true end
-  function f:installMapCollection(name,source,model,details)
+  function f:installMapCollection(name,source,model,details,previousCopy)
     self.installs=self.installs+1
     if self.failInstall then return nil,"backup failed" end
     self.model,self.details=model,details
@@ -92,6 +101,7 @@ local function fixture()
     if not previous.snapshot then assert(manager:updateSnapshot(previous.id,snapshot(previous.id,0))) end
     local item=assert(manager:create(name,source,true))
     assert(manager:updateSnapshot(item.id,snapshot(item.id,#model.rooms)))
+    if previousCopy then assert(manager:preserveCopy(previousCopy,item.id)) end
     assert(manager:setActive(item.id))
     self.rooms,self.owners={},{}
     for _,room in ipairs(model.rooms) do self.rooms[room.id]=room.name; self.owners[room.id]=true end
@@ -392,6 +402,59 @@ test("World Map checks notice storage and falls back to a command notice if the 
   eq(f.files[marker],"directory")
 end)
 
+test("confirmed reset from mapper off loads the packaged map and keeps the original",function()
+  local f,w,m=fixture()
+  f.enabled=false
+  f.rooms[92]="My own room"
+  f.deferred_restore=function() assert(f.enabled); f.restored=true; f.deferred_restore=nil end
+  local fresh=assert(w.reset(f))
+  eq(f.restored,true); eq(f.enabled,true); eq(f.redrawn,fresh.id)
+  eq(f.decodes,1); eq(f.installs,1); eq(f.switches,0)
+  eq(m:active().id,fresh.id); assert(m:get(f.original.id).snapshot)
+  eq(f.files[marker],"directory"); eq(assert(w.use(f)).id,fresh.id)
+  eq(#m:list(),2)
+end)
+
+test("reset preserves edited and forked maps while normal Use selects only the fresh base",function()
+  local f,w,m=fixture()
+  local old=assert(w.use(f))
+  assert(m:rename(old.id,"My explored map"))
+  local fork=assert(m:fork(old.id,"My fork"))
+  local prior=m:get(old.id).snapshot
+  f.rooms[20]="Custom name"; f:save()
+  local fresh=assert(w.reset(f))
+  assert(fresh.id~=old.id); eq(f.rooms[20],"Bank"); eq(m:get(fork.id).forked_from,old.id)
+  eq(m:get(old.id).name,"My explored map"); eq(m:get(old.id).snapshot.path,prior.path)
+  eq(m:get(old.id).forked_from,fresh.id); eq(fresh.forked_from,nil)
+  assert(Collections.validate(f.saved))
+  assert(f:switchMapCollection(f.original.id))
+  eq(assert(w.use(f)).id,fresh.id)
+  local second=assert(w.reset(f))
+  assert(second.name~=fresh.name); eq(assert(w.use(f)).id,second.id)
+  eq(#m:list(),5); eq(f.installs,3)
+end)
+
+test("reset fails closed on an unsafe map, bad package, busy walk, incomplete restore or storage failure",function()
+  for _,scenario in ipairs({"unsafe","busy","setting","package","restore","index","backup","partial","handoff"}) do
+    local f,w,m=fixture()
+    local prior=assert(w.use(f))
+    f.enabled=false
+    if scenario=="unsafe" then f.map_collection_unsafe=true
+    elseif scenario=="busy" then f.walking=true
+    elseif scenario=="setting" then f.failSetting=true
+    elseif scenario=="package" then f.bytes="different"
+    elseif scenario=="restore" then f.deferred_restore=function() f.map_collection_unsafe=true end
+    elseif scenario=="index" then f.indexError="unreadable"
+    elseif scenario=="backup" then f.failInstall=true
+    elseif scenario=="partial" then f.rooms[20]=nil
+    elseif scenario=="handoff" then f.update_handoff=true end
+    rejected(w.reset(f))
+    eq(f.enabled,false); eq(f.redrawn,nil); eq(m:active().id,prior.id)
+    eq(m:get(prior.id).forked_from,nil); eq(#m:list(),2)
+    eq(f.installs,scenario=="backup" and 2 or 1)
+  end
+end)
+
 test("World Map picker paints before install, coalesces duplicate clicks and cancels stale choices",function()
   local picker=require("world_picker")
   local original=package.loaded.world_map
@@ -451,10 +514,23 @@ test("World Map credit fits both pickers and opens the site only on a deliberate
         eq(text,"6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See merlinclient.com.")
         assert(keep.y+keep.height<=credit.y and credit.y+credit.height<=site.y)
         assert(site.y+site.height<=panel.y+panel.height and panel.y+panel.height<=size[2])
+        if notice then eq(labels.reset,nil)
+        else
+          assert(labels.reset.y+labels.reset.height<=keep.y)
+          assert(labels.reset.html:find("Reset to World Map",1,true))
+        end
         eq(opened,nil)
         site.click(); eq(opened,"https://merlinclient.com/")
         picker.close(hud); opened=nil
         site.click(); eq(opened,nil)
+        labels={}
+        assert(picker.action(hud,"reset"))
+        assert(labels.current.html:find("My Maps",1,true))
+        assert(labels.current.y+labels.current.height<=labels.confirm.y)
+        assert(labels.confirm.y+labels.confirm.height<=labels.credit.y)
+        assert(labels.panel.y+labels.panel.height<=size[2])
+        labels.cancel.click(); labels.confirm.click()
+        eq(hud.world_widgets,nil); eq(hud.world_use_timer,nil)
       end
     end
   end)

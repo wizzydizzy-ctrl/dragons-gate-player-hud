@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.61** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.62** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.61
+## Latest changes — v0.4.62
+
+If your map is blank or looks wrong after an update, open **Options → Map Settings → Map → Reset to World Map** or type `dghud map world reset`. Choose **Reset Map** to confirm.
+
+DGHUD saves and verifies your current map, turns mapping on and opens a fresh copy of the included World Map. Your edits stay on the previous copy under **Options → Change Map → My Maps**. To reopen your existing World Map without creating another copy, choose **Use World Map**.
+
+[Reset and restore a map](docs/AUTOMAPPER_AND_MAP_LIBRARY.md#reset-to-world-map)
+
+## v0.4.61 — Travel preferences and walk recovery
 
 - **Map Settings → Travel** gives each character a choice of Standard, Shortest, Fastest or Avoid swimming. Previews estimate travel and swimming time. The map learns new deep-water locations and warns about low fatigue.
 - **Autowalk** can try one detour after a confirmed obstruction or unexpected arrival. Use **Resume walk** after a creature blocks you.

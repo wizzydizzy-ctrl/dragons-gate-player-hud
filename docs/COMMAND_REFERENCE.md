@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.61 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.62 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -163,6 +163,7 @@ See [Travel commands](AUTOMAPPER_AND_MAP_LIBRARY.md#travel-commands) for route m
 | `dghud map change` or `dghud map world` | Choose a map for this profile. |
 | `dghud map world preview` | Browse the included map without switching or walking. |
 | `dghud map world use` | Save and verify the entire Mudlet map, including personal rooms, then switch to your World Map copy. |
+| `dghud map world reset` | Ask for confirmation, keep the old map under **My Maps**, turn mapping on and open a fresh World Map. |
 | `dghud map world keep` | Keep the current map and dismiss the first-run choice. |
 | `dghud map large` / `dghud map close` | Open or close Large Map. It opens in a separate window when supported. |
 | `dghud map zoom in` / `dghud map zoom out` | Change the zoom in Large Map. |

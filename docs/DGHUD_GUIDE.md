@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.61** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.62** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.61
+## What's new in v0.4.62
+
+If your map is blank or looks wrong after an update, open **Options → Map Settings → Map → Reset to World Map** or type `dghud map world reset`. Choose **Reset Map** to confirm.
+
+DGHUD saves and verifies your current map, turns mapping on and opens a fresh copy of the included World Map. Your edits stay on the previous copy under **Options → Change Map → My Maps**. To reopen your existing World Map without creating another copy, choose **Use World Map**.
+
+[Reset and restore a map](AUTOMAPPER_AND_MAP_LIBRARY.md#reset-to-world-map)
+
+## v0.4.61 — Travel preferences and walk recovery
 
 - **Map Settings → Travel** gives each character a choice of Standard, Shortest, Fastest or Avoid swimming. Previews estimate travel and swimming time. The map learns new deep-water locations and warns about low fatigue.
 - **Autowalk** can try one detour after a confirmed obstruction or unexpected arrival. Use **Resume walk** after a creature blocks you.

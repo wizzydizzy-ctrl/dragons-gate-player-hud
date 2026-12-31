@@ -2393,6 +2393,29 @@ test("collection and shared-library controls stay bounded on compact windows",fu
   local view=chatView(); view:showMapLibrary(); view:setMapCollections({{id="one",name="One",room_count=1}})
   for _,size in ipairs({{320,260},{420,500},{760,700},{1920,1080}}) do local layout=require("layout").compute(size[1],size[2]); view:applyLayout(layout); for _,button in pairs(view.map_library_modes) do eq(button.x>=0,true); eq(button.x+button.width<=view.map_library_panel.width,true) end; for _,button in pairs(view.map_collection_actions) do eq(button.x>=0,true); eq(button.x+button.width<=view.map_library_panel.width,true); eq(button.y+button.height<=view.map_library_panel.height,true) end end
 end)
+test("Reset to World Map is available with mapping off and hides outside the Map tab",function()
+  local settings=chatView().settings
+  settings.world_map=true
+  local previous=Geyser
+  Geyser=fakeGeyser()
+  local ok,err=pcall(function()
+    local view=View.new(settings)
+    local action
+    view:setMapSettingsActionCallback(function(key) action=key end)
+    for _,width in ipairs({320,1360}) do
+      view:applyLayout(require("layout").compute(width,640))
+      assert(view:showMapSettings({enabled=false},"Map"))
+      local reset=view.map_settings_reset
+      assert(reset.visible and reset.message:find("RESET TO WORLD MAP",1,true))
+      reset.click();eq(action,"world_reset")
+      view.map_ui.tabs.Tools.click();eq(reset.visible,false)
+      view:hideMapSettings();eq(reset.visible,false)
+    end
+  end)
+  Geyser=previous
+  assert(ok,err)
+end)
+
 test("options keeps map settings reachable when mapper controls are hidden",function()
   local view=chatView(); view:setOptionsActionCallback(function(action) if action=="map_settings" then return {enabled=false,transition_submaps={}} end end); view:applyLayout(require("layout").compute(320,260)); view.color_toggle.click(); assert(view.option_action_buttons.map_settings.click()); eq(view.map_settings_visible,true)
 end)

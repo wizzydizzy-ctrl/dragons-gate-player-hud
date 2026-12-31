@@ -216,6 +216,10 @@ local function layoutSettings(v,w,h,font)
   if ui.tab=="Map" then
     heading("Map selection")
     group(v.map_settings_change and {"change","library"} or {"library"},40)
+    if v.map_settings_reset then
+      show(v.map_settings_reset,0,y,full,32)
+      y=y+38
+    end
     heading("Embedded map")
     show(v.map_settings_toggles.enabled,0,y,full,32)
     y=y+38
@@ -320,6 +324,7 @@ function Panel.layout(v,layout)
     v.map_settings_library,v.map_settings_clear_current,v.map_settings_clear_all,
     v.map_settings_area_name,v.map_settings_subarea_name,v.map_settings_rename_area,v.map_settings_rename_subarea}
   if v.map_settings_change then widgets[#widgets+1]=v.map_settings_change end
+  if v.map_settings_reset then widgets[#widgets+1]=v.map_settings_reset end
   for _,f in pairs(v.map_settings_fields) do widgets[#widgets+1]=f.caption;widgets[#widgets+1]=f.input end
   for _,b in pairs(v.map_settings_toggles) do widgets[#widgets+1]=b end
   if not v.map_settings_visible then
