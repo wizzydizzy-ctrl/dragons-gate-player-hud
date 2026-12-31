@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.63** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.64** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,15 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.63
+## What's new in v0.4.64
+
+- **Adaptive refresh** is available under **Options → Refresh Settings → Profile**. It prioritizes reports during combat, training, shopping and travel, checks less often while idle and pauses while resting. Your current profile, interval and report switches stay as you set them.
+- **Refresh Settings** shows the last reading and estimated next check for each report, plus recent command volume, completion rate, response time, retries and queue warnings. Sidebar indicators follow your refresh schedule.
+- **Queue protection** pauses background checks when the game reports a full queue, then resumes in small groups. Commands you type keep their visible replies.
+- **Backpack** reuses a confirmed, unchanged bag check for up to two minutes with Smart refresh or Adaptive. A full refresh checks again. Looking in a bag manually leaves the saved contents alone.
+- **Smoother updates** redraw only the gauges that changed when possible. During slowdowns, DGHUD combines rapid map and health redraws and waits to draw hidden lists until you open them. Healing tracking still receives each health reading.
+
+## v0.4.63 — Quieter backpack and inventory refreshes
 
 - **Backpack** now updates quietly when the game sends a bell before the item list, including lists that wrap across lines. Looking inside a bag yourself still shows its contents and leaves the Backpack tab alone.
 - **Inventory** keeps the background list and extra prompts out of the main window when you request your own inventory during an ordered automatic refresh. If the replies are ambiguous, the HUD leaves them visible.
@@ -177,7 +185,7 @@ To open the new map, choose **Options → Change Map → Use World Map** or run 
 - **Character History** now loads its file tools independently of the mapper. Keep the map off and History on to save skill progress. If a save fails, the message gives a more specific next step.
 - [**Character Insights → Combat**](HUD_SCREEN_AND_CHARACTER_DATA.md#combat-measurements) adds Psionics, Efficiency, Maintenance and Records. Review PSI costs and concentration failures, compare damage and healing per second of roundtime, and track repairs and personal bests.
 - **Account Info → select a character → Tools → Sessions** shows up to 20 completed sessions per character. With History on, you can look back at skill use, kills, healing and net silver from recorded transactions.
-- [**Options → Refresh Settings → Profile**](OPTIONS_AND_DISPLAY.md#refresh-settings) offers Normal, Practice, Hunting and Minimal. Your existing interval and disabled reports are preserved. Hover over a sidebar indicator to see when that report last updated, or click it to refresh just that report.
+- [**Options → Refresh Settings → Profile**](OPTIONS_AND_DISPLAY.md#refresh-settings) offers Normal, Practice, Hunting, Minimal and **Adaptive**. Adaptive prioritizes the reports you use during combat, training, shopping and exploration. When you are idle it checks less often. Your existing interval and disabled reports are preserved. Hover over a sidebar indicator to see when that report last updated, or click it to refresh just that report.
 - **Map safety** adds confirmation for marked fall risks, an optional **Avoid Fall Risks** setting and warnings for repeatedly failed exits. After an unexpected move, the walk stops and keeps your destination for review.
 - **Timed training** shows the local return time and how many skills were still waiting when the game interrupted `trainall`. Training stays paused until you choose to start again.
 

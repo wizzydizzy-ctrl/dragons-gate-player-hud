@@ -947,3 +947,141 @@ test("refresh records the last successful grouped check and explains a missing T
   eq(q.lastSuccess,last)
   q:reset();eq(q.lastSuccess,nil)
 end)
+
+local function answerGroup(q,sent)
+  for cmd in sent:gmatch("[^,]+") do
+    local n=1
+    while commands[n]~=cmd do assert(commands[n],cmd);n=n+1 end
+    for _,line in ipairs(sections[n][2]) do q:onLine(line);q:hide(line) end
+    q:onLine(">");q:hide(">")
+  end
+  eq(q.active,nil)
+end
+
+test("smart report age and next check follow the actual tick boundary",function()
+  for _,period in ipairs({15,30,60,120,240}) do
+    local h,q=clocked("info runespells")
+    local d=h.settings.display
+    d.auto_refresh_seconds=period;d.smart_refresh=true;q:settingsChanged()
+    eq(h:advance(period),"info runespells")
+    answerGroup(q,"info runespells")
+    local wait=math.min(period*3,240)
+    eq(q:diagnostics().nextRead["info runespells"],"Next ~"..wait.."s")
+    eq(q:diagnostics().nextRead.skills,"Off")
+    for i=1,wait/period-1 do eq(h:advance(period),"") end
+    eq(h:advance(period-1),"")
+    eq(q:indicators().spells.state,"Fresh")
+    eq(h:advance(1),"info runespells")
+    eq(q:indicators().spells.state,"Checking")
+    answerGroup(q,"info runespells")
+    h.clock=h.clock+wait+4
+    eq(q:indicators().spells.state,"Stale")
+  end
+end)
+
+test("adaptive profile honors idle intervals, recent actions and enabled sections",function()
+  local h,q=clocked("skills","inventory","tac")
+  local d=h.settings.display
+  d.refresh_profile="Adaptive";d.auto_refresh_seconds=15;q:settingsChanged()
+  local function mode() return q.policy:mode(d,h.clock) end
+  eq(mode(),"Idle")
+  eq(h:advance(15),"skills,tac,inventory");answerGroup(q,"skills,tac,inventory")
+  eq(h:advance(15),"")
+  q:onOutgoing("buy dagger");eq(mode(),"Shopping")
+  eq(h:advance(15),"inventory");answerGroup(q,"inventory")
+  q:activity("Movement");eq(mode(),"Exploring")
+  q:activity("Combat");q:activity("Movement");eq(mode(),"Combat")
+  eq(h:advance(15),"tac");answerGroup(q,"tac")
+  q:onOutgoing("train view");eq(mode(),"Training")
+  eq(h:advance(15),"skills");answerGroup(q,"skills")
+  eq(h:advance(60),"");eq(mode(),"Idle")
+  q:reset();eq(q.policy.batches,0);eq(q.policy:count(h.clock),0)
+end)
+
+test("smart estimates show a skipped tick after a recent confirmed manual report",function()
+  local h,q=clocked("inventory")
+  h.settings.display.smart_refresh=true
+  eq(h:advance(50),"")
+  q:onOutgoing("inv")
+  q:recordManual("inventory",{items={}})
+  eq(q:diagnostics().nextRead.inventory,"Next ~70s")
+  eq(h:advance(10),"")
+  eq(q:diagnostics().nextRead.inventory,"Next ~60s")
+  eq(h:advance(60),"inventory")
+end)
+
+test("diagnostics count a missing section, a successful retry and the response time",function()
+  local h,q=clocked("skills")
+  eq(h:advance(60),"skills");eq(h:advance(10),"")
+  eq(q.policy.failures,1);eq(q.policy.complete,0)
+  eq(h:advance(2),"skills")
+  h.clock=h.clock+1;answerGroup(q,"skills")
+  local summary=q:diagnostics().summary
+  eq(q.policy.retries,1);eq(q.policy.complete,1)
+  assert(summary[3]:find("50% complete",1,true))
+  assert(summary[3]:find("1.00s",1,true))
+end)
+
+local queueFull="* Type-ahead queue full.  Command not processed."
+test("queue warnings pause automatic checks and stagger the remaining reports",function()
+  local h,q=clocked(unpack(commands))
+  h.settings.display.auto_refresh_seconds=15;q:settingsChanged()
+  eq(h:advance(14),"")
+  h:reply({'Lira says, "'..queueFull..'"'},true);eq(q.policy.warnings,0)
+  h:reply({"\7"..queueFull},true);assert(q:congested())
+  eq(h:advance(1),"")
+  eq(q:diagnostics().summary[5],"Queue full · 4s")
+  for i,expected in ipairs({"skills,tac,status","inventory,delay,info","info religion,info runespells,info languages","time,info magick"}) do
+    eq(h:advance(i==1 and 4 or 1),expected)
+    answerGroup(q,expected)
+    eq(h:advance(1),"")
+  end
+  eq(q.policy.complete,4);eq(q.policy.failures,0)
+  eq(q.policy:count(h.clock),11);eq(q.policy.warnings,1)
+  eq(q.policy:count(h.clock+60),0)
+end)
+
+test("paced checks yield to manual commands, resting and a character switch",function()
+  local h,q=clocked(unpack(commands))
+  eq(h:advance(59),"");h:reply({queueFull},true)
+  eq(h:advance(5),"skills,tac,status");answerGroup(q,"skills,tac,status")
+  q:onOutgoing("inv");h:reply(sections[4][2],true)
+  h.posture={restProtected=function()return true end}
+  eq(h:advance(3),"")
+  h.posture=nil
+  eq(h:advance(1),"delay,info,info religion")
+  answerGroup(q,"delay,info,info religion")
+  h.offline=true
+  eq(h:advance(3),"");eq(next(q.pending),nil);eq(q.policy.warnings,0)
+end)
+
+test("queue delay doubles up to a minute and manual panel checks are not retries",function()
+  local h,q=clocked("skills")
+  for _,seconds in ipairs({5,10,20,40,60,60}) do
+    h:reply({queueFull},true);eq(q.policy:wait(h.clock),seconds)
+    h.clock=h.clock+1
+  end
+  assert(q:single("skills"));answerGroup(q,"skills")
+  eq(q.policy.retries,0);eq(q.policy.complete,1)
+  h.clock=h.clock+61
+  h:reply({queueFull},true);eq(q.policy:wait(h.clock),5)
+end)
+
+test("backpack reuse needs a confirmed unchanged bag, with a bounded fallback",function()
+  local p=require("backpack").new()
+  local bag={name="An open large leather backpack",weight=2}
+  local function read(t) p:inventory({items={bag}},t,true);return p.queued end
+  local function confirm(t)
+    p:begin(t)
+    assert(p:onLine("Inside the open large leather backpack you see a dagger.",t))
+  end
+  eq(read(1),1);confirm(1)
+  eq(read(31),nil);p:onOutgoing("look in 2 backpack",32)
+  eq(read(61),nil);eq(read(120),nil);eq(read(121),121);confirm(121)
+  p:onOutgoing("put apple in back",122)
+  eq(read(124),124);confirm(124)
+  bag.weight=3;eq(read(125),125);confirm(125)
+  p:inventory({items={bag}},126,false);eq(p.queued,126)
+  p:inventory({items={}},127,true);eq(p.queued,nil)
+  eq(read(128),128)
+end)

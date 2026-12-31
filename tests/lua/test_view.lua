@@ -7858,3 +7858,40 @@ test("Map Insights ranks visits, resolves only visible rows, and pins and locate
   ui.rows[1].room.click();eq(chosen,101);eq(v.map_settings_visible,false)
   eq(ui.rows[1].room.visible,false)
 end)
+
+test("health-only redraw skips full layout and escalates money or new gauges",function()
+  local view=chatView(nil,nil,nil,true,nil,{combine_skills_runes=true},true)
+  local data={Char={Status={name="Tester",class="Fighter"},Vitals={hp=190,hp_max=200,fatigue=40,fatigue_max=80}}}
+  local state=require("state").normalize(data)
+  view:applyLayout(require("layout").compute(1280,900,view.settings.chat,nil,state.vitals,view.settings.display))
+  view:update(state)
+  view.applyLayout=function() error("unexpected layout") end
+  data.Char.Vitals.hp=189
+  assert(view:updateVitals(require("state").normalize(data)))
+  eq(view.hp.value[1],189)
+  view.layout.mode="compact"
+  local sitting=require("state").normalize(data)
+  sitting.vitals.sitting=true;sitting.vitals.standing=false
+  assert(view:updateVitals(sitting));assert(view.hp.value[3]:find("Sitting"))
+  data.Char.Vitals.gold=42
+  eq(view:updateVitals(require("state").normalize(data)),false)
+  data.Char.Vitals.gold=nil;data.Char.Vitals.psi_max=50
+  eq(view:updateVitals(require("state").normalize(data)),false)
+end)
+
+test("under load hidden lists paint the newest state when reopened",function()
+  local view=chatView(nil,nil,nil,true,nil,{combine_skills_runes=true},true)
+  local state=require("state").normalize({})
+  view:applyLayout(require("layout").compute(1280,900,view.settings.chat,nil,state.vitals,view.settings.display))
+  view:setSkillsRunesTab("skills")
+  view:update(state)
+  view.reduced_load=true
+  local shown
+  view.renderRunes=function(_,s) shown=s.runes.items[1].name end
+  for _,name in ipairs({"Earth","Flame"}) do
+    state.runes.items={{name=name,remaining=20}}
+    view:update(state)
+    eq(shown,nil)
+  end
+  view:setSkillsRunesTab("runes");eq(shown,"Flame")
+end)

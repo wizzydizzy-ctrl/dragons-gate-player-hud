@@ -7,7 +7,7 @@ local Settings={CURRENT_SCHEMA=1}
 -- string as a command or pass through extra keys from the preferences file.
 Settings.refreshCommands={"skills","tac","status","inventory","delay","info","info religion","info runespells","info languages","time","info magick"}
 Settings.refreshIntervals={15,30,60,120,240,0}
-local profiles={Normal="Practice",Practice="Hunting",Hunting="Minimal",Minimal="Normal"}
+local profiles={Normal="Practice",Practice="Hunting",Hunting="Minimal",Minimal="Adaptive",Adaptive="Normal"}
 function Settings.profile(value)
   return profiles[value] and value or "Normal"
 end
@@ -16,7 +16,16 @@ function Settings.nextProfile(value) return profiles[Settings.profile(value)] en
 function Settings.cadence(mode,key,period)
   if period==0 then return 0 end
   local minimum
-  if mode=="Practice" then
+  if mode=="Idle" then minimum=300
+  elseif mode=="Shopping" then
+    minimum=({inventory=period,["info magick"]=period,["info runespells"]=60,stat=60,delay=60})[key] or 300
+  elseif mode=="Combat" then
+    minimum=({tac=period,stat=period,delay=period,skill=60,inventory=60,["info magick"]=60})[key] or 300
+  elseif mode=="Training" then
+    minimum=({skill=period,stat=period,delay=period,tac=60,inventory=120})[key] or 300
+  elseif mode=="Exploring" then
+    minimum=({tac=period,stat=60,inventory=60,info=120,time=120,delay=60})[key] or 300
+  elseif mode=="Practice" then
     minimum=({inventory=180,info=180,["info religion"]=300,["info runespells"]=300,["info languages"]=300,time=300,["info magick"]=300})[key]
   elseif mode=="Hunting" then
     minimum=({skill=120,info=180,["info religion"]=300,["info runespells"]=300,["info languages"]=300,time=300})[key]

@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.63** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.64** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -149,7 +149,7 @@ Background checks skip these notices. DGHUD hides extra `>` prompts it can match
 
 ## Refresh Settings
 
-Click **Profile** to cycle through four schedules. The default **Normal** keeps your existing interval. Each schedule respects disabled reports and **OFF**. Login and **Refresh Character Data** still request the full set. Only login sends a visible `who all`.
+Click **Profile** to cycle through five schedules. The default **Normal** keeps your existing interval. Each schedule respects disabled reports and **OFF**. Login and **Refresh Character Data** still request the full set. Only login sends a visible `who all`.
 
 | Profile | Reports checked at the selected interval | Less frequent reports |
 | --- | --- | --- |
@@ -157,14 +157,27 @@ Click **Profile** to cycle through four schedules. The default **Normal** keeps 
 | Practice | Skills, Tactical, Combat status and Roundtime | Inventory and Character every 3 minutes. Religion, spells, Game Time and runes every 5 minutes |
 | Hunting | Tactical, Combat status, Inventory, Roundtime and runes | Skills every 2 minutes, Character every 3 minutes, Religion, spells and Game Time every 5 minutes |
 | Minimal | Uses longer intervals for all reports | Skills every 2 minutes and other reports every 5 minutes |
+| Adaptive | Depends on your recent actions | While idle, each report waits at least 5 minutes |
 
 The HUD checks each report on the next scheduled tick after its wait. A longer interval you chose still applies. A busy character, a recent manual reading or Smart refresh can change the timing. A game event or a failed read can trigger a separate check.
+
+**Adaptive** is optional. Click **Profile** until you see **Adaptive**. It keeps your saved interval. For example, at 60 seconds, combat prioritizes Tactical, Combat status and Roundtime. Training prioritizes Skills, Combat status and Roundtime. Shopping prioritizes Inventory and Rune weaves. Moving around prioritizes Tactical. The HUD pauses automatic checks during rest. After a pause the next check covers what is due without repeating missed checks.
+
+**Backpack checks** can reuse a confirmed first backpack for up to two minutes when Smart refresh or Adaptive is on. A different weight, position in your inventory or a command that changes the bag can trigger a new check. A full refresh checks again even with the same weight. Looking inside a bag yourself stays visible and leaves the saved list alone.
+
+**Refresh details** show how old each reading is and when the next check is expected. Scroll down for the activity, the number of report commands sent in the past minute, the percentage of complete groups and the average time for groups that returned. Failures, retries and queue warnings count from the start of your character session. A manual command that interrupts a group is excluded from the success rate.
+
+**Queue full** means the game rejected a command. DGHUD waits five seconds, then sends at most three automatic reports together with at least two seconds between groups for the next 30 seconds. Repeated warnings increase the wait up to one minute. You can still type commands and see their replies.
+
+**Reduced load** appears when DGHUD detects repeated slow redraws or delayed ticks. It combines short bursts of health and map updates on screen, delays drawing hidden lists and spaces out routine character saves. Each individual health reading still reaches the healing tracker. Full drawing speed returns after 12 seconds without further slowdowns.
 
 **Sidebar indicators** sit on the left edge of the Skills, Tactical, Runes and Spells tabs and the first inventory tab. Green means confirmed, amber means overdue or stale, red means a check failed, blue means checking and gray means no reading yet. Hover for the age. Click the colored edge to request just that report, even with automatic checks off. The rest of the tab still switches views.
 
 Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all eleven reports.
 
-**Smart refresh** starts off. Turn it on to reuse recent readings and check religion and prepared spells less often. At the default interval, those two reports normally refresh every three minutes. A skill gain or a notice that a skill is ready can bring the next skill check forward. Practice target changes can trigger an early tactical check while the Tactical tab is open. These extra checks wait for you to be idle and respect the individual report switches.\n\nOpen this page in the world to see the countdown and the most recent automatic result. For example, **11/11 · 4s ago · Next 26s** means all eleven requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
+**Smart refresh** starts off. Turn it on to reuse recent readings and check religion and prepared spells less often. At the default interval, those two reports normally refresh every three minutes. A skill gain or a notice that a skill is ready can bring the next skill check forward. Practice target changes can trigger an early tactical check while the Tactical tab is open. These extra checks wait for you to be idle and respect the individual report switches.
+
+Open this page in the world to see the countdown and the most recent automatic result. For example, **11/11 · 4s ago · Next 26s** means all eleven requested reports updated four seconds ago. **Busy** means another operation needs to finish. **Timeout** means the full response did not arrive.
 
 Movement and combat can delay a scheduled check by up to three seconds. A walk, a quick command or a pending reply can hold it longer. DGHUD skips a report you requested in the last five seconds. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 

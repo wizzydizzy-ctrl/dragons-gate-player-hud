@@ -8,6 +8,11 @@ local Spells=require("prepared_spells")
 local RoundtimeCheck=require("roundtime_check")
 local Quiet={}; Quiet.__index=Quiet
 local Settings=require("settings")
+local Policy=require("refresh_policy")
+local function precise(self)
+  if self.adapter.chatSoundTime then return self.adapter:chatSoundTime() end
+  return self.adapter:epoch()
+end
 local COMMANDS=Settings.refreshCommands
 local DEADLINE=10
 local ACTIVITY_GRACE=3
@@ -37,6 +42,10 @@ local function now(self) return self.adapter:epoch() end
 local function smart(h)
   return h.settings and h.settings.display and h.settings.display.smart_refresh==true
 end
+local function responsive(h)
+  local d=h.settings and h.settings.display
+  return d and (d.smart_refresh==true or d.refresh_profile=="Adaptive")
+end
 local function room(h)
   return h.tactical.room or (h.last_state and h.last_state.room and h.last_state.room.num)
 end
@@ -47,6 +56,7 @@ function Quiet.new(hud)
   return self
 end
 function Quiet:reset()
+  self.policy=Policy.new()
   self.pack=Pack.new()
   self.late=nil
   self.trainingSkills=nil
@@ -98,13 +108,12 @@ end
 local sidebar={skills="skill",inventory="inventory",runes="info magick",spells="info runespells",tactical="tac"}
 function Quiet:indicators()
   local out,clock={},now(self)
-  local period=preferences(self.hud)
-  local mode=(self.hud.settings and self.hud.settings.display or {}).refresh_profile
+  local display=self.hud.settings.display or {}
   for tab,key in pairs(sidebar) do
     local tac=key=="tac" and self.hud.tactical
     local last=tac and tac.recorded or self.updated[key]
     local age=last and math.max(0,math.floor(clock-last))
-    local limit=Settings.cadence(mode,key,period>0 and period or 60)
+    local limit=self.policy:interval(display,key,clock)
     local failed=self.failures[key]
     if tac and tac.recorded and failed and tac.recorded>failed then failed=nil end
     local state=self.active and self.active.wanted and self.active.wanted[key] and "Checking"
@@ -165,6 +174,8 @@ function Quiet:onEvent(kind,message)
   if kind=="training" then invalidateSkills(self) end
   local h,command=self.hud,events[kind]
   if not command or not h.started or not h.character_entry_started then return end
+  if kind=="buy" or kind=="sell" or kind=="renew" then self.policy:activity("Shopping",now(self))
+  elseif kind=="training" then self.policy:activity("Training",now(self)) end
   -- The receipt owner already requests exactly one verification after the
   -- queue drains. Never turn an invalidated learning sample into another read.
   if kind=="renew" and h.rune_learning and h.rune_learning.pending then return end
@@ -178,9 +189,74 @@ end
 local function resting(h)
   return h.posture and h.posture:restProtected()
 end
+function Quiet:congested()
+  return self.policy:wait(now(self))>0
+end
+
+-- A recent command protects a manual response for a few seconds. Only
+-- confirmed results can extend this wait. Both the scheduler and the
+-- displayed next check use this calculation.
+local function eligibleAt(self,key,t,period)
+  local eligible=self.recent[key] and self.recent[key]+MANUAL_FRESH or 0
+  if self.pending[key] or period==0 then return eligible end
+  local h=self.hud
+  local d=h.settings and h.settings.display or {}
+  local at=self.updated[key]
+  local cadence=self.policy:interval(d,key,t)
+  if cadence>period and at and t>=at then eligible=math.max(eligible,at+cadence-ACTIVITY_GRACE) end
+  if smart(h) then
+    if key=="tac" then
+      local tac=h.tactical
+      if tac.stale or tac.pending or tac.failure then return eligible end
+      at=tac.recorded
+    end
+    if at and t>=at then
+      local horizon=period/2
+      if key=="info religion" or key=="info runespells" then horizon=math.min(240,period*3)-2 end
+      eligible=math.max(eligible,at+horizon)
+    end
+  end
+  return eligible
+end
+
+-- The countdown is an estimate. Pending work can run earlier than the
+-- next regular tick, and a player action or a rest can delay any read.
+function Quiet:diagnostics()
+  local h,t=self.hud,now(self)
+  local period,enabled=preferences(h)
+  local d=h.settings.display or {}
+  local wait,why=self.policy:wait(t)
+  local nextRead={}
+  for _,command in ipairs(COMMANDS) do
+    local key=report(command)
+    local job=self.pending[key]
+    local eligible=eligibleAt(self,key,t,period)
+    local due=self.due or t
+    if period>0 and eligible>due then due=due+math.ceil((eligible-due)/period)*period end
+    if job and self.due and self.due>t+MANUAL_FRESH then
+      local early=job.at or self.eventAfter or t
+      if job.smart then early=math.max(early,self.eventAfter or 0) end
+      early=math.max(early,eligible)
+      if early+MANUAL_FRESH<self.due then due=math.min(due,early) end
+    end
+    local seconds=math.max(wait,due-t)
+    nextRead[command]=self.active and self.active.wanted[key] and "Checking"
+      or (period==0 or enabled and enabled[command]==false) and "Off"
+      or resting(h) and "Resting" or not self.due and "Waiting"
+      or seconds<=0 and (self.waiting or "Due") or "Next ~"..math.ceil(seconds).."s"
+  end
+  local summary=self.policy:summary(d,t,h.reduced_load)
+  if wait>0 then summary[#summary+1]=why.." · "..math.ceil(wait).."s"
+  elseif resting(h) then summary[#summary+1]="Paused while resting"
+  elseif self.waiting then summary[#summary+1]=self.waiting
+  elseif self.policy.paceUntil and t<self.policy.paceUntil then summary[#summary+1]="Recovering · small groups" end
+  return {summary=summary,nextRead=nextRead}
+end
 function Quiet:status()
   if resting(self.hud) then return "Paused · Resting" end
   local clock=now(self)
+  local wait,why=self.policy:wait(clock)
+  if wait>0 then return why.." · wait "..math.ceil(wait).."s" end
   if self.active then return "Refreshing…" end
   if not self.hud.character_entry_started or not self.due then return "Waiting for character" end
   local current=self.lastAuto
@@ -207,7 +283,7 @@ end
 function Quiet:changed(key,command)
   if key=="skill" then invalidateSkills(self) end
   local h=self.hud
-  if not smart(h) or not h.started or not h.character_entry_started then return end
+  if not responsive(h) or not h.started or not h.character_entry_started then return end
   local period,sections=preferences(h)
   if period==0 or (sections and sections[command]==false) or self.pending[key] then return end
   if key=="tac" and not (h.view and h.view.skills_runes_active=="tactical") then return end
@@ -217,6 +293,9 @@ function Quiet:changed(key,command)
   self.pending[key]={smart=true,room=room(h),at=math.max(t+SETTLE,(last or t-period)+math.max(10,period/2))}
 end
 function Quiet:activity(reason,firstRoom)
+  if reason=="Combat" or reason=="Movement" then
+    self.policy:activity(reason=="Movement" and "Exploring" or "Combat",now(self))
+  end
   if reason=="Roster" then
     if self.active and self.active.seen.tac then self.active.rosterChanged=true end
     self:changed("tac","tac")
@@ -246,7 +325,10 @@ end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
   if self.hud.equipped then self.hud.equipped:manual(command) end
-  self.pack:onOutgoing(command,now(self))
+  self.policy:outgoing(command,now(self))
+  if self.pack:onOutgoing(command,now(self)) and responsive(self.hud) then
+    self:onEvent("inventory")
+  end
   local key=report(command)
   if key then self.late=nil end
   if key=="skill" or command:match("^train%s+raise%s") then invalidateSkills(self) end
@@ -334,10 +416,11 @@ local function remember(self,batch,result,missing,retrying)
   local retried={}
   for _,command in ipairs(batch.commands) do
     local job=batch.jobs and batch.jobs[report(command)]
-    if job and job.retry then retried[#retried+1]=command:upper() end
+    if job and job.retry and not batch.direct then retried[#retried+1]=command:upper() end
   end
+  self.policy:record(batch,result,missing,math.max(0,precise(self)-(batch.preciseStart or batch.startedAt)),#retried)
   local rows={{at=at,seconds=math.max(0,at-batch.startedAt),result=result,
-    kind=batch.login and "Login" or batch.announce and "Refresh" or batch.periodic and "Auto" or #retried>0 and "Retry" or "Event",
+    kind=batch.direct and "Panel" or batch.login and "Login" or batch.announce and "Refresh" or batch.periodic and "Auto" or #retried>0 and "Retry" or "Event",
     reason=batch.reason,
     missing=table.concat(missing,", "),retrying=retrying, retried=table.concat(retried,", ")}}
   for i=1,math.min(19,#self.historyRows) do rows[i+1]=self.historyRows[i] end
@@ -345,21 +428,6 @@ local function remember(self,batch,result,missing,retrying)
 end
 function Quiet:history() return self.historyRows end
 
--- Never reuse a send timestamp as proof of a successful response.
--- Only low-change reports use a longer cadence. Keep TIME on schedule.
-local function reusable(self,key,clock,period)
-  if self.pending[key] then return false end
-  local at=self.updated[key]
-  if key=="tac" then
-    local tac=self.hud.tactical
-    if tac.stale or tac.pending or tac.failure then return false end
-    at=tac.recorded
-  end
-  if not at or clock<at then return false end
-  local horizon=period/2
-  if key=="info religion" or key=="info runespells" then horizon=math.min(240,period*3)-2 end
-  return clock-at<horizon
-end
 -- Explicit requests still use the quiet reader and its manual-output protection.
 function Quiet:single(tab)
   local key=sidebar[tab]
@@ -381,7 +449,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   -- Gate every background source here, including event reads, rune checks,
   -- missing-report retries and a reload in an already active session.
   -- A typed command, the refresh button and explicit sidebar reads stay manual.
-  if not manual and not direct and resting(h) then
+  if not manual and not direct and (resting(h) or self:congested()) then
     if login then self.loginPending=true end
     if not self.due and (login or period>0) then self.due=clock+1 end
     return false
@@ -399,7 +467,12 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   local scheduled=periodic and self.due or clock
   if self:busy() then
     if login then self.loginPending=true; self.due=clock+1 end
-    if periodic then self.waiting="Busy" end
+    if periodic then
+      self.waiting=h.walker and h.walker:active() and "Walking"
+        or h.roller and h.roller.state and h.roller.state.active and "Rolling"
+        or h.quick_actions and h.quick_actions:busy() and "Quick command"
+        or self.pack.request and "Checking bag" or "Busy"
+    end
     return false
   end
   if periodic and self.deferUntil and clock<self.deferUntil and clock<scheduled+ACTIVITY_GRACE then
@@ -417,12 +490,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   for _,command in ipairs(verifyRunes and {"info magick"} or COMMANDS) do
     local key=report(command)
     local last=self.recent[key]
-    local skip=periodic and smart(h) and reusable(self,key,clock,period)
-    if periodic and not skip and not self.pending[key] then
-      local cadence=Settings.cadence((h.settings.display or {}).refresh_profile,key,period)
-      local at=self.updated[key]
-      if cadence>period and at and clock>=at and clock-at<cadence-3 then skip=true end
-    end
+    local skip=periodic and clock<eligibleAt(self,key,clock,period)
     if not skip and (not jobs or jobs[key]) and (direct or not (periodic or jobs) or
         ((not sections or sections[command]~=false) and (not last or clock-last>=MANUAL_FRESH))) then
       commands[#commands+1]=command
@@ -430,17 +498,30 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
     end
   end
   if #commands==0 then return false end
+  -- After a queue rejection, send only a few ordered reports at a time.
+  -- Each group has its own reader and deadline. No delayed send callbacks
+  -- can fire after a manual command, logout, character swap or rest.
+  local paced=(periodic or jobs and not direct) and self.policy.paceUntil and clock<self.policy.paceUntil
+  if paced then
+    self.policy.nextGroup=clock+2
+    for i=#commands,4,-1 do
+      local key=report(commands[i])
+      self.pending[key]=self.pending[key] or {at=clock+2,room=room(h),paced=true}
+      commands[i]=nil
+      wanted[key]=nil
+    end
+  end
   local current=h.last_state and h.last_state.room
   local reader=Reports.new(h.characterName and h:characterName(),current and current.players)
-  local batch={startedAt=clock,reader=reader,rows={},visible={},received={},echoes={},expires=clock+DEADLINE,
+  local batch={startedAt=clock,preciseStart=precise(self),reader=reader,rows={},visible={},received={},echoes={},expires=clock+DEADLINE,
     commands=commands,wanted=wanted,final=report(commands[#commands]),
     room=room(h),login=login,count=0,announce=login or manual,seen={},prompts=0,jobs=jobs,
-    periodic=periodic,trackVitals=periodic}
+    periodic=periodic,direct=direct,trackVitals=periodic}
   if wanted["info magick"] and h.rune_learning then batch.runeCheck=h.rune_learning:take() end
   if verifyRunes and not batch.runeCheck then return false end
   for key in pairs(wanted) do
     self.pending[key]=nil
-    if jobs and not jobs[key].retry then self.eventAfter=clock+EVENT_INTERVAL end
+    if jobs and not jobs[key].retry and not jobs[key].paced then self.eventAfter=clock+EVENT_INTERVAL end
   end
   if wanted.skill then
     self.trainingSkills=nil
@@ -455,6 +536,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
     self.sending=command
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,command)
     self.sending=nil
+    if ok and sent then self.policy:sentOne(clock) end
     if not ok or not sent then
       self.active=nil
       self.failures[report(command)]=clock
@@ -540,7 +622,8 @@ function Quiet:finish(batch,complete)
       -- publish() rejects visible or competing inventory output. A
       -- different report (e.g. DELAY) cannot invalidate this inventory.
       if key=="inventory" and valid and complete and not batch.cancelled then
-        self.pack:inventory(result,clock)
+        local reuse=not batch.announce and not batch.direct and responsive(self.hud)
+        self.pack:inventory(result,clock,reuse)
       end
       if key=="skill" and valid and complete and not batch.interrupted and not batch.cancelled
           and batch.skillOwner and batch.skillOwner==trainingOwner(self) and batch.received.skill
@@ -640,7 +723,7 @@ function Quiet:tick()
   if self.active and clock>=self.active.expires then self:finish(self.active,false) end
   -- Drain replies already in flight. Leave overdue reads for one normal
   -- group after waking instead of issuing a catch-up request per interval.
-  if resting(h) then return end
+  if resting(h) or self:congested() then return end
   -- One read per equipped light, outside the inventory batch. A timer
   -- refresh must never wake the player or resend a LOOK on every tick.
   if inspect and not self.loginPending and not self:busy() then
@@ -648,7 +731,7 @@ function Quiet:tick()
     self.sending=gear:begin(clock)
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,self.sending)
     self.sending=nil
-    if not ok or not sent then gear.request=nil end
+    if not ok or not sent then gear.request=nil else self.policy:sentOne(clock) end
     return
   end
   if self.due and clock>=self.due then
@@ -663,7 +746,7 @@ function Quiet:tick()
     self.sending=Pack.command
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,self.sending)
     self.sending=nil
-    if not ok or not sent then
+    if ok and sent then self.policy:sentOne(clock) else
       self.pack:cancel()
       if self.pack:unconfirmed() then h:refresh() end
     end
@@ -694,6 +777,7 @@ local function observe(self,value)
   local line=value:gsub("\27%[[%d;]*m",""):gsub("^\7+",""):match("^%s*(.-)%s*$")
   if line:match("^You now feel prepared to train further in [%a\' /%-]+[.!]$")
       or line:match("^You now feel more skilled in [%a\' /%-]+[.!]$") then
+    self.policy:activity("Training",now(self))
     self:changed("skill","skills")
   elseif line:match("^You pick up an? [%a][%w '%-]*%.$") or line:match("^You drop an? [%a][%w '%-]*%.$")
       or line:match("^You pick up [1-9]%d* gold coins?%.$") or line:match("^You pick up [1-9]%d* silver coins?%.$") then
@@ -751,9 +835,16 @@ function Quiet:onLine(value)
       end
     end
   end
-  if batch and value:find("Type-ahead queue full.",1,true) then
-    batch.rejected=true
-    if batch.queuedInventory then yieldReport(batch,"inventory") end
+  if #value<256 and value:find("Type-ahead queue full.",1,true) and
+      value:gsub("\27%[[%d;]*m",""):gsub("^\7+",""):match("^%s*>?%s*%*?%s*Type%-ahead queue full%.%s+Command not processed%.%s*$") then
+    self.policy:warn(now(self))
+    self.tail=nil
+    if batch then
+      batch.rejected=true
+      batch.reason="Queue full"
+      if batch.queuedInventory then yieldReport(batch,"inventory") end
+    end
+    return false
   end
   -- Some clients also pass a tagged send receipt through normal triggers.
   -- Consume at most one exact receipt per issued command in this batch.

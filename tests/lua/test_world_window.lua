@@ -364,3 +364,16 @@ test("a drop in the route is shown on preview without automatically moving",func
     eq(v.preview.drop,nil);eq(e.warning,false);eq(#h.walks,0)
   end)
 end)
+
+test("slow map paints merge movement without losing the latest room",function()
+  fixture(function(h,v)
+    local pending
+    function h.adapter:schedule(delay,fn) eq(delay,.1);assert(not pending);pending=fn;return fn end
+    h.reduced_load=true
+    local n=#h.images
+    assert(v:move(2));eq(v.current,2)
+    assert(v:move(1));eq(v.current,1)
+    eq(#h.images,n);assert(pending)()
+    eq(#h.images,n+1);eq(v.current,1)
+  end)
+end)

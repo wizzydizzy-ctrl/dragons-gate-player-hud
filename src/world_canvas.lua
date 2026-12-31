@@ -66,11 +66,12 @@ end
 
 local function gesture(v,m,pointer)
   local adapter=v.hud.adapter
-  if not m.gesture or not adapter or not adapter.schedule then return paint(v,pointer) end
+  local reduced=v.hud.reduced_load and (m.op=="move" or m.op=="status" and m.kind=="walking")
+  if not (m.gesture or reduced) or not adapter or not adapter.schedule then return paint(v,pointer) end
   if v.pendingFrame then v.pendingFrame.pointer=pointer; return true end
   local pending={pointer=pointer}
   v.pendingFrame=pending
-  local ok,timer=pcall(adapter.schedule,adapter,1/30,function()
+  local ok,timer=pcall(adapter.schedule,adapter,reduced and 0.10 or 1/30,function()
     if v.pendingFrame~=pending then return end
     v.pendingFrame=nil
     if v.hud.started and v:isRunning() then v:send({op="redraw",pointer=pending.pointer}) end
@@ -149,7 +150,7 @@ local function update(v,m)
     elseif m.kind=="arrived" or m.kind=="stopped" then hl.selected,hl.route=nil,nil
     else return true end
   end
-  return paint(v)
+  return gesture(v,m)
 end
 
 function Canvas.send(v,m)

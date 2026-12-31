@@ -9,9 +9,9 @@ local function reports(mode,period)
     sendCommand=function(_,cmd)h.visible[#h.visible+1]=cmd;return true end}
   return Quiet.new(h),h
 end
-test("all four schedules keep the base interval, and login and button reads request every section",function()
+test("all five schedules keep the base interval, and login and button reads request every section",function()
   local name="Normal"
-  for _,count in ipairs({660,340,398,150}) do
+  for _,count in ipairs({660,340,398,150,132}) do
     local q,h=reports(name,60)
     for i=1,60 do
       h.clock=i*60

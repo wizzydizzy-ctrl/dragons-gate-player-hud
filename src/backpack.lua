@@ -16,6 +16,15 @@ end
 
 function Pack:onOutgoing(command,clock)
   local verb,arg=command:match("^(%a+)%s+(.+)$")
+  -- Invalidate only on bag-changing actions. Reading any bag manually
+  -- cannot populate the tab or count as a change to its contents.
+  if verb and (arg:find("%f[%a]backpack%f[%A]") or arg:find("%f[%a]back%f[%A]") or arg:find("%f[%a]pack%f[%A]")) and
+      (verb=="put" or verb=="get" or verb=="take" or verb=="remove" or verb=="drop"
+       or verb=="open" or verb=="close" or verb=="empty" or verb=="give" or verb=="sell"
+       or verb=="wear" or verb=="equip" or verb=="store") then
+    self.changed=true
+    return true
+  end
   if not verb or ("look"):sub(1,#verb)~=verb then return end
   -- 'l in 2 back', 'look inside pouch', etc. can produce identical
   -- headings or the same anonymous empty response. Fail open on overlap.
@@ -26,13 +35,25 @@ function Pack:onOutgoing(command,clock)
   self.manualUntil=clock+window
 end
 
-function Pack:inventory(result,clock)
+function Pack:inventory(result,clock,reuse)
   self.queued=nil
   if result.incomplete then return end
-  for _,item in ipairs(result.items) do
+  local previous=self.confirmed
+  self.confirmed=nil
+  for index,item in ipairs(result.items) do
     local name=item.name:lower()
     if name:find("%f[%a]backpack%f[%A]") then
       if name=="an open large leather backpack" then
+        -- Equal weights can hide an exchange. Keep a two-minute fallback
+        -- and recheck after a bag command even when the weight is unchanged.
+        local key=table.concat({index,item.section or "",item.location or "",item.weight or "?"},"|")
+        if reuse and previous and previous.key==key and not self.changed and item.weight
+            and clock>=previous.at and clock-previous.at<120 then
+          self.confirmed=previous
+          return
+        end
+        self.key=key
+        self.changed=nil
         self.queued=clock
       else
         self.state={items={},note=name=="a closed large leather backpack" and "Backpack is closed."
@@ -122,6 +143,7 @@ function Pack:onLine(value,clock)
   self.request=nil
   local items=parse(text:sub(1,-2))
   if not items then return end
+  self.confirmed={key=self.key,at=clock}
   self.state={items=items}
   return true,true
 end

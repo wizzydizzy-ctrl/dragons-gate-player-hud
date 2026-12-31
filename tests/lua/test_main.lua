@@ -1232,6 +1232,7 @@ test("bell-prefixed quiet backpack replies are captured without hiding manual lo
     eq(f:input("\7"..packHeading.."a pelt, a pelt, a pelt, and a buckler."),true)
     local inv=h.last_state.inventory
     eq(#inv.backpack.items,4);eq(inv.backpack.items[4].name,"a buckler")
+    f:advance(5) -- queue rejection cooldown before the next background read
     assert(h:refreshCharacterData());packReply(f)
     eq(f:input("\27[32m\7\7"..packHeading.."a broken bone shield and a wooden"),true)
     eq(f:input("\7boomerang.\27[0m"),true)
@@ -1245,7 +1246,7 @@ test("bell-prefixed quiet backpack replies are captured without hiding manual lo
   end)
 end)
 
-test("confirmed inventories check one backpack each during sustained shield practice",function()
+test("smart refresh verifies the first pack under sustained combat and reuses unchanged results",function()
   withRoot(function()
     _G.DGHUD={}
     local h,f=quietRuntime(false,false,{auto_refresh_seconds=15,smart_refresh=true,refresh_profile="Normal"})
@@ -1283,7 +1284,7 @@ test("confirmed inventories check one backpack each during sustained shield prac
         else reply() end
       end
     end
-    eq(table.concat(sent,","),"3,21,36,51,66")
+    eq(table.concat(sent,","),"3")
     h:shutdown()
   end)
 end)
@@ -2303,7 +2304,7 @@ test("real work holds a due batch past the activity cap and releases only one gr
     local h,f=reloadedQuietRuntime();groupReply(f);f.quiet={}
     local old=h.quick_actions.busy
     function h.quick_actions:busy() return true end
-    f:advance(30);eq(h.quiet_refresh:status(),"Busy")
+    f:advance(30);eq(h.quiet_refresh:status(),"Quick command")
     f:advance(125);eq(#f.quiet,0)
     h.quick_actions.busy=old
     f:advance(1);eq(#f.quiet,fullCount);groupReply(f)
@@ -3336,4 +3337,27 @@ test("an earlier inventory in the refresh cannot restore a light removed before 
     eq(h.last_state.equipment.slots.left,"A wooden shield")
     h:shutdown()
   end)
+end)
+
+test("sustained lag combines redraws, spaces saves and recovers after twelve seconds",function()
+  local load=require("hud_load")
+  local t,draws,writes=100,0,0
+  local h={started=true,view={},sheets={flush=function() writes=writes+1 end}}
+  h.adapter={chatSoundTime=function() return t end,
+    schedule=function(_,delay,fn) eq(delay,0.08);return fn end}
+  function h:refresh(kind) eq(kind,"vitals");draws=draws+1 end
+  load.pulse(h);eq(load.queue(h),false)
+  t=t+2;load.pulse(h);eq(load.queue(h),false)
+  t=t+2;load.pulse(h);assert(h.view.reduced_load)
+  assert(load.queue(h));local frame=h.vitalFrame
+  for i=1,10 do assert(load.queue(h));eq(h.vitalFrame,frame) end
+  frame();eq(draws,1)
+  for i=1,4 do t=t+1;load.pulse(h) end
+  eq(writes,3)
+  t=t+1;load.pulse(h);eq(writes,4)
+  for i=1,7 do t=t+1;load.pulse(h) end
+  eq(h.reduced_load,nil);eq(h.view.reduced_load,nil);eq(load.queue(h),false)
+  load.done(h,t-.1);load.done(h,t-.1);assert(load.queue(h))
+  frame=h.vitalFrame;load.reset(h);frame();eq(draws,1)
+  t=t+300;load.pulse(h);eq(h.reduced_load,nil)
 end)

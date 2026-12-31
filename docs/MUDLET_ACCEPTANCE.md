@@ -1,6 +1,8 @@
-# DGHUD v0.4.63 manual acceptance checklist
+# DGHUD v0.4.64 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.64, upgrade with a saved interval and one report disabled. Verify the original settings, then choose Adaptive. Check the countdown after a manual report. Verify the queue, backpack and reduced load cases below after a restart.
 
 For v0.4.63, replay a wrapped backpack reply prefixed by a bell. Verify the contents update quietly and a manual look stays visible. Request inventory during an automatic refresh. Check that the ordered background list and its prompts stay hidden, that the requested list appears once, and that a queue rejection or an ambiguous lookup stays visible.
 
@@ -122,8 +124,12 @@ With Character History off, replay successful manual `shop renew <rune>`, `shopr
 - Confirm recognized group replies update the panels quietly. Unrecognized lines and interleaved messages must remain visible, along with manual commands and their replies. Check `skill`, `skills`, `stat`, `status` and each command in the group.
 - Verify both renewal shortcuts and Check Weaves request only `info magick` for rune data. Check that manual `info mag`, `info magic` and `info rune` still update the appropriate panel without another send.
 
-- Confirm one green result for ten verified reports after login and after pressing the refresh button. Drop one report while keeping the final footer. Expect one red result. Check the timeout and a failed send separately.
-- Replay ten plain prompts after a quiet refresh. Replay full room and health prompts between the ten recognized sections. Hide one unchanged final health prompt only after a complete timed group with nine identical health separators. Preserve changed prompts, prompts with typed commands, login and manual replies, interruptions and unrelated output. Expect no timer notices.
+- Save Adaptive and reopen the profile. Check the active mode and countdown in Refresh Settings while replaying combat, shopping, exploration and idle activity. Turn off one report and confirm it stays off during automatic checks.
+- Replay a type-ahead queue warning. Check the visible warning, five-second pause and groups of up to three commands. Type a manual command, rest and switch characters during recovery. Verify that manual output stays visible and no delayed send crosses into a new character.
+- Confirm the first open backpack, repeat the same inventory, change its weight, then swap items without changing weight. Verify a fresh read after a change, the two-minute fallback on the next eligible inventory and protection for a manual second bag.
+- With slow redraws simulated, verify that both map views reach the last room and health readings reach Insights. Reopen a hidden list and check its newest values. Confirm normal redraws return after the slowdown.
+- Confirm one green result for eleven verified reports after login and after pressing the refresh button. Drop one report while keeping the final footer. Expect one red result. Check the timeout and a failed send separately.
+- Replay eleven plain prompts after a quiet refresh. Replay full room and health prompts between the eleven recognized sections. Hide one unchanged final health prompt only after a complete timed group with ten identical health separators. Preserve changed prompts, prompts with typed commands, login and manual replies, interruptions and unrelated output. Expect no timer notices.
 - In Character Insights, switch between Combat and Skills, press Restart and compare all three periods. Record two different skill drops, repeat the same list and then change levels. Check that only confirmed drops count. Reopen the profile and check lifetime history and a new session.
 
 - Open Character Insights from Options and from the combat alias. Ensure the panel and its tabs receive clicks above the dim background at narrow and wide sizes, including after resizing and reopening. Check Close.

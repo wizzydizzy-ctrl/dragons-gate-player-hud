@@ -154,11 +154,13 @@ test("combined settings serialize privately per profile and retain saved choices
     eq(assert(Adapter.displaySettingsSnapshot(config)).auto_refresh_seconds,60)
     for _,seconds in ipairs({15,30,60,120,240,0}) do
       config.smart_refresh=seconds==120
+      config.refresh_profile=seconds==120 and "Adaptive" or "Normal"
       config.auto_refresh_seconds=seconds
       config.auto_refresh_sections={tac=false,["info runespells"]=false}
       assert(Adapter.new():saveDisplaySettings(config))
       local loaded=assert(Adapter.loadDisplaySettings())
       eq(loaded.smart_refresh,seconds==120)
+      eq(loaded.refresh_profile,config.refresh_profile)
       eq(loaded.auto_refresh_seconds,seconds)
       for _,command in ipairs(Settings.refreshCommands) do
         eq(loaded.auto_refresh_sections[command],command~="tac" and command~="info runespells")

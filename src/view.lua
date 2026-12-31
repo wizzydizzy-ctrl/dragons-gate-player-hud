@@ -507,7 +507,10 @@ local function paintMarker(v,m)
   local caption=m.tab.." · "..state..(age and (" · "..(age<60 and age.."s" or math.floor(age/60).."m").." since last confirmation") or "").." · Click to refresh this report"
   if m.caption==caption then return end
   m.caption=caption
-  m.widget:setStyleSheet("background:"..markerColors[state]..";border:none;border-radius:2px;")
+  if m.state~=state then
+    m.state=state
+    m.widget:setStyleSheet("background:"..markerColors[state]..";border:none;border-radius:2px;")
+  end
   if m.widget.setToolTip then m.widget:setToolTip(caption) end
 end
 local function indicator(v,button,tab,height)
@@ -2054,6 +2057,14 @@ function View:applyLayout(layout)
     self.list_layout_signature=listLayoutSignature
     if self.last_state then self.inventory_signature=nil; self.runes_signature=nil; self.skills_signature=nil; self:renderInventory(self.last_state); self:renderRunes(self.last_state); self:renderSkills(self.last_state) end
   end
+  if self.deferred_lists and self.last_state then
+    for key,fn in pairs(self.deferred_lists) do
+      if widgetVisible(self[key.."_output"]) then
+        self.deferred_lists[key]=nil
+        self[fn](self,self.last_state)
+      end
+    end
+  end
   self:applyChatWrap(layout)
   if self.practice_visible then self:renderPracticePanel() end
   self:layoutColorMenu(layout)
@@ -2154,6 +2165,7 @@ function View:layoutRefreshMenu(width,row,font)
     show(n,n==0 and "OFF" or n.."s",row,left,math.floor(i*width/count)-left-2,n==seconds)
   end
   self.refresh_row_font=font
+  self.refresh_row_width=width
   self.refresh_age_labels={}
   local any=false
   for i,command in ipairs(RefreshSettings.refreshCommands) do
@@ -2166,10 +2178,10 @@ function View:layoutRefreshMenu(width,row,font)
   local name=RefreshSettings.profile(display.refresh_profile)
   show("profile","Profile · "..name.."  ›",(#RefreshSettings.refreshCommands+4)*row,0,width,name~="Normal")
   if self.refresh_buttons.profile.setToolTip then
-    self.refresh_buttons.profile:setToolTip("Cycle Normal, Practice, Hunting, Minimal. Slows stable reports only. Your interval and section switches stay in effect.")
+    self.refresh_buttons.profile:setToolTip("Cycle Normal, Practice, Hunting, Minimal and Adaptive. Adaptive follows combat, training, shopping, exploration and idle time. Your interval and switches still apply.")
   end
   if self.refresh_buttons.smart.setToolTip then
-    self.refresh_buttons.smart:setToolTip("Reuse recent readings, check skill and target changes when idle, and check religion and prepared spells less often. Full refresh always checks everything.")
+    self.refresh_buttons.smart:setToolTip("Reuse recent readings, watch skill and target changes, and skip unchanged backpack checks for up to two minutes. Full refresh always checks everything.")
   end
   self.refresh_hint_font=seconds>0 and any and math.min(font,11) or nil
   local hint=(seconds==0 or not any) and "Paused · Manual refresh still works" or "Login and manual refresh check all"
@@ -2372,6 +2384,7 @@ local function refreshHistory(view,width,font,top)
   local t=view.settings.theme
   line(view.refresh_success and ("Last successful refresh · "..os.date("%b %d %H:%M:%S",view.refresh_success))
     or "Waiting for a successful refresh",t.text)
+  for _,text in ipairs(view.refresh_stats and view.refresh_stats.summary or {}) do line(text,t.text) end
   line("Last 20 checks",t.accent)
   if #items==0 then line("No completed checks yet.",t.muted) end
   for _,e in ipairs(items) do
@@ -4562,6 +4575,37 @@ function View:updateCountdown(seconds)
   self:renderRoundtimeFooter(s)
   return true
 end
+-- This path is only selected for Char.Vitals. Changes affecting geometry,
+-- equipment, identity, room, or inventory footer need the usual full pass.
+function View:updateVitals(s)
+  local prior=self.last_state
+  local prev=prior and prior.vitals
+  local v=s.vitals
+  local layout=self.layout
+  if not (layout and prev and v and prior.room and s.room and prior.character and s.character)
+      or prior.character.full_name~=s.character.full_name or prior.room.num~=s.room.num
+      or prev.psi.visible~=v.psi.visible or prev.web.visible~=v.web.visible
+      or prev.weapon_readied~=v.weapon_readied or prev.shield_readied~=v.shield_readied
+      or prev.gold~=v.gold or prev.silver~=v.silver
+      or prev.carry.current~=v.carry.current or prev.carry.maximum~=v.carry.maximum then return false end
+  self.last_state=s
+  local count=2+(v.psi.visible and 1 or 0)+(v.web.visible and 1 or 0)
+  local short=(tonumber(layout.console_width) or 1200)/count<150
+  local postureChanged=prev.position~=v.position or prev.standing~=v.standing or prev.sitting~=v.sitting
+      or prev.unconscious~=v.unconscious
+  for _,key in ipairs({"hp","fatigue","psi","web"}) do
+    local old,new=prev[key],v[key]
+    if (key=="hp" or key=="fatigue" or new.visible) and
+        (old.current~=new.current or old.maximum~=new.maximum or key=="hp" and layout.mode=="compact" and postureChanged) then
+      local label=key=="hp" and View.healthLabel(v,layout,count) or
+        (key=="fatigue" and (short and "FAT  " or "Fatigue  ") or key:upper().."  ")..new.current.." / "..new.maximum
+      self[key]:setValue(new.current,math.max(new.maximum,1),label)
+    end
+  end
+  if prev.roundtime~=v.roundtime then self:updateCountdown(v.roundtime)
+  elseif postureChanged then self:renderCombatDetails() end
+  return true
+end
 function View:update(s)
   self.last_state=s; local t=self.settings.theme; local v=s.vitals; local layout=self.layout or {mode="wide",heading_font=20}; local ready=function(x) return x and "<span style='color:"..t.jade.."'><b>READY</b></span>" or "<span style='color:"..t.hp.."'><b>NOT READY</b></span>" end
   -- applyLayout already paints the header and clock for a full update.
@@ -4581,7 +4625,17 @@ function View:update(s)
   self.room:echo(View.withFont("<span style='color:"..t.accent..";font-size:"..layout.lower_heading_font.."px'><b>"..esc(s.room.name).."</b></span><br><span style='color:"..t.muted.."'>Room "..esc(s.room.num or "—").." · Area "..esc(s.room.area or "—").."</span><br><br>"..esc(s.room.environment).."<br>Players &nbsp; <b>"..#s.room.players.."</b><br>Flags &nbsp; "..esc(table.concat(s.room.flags,", ")),layout.lower_body_font))
   self.compact:echo(View.withFont("<span style='color:"..t.accent.."'><b>"..esc(s.room.name).."</b></span> &nbsp; EXITS "..esc(table.concat(s.room.exits,", ")).." &nbsp; · &nbsp; <span style='color:"..(t.gold or "#e0b84f").."'><b>"..esc(v.gold or 0).."gp</b></span> <span style='color:"..(t.silver or "#c0c0c0").."'><b>"..esc(v.silver or 0).."sp</b></span>",layout.body_font))
   self:renderRoundtimeFooter(s)
-  if self.layout then self:applyLayout(self.layout); self:renderInventory(s); self:renderRunes(s); self:renderSkills(s) end
+  if self.layout then
+    self:applyLayout(self.layout)
+    for key,fn in pairs({inventory="renderInventory",runes="renderRunes",skills="renderSkills"}) do
+      if self.reduced_load and not widgetVisible(self[key.."_output"]) then
+        self.deferred_lists=self.deferred_lists or {}
+        self.deferred_lists[key]=fn
+      else
+        self[fn](self,s)
+      end
+    end
+  end
 end
 function View:updateClock(clock)
   if clock and clock.sidebar_health then
@@ -4590,8 +4644,11 @@ function View:updateClock(clock)
   end
   if self.practice_visible then self:renderPracticePanel() end
   if self.account_page then self:updateAccountInfo() end
+  local summary=self.refresh_page and clock and clock.refresh_stats and table.concat(clock.refresh_stats.summary,"|")
   if self.refresh_page and self.color_menu_visible and clock and clock.refresh_history
-      and self.refresh_history~=clock.refresh_history then
+      and (self.refresh_history~=clock.refresh_history or self.refresh_summary~=summary) then
+    self.refresh_stats=clock.refresh_stats
+    self.refresh_summary=summary
     self.refresh_success=clock.refresh_success
     self.refresh_history=clock.refresh_history
     self:layoutColorMenu(self.layout)
@@ -4600,8 +4657,16 @@ function View:updateClock(clock)
     local sections=RefreshSettings.refreshSections((self.settings.display or {}).auto_refresh_sections)
     for _,command in ipairs(RefreshSettings.refreshCommands) do
       local text=refreshLabels[command].." &nbsp; "..(sections[command] and "ON" or "OFF").." · "..esc(clock.section_ages[command] or "—")
+      local pending=clock.refresh_stats and clock.refresh_stats.nextRead[command]
+      if pending and sections[command] then text=text.." · "..esc(pending) end
       if self.refresh_age_labels[command]~=text then
-        self.refresh_buttons[command]:echo(View.withFont("<center><b>"..text.."</b></center>",self.refresh_row_font))
+        local font=self.refresh_row_font
+        local button=self.refresh_buttons[command]
+        if pending and sections[command] then
+          local chars=#text:gsub("&nbsp;"," "):gsub("·"," ")
+          font=math.min(font,math.max(9,math.floor((self.refresh_row_width-10)/(chars*.65))))
+        end
+        button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
         self.refresh_age_labels[command]=text
       end
     end
@@ -4612,7 +4677,7 @@ function View:updateClock(clock)
   end
   local layout=self.layout or {mode="wide",body_font=16,heading_font=20}; local t=self.settings.theme
   self.clock_header:echo(View.clockContent(layout,t,clock))
-  if self.runes_age and self.last_state and self.runes_age~=runeReadAge(self.last_state) then self:renderRunes(self.last_state) end
+  if self.runes_age and self.last_state and (not self.reduced_load or widgetVisible(self.runes_output)) and self.runes_age~=runeReadAge(self.last_state) then self:renderRunes(self.last_state) end
   return true
 end
 local reusableWidgetNames={
