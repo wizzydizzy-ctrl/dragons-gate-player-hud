@@ -13,7 +13,7 @@ end
 function Travel.water(api,id)
   local name=metadata(api,id,"room_name")
   local detail=metadata(api,id,"chart.detail")
-  if Places.isSwim(id,name) or detail:find("Swimming (aqua)",1,true) then return true end
+  if Places.isSwim(id,name,detail) then return true end
   local env=metadata(api,id,"environment"):lower()
   return env=="freshwater" or env=="saltwater (ocean)" or env=="deep water"
     or detail=="Water" or detail:find(" · Water$",1)~=nil

@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.64** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.65** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.64
+## Latest changes — v0.4.65
+
+- **Autowalk swims on the first move** when leaving a marked swimming room in any compass direction. You can still use regular directions in shallow water and named exits like `go shore`.
+- **New South Lake** now marks room 1089 with an aqua wave (≋) on both maps. Search for `swim` or `aqua` on the Large Map to see all 23 confirmed swimming rooms. Your existing map picks up the change automatically.
+
+## v0.4.64 — Adaptive refresh and smoother HUD updates
 
 - **Adaptive refresh** is available under **Options → Refresh Settings → Profile**. It prioritizes reports during combat, training, shopping and travel, checks less often while idle and pauses while resting. Your current profile, interval and report switches stay as you set them.
 - **Refresh Settings** shows the last reading and estimated next check for each report, plus recent command volume, completion rate, response time, retries and queue warnings. Sidebar indicators follow your refresh schedule.
@@ -76,10 +81,10 @@ DGHUD saves and verifies your current map, turns mapping on and opens a fresh co
 
 [Travel commands and settings](docs/AUTOMAPPER_AND_MAP_LIBRARY.md#travel-settings-and-shortcuts)
 
-## Previous changes — v0.4.60
+## Swimming on the World Map
 
-- **Aqua waves (≋)** mark 22 swimming rooms. Search for `swim` or `aqua` on the Large Map to find them.
-- **Autowalk in deep water** — If the game asks you to swim, DGHUD retries the same direction once. For example, a blocked `sw` becomes `swim sw`. After you cross, the walk continues toward your original destination when the delay ends.
+- **Aqua waves (≋)** mark 23 swimming rooms. Autowalk uses `swim` for compass moves out of these rooms. Search for `swim` or `aqua` on the Large Map to find them.
+- **Autowalk in deep water** — If the game asks you to swim in an unmarked room, DGHUD retries the same direction once. For example, a blocked `sw` becomes `swim sw`. After you cross, the walk continues toward your original destination when the delay ends.
 
 ## Previous changes — v0.4.59
 

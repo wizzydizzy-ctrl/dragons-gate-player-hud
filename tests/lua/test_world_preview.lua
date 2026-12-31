@@ -88,6 +88,32 @@ test("preview and walker agree on the confirmed swimming verb without changing n
   eq(ChartMapper.validateStep(hud.map,1,2,"swim e"),nil)
 end)
 
+test("a marked origin changes the preview and walker together and honors locked or conflicting exits",function()
+  local special={}
+  local hud=fixture(function(a,b)
+    _G.speedWalkPath={b};_G.speedWalkDir={a==1 and "east" or "west"}
+    return true
+  end,{[1]={east=2},[2]={west=1}},special)
+  local api=hud.map.api
+  local get=api.getRoomUserData
+  function api.getRoomUserData(id,key)
+    if id==1 and key=="dghud.chart.detail" then return "Swimming (aqua)" end
+    return get(id,key)
+  end
+  local route=assert(Preview.compute(hud,2))
+  eq(route.commands[1],"swim e");eq(route.swims,1)
+  local ok,cmd=ChartMapper.validateStep(hud.map,1,2,"e");assert(ok);eq(cmd,"swim e")
+  local valid,back=ChartMapper.validateStep(hud.map,2,1,"w");assert(valid);eq(back,"w")
+  eq(ChartMapper.validateStep(hud.map,1,3,"e"),nil)
+  special[1]={[3]={["swim e"]="0"}}
+  eq(ChartMapper.validateStep(hud.map,1,2,"east"),nil)
+  special[1]={[2]={["swim e"]="1"}}
+  eq(ChartMapper.validateStep(hud.map,1,2,"east"),nil)
+  special[1]=nil
+  api.hasExitLock=function() return true end
+  eq(ChartMapper.validateStep(hud.map,1,2,"east"),nil)
+end)
+
 test("a special-only swim and a numbered passage require exact unlocked destinations",function()
   local special={[1]={[2]={["swim east"]="0"},[3]={["go 2nd lake"]="0",["go door"]="0"}}}
   local hud=fixture(function() return false end,{},special)

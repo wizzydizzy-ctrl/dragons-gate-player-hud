@@ -130,6 +130,28 @@ test("Chart learns observed directional arrivals in order across duplicate GMCP 
   edge(map.links[3], 12, 11, "w")
 end)
 
+test("aqua rooms use swim on every compass departure without changing special exits or manual commands",function()
+  local chart,map=fixture()
+  local names={[1089]="New South Lake.",[1096]="New South Lake",[1093]="A personal room"}
+  map.api={getRoomUserData=function(id,key)
+    if key=="dghud.room_name" then return names[id] end
+    if key=="dghud.environment" then return "Freshwater" end
+    if key=="dghud.chart.detail" then return id==88 and "Shop · Swimming (aqua)" or "Water" end
+  end}
+  for _,id in ipairs({1089,88}) do
+    for _,d in ipairs({"north","ne","east","se","south","southwest","west","nw"}) do
+      eq(ChartMapper.routeCommand(map,id,1096,d),"swim "..Model.direction(d))
+    end
+    for _,cmd in ipairs({"go shore","go beach","go lake","go portal","swim southwest","in","out","up","down"}) do
+      eq(ChartMapper.routeCommand(map,id,1096,cmd),cmd)
+    end
+  end
+  eq(ChartMapper.routeCommand(map,1096,1089,"ne"),"ne")
+  eq(ChartMapper.routeCommand(map,1093,1089,"sw"),"sw")
+  assert(chart:onRoom(info(1089)));assert(chart:onOutgoing("sw"))
+  eq(chart.pending.command,"sw")
+end)
+
 test("only a confirmed swim marks a directed crossing and a normal traversal clears it", function()
   local chart,map=fixture()
   local notes={}

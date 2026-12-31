@@ -1,6 +1,7 @@
 local ChartMapper = {}
 ChartMapper.__index = ChartMapper
 local Model = require("mapper_model")
+local Places = require("world_places")
 
 local travelVerbs = {go=true, enter=true, leave=true, climb=true, crawl=true, cross=true, board=true, disembark=true, jump=true, squeeze=true, swim=true}
 local standaloneVerbs = {leave=true, disembark=true}
@@ -159,8 +160,12 @@ local function swimKey(direction) return "dghud.swim." .. direction end
 function ChartMapper.routeCommand(map, from, to, command)
   local direction = Model.direction(command)
   local api = map.api
-  if direction and not Model.swimDirection(command) and api and api.getRoomUserData
-      and tonumber((api.getRoomUserData(from, swimKey(direction)))) == to then
+  if not direction or Model.swimDirection(command) or not (api and api.getRoomUserData) then return command end
+  if tonumber((api.getRoomUserData(from,swimKey(direction)))) == to then return "swim " .. direction end
+  -- Leaving a confirmed swimming room requires the verb even on a new
+  -- heading. Entering one from land keeps the normal command.
+  if Model.isCompass(direction) and Places.isSwim(from,api.getRoomUserData(from,"dghud.room_name"),
+      api.getRoomUserData(from,"dghud.chart.detail")) then
     return "swim " .. direction
   end
   return command
@@ -204,7 +209,14 @@ function ChartMapper.validateStep(map, from, to, command)
   local ok, stored = map:validateRouteStep(from, to, command)
   if not ok then return nil, stored end
   if swim then return true, normalizeCommand(command) end
-  return true, ChartMapper.routeCommand(map, from, to, stored or command)
+  local move = ChartMapper.routeCommand(map, from, to, stored or command)
+  -- A generated verb must pass the same special-exit checks as a preview
+  -- that already contained that verb. The compass edge was verified above.
+  if Model.swimDirection(move) and api.getSpecialExits then
+    local _, err = passage(api, from, to, move)
+    if err then return nil, err end
+  end
+  return true, move
 end
 
 function ChartMapper.new(model, map, onStatus, transitionSubmaps, options)

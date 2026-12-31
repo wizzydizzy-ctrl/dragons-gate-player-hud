@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.64. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.65. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -114,9 +114,9 @@ A different object does not count as a discovery. If three attempts miss, the re
 
 ### Crossing deep water
 
-An **aqua wave (≋)** marks a room where swimming or treading water has been observed. Look for it on either map. In the Large Map, search for `swim` or `aqua`, or select **Swimming (aqua)** in the icon legend. A water source alone does not qualify. The icon shows the room, and the walker learns each direction separately.
+An **aqua wave (≋)** marks a room where swimming or treading water has been observed. Look for it on either map. In the Large Map, search for `swim` or `aqua`, or select **Swimming (aqua)** in the icon legend. A water source alone does not qualify. When you leave a marked room, the walker sends `swim` before each compass direction, even on a route you have never taken. Directions from land or unmarked shallows stay ordinary. Special exits such as `go lake` and `go shore` keep their own commands.
 
-When the game tells you to swim during an autowalk, DGHUD retries the blocked direction once. For example, if the game rejects `sw` at New South Lake, the walker sends `swim sw`. It waits for the next room and any movement delay before continuing your route. The map remembers the swim for that direction after a successful crossing. Other exits still use their own commands.
+When the game tells you to swim in an unmarked room, DGHUD retries the blocked direction once. For example, if the game rejects `sw` at New South Lake, the walker sends `swim sw`. It waits for the next room and any movement delay before continuing your route. DGHUD marks the room when it can confirm your location. A successful swim also saves that specific crossing.
 
 If the game refuses the swim, the walk stops. You can cancel a pending swim with `walkstop`. Directions you type yourself stay manual.
 

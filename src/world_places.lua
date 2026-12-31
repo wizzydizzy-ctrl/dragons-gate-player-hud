@@ -19,17 +19,20 @@ local swimming={}
 local function mark(name,ids)
   for _,id in ipairs(ids) do swimming[id]=name end
 end
-mark("New South Lake",{1083,1086,1088,1090,1093,1095,1112,1114})
+mark("New South Lake",{1083,1086,1088,1089,1090,1093,1095,1112,1114})
 mark("Croston Lagoon",{7745,7753,7761,7769,7776,7784,7788})
 mark("Edgewater Lake",{7856,7861,7864,7871})
 mark("Spurian Cadet Academy, Swimming Pond",{8381,8382,8383})
 
 local swimLabel="Swimming (aqua)"
-function Places.isSwim(id,name)
-  return type(name)=="string" and name:gsub("%.$","")==swimming[id]
+-- The maps and the walker share both the built-in markers and those
+-- learned locally. A freshwater environment alone can be walkable.
+function Places.isSwim(id,name,detail)
+  return (type(name)=="string" and name:gsub("%.$","")==swimming[id])
+    or (type(detail)=="string" and detail:find(swimLabel,1,true)~=nil)
 end
 function Places.swimMarker(id,name,symbol,detail)
-  if not Places.isSwim(id,name) and not (type(detail)=="string" and detail:find(swimLabel,1,true)) then
+  if not Places.isSwim(id,name,detail) then
     return symbol,detail
   end
   if not symbol or symbol=="" or symbol=="~" then symbol="≋" end

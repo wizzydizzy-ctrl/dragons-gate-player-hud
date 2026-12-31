@@ -33,12 +33,12 @@ end)
 
 test("swimming markers distinguish confirmed crossings from shorelines and generic water",function()
   local places=convert({
-    room(1112,"New South Lake"),room(1083,"New South Lake.",{water=true}),
+    room(1112,"New South Lake"),room(1089,"New South Lake."),room(1083,"New South Lake.",{water=true}),
     room(8381,"Spurian Cadet Academy, Swimming Pond."),room(8380,"Spurian Cadet Academy, Pondside"),
     room(7861,"Edgewater Lake"),room(7784,"Croston Lagoon"),room(1096,"New South Lake",{water=true}),
     room(1093,"My custom room"),room(1095,"New South Lake",{callouts={"fall"}})
   })
-  for _,id in ipairs({1112,1083,8381,7861,7784}) do
+  for _,id in ipairs({1112,1089,1083,8381,7861,7784}) do
     eq(places[id].kind,"swimming"); eq(places[id].symbol,"≋")
     assert(places[id].detail:find("Swimming (aqua)",1,true))
   end

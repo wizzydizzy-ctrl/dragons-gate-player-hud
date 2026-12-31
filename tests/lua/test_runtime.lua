@@ -4624,6 +4624,49 @@ test("A fast approach interrupted by focus still searches and crosses the overgr
   eq(hud.automapper.pending,nil); assert(hud:shutdown())
 end)
 
+test("New South Lake autowalk swims three consecutive southwest exits on the first attempt and walks out of the shallows",function()
+  local f=fake()
+  f.gmcp=gmcpRoom(1050)
+  f.route={rooms={1050,1083,1093,1089,1096,1111},commands={"go lake","sw","southwest","sw","sw"}}
+  local hud=Main.new(f,{layout={},world_map=true})
+  assert(hud:start())
+  local notes,calls={},{}
+  hud.map.api={
+    getRoomUserData=function(id,key) return notes[id..key] end,
+    setRoomUserData=function(id,key,value) notes[id..key]=value; return true end,
+  }
+  for i,id in ipairs({1083,1093,1089,1096,1111}) do
+    assert(hud.map:ensureRoom({id=id,area_key="1",exits={}}, {x=-i,y=-i,z=0},"1"))
+    notes[id.."dghud.room_name"]=id==1111 and "Open plains" or "New South Lake"
+    notes[id.."dghud.environment"]="Freshwater"
+    if i>1 then assert(hud.map:connect(f.route.rooms[i],id,"sw",false)) end
+  end
+  hud.map.special[1]={from=1050,to=1083,command="go lake"}
+  function f:sendCommand(cmd)
+    calls[#calls+1]=cmd
+    self:emit("sysDataSendRequest","sysDataSendRequest",cmd)
+    return true
+  end
+  assert(hud:walkTo(1111))
+  for i,step in ipairs({"go lake","swim sw","swim sw","swim sw","sw"}) do
+    if i>1 then
+      local id=assert(hud.walker.timer).id
+      local fn=assert(f.timers[id]); f.timers[id]=nil; fn()
+    end
+    eq(#calls,i);eq(calls[i],step)
+    local id=f.route.rooms[i+1]
+    f.gmcp=gmcpRoom(id);f.gmcp.Room.Info.name=notes[id.."dghud.room_name"]
+    f:emit("gmcp.Room.Info")
+    if i>=2 and i<=4 then
+      local delay=i==4 and 2 or 6
+      hud:onRoundtime(delay,"text");eq(hud.walker.timer,nil);eq(#calls,i)
+      hud:onRoundtime(0,"delay")
+    end
+  end
+  eq(hud.last_mapper_status,"Arrived at 1111")
+  eq(hud.walker:active(),false);assert(hud:shutdown())
+end)
+
 test("New South Lake autowalk swims after the deep-water reply, learns only on arrival and continues after delay",function()
   local f=fake(); f.gmcp=gmcpRoom(175)
   f.route={rooms={175,176,177,1219},commands={"go lake","sw","w"}}

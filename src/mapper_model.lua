@@ -29,6 +29,10 @@ function Model.swimDirection(value)
   return aliases[dir]
 end
 
+function Model.isCompass(direction)
+  return planar_set[direction]==true
+end
+
 function Model.opposite(value)
   return opposites[Model.direction(value)]
 end
