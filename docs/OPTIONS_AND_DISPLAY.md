@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.73** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.74** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -118,6 +118,10 @@ The same window controls which sources appear in ALL, provides separate history-
 **CAPTURE OUTGOING CONTACTS** starts ON and records complete CONTACT requests only after a confirmed character session: named requests appear in PRIVATE and room/global requests in LINK. Turn it OFF to stop new outgoing records without deleting old history. Requests are not delivery confirmations and do not play self-alert sounds.
 
 **LINK** automatically combines mental/ESP, room/global contact broadcasts, and Dragon, Psycian, and Secian links. **PRIVATE** holds whispers and one-to-one contacts, including outgoing named requests; these are not duplicated in LINK. There is no separate/combined setting. Individual source channels, Show in ALL choices, sounds, and history are retained. See [the LINK tab](CHATBOX.md#the-link-tab).
+
+### Hide from main window
+
+Under **OPTIONS → CHAT SETTINGS**, find **HIDE FROM MAIN WINDOW** below the height controls. Turn **WORLD** on to keep arrivals and departures in chat and out of the game window. Leave **SHOW IN ALL → WORLD** on if you want them in both chat tabs. The [Chatbox guide](CHATBOX.md#hide-from-main-window) shows all four combinations.
 
 ### Chatbox height
 

@@ -374,6 +374,19 @@ end
 function Controller:onLine(line)
   if not self.started then return nil,"chatbox is not running" end
   local entry=self.parser.parse(line,self:character(),call(self.adapter,"timestamp"))
+  local accepted=self:receiveLine(line,entry)
+  -- Only complete, classified game rows qualify. Custom captures, timers
+  -- and unclassified continuations never own the current console line.
+  -- A repeated echo can already be in history even when accepted is false.
+  local prefs=self.presentation
+  if entry and entry.source=="builtin" and prefs and prefs.visible~=false
+      and prefs.hide_from_main and prefs.hide_from_main[Channels.mainCategory(entry)]==true then
+    call(self.adapter,"hideChatLine",line)
+  end
+  return accepted
+end
+
+function Controller:receiveLine(line,entry)
   if entry and self.captureOutgoing then
     local character=self:outgoingCharacter()
     local serverName=Outgoing.serverName(character,call(self.adapter,"getGMCP"))

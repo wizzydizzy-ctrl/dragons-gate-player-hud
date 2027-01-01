@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.73** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.74** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.73
+## What's new in v0.4.74
+
+- **Keep arrivals and departures in chat.** Open **OPTIONS → Chat Settings → Hide From Main Window** and turn **WORLD** on. Leave **Show in ALL → WORLD** on to keep seeing those notices in ALL.
+- **Choose which messages to hide.** ROOM, PRIVATE, LINK, STAFF, COMBAT and GAINS also have separate switches. All start off. Chat history and sound settings stay the same.
+
+## v0.4.73 — World Map and autowalk
 
 - **The World Map now has 6,552 rooms in 32 areas.** Explore Sky Lake, the Wolf Trap tunnels, Pirate Island and the revised Rathan streets. Tanga Jungle is mapped but closed beyond Barren Beach.
 - **Right-click a room to avoid it.** A red slash marks it on both maps. Right-click again to clear it. These choices belong to your character and the selected map.

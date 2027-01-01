@@ -2,13 +2,36 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.0.
+Applies to DGHUD v0.4.74.
 
-The chatbox appears above the normal game display by default. It copies recognized communication into a separate readable history without gagging, replacing, or changing the original game line.
+The chatbox sits above the main game window. By default, both display recognized messages.
 
 To hide it completely, open **OPTIONS → CHAT SETTINGS** and set **SHOW CHATBOX: OFF**. The main game display expands into the freed space. Chat capture and saved history continue while hidden; this does not turn off logging. Return to the same setting and switch it **ON** to see your messages again. Your choice is saved for the profile and survives character changes, restarts, and HUD updates. It does not change your tab order or SHOW IN ALL choices.
 
 Chat history belongs to the Mudlet profile, not to one character. Switching characters in the same profile keeps the same history.
+
+## Hide from main window
+
+To see arrivals and departures only in the top chatbox, go to **OPTIONS → CHAT SETTINGS → HIDE FROM MAIN WINDOW** just below the height controls. Turn **WORLD** on. Leave **SHOW IN ALL → WORLD** on to keep the notices in both chat tabs.
+
+| Hide From Main Window → WORLD | Show in ALL → WORLD | Where a new notice appears |
+| --- | --- | --- |
+| Off | On | Main window, ALL and WORLD (default) |
+| On | On | ALL and WORLD |
+| On | Off | WORLD only |
+| Off | Off | Main window and WORLD |
+
+Each switch starts off and saves to this profile. It applies to new messages. Existing scrollback, history, sounds and tab order stay the same. Turning off **SHOW CHATBOX** pauses these filters until you show the chatbox again.
+
+- **WORLD** covers arrivals, departures and unexpected disconnects.
+- **ROOM** covers nearby speech and the game's echoes of your own speech.
+- **PRIVATE** covers whispers and direct mental contacts.
+- **LINK** covers ESP, room and global broadcasts, and shared mental, Dragon, Secian and Psycian links.
+- **STAFF** covers recognized staff messages.
+- **COMBAT** covers lines captured by the Combat tab.
+- **GAINS** covers skill improvements, training readiness, stat increases and fatigue gains that appear directly in ALL.
+
+The HUD leaves typed commands, prompts, custom captures and unrecognized lines alone. If another trigger changes the line before the HUD can hide it, the changed line stays visible.
 
 ## Resize the chatbox
 
@@ -37,7 +60,7 @@ Open **OPTIONS → CHAT SETTINGS → CAPTURE OUTGOING CONTACTS**. It starts **ON
 You -> recipient (outgoing request): Hello!
 ```
 
-This records what you requested, **not proof that the game accepted or delivered it**. The HUD does not resend the command, change it, or hide its normal game output. `contact all`, `contact room`, and named targets are supported when followed by a message. Bare commands, help requests, other commands, login input, and multiline input are not recorded by this feature.
+This records what you requested, **not proof that the game accepted or delivered it**. The HUD leaves the command you type untouched. Your main window filters apply to recognized game replies. `contact all`, `contact room`, and named targets are supported when followed by a message. Bare commands, help requests, other commands, login input, and multiline input are not recorded by this feature.
 
 An exact, recent, matching own broadcast echo is not added a second time to the chatbox. Ambiguous echoes and other speakers' messages stay visible. Repeating a request intentionally keeps each request. Outgoing requests and reconciled own echoes do not play chat alerts.
 
@@ -73,7 +96,7 @@ A message can appear in ALL and another filter, but plays only one sound: its sp
 - **LINK** — ESP, room/global contact thoughts, generic mental links, and named Dragon, Psycian, and Secian links. Outgoing `contact all` and `contact room` requests appear here. Direct contacts do not also appear in LINK. Original source labels and source-specific settings are retained.
 - **STAFF** — Recognized Guide, GM, Elder, sends, voice, and referral list, handling, and detail formats.
 - **COMBAT** — Your attacks, incoming weapon attacks, hit/miss results, damage, movement blocks, spell threats, upkeep, and recovery. This tab keeps capturing and saving messages even when **SHOW IN ALL → COMBAT** is OFF.
-- **WORLD** — Character arrivals (green) and departures (red), including unexpected departures. It starts included in ALL. Turn **SHOW IN ALL → WORLD** OFF to keep these messages only in WORLD; capture and saved history continue. WORLD sound alerts start OFF. Customize the two colors independently in **Color Settings → Text Styles → World arrivals / World departures**.
+- **WORLD** — Character arrivals (green) and departures (red), including unexpected departures. It starts included in ALL. To see notices in WORLD alone, turn **HIDE FROM MAIN WINDOW → WORLD** on and **SHOW IN ALL → WORLD** off. WORLD sound alerts start OFF. Customize the two colors independently in **Color Settings → Text Styles → World arrivals / World departures**.
 
 Drag any chat tab left or right to arrange the filters in the order you prefer. The order is saved for the whole Mudlet profile and survives character changes, reconnects, and HUD updates. A short click still selects the tab normally.
 

@@ -166,6 +166,7 @@ if type(persistedChat)=="table" then
     if type(persistedChat[key])=="boolean" then userSettings.chat[key]=persistedChat[key] end
   end
   if type(persistedChat.all_sources)=="table" then userSettings.chat.all_sources=persistedChat.all_sources end
+  if type(persistedChat.hide_from_main)=="table" then userSettings.chat.hide_from_main=persistedChat.hide_from_main end
 end
 if type(persistedChat)=="table" and type(persistedChat.sounds)=="table" then userSettings.chat.sounds=persistedChat.sounds end
 if type(persistedChat)=="table" and persistedChat.size_mode~=nil then

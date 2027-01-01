@@ -2032,7 +2032,8 @@ test("all chat sound controls scroll without overlap and Close stays fixed at sm
       eq(content.kind,"scrollbox"); eq(close.parent,panel); eq(content.y+content.height<=close.y,true); eq(close.y+close.height<=panel.height,true)
       eq(panel.x>=0 and panel.x+panel.width<=size[1],true); eq(panel.y>=0 and panel.y+panel.height<=size[2],true)
       eq(view.chat_sound_caption.y>=view.chat_settings_visibility.y+view.chat_settings_visibility.height,true)
-      eq(view.chat_settings_text.y>view.chat_sound_rows.COMBAT.preview.y,true)
+      eq(view.chat_settings_text.y>view.chat_main_buttons.GAINS.y,true)
+      eq(view.chat_sound_caption.y>view.chat_all_source_buttons.WORLD.y,true)
       local children={}
       for _,widget in ipairs(view:chatSettingsWidgets()) do
         if widget.parent==content then
@@ -8104,4 +8105,26 @@ test("new editor close buttons dismiss the right window without saving",function
   v.keybindings_x.click();assert(not v.keybindings_visible)
   v:showRollerSettings({min_stats={}});assert(v.roller_x.visible)
   v.roller_x.click();assert(not v.roller_settings_visible);assert(not v.roller_x.visible)
+end)
+
+test("chat main-window buttons are independent, preserve unsaved state on failure and explain hidden chat",function()
+  local v=chatView()
+  local fail=false
+  v:setOptionsActionCallback(function(action,key,wanted)
+    eq(action,"chat_main_filter");eq(key,"WORLD")
+    if fail then return nil,"disk full" end
+    return wanted
+  end)
+  v:setChatAllSources({WORLD=false})
+  v:applyLayout(require("layout").compute(960,600));v:showChatSettings()
+  assert(v.chat_settings_main_caption.message:find("HIDE FROM MAIN WINDOW",1,true))
+  for _,k in ipairs(require("chat_channels").mainOrder) do
+    assert(v.chat_main_buttons[k].message:find("OFF",1,true));eq(v.chat_main_buttons[k].visible,true)
+  end
+  local w=v.chat_main_buttons.WORLD
+  eq(w.click(),true);eq(v.chat_all_sources.WORLD,false);assert(w.message:find("ON",1,true))
+  fail=true;eq(w.click(),nil);assert(w.message:find("ON",1,true));assert(v.chat_settings_main_help.message:find("disk full",1,true))
+  fail=false;eq(w.click(),false);assert(w.message:find("OFF",1,true))
+  v:setChatVisible(false); assert(v.chat_settings_main_help.message:find("paused",1,true))
+  v:hideChatSettings();eq(w.visible,false)
 end)

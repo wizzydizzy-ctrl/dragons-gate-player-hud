@@ -891,6 +891,16 @@ function View.new(settings)
     self:renderChatSettings(); return saved
   end)
   self.chat_settings_text=label("DGHUD.ChatSettings.Text",self.chat_settings_content,"background:transparent;color:"..t.text..";")
+  self.chat_settings_main_caption=label("DGHUD.ChatSettings.Main.Caption",self.chat_settings_content,"background:transparent;color:"..t.accent..";font-weight:700;")
+  self.chat_settings_main_help=label("DGHUD.ChatSettings.Main.Help",self.chat_settings_content,"background:transparent;color:"..t.text..";")
+  self.chat_main_order=Channels.mainOrder
+  self.chat_main_buttons={}
+  for _,key in ipairs(self.chat_main_order) do
+    local category=key
+    local button=label("DGHUD.ChatSettings.Main."..key,self.chat_settings_content)
+    self.chat_main_buttons[key]=button
+    button:setClickCallback(function() return self:toggleChatMainFilter(category) end)
+  end
   self.chat_settings_sources_caption=label("DGHUD.ChatSettings.SourcesCaption",self.chat_settings_content,"background:transparent;color:"..t.accent..";font-weight:700;")
   self.chat_all_source_order=Channels.sourceOrder; self.chat_all_source_buttons={}; self.chat_all_sources={}
   local sourceLabels={ROOM="ROOM + OWN",WHISPER="WHISPERS",MENTAL="MENTAL",DRAGON="DRAGON",PSYCIAN="PSYCIAN",SECIAN="SECIAN",STAFF="STAFF",COMBAT="COMBAT",WORLD="WORLD"}
@@ -3177,6 +3187,39 @@ function View:renderChatSounds(font)
     row.preview:echo(View.withFont("<center><b>PREVIEW</b></center>",font))
   end
 end
+function View:toggleChatMainFilter(key)
+  local chat=self.settings.chat or {}
+  local filters=Channels.mainFilters(chat.hide_from_main)
+  if filters[key]==nil or not self.options_action_callback then return nil,"Chat settings are unavailable." end
+  local ok,saved,err=pcall(self.options_action_callback,"chat_main_filter",key,not filters[key])
+  if not ok then saved,err=nil,"Could not save the main window filter." end
+  self.chat_main_error=nil
+  if saved==nil then
+    self.chat_main_error=tostring(err or "Could not save the main window filter.")
+  else
+    filters[key]=saved
+    chat.hide_from_main=filters
+    self.settings.chat=chat
+  end
+  self:renderChatSettings()
+  return saved,err
+end
+
+function View:renderChatMainFilters(font)
+  local t=self.settings.theme
+  self.chat_settings_main_caption:echo(View.withFont("<b>HIDE FROM MAIN WINDOW</b>",font+1))
+  local help=self.chat_visible==false and "Filters are paused while the chatbox is hidden."
+    or "Switch ON to keep those messages in chat only. SHOW IN ALL and sounds stay the same. GAINS covers skills, training and stats."
+  self.chat_settings_main_help:echo(View.withFont(safeText(self.chat_main_error or help),font))
+  local filters=self.settings.chat and self.settings.chat.hide_from_main
+  for _,key in ipairs(self.chat_main_order) do
+    local button=self.chat_main_buttons[key]
+    local hidden=filters and filters[key]==true
+    button:setStyleSheet("background:"..(hidden and "#173526" or "#171b18")..";border:1px solid "..(hidden and "#4fa772" or t.border)..";border-radius:5px;color:"..(hidden and "#c8f2d5" or t.text)..";font-weight:700;")
+    button:echo(View.withFont("<center><b>"..key..": "..(hidden and "ON" or "OFF").."</b></center>",font))
+  end
+end
+
 function View:chatSettingsWidgets()
   local widgets={self.chat_settings_overlay,self.chat_settings_panel,self.chat_settings_bg,self.chat_settings_title,self.chat_settings_content,self.chat_settings_visibility,self.chat_settings_text,self.chat_settings_sources_caption,self.chat_settings_clear_visible,self.chat_settings_clear_saved,self.chat_settings_status,self.chat_settings_close,self.chat_sound_caption,self.chat_sound_explanation,self.chat_sound_volume,self.chat_sound_volume_down,self.chat_sound_volume_up,self.chat_sound_status}
   widgets[#widgets+1]=self.chat_settings_x
@@ -3184,6 +3227,9 @@ function View:chatSettingsWidgets()
   widgets[#widgets+1]=self.chat_settings_height_caption
   for _,key in ipairs(chatSizeControls) do widgets[#widgets+1]=self["chat_settings_height_"..key] end
   for _,key in ipairs(self.chat_sound_order or {}) do for _,name in ipairs(chatSoundRowControls) do widgets[#widgets+1]=self.chat_sound_rows[key][name] end end
+  widgets[#widgets+1]=self.chat_settings_main_caption
+  widgets[#widgets+1]=self.chat_settings_main_help
+  for _,key in ipairs(self.chat_main_order) do widgets[#widgets+1]=self.chat_main_buttons[key] end
   for _,button in pairs(self.chat_all_source_buttons or {}) do widgets[#widgets+1]=button end
   return widgets
 end
@@ -3203,11 +3249,22 @@ function View:layoutChatSettings(layout)
     for index,key in ipairs(row) do place(self["chat_settings_height_"..key],(index-1)*(cell+gap),cy,cell,size_row_h) end
     cy=cy+size_row_h+gap
   end
-  cy=self:layoutChatSounds(control_w,cy,font)
+  local caption_h=math.max(26,math.ceil(23*(font+1)*.7/control_w)*(font+5))
+  local help_h=math.max(2,math.ceil(125*font*.62/control_w))*(font+6)+6
+  place(self.chat_settings_main_caption,0,cy,control_w,caption_h); cy=cy+caption_h
+  place(self.chat_settings_main_help,0,cy,control_w,help_h); cy=cy+help_h+gap
+  local main_columns=control_w>=500 and 4 or (control_w>=260 and 2 or 1)
+  local main_w=math.max(1,(control_w-(main_columns-1)*gap)/main_columns)
+  for index,key in ipairs(self.chat_main_order) do
+    local col,row=(index-1)%main_columns,math.floor((index-1)/main_columns)
+    place(self.chat_main_buttons[key],col*(main_w+gap),cy+row*(size_row_h+gap),main_w,size_row_h)
+  end
+  cy=cy+math.ceil(#self.chat_main_order/main_columns)*(size_row_h+gap)+gap
   local text_h=math.max(self.chat_settings_compact_copy and 100 or 88,(font+5)*(self.chat_settings_compact_copy and 8 or 6)); place(self.chat_settings_text,0,cy,control_w,text_h); cy=cy+text_h+gap; place(self.chat_settings_sources_caption,0,cy,control_w,24); cy=cy+28
   local columns=control_w>=500 and 4 or 2; local column_gap=6; local cell_w=math.max(1,(control_w-column_gap*(columns-1))/columns); local row_h=math.max(28,font+16,math.ceil(14*font*.65/cell_w)*(font+5)+8); local rows=math.ceil(#self.chat_all_source_order/columns)
   for index,key in ipairs(self.chat_all_source_order) do local column=(index-1)%columns; local row=math.floor((index-1)/columns); place(self.chat_all_source_buttons[key],column*(cell_w+column_gap),cy+row*row_h,cell_w,row_h-4) end
-  cy=cy+rows*row_h+gap; local action_h=math.max(30,font+18,math.ceil(43*font*.65/control_w)*(font+5)+8); place(self.chat_settings_clear_visible,0,cy,control_w,action_h); cy=cy+action_h+gap; place(self.chat_settings_clear_saved,0,cy,control_w,action_h); cy=cy+action_h+gap; place(self.chat_settings_status,0,cy,control_w,math.max(34,font*2+8)); cy=cy+math.max(34,font*2+8); self.chat_settings_content.content_height=cy
+  cy=self:layoutChatSounds(control_w,cy+rows*row_h+gap,font)
+  local action_h=math.max(30,font+18,math.ceil(43*font*.65/control_w)*(font+5)+8); place(self.chat_settings_clear_visible,0,cy,control_w,action_h); cy=cy+action_h+gap; place(self.chat_settings_clear_saved,0,cy,control_w,action_h); cy=cy+action_h+gap; place(self.chat_settings_status,0,cy,control_w,math.max(34,font*2+8)); cy=cy+math.max(34,font*2+8); self.chat_settings_content.content_height=cy
   self:renderChatSettings(font); View.raiseCards(widgets); return true
 end
 function View:renderChatSettings(font)
@@ -3221,10 +3278,11 @@ function View:renderChatSettings(font)
   font=font or self.chat_settings_font
   self:renderChatSounds(font)
   self:renderChatHeight(font or 11)
+  self:renderChatMainFilters(font or 11)
   local visible=self.chat_visible~=false; local t=self.settings.theme
   self.chat_settings_visibility:setStyleSheet("background:"..(visible and "#173526" or "#252b28")..";border:2px solid "..t.accent..";border-radius:5px;color:"..(visible and "#c8f2d5" or t.text)..";font-weight:700;")
   self.chat_settings_visibility:echo(View.withFont("<center><b>SHOW CHATBOX: "..(visible and "ON" or "OFF").."</b></center>",(font or 11)+2))
-  font=font or (self.layout and math.max(10,math.min(14,(self.layout.body_font or 14)-2)) or 11); self.chat_settings_title:echo(View.withFont("<b>CHAT SETTINGS</b>",font+3)); local explanation=self.chat_settings_compact_copy and "Choose what appears in ALL. LINK and other chat views keep their messages." or "Choose which sources appear in ALL. Turning one off only excludes it from ALL; LINK and other chat views still capture and save its messages."; self.chat_settings_text:echo(View.withFont("Hide the chatbox to expand the main console. Capture and history continue.<br><br>"..explanation,font)); self.chat_settings_sources_caption:echo(View.withFont("<b>SHOW IN ALL</b>",font+1)); for _,key in ipairs(self.chat_all_source_order or {}) do local button=self.chat_all_source_buttons[key]; local enabled=self.chat_all_sources[key]~=false; button:setStyleSheet("background:"..(enabled and "#173526" or "#2a1d1b")..";border:1px solid "..(enabled and "#4fa772" or "#72504b")..";border-radius:5px;color:"..(enabled and "#c8f2d5" or "#c7aaa5")..";font-weight:700;"); button:echo(View.withFont("<center><b>"..button.option_text..": "..(enabled and "ON" or "OFF").."</b></center>",font)) end; self.chat_settings_clear_visible:echo(View.withFont("<center><b>CLEAR CHATBOX NOW</b></center>",font)); self.chat_settings_clear_saved:echo(View.withFont("<center><b>"..(self.chat_settings_clear_pending and "WARNING: CLICK AGAIN TO DELETE SAVED HISTORY" or "PERMANENTLY CLEAR SAVED HISTORY…").."</b></center>",font)); self.chat_settings_status:echo(View.withFont(safeText(self.chat_settings_status_text or "Combat is hidden from ALL by default. Its COMBAT tab remains available."),font)); self.chat_settings_close:echo(View.withFont("<center><b>CLOSE</b></center>",font)); self.chat_settings_dirty=false; return true
+  font=font or (self.layout and math.max(10,math.min(14,(self.layout.body_font or 14)-2)) or 11); self.chat_settings_title:echo(View.withFont("<b>CHAT SETTINGS</b>",font+3)); local explanation=self.chat_settings_compact_copy and "SHOW IN ALL changes only the top ALL tab." or "SHOW IN ALL changes only the top ALL tab. Your other tabs and the main window keep their own settings."; self.chat_settings_text:echo(View.withFont("Hide the chatbox to expand the main console. Capture and history continue.<br><br>"..explanation,font)); self.chat_settings_sources_caption:echo(View.withFont("<b>SHOW IN ALL</b>",font+1)); for _,key in ipairs(self.chat_all_source_order or {}) do local button=self.chat_all_source_buttons[key]; local enabled=self.chat_all_sources[key]~=false; button:setStyleSheet("background:"..(enabled and "#173526" or "#2a1d1b")..";border:1px solid "..(enabled and "#4fa772" or "#72504b")..";border-radius:5px;color:"..(enabled and "#c8f2d5" or "#c7aaa5")..";font-weight:700;"); button:echo(View.withFont("<center><b>"..button.option_text..": "..(enabled and "ON" or "OFF").."</b></center>",font)) end; self.chat_settings_clear_visible:echo(View.withFont("<center><b>CLEAR CHATBOX NOW</b></center>",font)); self.chat_settings_clear_saved:echo(View.withFont("<center><b>"..(self.chat_settings_clear_pending and "WARNING: CLICK AGAIN TO DELETE SAVED HISTORY" or "PERMANENTLY CLEAR SAVED HISTORY…").."</b></center>",font)); self.chat_settings_status:echo(View.withFont(safeText(self.chat_settings_status_text or "Combat is hidden from ALL by default. Its COMBAT tab remains available."),font)); self.chat_settings_close:echo(View.withFont("<center><b>CLOSE</b></center>",font)); self.chat_settings_dirty=false; return true
 end
 function View:renderChatHeight(font)
   local chat=self.settings.chat or {}; local mode=ChatSize.mode(chat); local layout=self.layout or {}
@@ -3265,7 +3323,7 @@ function View:showChatSettings()
   local ok,err=self:setChatSounds(config==nil and self.chat_sounds or config)
   if not ok then self.chat_sound_status_text=tostring(err) end
   self:syncChatSoundRows()
-  self.chat_settings_visible=true; self.chat_settings_clear_pending=false; self.chat_settings_status_text=nil; self:setColorMenuVisible(false); if self.layout then self:layoutChatSettings(self.layout) end; return true
+  self.chat_settings_visible=true; self.chat_main_error=nil; self.chat_settings_clear_pending=false; self.chat_settings_status_text=nil; self:setColorMenuVisible(false); if self.layout then self:layoutChatSettings(self.layout) end; return true
 end
 function View:hideChatSettings() if self.disposed or not self.root then return nil,"HUD view is unavailable." end; self.chat_settings_visible=false; self.chat_settings_clear_pending=false; for _,widget in ipairs(self:chatSettingsWidgets()) do widget:hide() end; return true end
 function View:keybindingWidgets() local widgets={self.keybindings_overlay,self.keybindings_panel,self.keybindings_bg,self.keybindings_title,self.keybindings_x,self.keybindings_content,self.keybindings_text,self.keybindings_enable,self.keybindings_defaults,self.keybindings_status,self.keybindings_save,self.keybindings_cancel}; for _,field in pairs(self.keybinding_fields or {}) do widgets[#widgets+1]=field.caption; widgets[#widgets+1]=field.input end; return widgets end
@@ -4641,7 +4699,7 @@ local reusableWidgetNames={
   "color_settings_overlay","color_settings_panel","color_settings_bg","color_settings_title","color_settings_content","color_settings_close",
   "color_settings_groups_tab","color_settings_styles_tab","color_settings_custom_tab","color_settings_status","color_style_catalog","color_style_content","color_style_catalog_help","color_style_heading","color_style_help","color_style_status","color_style_preview","color_style_reset","color_style_cancel","color_style_save",
   "custom_highlight_list","custom_highlight_content","custom_highlight_status","custom_highlight_help","custom_highlight_add","custom_highlight_count","custom_highlight_phrase_caption","custom_highlight_phrase","custom_highlight_preview","custom_highlight_editor_help","custom_highlight_cancel","custom_highlight_delete","custom_highlight_save",
-  "chat_container","chat_bg","chat_tabs","chat_output","chat_settings_overlay","chat_settings_panel","chat_settings_bg","chat_settings_title","chat_settings_content","chat_settings_visibility","chat_settings_text","chat_settings_sources_caption","chat_settings_clear_visible","chat_settings_clear_saved","chat_settings_status","chat_settings_close",
+  "chat_container","chat_bg","chat_tabs","chat_output","chat_settings_overlay","chat_settings_panel","chat_settings_bg","chat_settings_title","chat_settings_content","chat_settings_visibility","chat_settings_text","chat_settings_sources_caption","chat_settings_main_caption","chat_settings_main_help","chat_settings_clear_visible","chat_settings_clear_saved","chat_settings_status","chat_settings_close",
   "chat_sound_caption","chat_sound_explanation","chat_sound_volume","chat_sound_volume_down","chat_sound_volume_up","chat_sound_status",
   "keybindings_overlay","keybindings_panel","keybindings_bg","keybindings_title","keybindings_content","keybindings_text","keybindings_enable","keybindings_defaults","keybindings_status","keybindings_save","keybindings_cancel",
   "left_bg","identity","details","left","equipment","inventory","inventory_title","inventory_output","inventory_content","inventory_footer","inventory_scroll_footer","runes","runes_title","runes_output","runes_content","skills","skills_title","skills_output","skills_content","list_measure",
@@ -4793,7 +4851,7 @@ function View.validateReusable(candidate,settings)
     for _,name in ipairs(chatSoundRowControls) do if not reusableLabel(row[name]) then return nil,"preserved HUD sound control is incomplete" end end
   end
   for _,collection in ipairs({
-    {"color_option_order","color_option_buttons"},{"option_action_order","option_action_buttons"},{"chat_all_source_order","chat_all_source_buttons"},{"roller_toggle_order","roller_toggles"},{"roller_arrange_order","roller_arrange_buttons"},{"roller_action_order","roller_action_buttons"},{"map_settings_toggle_order","map_settings_toggles"},{"map_library_mode_order","map_library_modes"},{"map_library_filter_order","map_library_filters"},{"map_library_action_order","map_library_actions"},{"map_collection_action_order","map_collection_actions"},{"map_library_download_action_order","map_library_download_actions"},
+    {"color_option_order","color_option_buttons"},{"option_action_order","option_action_buttons"},{"chat_all_source_order","chat_all_source_buttons"},{"chat_main_order","chat_main_buttons"},{"roller_toggle_order","roller_toggles"},{"roller_arrange_order","roller_arrange_buttons"},{"roller_action_order","roller_action_buttons"},{"map_settings_toggle_order","map_settings_toggles"},{"map_library_mode_order","map_library_modes"},{"map_library_filter_order","map_library_filters"},{"map_library_action_order","map_library_actions"},{"map_collection_action_order","map_collection_actions"},{"map_library_download_action_order","map_library_download_actions"},
   }) do
     local order,items=candidate[collection[1]],candidate[collection[2]]
     if type(order)~="table" or type(items)~="table" then return nil,"preserved HUD controls are incomplete" end

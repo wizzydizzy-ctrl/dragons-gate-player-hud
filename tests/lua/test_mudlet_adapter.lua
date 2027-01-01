@@ -53,7 +53,7 @@ test("chat height saves privately per profile and survives reset and failed writ
     lfs={mkdir=function(base) eq(base,home.."/DGHUDData"); return true end}
     getMudletHomeDir=function() return home end
     loadfile=function(name) if not files[name] then return nil,"missing" end; return loadstring(files[name]) end
-    local config={tab_order={"STAFF","ALL","ROOM"},visible=false,capture_outgoing=false,
+    local config={tab_order={"STAFF","ALL","ROOM"},visible=false,capture_outgoing=false,hide_from_main={WORLD=true,ROOM=false},
       all_sources={MENTAL=false,COMBAT=true},sounds={volume=27,tabs={STAFF={enabled=false,sound="staff"}}}}
     for _,wanted in ipairs({"compact","large",188,"normal",450,"reset",210}) do
       config=assert(Size.change(config,wanted)); assert(Adapter.new():saveChatSettings(config))
@@ -61,6 +61,7 @@ test("chat height saves privately per profile and survives reset and failed writ
       eq(loaded.size_mode,config.size_mode); eq(loaded.height_pixels,config.height_pixels)
       eq(loaded.visible,false); eq(loaded.capture_outgoing,false); eq(loaded.all_sources.MENTAL,false)
       eq(loaded.all_sources.COMBAT,true); eq(loaded.sounds.volume,27); eq(loaded.sounds.tabs.STAFF.enabled,false)
+      eq(loaded.hide_from_main.WORLD,true);eq(loaded.hide_from_main.ROOM,false)
     end
     local first=files[destination()]
     home="/synthetic-chat-size-profile-b"
@@ -573,4 +574,31 @@ test("refresh leaves normal, legacy and inaccessible echo preferences alone",fun
     setConfig=function(k,v) mode=v;return true end,
     send=function() mode="never";return true end}))
   eq(mode,"never")
+end)
+
+test("chat filtering only deletes an exact current non-prompt row",function()
+  local adapter=Adapter.new()
+  local text="** Aerin has left the world."
+  local row,tail,prompt,current,deleted=1,1,false,text,0
+  local api={getLineNumber=function() return row end,getLastLineNumber=function() return tail end,
+    getCurrentLine=function() return current end, isPrompt=function() return prompt end,
+    deleteLine=function() deleted=deleted+1;return true end}
+  eq(adapter:hideChatLine(text,api),true)
+  tail=2;eq(adapter:hideChatLine(text,api),false)
+  tail=1;prompt=true;eq(adapter:hideChatLine(text,api),false)
+  prompt=false;current="A different row.";eq(adapter:hideChatLine(text,api),false)
+  for _,s in ipairs({">"..text,"[734] 50/80 hp, 35/60 ftg >"..text,text.."\nOther row",text.."\r",text.."\0",text.." [734] 50/80 hp, 35/60 ftg >"}) do
+    current=s;eq(adapter:hideChatLine(s,api),false)
+  end
+  current=text;api.getCurrentLine=function() error("console missing") end
+  eq(adapter:hideChatLine(text,api),false);eq(deleted,1)
+end)
+
+test("main window filters accept only explicit boolean choices for known tabs",function()
+  local input={tab_order={"ALL"},hide_from_main={WORLD=true,COMBAT=false,UNKNOWN=true}}
+  local result=assert(Adapter.chatSettingsSnapshot(input))
+  eq(result.hide_from_main.WORLD,true);eq(result.hide_from_main.COMBAT,false)
+  eq(result.hide_from_main.ROOM,false);eq(result.hide_from_main.UNKNOWN,nil)
+  input.hide_from_main.WORLD="false";eq(Adapter.chatSettingsSnapshot(input),nil)
+  input.hide_from_main=1;eq(Adapter.chatSettingsSnapshot(input),nil)
 end)

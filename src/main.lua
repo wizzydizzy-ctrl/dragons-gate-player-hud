@@ -1386,6 +1386,7 @@ function Main:startChat()
     end
   end)
   local restored=false
+  self.chat.presentation=settings
   self.chat.onAppend=function(...)
     if self.view and self.view.appendChat then return self.view:appendChat(...) end
   end
@@ -1534,6 +1535,23 @@ function Main:setChatVisible(visible)
   -- running so showing chat again immediately restores the captured messages.
   self:applyResponsiveLayout()
   return visible
+end
+function Main:setChatMainFilter(key,hidden)
+  local chat=self.settings.chat
+  local filters=ChatChannels.mainFilters(chat and chat.hide_from_main)
+  if not chat or filters[key]==nil or type(hidden)~="boolean" then return nil,"Invalid main window filter." end
+  if not self.adapter.saveChatSettings then return nil,"Chat settings cannot be saved in this profile." end
+  filters[key]=hidden
+  local saved,err=self.adapter:saveChatSettings(self:chatPreferences({hide_from_main=filters}))
+  if not saved then return nil,"Could not save chat settings: "..tostring(err) end
+  chat.hide_from_main=filters
+  local root=rawget(_G,"DGHUD")
+  if root then
+    root.user_settings=type(root.user_settings)=="table" and root.user_settings or {}
+    root.user_settings.chat=type(root.user_settings.chat)=="table" and root.user_settings.chat or {}
+    root.user_settings.chat.hide_from_main=filters
+  end
+  return hidden
 end
 local chatAllSourceKeys={ROOM=true,WHISPER=true,MENTAL=true,DRAGON=true,PSYCIAN=true,SECIAN=true,STAFF=true,COMBAT=true,WORLD=true}
 function Main:setChatAllSource(category,enabled)
@@ -2561,6 +2579,7 @@ function Main:start()
     if action=="chat_clear_visible" then return self:clearVisibleChat() end
     if action=="chat_clear_saved" then return self:clearSavedChat(true) end
     if action=="chat_all_source" then return self:setChatAllSource(key,wanted) end
+    if action=="chat_main_filter" then return self:setChatMainFilter(key,wanted) end
     if action=="chat_visibility" then return self:setChatVisible(wanted) end
     if action=="chat_height" then return self:setChatHeight(wanted) end
     if action=="chat_outgoing" then return self:setChatPreference("capture_outgoing",wanted) end
@@ -3244,7 +3263,6 @@ function Main:start()
   self.runtime_registration_complete=true; self.started=true
   if self.world_runtime then require("world_embed").schedule(self) end
   local data=self.adapter:getGMCP(); if self:mapperEnabled() and data and data.Room and data.Room.Info then local mapped=self.automapper:onRoom(data.Room.Info); if mapped and tonumber(data.Room.Info.num) then self.managed_rooms[tonumber(data.Room.Info.num)]=true end end; self:refresh(); self:scheduleRoundtimeTick(); self:scheduleClockTick(); self:scheduleKeybindingRetry()
-  local chatStarted,chatErr=self:startChat(); if not chatStarted then error(chatErr,0) end
   self.runtime.triggers[#self.runtime.triggers+1]=self.adapter:addLineTrigger(function(line)
     if not self:mapperEnabled() then return end
     if self.world_runtime then
@@ -3319,6 +3337,9 @@ function Main:start()
     if not ok then self:captureFailure("autoroller",err,{operation="line_capture"}) end
     if self.roundtime_check then pcall(self.roundtime_check.onLine,self.roundtime_check,line) end
   end)
+  -- Let the mapper, combat insights and other game observers see the
+  -- original row before chat can remove it from the main console.
+  local chatStarted,chatErr=self:startChat(); if not chatStarted then error(chatErr,0) end
   if self.quiet_refresh then
     local quiet=self.quiet_refresh
     local trigger=self.adapter:addRefreshTrigger(function(line) quiet:hide(line) end)

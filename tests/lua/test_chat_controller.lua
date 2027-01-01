@@ -2304,3 +2304,83 @@ test("unknown GMCP-style originals never gain audience proof through full legacy
     end
   end
 end)
+
+test("main window filters follow destination tabs independently of ALL and preserve history and alerts",function()
+  for _,sample in ipairs(sourceCases) do
+    local target=sample.combined or sample.category
+    local key=target==Channels.linkFilter and "LINK" or target
+    local f,alerts,hidden=fake(),0,{}
+    function f:hideChatLine(line)
+      eq(self.storageAppends,alerts)
+      hidden[#hidden+1]=line
+      return true
+    end
+    local c=makeController(f,nil,function() alerts=alerts+1 end,hiddenSources())
+    c.presentation={hide_from_main=Channels.mainFilters()}
+    assert(c:setLinkCombined(true)); assert(c:start())
+    f:line(sample.line)
+    eq(#hidden,0);eq(#c:entries(),0)
+    c.presentation.hide_from_main[key]=true
+    f:line(sample.nextLine)
+    eq(#hidden,1);eq(hidden[1],sample.nextLine)
+    eq(#c:entries(),0);eq(f.storageAppends,2);eq(alerts,2)
+    assert(c:setFilter(target));eq(#c:entries(),2)
+    eq(c:entries()[2].line,sample.nextLine)
+    c:setAllSources(allSources({COMBAT=true}));assert(c:setFilter("ALL"))
+    eq(#c:entries(),2)
+    c:shutdown()
+  end
+end)
+
+test("gagging broadcast links never hides direct mental messages or vice versa",function()
+  local f,hidden=fake(),{}
+  function f:hideChatLine(line) hidden[#hidden+1]=line end
+  local c=makeController(f);c.presentation={hide_from_main={LINK=true}}
+  assert(c:start())
+  f:line('Kel thinks to you, "Direct."')
+  f:line('Kel (ESP): "Everyone."')
+  eq(#hidden,1);eq(hidden[1],'Kel (ESP): "Everyone."')
+  c.presentation.hide_from_main={PRIVATE=true}
+  f:line('Kel thinks to you, "Direct again."')
+  f:line('Kel (ESP): "Everyone again."')
+  eq(#hidden,2);eq(hidden[2],'Kel thinks to you, "Direct again."')
+  eq(#c:entries(),4);c:shutdown()
+end)
+
+test("WORLD hides standalone notices including repeated departures but leaves prompts and personal captures alone",function()
+  local f,hidden,alerts=fake(),{},0
+  function f:hideChatLine(line) hidden[#hidden+1]=line end
+  local c=makeController(f,nil,function() alerts=alerts+1 end)
+  c.presentation={hide_from_main={WORLD=true}}
+  assert(c:start())
+  for _,line in ipairs({"  ** Lila O'Neil just arrived in the world.  ","** Lila O'Neil has left the world.",
+      "** Lila O'Neil has left the world unexpectedly.","** Lila O'Neil has left the world unexpectedly."}) do
+    f:line(line)
+    eq(hidden[#hidden],line)
+  end
+  eq(#hidden,4);eq(alerts,3);eq(f.storageAppends,3)
+  f:line('Zed says, "** Lila has left the world."')
+  f:line("[734] 50/80 hp, 35/60 ftg >** Lila has left the world.")
+  f:line("A sign reads ** Lila has left the world.")
+  f:line("** Lila has left the world. More text.")
+  assert(c:capture("WORLD","personal output"))
+  c.presentation.visible=false;f:line("** Zed has left the world.")
+  eq(#hidden,4)
+  c.presentation.visible=true;f:line("** Zed just arrived in the world.")
+  eq(#hidden,5);assert(c:setFilter("WORLD"));eq(#c:entries(),6)
+  c:shutdown()
+end)
+
+test("hiding GAINS and STAFF keeps unrelated game output during a pending report",function()
+  local f,hidden=fake(),{}
+  function f:hideChatLine(line) hidden[#hidden+1]=line end
+  local c=makeController(f);c.presentation={hide_from_main={GAINS=true,STAFF=true}}
+  assert(c:start())
+  f:line("Your will has increased!")
+  f:line("You now feel prepared to train further in Biting.")
+  f:line("[GM] Tester [example] submits an idea: Add a sign.")
+  f:line("An open door is here.")
+  f:line(">")
+  eq(#hidden,3);eq(f.storageAppends,3);eq(hidden[1],"Your will has increased!")
+  c:shutdown()
+end)

@@ -1523,6 +1523,14 @@ function Adapter.chatSettingsSnapshot(config)
     end
     result.all_sources=ChatChannels.allSources(config.all_sources)
   end
+  if config.hide_from_main~=nil then
+    if type(config.hide_from_main)~="table" then return nil,"Invalid main window filters." end
+    for _,key in ipairs(ChatChannels.mainOrder) do
+      local value=config.hide_from_main[key]
+      if value~=nil and type(value)~="boolean" then return nil,"Invalid main window filter." end
+    end
+    result.hide_from_main=ChatChannels.mainFilters(config.hide_from_main)
+  end
   if config.sounds~=nil then
     local sounds,err=require("chat_sounds").validate(config.sounds)
     if not sounds then return nil,err end
@@ -1537,6 +1545,13 @@ function Adapter:saveChatSettings(config)
   local file,err=io.open(temp,"wb"); if not file then return nil,err end
   local sourceValues={}; for _,category in ipairs(chatAllSourceOrder) do if snapshot.all_sources then sourceValues[#sourceValues+1]="["..string.format("%q",category).."]="..tostring(snapshot.all_sources[category]==true) end end
   local sources=#sourceValues>0 and ", all_sources={"..table.concat(sourceValues,",").."}" or ""
+  if snapshot.hide_from_main then
+    local filters={}
+    for _,key in ipairs(ChatChannels.mainOrder) do
+      filters[#filters+1]=key.."="..tostring(snapshot.hide_from_main[key])
+    end
+    sources=sources..", hide_from_main={"..table.concat(filters,",").."}"
+  end
   local sounds=""
   local presentation=", capture_outgoing="..tostring(snapshot.capture_outgoing)..", combine_links="..tostring(snapshot.combine_links)
   if snapshot.size_mode then
@@ -1720,7 +1735,7 @@ function Adapter:sendRefreshCommand(command,api)
   if err~=nil or (result~=true and result~=nil) then return nil,tostring(err or "Character refresh command was not sent") end
   return true
 end
-local function deleteRefreshRow(source,api,allowPrompt)
+local function deleteCurrentRow(source,api,allowPrompt)
   if api.isPrompt~=nil then
     local ok,prompt,err=pcall(api.isPrompt)
     if not ok or err~=nil or type(prompt)~="boolean" or (prompt and not allowPrompt) then return false end
@@ -1737,6 +1752,14 @@ local function deleteRefreshRow(source,api,allowPrompt)
   local deleted,result,err=pcall(api.deleteLine)
   return deleted and err==nil and (result==true or result==nil)
 end
+function Adapter:hideChatLine(source,api)
+  api=api or _G
+  if type(source)~="string" or #source>8192 or type(api.deleteLine)~="function" then return false end
+  local text=source:gsub("\27%[[%d;]*m",""):gsub("^%s+","")
+  if text=="" or source:find("[\r\n%z]") or text:find("[%c]") or Adapter.characterPrompt(text)
+    or text:find("%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>") then return false end
+  return deleteCurrentRow(source,api,false)
+end
 function Adapter:hideRefreshLine(source,api)
   if api==nil then api=_G end
   if type(api)~="table" or type(api.deleteLine)~="function" or type(source)~="string" or #source>2048 then return false end
@@ -1745,7 +1768,7 @@ function Adapter:hideRefreshLine(source,api)
   local plain=source:gsub("\27%[[%d;]*m",""):gsub("^\7+",""):gsub("^[ \t]+","")
   if plain:find("[%z\1-\8\10-\31\127]") or Adapter.characterPrompt(plain)
     or plain:find(">%s*$") or plain:lower():find("^error:") then return false end
-  return deleteRefreshRow(source,api,false)
+  return deleteCurrentRow(source,api,false)
 end
 function Adapter:hideRefreshPrompt(source,api,allowVitals)
   if api==nil then api=_G end
@@ -1754,7 +1777,7 @@ function Adapter:hideRefreshPrompt(source,api,allowVitals)
   -- Both forms must still be unchanged at the end of the main display.
   if not source:match("^ *> *$") and not (allowVitals==true
       and require("command_parser").isRefreshVitalsPrompt(source)) then return false end
-  return deleteRefreshRow(source,api,true)
+  return deleteCurrentRow(source,api,true)
 end
 function Adapter:sendRoundtimeCheck(api)
   api=api or _G

@@ -201,3 +201,30 @@ test("disabled chat leaves personal trigger runtime untouched",function()
   eq(hud:start(),true); eq(hud.chat,nil); eq(hud:healthCheck(),true)
   runtime:line("personal line"); eq(runtime.personalTrigger,true); hud:shutdown(); eq(runtime.triggers[personal]~=nil,true)
 end)
+
+test("main chat switches persist independently and a failed save cannot change live filters",function()
+  local runtime=fakeChatRuntimeWithPersonalTrigger()
+  function runtime:saveChatSettings(values)
+    if self.full then return nil,"disk full" end
+    self.saved=require("mudlet_adapter").chatSettingsSnapshot(values)
+    return self.saved~=nil
+  end
+  local count=0
+  function runtime:hideChatLine() count=count+1 end
+  local hud=Main.new(runtime,{layout={},chat={enabled=true,all_sources={WORLD=true}}})
+  local prior=DGHUD
+  DGHUD={controller=hud}
+  assert(hud:start())
+  eq(hud:setChatMainFilter("WORLD",true),true)
+  eq(DGHUD.user_settings.chat.hide_from_main.WORLD,true)
+  eq(hud:setChatAllSource("WORLD",false),false)
+  eq(runtime.saved.hide_from_main.WORLD,true);eq(runtime.saved.all_sources.WORLD,false)
+  runtime.full=true;eq(hud:setChatMainFilter("WORLD",false),nil)
+  runtime:line("** Kata has left the world.")
+  eq(count,1);eq(#hud.chat:entries(),0);eq(#runtime.chatEntries,1)
+  runtime.full=false;eq(hud:setChatMainFilter("WORLD",false),false)
+  eq(hud:setChatMainFilter("ALL",true),nil);eq(hud:setChatMainFilter("WORLD","ON"),nil)
+  runtime:line("** Kata just arrived in the world.")
+  eq(count,1);eq(#runtime.chatEntries,2)
+  hud:shutdown();DGHUD=prior
+end)

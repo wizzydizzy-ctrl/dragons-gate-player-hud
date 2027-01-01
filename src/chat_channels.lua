@@ -8,6 +8,26 @@ local activeName="([%w_%-'][%w_%-%' ]*)"
 Channels.linkFilter="@LINK"
 Channels.linkMembers={MENTAL=true,DRAGON=true,PSYCIAN=true,SECIAN=true}
 
+-- Main-window choices follow the destination tabs. ALL is a separate
+-- aggregate, so its own skill, training and stat notices are named GAINS.
+Channels.mainOrder={"WORLD","ROOM","PRIVATE","LINK","STAFF","COMBAT","GAINS"}
+function Channels.mainFilters(values)
+  local filters={}
+  for _,key in ipairs(Channels.mainOrder) do
+    filters[key]=type(values)=="table" and values[key]==true
+  end
+  return filters
+end
+
+function Channels.mainCategory(entry)
+  local key=entry.category
+  if key=="OWN" then return "ROOM" end
+  if key=="ALL" then return "GAINS" end
+  if key=="WHISPER" or (key=="MENTAL" and Channels.inPrivate(entry)) then return "PRIVATE" end
+  if Channels.linkMembers[key] then return "LINK" end
+  return key
+end
+
 function Channels.combinedOrder(order,categories,preferred)
   local available,result,seen={}, {}, {}
   for _,value in ipairs(order or {}) do

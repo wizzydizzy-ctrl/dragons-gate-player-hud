@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.73** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.74** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.73
+## Latest changes — v0.4.74
+
+- **Keep arrivals and departures in chat.** Open **OPTIONS → Chat Settings → Hide From Main Window** and turn **WORLD** on. Leave **Show in ALL → WORLD** on to keep seeing those notices in ALL.
+- **Choose which messages to hide.** ROOM, PRIVATE, LINK, STAFF, COMBAT and GAINS also have separate switches. All start off. Chat history and sound settings stay the same.
+
+## v0.4.73 — World Map and autowalk
 
 - **The World Map now has 6,552 rooms in 32 areas.** Explore Sky Lake, the Wolf Trap tunnels, Pirate Island and the revised Rathan streets. Tanga Jungle is mapped but closed beyond Barren Beach.
 - **Right-click a room to avoid it.** A red slash marks it on both maps. Right-click again to clear it. These choices belong to your character and the selected map.
@@ -873,9 +878,9 @@ The HUD owns only the package named `DragonsGateHUD`, runtime IDs it creates, an
 
 ## Persistent top chatbox
 
-The top-center chatbox (shown by default) records approved communication formats without gagging, replacing, or otherwise changing normal game output. Its history belongs to the Mudlet profile, so changing characters never swaps or clears it. Package upgrades carry history, active filter, and reading position into the replacement HUD. Its recognized source categories are `ROOM`, `OWN`, `WHISPER`, `MENTAL`, `DRAGON`, `PSYCIAN`, `SECIAN`, `STAFF`, `COMBAT`, and `WORLD`. MENTAL combines ESP, contact thoughts, and generic mental links; named Dragon, Psycian, and Secian links retain their separate sources. PRIVATE shows whispers, one-to-one incoming contacts, and outgoing named CONTACT requests. LINK combines mental/ESP, room/global contact broadcasts, and named racial links; direct conversations are not duplicated there. ROOM includes nearby and outgoing speech, including addressed forms such as `Eilan asks Atrax, "..."` and `You ask Atrax, "..."`. STAFF includes GUIDE/GM messages, staff voice/sends output, assistance notices, and referrals. Older saved messages display under the correct tabs without rewriting their original records; old ESP/CONTACT filter and capture API names remain compatible.
+By default, the top chatbox copies recognized messages and leaves them in the main window. Use **OPTIONS → Chat Settings → Hide From Main Window** to hide selected categories there. Its history belongs to the Mudlet profile, so changing characters never swaps or clears it. Package upgrades carry history, active filter, and reading position into the replacement HUD. Its recognized source categories are `ROOM`, `OWN`, `WHISPER`, `MENTAL`, `DRAGON`, `PSYCIAN`, `SECIAN`, `STAFF`, `COMBAT`, and `WORLD`. MENTAL combines ESP, contact thoughts, and generic mental links; named Dragon, Psycian, and Secian links retain their separate sources. PRIVATE shows whispers, one-to-one incoming contacts, and outgoing named CONTACT requests. LINK combines mental/ESP, room/global contact broadcasts, and named racial links; direct conversations are not duplicated there. ROOM includes nearby and outgoing speech, including addressed forms such as `Eilan asks Atrax, "..."` and `You ask Atrax, "..."`. STAFF includes GUIDE/GM messages, staff voice/sends output, assistance notices, and referrals. Older saved messages display under the correct tabs without rewriting their original records; old ESP/CONTACT filter and capture API names remain compatible.
 
-The `WORLD` tab captures character arrivals and departures, such as `** Obatalla Ogoun just arrived in the world.` and `** Obatalla Ogoun has left the world.`. It also recognizes unexpected departures. Arrivals are green and departures are red in both WORLD chat and the main display; customize them under **OPTIONS → Color Settings → Text Styles → World arrivals / World departures**. WORLD starts included in ALL; turn it off under **OPTIONS → Chat Settings → Show in ALL** to keep those notices only in WORLD. Its own history remains saved, and WORLD sound alerts start off.
+The `WORLD` tab captures character arrivals and departures, such as `** Obatalla Ogoun just arrived in the world.` and `** Obatalla Ogoun has left the world.`. It also recognizes unexpected departures. Arrivals are green and departures are red in both WORLD chat and the main display; customize them under **OPTIONS → Color Settings → Text Styles → World arrivals / World departures**. Turn on **Hide From Main Window → WORLD** to see these notices in chat only. To keep them in the WORLD tab alone, also turn off **Show in ALL → WORLD**. Its own history remains saved, and WORLD sound alerts start off.
 
 Use **OPTIONS → Chat Settings → Show Chatbox** to hide or show the entire chatbox. Hiding it expands the main display; chat capture and saved history continue. The profile remembers this choice across character changes, restarts, and updates.
 
