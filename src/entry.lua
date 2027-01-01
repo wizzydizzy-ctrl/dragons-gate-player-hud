@@ -1,5 +1,12 @@
 local previous=rawget(_G,"DGHUD")
 local userSettings=previous and previous.user_settings
+-- Carry only a session flag across a package swap, never name input.
+local creationPaused
+do
+  local old=previous and type(previous.controller)=="table" and previous.controller
+  local state=old and old.roller and old.roller.state
+  creationPaused=old and (old.creation_paused or state and (state.active or state.result_held))
+end
 local updateReinstallPending=previous and previous._update_reinstall_pending
 local viewHandoff=previous and previous._view_handoff
 local mainWrapBaseline=previous and (previous._main_wrap_baseline or (type(previous.controller)=="table" and previous.controller.original_main_console_wrap))
@@ -183,6 +190,7 @@ local adapter=Adapter.new()
 if type(keybindingRetiredIds)=="table" then adapter._dghudRetiredKeyIds=keybindingRetiredIds end
 DGHUD.controller=Main.new(adapter,DGHUD.settings,viewHandoff,chatHandoff,roundtimeHandoff)
 DGHUD.controller.insight_handoff=insightHandoff
+DGHUD.controller.creation_paused=creationPaused or nil
 if tonumber(mainWrapBaseline) and tonumber(mainWrapBaseline)>=1 then DGHUD.controller.original_main_console_wrap=math.floor(tonumber(mainWrapBaseline)) end
 if defaults.developer_build then
   local function reportDeveloperBuild()

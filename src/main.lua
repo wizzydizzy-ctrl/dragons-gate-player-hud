@@ -1254,8 +1254,34 @@ local function resetTemporaryStatus(hud)
   if hud.view and hud.view.setAssignNotice then hud.view:setAssignNotice(nil) end
 end
 
+-- Creation outlives the rolling loop. Once the game is collecting answers,
+-- neither a cached GMCP name, a bare prompt nor a timer can resume polling.
+function Main:pauseForCreation()
+  if self.creation_paused then return end
+  self.creation_paused=true
+  if self.collector then
+    self.collector:cancelActive()
+    self.collector.lookup=nil
+    self.collector.refreshed=false
+    self.collector.active_character=nil
+  end
+  if self.character_entry_started then
+    self:onCharacterExit("Character creation",true)
+  else
+    if self.quiet_refresh then self.quiet_refresh:reset() end
+    if self.roundtime_check then self.roundtime_check:reset() end
+  end
+end
+
 function Main:onCharacterEntry(name)
   name=tostring(name or ""):match("^%s*(.-)%s*$")
+  if self.creation_paused then
+    -- The collector supplies a name only for the game's actual welcome.
+    if name=="" then return false end
+    if self.roller then self.roller:onDisconnect() end
+    if self.quiet_refresh then self.quiet_refresh:reset() end
+    self.creation_paused=nil
+  end
   if self.character_entry_started and (name=="" or name==self.character_entry_name) then
     if name~="" then self.outgoing_session_confirmed=true end
     return false
@@ -1282,7 +1308,9 @@ function Main:onCharacterEntry(name)
   end
   self.roundtime_character=self.character_entry_name or self.roundtime_character
   if self.chat then self.chat:syncCharacter() end
+  local entryCollector=self.collector
   local function refreshCommands()
+    if self.creation_paused or self.collector~=entryCollector then return end
     local collector=self.collector
     if collector and self.character_entry_started then
       -- Skipping entry also skips its WHO ALL. Arm the saved interval
@@ -1302,7 +1330,7 @@ function Main:onCharacterEntry(name)
   if not ok then refreshCommands() end
   return ok,err
 end
-function Main:onCharacterExit(reason)
+function Main:onCharacterExit(reason,keepRoller)
   Load.reset(self)
   self.equipped=require("equipment_tracker").new()
   if self.sheets then self.sheets:finish(true) end
@@ -1333,7 +1361,7 @@ function Main:onCharacterExit(reason)
   if self.collector then self.collector.snapshot.runes={items={}}; self.collector.lookup=nil end
   self.character_entry_started=false; self.character_entry_name=nil; self.roundtime_character=nil
   if self.map_review then self.map_review:observe("character") end
-  if self.roller and self.roller.onDisconnect then self.roller:onDisconnect() end
+  if not keepRoller and self.roller and self.roller.onDisconnect then self.roller:onDisconnect() end
   if self.roller_alerts then self.roller_alerts:clear() end
   if self.roundtime_check then self.roundtime_check:reset() end
   if self.walker then self.walker:stop(reason or "character exit"); self.walker:onRoundtime(0) end
@@ -2332,6 +2360,7 @@ function Main:start()
       and not (self.updater and self.updater.lock)
       and not (self.collector and self.collector.active)
       and not (self.quiet_refresh and (self.quiet_refresh.active or self.quiet_refresh:congested()))
+      and not self.creation_paused
       and not (self.roller and self.roller.state and self.roller.state.active)
   end)
   -- Replies have no request IDs. A replacement cannot safely inherit an old
@@ -2474,6 +2503,7 @@ function Main:start()
   if self.view.setRollerAlertActionCallback then self.view:setRollerAlertActionCallback(function(action,config)
     return self.roller_alerts:action(action,config)
   end) end
+  self.roller.onCreation=function() self:pauseForCreation() end
   self.roller.inAssign=function() return self.assign:isAssign() end
   self.keybindings=Keybindings.new(self.adapter,self.settings.keybindings); self.keybindings:start()
   if self.view.setColorToggleCallback then self.view:setColorToggleCallback(function(wanted) local enabled,err=self:setColorizerEnabled(type(wanted)=="boolean" and wanted or not self.colorizer_enabled); if enabled==nil then return nil,err end; if self.adapter.reportColorizerStatus then self.adapter:reportColorizerStatus(self.colorizer:status()) end; return enabled end) end
@@ -2825,6 +2855,8 @@ function Main:start()
     local quiet=self.quiet_refresh
     self.tactical.onActivity=function(reason,firstRoom) quiet:activity(reason,firstRoom) end
   end
+  self.collector.onCreation=self.roller.onCreation
+  self.collector.creating=function() return self.creation_paused end
   self.collector.selfProvider=selfIdentity
   self.collector.native_skill_arguments=not self:skillFilterEnabled()
   self.rune_variables=RuneVariables.new(rawget(_G,"DGHUD"))
@@ -3290,7 +3322,8 @@ function Main:start()
     if not trigger then error("Could not install the refresh reader",0) end
     self.runtime.triggers[#self.runtime.triggers+1]=trigger
   end
-  if self.adapter.isCharacterActive and self.adapter:isCharacterActive() then self:onCharacterEntry() end
+  if self.adapter.inCharacterCreation and self.adapter:inCharacterCreation() then self:pauseForCreation() end
+  if not self.creation_paused and self.adapter.isCharacterActive and self.adapter:isCharacterActive() then self:onCharacterEntry() end
   end)
   if not startupOk then pcall(function() self:shutdown() end); return nil,startupErr end
   self:startWorldMap()

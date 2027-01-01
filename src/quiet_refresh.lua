@@ -273,6 +273,7 @@ function Quiet:diagnostics()
   return {summary=summary,nextRead=nextRead}
 end
 function Quiet:status()
+  if self.hud.creation_paused then return "Paused · Character creation" end
   if resting(self.hud) then return "Paused · Resting" end
   local clock=now(self)
   local wait,why=self.policy:wait(clock)
@@ -414,7 +415,7 @@ function Quiet:busy()
   local c=h.collector
   local check=h.roundtime_check
   local display=h.skill_display
-  return self.active or self.pack.request or (h.equipped and h.equipped.request) or not c or c.active or c.sequence_index or c:lookupPending()
+  return h.creation_paused or self.active or self.pack.request or (h.equipped and h.equipped.request) or not c or c.active or c.sequence_index or c:lookupPending()
     or (self.lookupUntil and now(self)<self.lookupUntil)
     or (h.quick_actions and h.quick_actions:busy())
     or (display and (display.response or display.pending or display:filterPending()))
@@ -475,7 +476,7 @@ function Quiet:single(tab)
 end
 function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   local h=self.hud
-  if not h.character_entry_started or not h.started then return false end
+  if h.creation_paused or not h.character_entry_started or not h.started then return false end
   local clock=now(self)
   local period,sections=preferences(h)
   -- A manual-only profile never starts a background group, even from
@@ -573,7 +574,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   self.active=batch
   h.collector.refreshed=true
   for _,command in ipairs(commands) do
-    if self.active~=batch then break end
+    if self.active~=batch or h.creation_paused then break end
     batch.echoes[command]=report(command)
     self.sending=command
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,command)
@@ -589,7 +590,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   end
   -- Queue WHO behind the full group, once on a real welcome only. It uses
   -- the normal visible send and has no section in the quiet report reader.
-  if login and h.character_entry_started and not resting(h) then
+  if login and not h.creation_paused and h.character_entry_started and not resting(h) then
     batch.who=true
     self.adapter:sendCommand("who all")
     batch.who=nil
@@ -769,7 +770,7 @@ function Quiet:finish(batch,complete)
 end
 function Quiet:tick()
   local h=self.hud
-  if not h.started or not h.character_entry_started then return end
+  if h.creation_paused or not h.started or not h.character_entry_started then return end
   local clock=now(self)
   if self.notice then
     local notice=self.notice; self.notice=nil

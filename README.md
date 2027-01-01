@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.71** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.72** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.71
+## Latest changes — v0.4.72
+
+- **Character creation now pauses background refreshes.** DGHUD stops automatic commands such as `skills` and `tac` so they can't fill in your character's name.
+- **The pause lasts through both name prompts.** It stays in place after a match, after `rr stop`, and if you reload the HUD. The autoroller can still reroll normally.
+- **Your saved settings resume automatically** when the game welcomes you into the world. No timer changes are needed.
+
+[Read the autoroller guide](docs/AUTOROLLER.md)
+
+## v0.4.71 — New Options windows and quieter hidden refreshes
 
 - **Options is easier to navigate.** Open **Display & Input** for text size, line wrapping, input alignment, visibility and the Mudlet starter panel. **Skill Display**, **Movement & Routes** and **HUD Updates** each have their own settings window.
 - **List Order & Pins** opens in a centered window. You can scroll through skills, runes and spells while keeping Back and Close within reach.

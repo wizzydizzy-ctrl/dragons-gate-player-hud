@@ -1788,6 +1788,10 @@ function Adapter.characterPrompt(value)
   local line=tostring(value or ""):gsub("\27%[[%d;]*m",""):gsub("%s+$","")
   return line:match("^>")~=nil or line:match("^%[%d+%]%s+%d+/%d+%s+hp,%s+%d+/%d+%s+ftg%s*>")~=nil
 end
+function Adapter:inCharacterCreation()
+  local line=tostring(getCurrentLine and getCurrentLine() or ""):gsub("\27%[[0-?]*[ -/]*[@-~]",""):match("^%s*(.-)%s*$")
+  return require("command_parser").isCreationScreen(line)
+end
 function Adapter:isCharacterActive()
   local line=tostring(getCurrentLine and getCurrentLine() or ""):gsub("\27%[[0-?]*[ -/]*[@-~]",""):match("^%s*(.-)%s*$")
   if line=="Dragon's Gate Menu" or line:find("Dragon's Gate Character Creator",1,true) or line:match("^Your selection,.-%?%s*$") or line:match("^Do you wish to %(C, D, V, Q%) %?%s*$") or line:match("^How would you like to begin") then return false end

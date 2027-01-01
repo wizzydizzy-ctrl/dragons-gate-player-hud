@@ -1858,6 +1858,143 @@ local function reloadedQuietRuntime()
   f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={}}}
   return h,f
 end
+test("a matched roll stays protected through review, naming, menu and stale GMCP until welcome",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f)
+    f.sent={};f.quiet={}
+    h.roller.cfg.target_total=55
+    assert(h.roller:command("start"))
+    f:advance(60)
+    for _,line in ipairs({"STR INT WIS DEX AGI CON","Great Great Great Great Great Great",
+        "CHA WIL PRE PER LUK","Great Great Great Great Great","reroll  done  ? help"}) do f:input(line) end
+    assert(h.roller.state.result_held and not h.roller.state.active)
+    f:advance(60)
+    eq(#f.quiet,0)
+    f:event("sysDataSendRequest","done")
+    for _,line in ipairs({"Step 8 of 10 - Appearance","Step 9 of 10 - Deity",
+        "┌─ Step 10 of 10 · Review ───┐","Finally, please select a first and last name for your character.",
+        "First name ?","Last name ?",">","Dragon's Gate Menu"}) do
+      f:input(line)
+      f:event("gmcp.Char.Status"); f:event("gmcp.Char.Vitals")
+      f:advance(240)
+      eq(#f.quiet,0);eq(#f.sent,0)
+    end
+    assert(not h:onCharacterEntry())
+    eq(#f.quiet,0)
+    f:login();eq(table.concat(f.quiet,","),refreshCommands);eq(table.concat(f.sent,","),"who all")
+    groupReply(f);f:login();eq(#f.quiet,fullCount)
+    f:advance(30);eq(#f.quiet,2*fullCount)
+    h:shutdown()
+  end)
+end)
+
+test("creator detection retires stale reads and cannot be undone by stop, refresh, or reload",function()
+  for _,signal in ipairs({"First name ?","\27[32mLast name ?\27[0m","┌─ Step 7 of 10 · Characteristics ─┐",
+      "Dragon's Gate Character Creator","reroll  done  ? help","How would you like to begin (1-2) [1] ?"}) do
+    withRoot(function()
+      local h,f=reloadedQuietRuntime()
+      local q=h.quiet_refresh
+      assert(q.active)
+      f.quiet={};f.sent={}
+      f:input(signal)
+      eq(q.active,nil);eq(q:status(),"Paused · Character creation")
+      h.roller:command("stop");h.roller:command("reset")
+      q.loginPending=true;q.pending.tac={at=f.clock,retry=true};q.pack.queued=true
+      h.equipped.light={queued=true}
+      q:settingsChanged();f:advance(300)
+      assert(not q:request(true));assert(not q:single("inventory"));assert(not h:refreshCharacterData())
+      f:event("sysDataSendRequest","inventory");eq(h.collector.prompt_nudge,nil)
+      eq(#f.sent,0);eq(#f.quiet,0)
+      assert(h:reload());f:advance(60)
+      eq(#f.sent,0);eq(#f.quiet,0)
+      f:input("\27[31mWelcome to Dragon's Gate, Tester Example!\27[0m")
+      eq(#f.quiet,fullCount);eq(table.concat(f.sent,","),"who all")
+      h:shutdown()
+    end)
+  end
+end)
+
+test("an automatic hit without the banner blocks queued work, but chat about naming never starts a pause",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime()
+    groupReply(f);f.sent={};f.quiet={}
+    f:input([[Someone says, "First name ?"]]);f:input([[Someone says, "Step 8 of 10 - Appearance"]])
+    f:advance(30);eq(#f.quiet,fullCount);groupReply(f);f.quiet={}
+    h.roller.cfg.auto_start_on_name=true;h.roller.cfg.target_total=55
+    for _,line in ipairs({"STR INT WIS DEX AGI CON","Great Great Great Great Great Great",
+        "CHA WIL PRE PER LUK","Great Great Great Great Great","reroll  done  ? help"}) do f:input(line) end
+    assert(h.roller.state.result_held)
+    f:input("Step 8 of 10 - Appearance");f:input(">");f:advance(60)
+    eq(#f.quiet,0);eq(#f.sent,0)
+    f:input([[Someone says, "Welcome to Dragon's Gate, Tester!"]]);f:advance(60);eq(#f.quiet,0)
+    h.settings.display.refresh_on_login=false
+    f:login();eq(#f.quiet,0);eq(#f.sent,0)
+    f:advance(30);eq(#f.quiet,fullCount)
+    h:shutdown()
+  end)
+end)
+
+test("creator cancels startup recovery Enter and a delayed update cannot restart it",function()
+  withRoot(function()
+    local h,f=runtime()
+    local c=h.collector
+    c:onLine("Welcome to Dragon's Gate, Tester!")
+    eq(f.sent[1],"inventory")
+    local nudge,timeout=assert(f.timers[c.prompt_nudge]),assert(f.timers[c.timeout])
+    assert(h.roller:start())
+    nudge();timeout()
+    c:onOutgoing("inventory");c:onLine("First name ?");c:onLine(">")
+    assert(not c:forceRefresh());eq(c.active,nil);eq(#f.sent,1)
+    c:onLine("Welcome to Dragon's Gate, Tester!")
+    eq(#f.sent,2);eq(f.sent[2],"inventory")
+    h:shutdown()
+  end)
+  withRoot(function()
+    local h,f=quietRuntime()
+    local callback
+    h.settings.update.auto_apply=true
+    h.updater={update=function(_,fn) callback=fn;return true end}
+    f:login()
+    assert(callback)
+    f:input("┌─ Step 1 of 3 · Quick start ─┐")
+    callback();f:advance(120)
+    eq(#f.quiet,0);eq(#f.sent,0)
+    h:shutdown()
+  end)
+end)
+
+test("creation can interrupt the first quiet send and cancel WHO ALL and delay probes",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    local first=f.sendRefreshCommand
+    function f:sendRefreshCommand(cmd)
+      first(self,cmd)
+      self:input("First name ?")
+      return true
+    end
+    function f:sendRoundtimeCheck() self.sent[#self.sent+1]="delay";return true end
+    f:login()
+    eq(table.concat(f.quiet,","),"skills");eq(#f.sent,0)
+    assert(not h.roundtime_check:onDelay(3))
+    f:advance(120);eq(#f.quiet,1);eq(#f.sent,0)
+    h:shutdown()
+  end)
+end)
+
+test("a cached character on a name prompt cannot start the HUD's reload refresh",function()
+  withRoot(function()
+    local h,f=quietRuntime()
+    function f:inCharacterCreation() return true end
+    f.connected=true
+    assert(h:reload())
+    f:advance(120)
+    eq(#f.sent,0);eq(#f.quiet,0)
+    f:login();eq(table.concat(f.quiet,","),refreshCommands)
+    h:shutdown()
+  end)
+end)
+
 local function periodicOnly(h,...)
   local enabled={}
   for cmd in refreshCommands:gmatch("[^,]+") do enabled[cmd]=false end

@@ -6,6 +6,8 @@ DGHUD v0.4.4 introduced nine-rank scoring. Run `rr show` and look for `/ 99` on 
 
 The DGHUD autoroller watches the current Dragons Gate Character Creator, scores each complete set of 11 characteristics, and sends one `reroll` when the set does not meet your saved rules.
 
+**Background refreshes pause during character creation.** This starts when DGHUD recognizes the creator or you start the roller. The pause continues after a match, after `rr stop`, through both name prompts and at the character menu. When the game welcomes you into the world, your saved login and refresh settings apply again. You do not need to change the timer.
+
 The autoroller never sends `done`. When it finds a result to keep, the creator prompt remains waiting for you.
 
 ## Completion sounds and reminders

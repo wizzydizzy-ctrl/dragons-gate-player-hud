@@ -109,6 +109,7 @@ local function observeLookup(self,plain)
   end
 end
 function Collector:begin(command,startup,batch)
+  if self.creating and self.creating() then return false end
   if startup and resting(self) then
     self:cancelActive()
     return false
@@ -155,6 +156,7 @@ function Collector:request(command,done)
   return true
 end
 function Collector:refresh(login)
+  if self.creating and self.creating() then return false end
   if self.quiet then
     if self.refreshed then return false end
     return self.quiet:request(login)
@@ -288,11 +290,17 @@ end
 function Collector:onLine(value)
   value=tostring(value or "")
   local plain=value:gsub("\27%[[0-?]*[ -/]*[@-~]",""):match("^%s*(.-)%s*$")
+  if self.onCreation and self.parser.isCreationScreen(plain) then
+    self.onCreation()
+    return
+  end
   if plain=="Dragon's Gate Menu" or plain:find("Dragon's Gate Character Creator",1,true) then
     self:cancelActive(); self.lookup=nil; self.refreshed=false; self.active_character=nil
     if self.onCharacterExit then self.onCharacterExit() end
     return
   end
+  local character=plain:match("^Welcome to Dragon's Gate, (.+)!$")
+  if not character and self.creating and self.creating() then return end
   if self.quiet and self.quiet:onLine(value) then return end
   if self.spells and self.spells.pending then
     pcall(self.spells.onLine,self.spells,value)
@@ -303,7 +311,6 @@ function Collector:onLine(value)
       local delay=tonumber(marker); if delay then self.onRoundtime(delay,{source="text"}) end
     end
   end
-  local character=value:match("^Welcome to Dragon's Gate, (.+)!%s*$")
   if character then
     if self.active_character==character then return end
     self:cancelActive(); self.lookup=nil; self.refreshed=false; self.active_character=character; self.snapshot={}; self.onChange(self.snapshot,"reset")
@@ -403,6 +410,7 @@ function Collector:onLine(value)
   end
 end
 function Collector:onOutgoing(command)
+  if self.creating and self.creating() then return false end
   command=tostring(command or ""):match("^%s*(.-)%s*$"):lower()
   if self.quiet and self.quiet:onOutgoing(command) then return end
   if command=="rest" and self.active and self.active.startup then self:cancelActive() end

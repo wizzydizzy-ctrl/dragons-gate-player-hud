@@ -1,4 +1,24 @@
 local Parser={}
+
+-- Input is already trimmed and stripped of ANSI. Match game prompts only,
+-- never a quoted mention of a creator step or the character's actual name.
+function Parser.isCreationScreen(line)
+  if #line>512 or #line<10 then return false end
+  if not line:find("?",1,true) and not line:find("Step ",1,true)
+      and not line:find("Character Creator",1,true) and not line:find("Finally,",1,true) then return false end
+  if line:find("Step ",1,true) then
+    local step=line:match("^┌─ (.-) ─.*┐$") or line
+    local n,total=step:match("^Step (%d+) of (%d+) [^%w]+ %a")
+    if n and (total=="10" or total=="3") and tonumber(n)>=1 and tonumber(n)<=tonumber(total) then return true end
+  end
+  return line=="Dragon's Gate Character Creator" or line:match("^│%s*Dragon's Gate Character Creator%s*│$")~=nil
+    or line:match("^How would you like to begin %(1%-2%) %[1%] %?")~=nil
+    or line:match("^Method %(1%-3%) %[1%] %?")~=nil
+    or line:match("^Finally, please select a first and last name for your character%.")~=nil
+    or line:match("^First name%s*%?")~=nil or line:match("^Last name%s*%?")~=nil
+    or line:match("^>?%s*reroll%s+done%s+%?%s*help$")~=nil
+    or line:match("^>?%s*<stat>%s+<label>%s+auto%s+%a+%s+reroll%s+done%s+%?%s*help$")~=nil
+end
 local Runes=require("rune_variables")
 local ATTR_ORDERS={
   {"STR","INT","WIS","DEX","AGI","CON","CHA","WIL","PRE","PER","LUK"},

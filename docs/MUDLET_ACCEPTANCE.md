@@ -1,6 +1,8 @@
-# DGHUD v0.4.71 manual acceptance checklist
+# DGHUD v0.4.72 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.72, replay character creation with a recent GMCP name and timed refreshes enabled. Test a match and a manual stop. Wait past the refresh interval on both name prompts, reload the HUD and return to the menu. Verify that no automatic refresh commands are sent until the game welcomes the character. Check that the saved login and timer choices still apply.
 
 For v0.4.71, open each settings window at desktop and laptop sizes. Check Back and Close while scrolling in List Order & Pins. Verify Save and Cancel stay visible in Skills & Runes. Change and restore Auto Main Wrap in Display & Input, then reopen the profile. Check that saved preferences survive an upgrade from v0.4.70.
 

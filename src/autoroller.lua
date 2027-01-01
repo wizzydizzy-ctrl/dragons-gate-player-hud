@@ -373,6 +373,7 @@ function Roller:start()
   if self.inAssign and self.inAssign() then self:echo("Assign is manual. Choose a rolling method first."); return nil,"Assign is manual." end
   if self.state.active then self:echo("Already running."); return true end
   if self.adapter.standaloneRollerPresent and self.adapter:standaloneRollerPresent() then if not self.state.conflict_warned then self:echo("Built-in roller paused: the standalone og-dg-roller package is active. Disable or uninstall that package before using DGHUD's roller."); self.state.conflict_warned=true end; return nil,"standalone roller conflict" end
+  if self.onCreation then self.onCreation() end
   self:reset(); self.state.active=true; self.state.phase="observing"
   if self.cfg.logging_enabled~=false and self.adapter.startRollerLog then local ok,log,err=pcall(self.adapter.startRollerLog,self.adapter,self.cfg); if ok then self.state.log=log; if not log then self:echo("Logging unavailable: "..tostring(err or "unknown error")) end else self:echo("Logging unavailable: "..tostring(log)) end end
   self:log("Started")
@@ -454,6 +455,7 @@ function Roller:phaseText()
   return ({observing="Observing",capturing="Capturing roll",awaiting_prompt="Waiting for prompt",reroll_delay="Reroll delay",waiting_new_roll="Waiting for next roll",assigning="Arranging pool"})[s.phase] or "Observing"
 end
 function Roller:onLatentPsion()
+  if self.onCreation then self.onCreation() end
   local s=self.state
   if s.latent_psion then return true end
   self:cancelReroll(); self:clearCapture()
@@ -797,7 +799,7 @@ function Roller:onLine(line)
   if s.result_held and (bare=="done" or bare=="y" or bare=="<" or bare=="back" or bare=="q" or bare=="quit") then return self:stop("Character creation continued") end
   if s.result_held and s.held_protocol=="arrange" and s.result_notified and placementCommand(bare) then return self:clearResult() end
   if s.result_held then return false end
-  if line:match("Name%s*:%s*.-%s+Race%s*:%s*%S+") then if autoStartEnabled(self.cfg) and not self.state.auto_suppressed and not self.state.active then return self:start() end; return self.state.active end
+  if cleaned:match("^Name%s*:%s*[%a'%- ]+%s+Race%s*:%s*[%a%- ]+$") then if autoStartEnabled(self.cfg) and not self.state.auto_suppressed and not self.state.active then return self:start() end; return self.state.active end
 
   if poolKind then
     if s.protocol=="creator" and (s.pending_stats or s.fresh_roll) then
