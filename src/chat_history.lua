@@ -112,11 +112,13 @@ function History:append(entry,epoch,force)
   local bucket=History.retentionKey(entry)
   self.retentionBuckets[#self.retentionBuckets+1]=bucket
   self.retentionCounts[bucket]=(self.retentionCounts[bucket] or 0)+1
+  local removed
   if self.retentionCounts[bucket]>self.limit then
     local removedCategory
     for index,existingBucket in ipairs(self.retentionBuckets) do
       if existingBucket==bucket then
-        removedCategory=Channels.entryCategory(table.remove(self.items,index))
+        removed=table.remove(self.items,index)
+        removedCategory=Channels.entryCategory(removed)
         table.remove(self.retentionBuckets,index)
         break
       end
@@ -129,7 +131,7 @@ function History:append(entry,epoch,force)
     self.knownCategories[category]=true
     self.categoryOrder[#self.categoryOrder+1]=category
   end
-  return true
+  return true,removed
 end
 
 function History:hydrate(entries,projectedOverlap)
@@ -150,19 +152,24 @@ function History:hydrate(entries,projectedOverlap)
   return true
 end
 
+local function matches(entry,filter,allSources,combinedLinks)
+  local category=Channels.entryCategory(entry)
+  if filter==Channels.linkFilter then
+    return combinedLinks==true and Channels.linkMembers[category] and not Channels.inPrivate(entry)
+  end
+  return (filter=="ALL" and Channels.inAll(category,allSources)) or category==filter
+    or (filter=="ROOM" and category=="OWN") or (filter=="PRIVATE" and Channels.inPrivate(entry))
+end
+
+function History:matches(entry,filter,allSources,combinedLinks)
+  return matches(entry,Channels.category(filter or "ALL"),allSources,combinedLinks)
+end
+
 function History:entries(filter,allSources,combinedLinks)
   filter=Channels.category(filter or "ALL")
-  local virtualLink=filter==Channels.linkFilter
   local entries={}
   for _,entry in ipairs(self.items) do
-    local category=Channels.entryCategory(entry)
-    local direct=(virtualLink or filter=="PRIVATE") and Channels.inPrivate(entry)
-    local matches=virtualLink and combinedLinks==true and Channels.linkMembers[category] and not direct
-    if not virtualLink then
-      matches=(filter=="ALL" and Channels.inAll(category,allSources)) or category==filter
-        or (filter=="ROOM" and category=="OWN") or (filter=="PRIVATE" and direct)
-    end
-    if matches then entries[#entries+1]=Channels.project(entry) end
+    if matches(entry,filter,allSources,combinedLinks) then entries[#entries+1]=Channels.project(entry) end
   end
   return entries
 end

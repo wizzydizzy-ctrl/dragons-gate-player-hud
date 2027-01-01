@@ -33,12 +33,7 @@ function Canvas.cancelFrame(v)
   if pending and pending.timer then pcall(v.hud.adapter.cancelTimer,v.hud.adapter,pending.timer) end
 end
 
-local function paint(v,pointer)
-  Canvas.cancelFrame(v)
-  local f,e=v.camera,v.embed
-  if f.width<1 or f.height<1 then return nil,"Map is too small." end
-  local svg=v.drawing:render(v.snapshot,f,v.highlights)
-  if type(svg)~="string" or #svg==0 or #svg>8388608 then return nil,"Map drawing unavailable." end
+local function installImage(v,e,svg)
   -- Never use map-supplied text in a filename. A fresh filename also prevents
   -- older Qt pixmap caches returning an image from before a zoom.
   local key=tostring({}):gsub("[^%w]","")
@@ -54,6 +49,22 @@ local function paint(v,pointer)
   if wrote and closed then ok,set=pcall(setBackgroundImage,e.image.name,path) end
   os.remove(path)
   if not ok or not set then return nil,"Mudlet could not display the map image." end
+  return true
+end
+
+local function paint(v,pointer)
+  Canvas.cancelFrame(v)
+  local f,e=v.camera,v.embed
+  if f.width<1 or f.height<1 then return nil,"Map is too small." end
+  local svg=v.drawing:render(v.snapshot,f,v.highlights)
+  if type(svg)~="string" or #svg==0 or #svg>8388608 then return nil,"Map drawing unavailable." end
+  -- Qt doesn't need to reopen a file for identical pixels. Still commit
+  -- the frame and update labels, hover and click targets for every event.
+  if not e.visible or v.installedSVG~=svg then
+    local ok,err=installImage(v,e,svg)
+    if not ok then return nil,err end
+    v.installedSVG=svg
+  end
   local frame={width=f.width,height=f.height,area=f.area,z=f.z,x=f.x,y=f.y,scale=f.scale}
   if e.setFrame then e:setFrame(v,frame) else v.frame=frame end
   -- Recheck a stationary wheel pointer against the frame just installed.

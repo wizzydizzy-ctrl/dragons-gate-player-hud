@@ -5617,6 +5617,71 @@ test("chat wrap reflows on resize while preserving scroll intent and filter",fun
   eq(view.chat_active_filter,"MENTAL")
 end)
 
+test("live chat appends visible messages without replaying scrollback and repairs native clears",function()
+  local view=chatView(); view:applyLayout(require("layout").compute(1360,900))
+  local output=view.chat_output
+  local History=require("chat_history")
+  local Controller=require("chat_controller")
+  local h=History.new(3,0)
+  local saved,alerts=0,0
+  local storage={append=function() saved=saved+1;return true end}
+  local c=Controller.new({},nil,h,storage,function(...) view:renderChat(...) end,nil,
+    {COMBAT=false},function() alerts=alerts+1 end)
+  c.onAppend=function(...) return view:appendChat(...) end
+  c.started=true
+  local function receive(category,text)
+    assert(c:accept({line=text,message=text,category=category,timestamp="2026-08-31T13:00:00-04:00"}))
+    assert(view:chatDisplayMatches(c:entries(),h:categories(),c.filter))
+  end
+  receive("ROOM",string.rep("first ",60));receive("COMBAT","hidden")
+  local clears=output.clearCalls
+  local tabs=view.chat_buttons
+  output.currentScroll=1
+  receive("ROOM","second")
+  for i=1,5 do receive("COMBAT","swing "..i) end
+  eq(output.clearCalls,clears);eq(view.chat_buttons,tabs);eq(output.currentScroll,1)
+  eq(#view.chat_entries,2);eq(saved,8);eq(alerts,8)
+  output:clear()
+  receive("ROOM","third")
+  eq(#view.chat_entries,3)
+  receive("ROOM","fourth")
+  eq(view.chat_entries[1].line,"second")
+  c:setFilter("COMBAT")
+  eq(#view.chat_entries,3);eq(view.chat_entries[3].line,"swing 5")
+end)
+
+test("full chat rolls off exactly the wrapped head in its own console or requests a replay",function()
+  local view=chatView()
+  view:applyLayout(require("layout").compute(1300,850))
+  local output=view.chat_output
+  local a,b,c={category="ROOM",line=string.rep("hello ",60)},{category="ROOM",line="next"},{category="ROOM",line="new"}
+  view:renderChat({a,b},{"ROOM"},"ALL")
+  local n=view.chat_line_ranges[1].last
+  assert(n>1)
+  local count,unsafe=0,false
+  local move,get,del,finish=moveCursor,getLineNumber,deleteLine,moveCursorEnd
+  local function check(name) if name~="DGHUD.Chat.Output" then unsafe=true end end
+  local ok,err=pcall(function()
+    output.name="DGHUD.Chat.Output"
+    _G.moveCursor=function(name,x,y) check(name);return x==0 and y==0 end
+    _G.getLineNumber=function(name) check(name);return 0 end
+    _G.deleteLine=function(name) check(name);count=count+1;output.lastLine=output.lastLine-1;return true end
+    _G.moveCursorEnd=check
+    assert(not view:appendChat(c,{"ROOM"},"ALL",2,b))
+    eq(count,0)
+    assert(view:appendChat(c,{"ROOM"},"ALL",2,a))
+    eq(count,n);assert(view:chatDisplayMatches({b,c},{"ROOM"},"ALL"))
+    output.name="main"
+    assert(not view:appendChat(a,{"ROOM"},"ALL",2,b))
+    eq(count,n);eq(unsafe,false)
+    output.name="DGHUD.Chat.Output"
+    _G.deleteLine=function() return false end
+    assert(not view:appendChat(a,{"ROOM"},"ALL",2,b))
+  end)
+  _G.moveCursor,_G.getLineNumber,_G.deleteLine,_G.moveCursorEnd=move,get,del,finish
+  assert(ok,err)
+end)
+
 test("chat reflow keeps the same wrapped entry visible while narrowing and widening",function()
   local Layout=require("layout"); local wide=Layout.compute(1920,1080); local narrow=Layout.compute(1000,700); local view=chatView(); local entries={}
   for index=1,20 do entries[index]={category="ESP",timestamp="2026-08-31T13:00:00-04:00",line=string.rep("entry-"..index.." ",40)} end
@@ -7897,6 +7962,39 @@ test("Map Insights ranks visits, resolves only visible rows, and pins and locate
   eq(ui.rows[1].room.visible,false)
 end)
 
+test("live reports repaint data and reuse geometry until lists, gauges or layout change",function()
+  for _,size in ipairs({{1920,1080},{1060,730},{720,600}}) do
+    local view=chatView(nil,nil,nil,true,nil,{combine_skills_runes=true},true)
+    local data={Char={Status={name="Tester"},Vitals={hp=90,hp_max=100,gold=1}},
+      Room={Info={num=1,name="Start",exits={"north"}}}}
+    local function state() return require("state").normalize(data) end
+    local function resize(w,h)
+      view:applyLayout(require("layout").compute(w,h,view.settings.chat,nil,state().vitals,view.settings.display))
+    end
+    resize(size[1],size[2])
+    view:update(state(),true)
+    local n,layout=0,view.applyLayout
+    function view:applyLayout(...) n=n+1;return layout(self,...) end
+    data.Room.Info.name="New room"
+    data.Room.Info.exits={"south"}
+    data.Char.Vitals.hp=80;data.Char.Vitals.gold=2
+    view:update(state(),true)
+    eq(n,0);eq(view.hp.value[1],80);assert(view.room.message:find("New room"))
+    assert(view.compact.message:find("south"))
+    local s=state()
+    s.inventory.items={{name=string.rep("long ",22),weight=8,section=view.inventory_active}}
+    view:update(s,true);eq(n,1)
+    view:update(s,true);eq(n,1)
+    s.vitals.psi.visible=true
+    view:update(s,true);eq(n,2)
+    s.skills.items={{name="First Aid",level=2,remain=30}}
+    view:update(s,true);eq(n,3)
+    resize(1180,820)
+    view:update(s,true);eq(n,5)
+    view:update(s,true);eq(n,5)
+  end
+end)
+
 test("health-only redraw skips full layout and escalates money or new gauges",function()
   local view=chatView(nil,nil,nil,true,nil,{combine_skills_runes=true},true)
   local data={Char={Status={name="Tester",class="Fighter"},Vitals={hp=190,hp_max=200,fatigue=40,fatigue_max=80}}}
@@ -7928,7 +8026,7 @@ test("under load hidden lists paint the newest state when reopened",function()
   view.renderRunes=function(_,s) shown=s.runes.items[1].name end
   for _,name in ipairs({"Earth","Flame"}) do
     state.runes.items={{name=name,remaining=20}}
-    view:update(state)
+    view:update(state,true)
     eq(shown,nil)
   end
   view:setSkillsRunesTab("runes");eq(shown,"Flame")

@@ -1668,7 +1668,16 @@ function View:renderCombatDetails()
   if self.details.setToolTip then self.details:setToolTip(protected and "Novice protection confirmed by STAT." or "") end
 end
 
+local function paintHeader(self,s,layout)
+  local t=self.settings.theme
+  self.header:echo(View.headerContent(layout,t,s.character and s.character.full_name,s.character and s.character.language))
+  self.attribute_strip:echo(View.attributeStripContent(s.attributes,t,layout))
+  self:updateClock(s.clock)
+end
+
 function View:applyLayout(layout)
+  self.data_layout_key=nil
+  self.clock_text=nil
   self.world_size=nil
   self.layout=layout; local top=layout.header_height or layout.top; local t=self.settings.theme; local p=layout.panel_padding; local lp=layout.lower_panel_padding
   local was_inventory_footer_scrolling=self.inventory_footer_scrolling
@@ -1741,7 +1750,7 @@ function View:applyLayout(layout)
   if layout.compact_minimal_header then self.header:echo(""); self.clock_header:hide()
   elseif layout.mode=="compact" then place(self.clock_header,"50%",0,"50%",top); self.clock_header:raise()
   else place(self.clock_header,"100%-"..layout.right,0,layout.right,top); self.clock_header:raise() end
-  if not layout.compact_minimal_header and self.last_state then self.header:echo(View.headerContent(layout,t,self.last_state.character and self.last_state.character.full_name,self.last_state.character and self.last_state.character.language)); self.attribute_strip:echo(View.attributeStripContent(self.last_state.attributes,t,layout)); self:updateClock(self.last_state.clock) end
+  if not layout.compact_minimal_header and self.last_state then paintHeader(self,self.last_state,layout) end
   self.bottom:hide()
   self:applyChatVisibility()
   if layout.mode=="wide" or layout.mode=="medium" then
@@ -4482,6 +4491,69 @@ function View:chatDisplayMatches(entries,categories,activeFilter)
   local recorded=self.chat_last_line; if recorded==nil then recorded=previous end
   return last==previous and last==recorded
 end
+local function writeChatEntry(self,index,entry)
+  local chatSettings=self.settings.chat or {}
+  local before=lastChatLine(self.chat_output)
+  local prefix,message,style=View.chatLine(entry,self.settings.theme,chatSettings.timestamps,self.color_styles_config or {},self.color_options)
+  self.chat_output:hecho(prefix)
+  applyChatStyle(self.chat_output,style)
+  self.chat_output:echo(message)
+  if style and type(self.chat_output.resetFormat)=="function" then pcall(self.chat_output.resetFormat,self.chat_output) end
+  local after=lastChatLine(self.chat_output)
+  if before==nil or after==nil or after<=before then self.chat_display_complete=false end
+  before=before or 0; after=after or before
+  self.chat_line_ranges[index]={entry=entry,first=before+1,last=math.max(before+1,after)}
+  self.chat_last_line=after
+end
+
+-- The chat buffer counts wrapped lines, the history counts messages.
+-- Trim only the verified oldest range of our own named MiniConsole. Never
+-- issue an unscoped cursor or deletion command against the game console.
+local function trimChatHead(self)
+  local name=self.chat_output.name
+  local first=self.chat_line_ranges[1]
+  if name~="DGHUD.Chat.Output" or type(moveCursor)~="function" or type(deleteLine)~="function"
+      or type(moveCursorEnd)~="function" or type(getLineNumber)~="function"
+      or not first or first.first~=1 or first.last<1 or first.last>16
+      or not chatEntryEqual(first.entry,self.chat_entries[1]) then return false end
+  local expected=self.chat_last_line-first.last
+  for n=1,first.last do
+    if moveCursor(name,0,0)~=true or getLineNumber(name)~=0 or deleteLine(name)~=true then
+      moveCursorEnd(name)
+      return false
+    end
+  end
+  moveCursorEnd(name)
+  if lastChatLine(self.chat_output)~=expected then return false end
+  table.remove(self.chat_entries,1)
+  table.remove(self.chat_line_ranges,1)
+  for _,range in ipairs(self.chat_line_ranges) do
+    range.first,range.last=range.first-first.last,range.last-first.last
+  end
+  return true
+end
+
+-- Only extend an intact, current display. A changed tab list, native buffer
+-- trim, or reflow must be rebuilt from the authoritative filtered history.
+function View:appendChat(entry,categories,filter,limit,removed)
+  if self.disposed or not self.chat_display_complete or not self.chat_entries
+    or self.chat_active_filter~=Channels.category(filter) or #categories~=#self.chat_categories
+    or #self.chat_line_ranges~=#self.chat_entries or self.chat_last_line==nil
+    or self.chat_last_line~=lastChatLine(self.chat_output) then return false end
+  for i,category in ipairs(categories) do if category~=self.chat_categories[i] then return false end end
+  if not entry then return removed==nil end
+  local count=#self.chat_entries
+  local cap=math.min(limit,CHAT_DISPLAY_LIMIT)
+  if count>cap or (removed and (count<cap or not chatEntryEqual(removed,self.chat_entries[1]))) then return false end
+  local state=chatScroll(self.chat_output,self.chat_line_ranges)
+  if count==cap and not trimChatHead(self) then return false end
+  local index=#self.chat_entries+1
+  self.chat_entries[index]=entry
+  writeChatEntry(self,index,entry)
+  if not self.chat_display_complete then return false end
+  restoreChatScroll(self.chat_output,state,self.chat_line_ranges)
+  return true
+end
 function View:renderChat(entries,categories,activeFilter,savedScroll)
   entries=type(entries)=="table" and entries or {}; categories=type(categories)=="table" and categories or {}
   local state=savedScroll or chatScroll(self.chat_output,self.chat_line_ranges); local first=math.max(1,#entries-CHAT_DISPLAY_LIMIT+1)
@@ -4496,20 +4568,8 @@ function View:renderChat(entries,categories,activeFilter,savedScroll)
     local ok,applied,why=pcall(self.chat_output.setBufferSize,self.chat_output,CHAT_NATIVE_LINES,CHAT_NATIVE_DELETE_BATCH)
     if ok and applied~=false and not (applied==nil and why~=nil) then self.chat_buffer_limit=CHAT_NATIVE_LINES end
   end
-  local chatSettings=self.settings.chat or {}
   self.chat_line_ranges={}; self.chat_display_complete=true
-  for index,entry in ipairs(self.chat_entries) do
-    local before=lastChatLine(self.chat_output)
-    local prefix,message,style=View.chatLine(entry,self.settings.theme,chatSettings.timestamps,self.color_styles_config or {},self.color_options)
-    self.chat_output:hecho(prefix)
-    applyChatStyle(self.chat_output,style)
-    self.chat_output:echo(message)
-    if style and type(self.chat_output.resetFormat)=="function" then pcall(self.chat_output.resetFormat,self.chat_output) end
-    local after=lastChatLine(self.chat_output)
-    if before==nil or after==nil or after<=before then self.chat_display_complete=false end
-    before=before or 0; after=after or before
-    self.chat_line_ranges[index]={entry=entry,first=before+1,last=math.max(before+1,after)}
-  end
+  for index,entry in ipairs(self.chat_entries) do writeChatEntry(self,index,entry) end
   self.chat_last_line=lastChatLine(self.chat_output)
   if self.chat_last_line==nil then self.chat_display_complete=false end
   restoreChatScroll(self.chat_output,state,self.chat_line_ranges)
@@ -4606,32 +4666,60 @@ function View:updateVitals(s)
   elseif postureChanged then self:renderCombatDetails() end
   return true
 end
-function View:update(s)
+-- Live reports change the text much more often than the widget geometry.
+-- Keep the explicit layout path for resizes, settings, popups and reports
+-- with their own interactive controls. Only cache small scalar measurements.
+local function dataLayoutKey(self,s)
+  local layout=self.layout
+  if not layout or self.placed_report or self.tactical_refresh_error
+      or self.color_menu_visible or self.chat_settings_visible or self.color_settings_visible
+      or self.keybindings_visible or self.skill_settings_visible or self.map_settings_visible
+      or self.map_library_visible or self.roller_settings_visible or self.account_page
+      or self.character_insights_visible or self.practice_visible or self.help_visible
+      or self.support_visible or self.feedback_visible or self.latent_alert_visible
+      or self.roller_result_alert_visible or self.chat_drag then return end
+  local v=s.vitals
+  local items=View.inventorySectionItems(s.inventory and s.inventory.items,self.inventory_active)
+  local rows=self.inventory_footer_capacity and #View.inventoryFooterLines(v,self.settings.theme,self.inventory_footer_capacity) or 0
+  return table.concat({layout.mode,tostring(self.inventory_active),tostring(self.skills_runes_active),
+    tostring(self.right_list_active),tostring(self.combine_skills_runes),tostring(self.reduced_load),
+    tostring(v.psi.visible),tostring(v.web.visible),#items,View.inventoryRequiredColumns(items),
+    runeRows(s),View.runesRequiredColumns(s.runes and s.runes.items),#(s.skills and s.skills.items or {}),rows},"|")
+end
+
+function View:update(s,live)
   self.last_state=s; local t=self.settings.theme; local v=s.vitals; local layout=self.layout or {mode="wide",heading_font=20}; local ready=function(x) return x and "<span style='color:"..t.jade.."'><b>READY</b></span>" or "<span style='color:"..t.hp.."'><b>NOT READY</b></span>" end
-  -- applyLayout already paints the header and clock for a full update.
-  if not self.layout then
-    self.header:echo(View.headerContent(layout,t,s.character.full_name,s.character.language))
-    self:updateClock(s.clock)
-    self.attribute_strip:echo(View.attributeStripContent(s.attributes,t,layout))
-  elseif layout.compact_minimal_header then self:updateClock(s.clock) end
+  local key=live and dataLayoutKey(self,s)
+  local reuse=key and key==self.data_layout_key
+  if layout.compact_minimal_header then self:updateClock(s.clock)
+  elseif not self.layout or reuse then paintHeader(self,s,layout) end
   self.identity:echo(View.identityContent(s.character,t,layout,s.needs,not (self.settings.display and self.settings.display.visibility_status==false) and s.visibility or nil))
   self:updateEquipment(s.equipment.slots)
   self:updateRoundtime(v.roundtime)
   local activeBars=2+(v.psi.visible and 1 or 0)+(v.web.visible and 1 or 0)
   local shortLabels=(tonumber(layout.console_width) or 1200)/activeBars<150
-  if not self.layout then self.hp:setValue(v.hp.current,math.max(v.hp.maximum,1),View.healthLabel(v,layout,activeBars)) end
+  if not self.layout or reuse then self.hp:setValue(v.hp.current,math.max(v.hp.maximum,1),View.healthLabel(v,layout,activeBars)) end
   self.fatigue:setValue(v.fatigue.current,math.max(v.fatigue.maximum,1),(shortLabels and "FAT  " or "Fatigue  ")..v.fatigue.current.." / "..v.fatigue.maximum)
   if v.psi.visible then self.psi:setValue(v.psi.current,math.max(v.psi.maximum,1),"PSI  "..v.psi.current.." / "..v.psi.maximum) end; if v.web.visible then self.web:setValue(v.web.current,math.max(v.web.maximum,1),"Web  "..v.web.current.." / "..v.web.maximum) end
   self.room:echo(View.withFont("<span style='color:"..t.accent..";font-size:"..layout.lower_heading_font.."px'><b>"..esc(s.room.name).."</b></span><br><span style='color:"..t.muted.."'>Room "..esc(s.room.num or "—").." · Area "..esc(s.room.area or "—").."</span><br><br>"..esc(s.room.environment).."<br>Players &nbsp; <b>"..#s.room.players.."</b><br>Flags &nbsp; "..esc(table.concat(s.room.flags,", ")),layout.lower_body_font))
   self.compact:echo(View.withFont("<span style='color:"..t.accent.."'><b>"..esc(s.room.name).."</b></span> &nbsp; EXITS "..esc(table.concat(s.room.exits,", ")).." &nbsp; · &nbsp; <span style='color:"..(t.gold or "#e0b84f").."'><b>"..esc(v.gold or 0).."gp</b></span> <span style='color:"..(t.silver or "#c0c0c0").."'><b>"..esc(v.silver or 0).."sp</b></span>",layout.body_font))
   self:renderRoundtimeFooter(s)
   if self.layout then
-    self:applyLayout(self.layout)
+    if reuse then
+      if layout.mode~="compact" then
+        self:renderCombatDetails()
+        if layout.lower_geometry and layout.lower_geometry.compass_height>0 then self:renderNavigation(s.room.exits) end
+      end
+    else
+      self:applyLayout(self.layout)
+      self.data_layout_key=dataLayoutKey(self,s)
+    end
     for key,fn in pairs({inventory="renderInventory",runes="renderRunes",skills="renderSkills"}) do
       if self.reduced_load and not widgetVisible(self[key.."_output"]) then
         self.deferred_lists=self.deferred_lists or {}
         self.deferred_lists[key]=fn
       else
+        if self.deferred_lists then self.deferred_lists[key]=nil end
         self[fn](self,s)
       end
     end
@@ -4676,7 +4764,8 @@ function View:updateClock(clock)
     self.refresh_buttons.hint:echo(View.withFont("<center><b>"..esc(clock.auto_refresh).."</b></center>",self.refresh_hint_font))
   end
   local layout=self.layout or {mode="wide",body_font=16,heading_font=20}; local t=self.settings.theme
-  self.clock_header:echo(View.clockContent(layout,t,clock))
+  local text=View.clockContent(layout,t,clock)
+  if self.clock_text~=text then self.clock_header:echo(text);self.clock_text=text end
   if self.runes_age and self.last_state and (not self.reduced_load or widgetVisible(self.runes_output)) and self.runes_age~=runeReadAge(self.last_state) then self:renderRunes(self.last_state) end
   return true
 end
@@ -4939,6 +5028,15 @@ function View:prepareForReuse(settings)
   self:setChatSounds(self.settings.chat and self.settings.chat.sounds)
   return true
 end
+-- Command line actions live in Mudlet independently of the Geyser widget.
+-- Release only when destroying the view, never on handoff to an update.
+local function releaseInput(field)
+  if field and field.resetAction then
+    pcall(field.hide,field)
+    pcall(field.resetAction,field)
+  end
+end
+
 function View:delete()
   if self._delete_in_progress then return nil,"HUD cleanup is already running." end
   local root=self._pending_delete_root or self.root
@@ -4967,6 +5065,12 @@ function View:delete()
   self.root=nil; self._pending_delete_root=root
   if root then
     self._delete_in_progress=true
+    releaseInput(self.map_library_search)
+    releaseInput(self.account_buttons and self.account_buttons.input)
+    releaseInput(self.custom_highlight_phrase)
+    for _,fields in ipairs({self.color_style_fields or {},self.custom_highlight_fields or {}}) do
+      for _,field in pairs(fields) do releaseInput(field.input) end
+    end
     local ok,err=pcall(root.delete,root)
     self._delete_in_progress=nil
     if not ok then error(err,0) end

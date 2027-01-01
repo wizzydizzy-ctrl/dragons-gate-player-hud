@@ -317,6 +317,17 @@ test("map drags survive leaving the image and stop on a missed button release",f
   end)
 end)
 
+test("identical visible map pixels skip image writes and changed zoom still paints",function()
+  fixture(function(h,v,e)
+    assert(v:send({op="center"}))
+    local n=#h.images
+    for i=1,5 do assert(v:send({op="center"})) end
+    eq(#h.images,n)
+    assert(v:send({op="in"}));eq(#h.images,n+1)
+    assert(v:send({op="out"}));eq(#h.images,n+2)
+  end)
+end)
+
 test("pending gestures never repaint over a recenter, resize, room update, replacement or close",function()
   fixture(function(h,v,e)
     local _,timers=frameTimers(h)
@@ -374,7 +385,9 @@ test("slow map paints merge movement without losing the latest room",function()
     local n=#h.images
     assert(v:move(2));eq(v.current,2)
     assert(v:move(1));eq(v.current,1)
+    assert(v:move(2));eq(v.current,2)
     eq(#h.images,n);assert(pending)()
-    eq(#h.images,n+1);eq(v.current,1)
+    eq(#h.images,n+1);eq(v.current,2)
+    assert(h.images[n+1].svg~=h.images[n].svg)
   end)
 end)

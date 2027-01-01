@@ -685,7 +685,7 @@ function Main:refresh(source)
     Load.done(self,started)
     return true
   end
-  self.view:update(normalized); if self.chat then self.chat:syncCharacter() end
+  self.view:update(normalized,true); if self.chat then self.chat:syncCharacter() end
   self:syncMapSpecialLines()
   Load.done(self,started)
   return true
@@ -1347,6 +1347,9 @@ function Main:startChat()
     end
   end)
   local restored=false
+  self.chat.onAppend=function(...)
+    if self.view and self.view.appendChat then return self.view:appendChat(...) end
+  end
   self.chat.sessionActive=function() return self.character_entry_started==true and self.outgoing_session_confirmed==true end
   if type(self.chat_handoff)=="table" then restored=self.chat:restoreHandoff(self.chat_handoff)==true end
   if self.chat.setCaptureOutgoing then self.chat:setCaptureOutgoing(settings.capture_outgoing~=false) end

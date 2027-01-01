@@ -1,6 +1,8 @@
-# DGHUD v0.4.66 manual acceptance checklist
+# DGHUD v0.4.67 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.67, open, zoom and close the Large Map repeatedly. Confirm previously closed windows release their snapshots. Check room selection after recentering. Resize with new gauges and longer inventory items. Test a full chat tab with wrapped lines and confirm hidden combat remains in COMBAT. Check that game output and scrollback survive rollover and restart.
 
 For v0.4.66, keep Account Info open as a timer expires. Verify READY TO PLAY in the roster, Timers, Ready and Overview. Check that a due repair does not increase the character count. Replay an entry refusal after expiry and verify the new local time without the old skill after restart. Test the one-time shore confirmation with Avoid swimming enabled. Check low-fatigue routing, learned travel times and the ADVANCE, RETREAT and IN RANGE cues.
 

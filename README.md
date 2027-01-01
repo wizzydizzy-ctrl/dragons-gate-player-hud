@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.66** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.67** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,15 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.66
+## Latest changes — v0.4.67
+
+- **Large Map** now releases its room data when you close it. Reopening it repeatedly used to keep a copy of the map in memory each time.
+- **Chat** adds new messages without redrawing the whole conversation. When a tab fills up, the oldest message rolls off, including its wrapped lines. Combat stays available in COMBAT when you hide it from ALL.
+- **HUD refreshes** reuse the current layout when the panels still fit. Resizing or changing the display still adjusts the layout.
+- **Map rendering** skips image reloads when the drawing is unchanged. Zoom, centering and room selection still work.
+- **Cleanup** releases search and text fields when DGHUD removes their windows.
+
+## v0.4.66 — Account readiness, shore escapes and combat cues
 
 - **Account Info** highlights characters in bright green with **READY TO PLAY** when their timers end. The heading counts ready characters. Repairs show **Ready for pickup** separately.
 - **Trained on another device?** If the old timer expired and the game still denies entry, Account Info shows **Out until** with the new local date and time. It clears the old skill, level and duration. A correction to a running timer keeps its details.

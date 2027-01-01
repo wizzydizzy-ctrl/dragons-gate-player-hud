@@ -784,6 +784,15 @@ function Large:hide()
   if self.event then pcall(hud.adapter.killEvent,hud.adapter,self.event) end
   if self.pendingSize then pcall(killTimer,self.pendingSize) end
   if self.watch then pcall(killTimer,self.watch) end
+  -- Mudlet can retain the command-line action after deleting its widget.
+  -- Unregister it while the search box still exists. The captured window
+  -- owns the entire room graph, drawing and search index.
+  if self.search then
+    pcall(self.search.hide,self.search)
+    if self.search.resetAction then pcall(self.search.resetAction,self.search) end
+  end
+  self.window,self.known,self.items,self.favorites=nil,nil,nil,nil
+  for _,row in ipairs(self.rows) do row.item=nil end
   for _,obj in ipairs(self.widgets) do
     pcall(obj.hide,obj)
     if obj.delete then pcall(obj.delete,obj) end

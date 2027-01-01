@@ -142,6 +142,24 @@ test("Large Map and embedded browsing stay independent through movement and Rece
   end)
 end)
 
+test("Large Map detaches the native search action before deleting its window",function()
+  fixture(function(h)
+    for i=1,4 do
+      local v=assert(Large.open(h,1))
+      local e=v.embed
+      local native=e.search.Action
+      function e.search:resetAction()
+        assert(not self.deleted)
+        self.Action=nil
+        native=nil
+      end
+      native("Bridge")
+      h:closeLargeMap()
+      eq(native,nil);eq(e.items,nil);eq(e.known,nil);eq(e.window,nil)
+    end
+  end)
+end)
+
 test("Room and label search suspend following until returning to the current room",function()
   maps(function(h)
     local v=assert(Large.open(h,1))

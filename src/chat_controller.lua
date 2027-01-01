@@ -116,11 +116,21 @@ function Controller:status()
 end
 
 function Controller:accept(entry,suppressAlert,force)
-  local added=self.history:append(entry,call(self.adapter,"epoch"),force==true and entry.source=="outgoing")
+  local added,removed=self.history:append(entry,call(self.adapter,"epoch"),force==true and entry.source=="outgoing")
   if not added then return false end
   local ok,err=call(self.storage,"append",entry)
   if not ok then self:reportStorageError(err or "could not append chat log") end
-  self:notify()
+  -- The view needs only the changes to this filter. A rejected append or
+  -- native console failure falls back to the same replay as a tab switch.
+  local painted=false
+  if self.started and self.onAppend then
+    local visible=self.history:matches(entry,self.filter,self.allSources,self.linkCombined)
+    local lost=removed and self.history:matches(removed,self.filter,self.allSources,self.linkCombined)
+    local success,result=pcall(self.onAppend,visible and Channels.project(entry) or nil,
+      self.history:categories(),self.filter,self.history.limit,lost and Channels.project(removed) or nil)
+    painted=success and result==true
+  end
+  if not painted then self:notify() end
   if self.started and suppressAlert~=true and self.onAccepted then pcall(self.onAccepted,entry) end
   return true
 end
