@@ -1571,7 +1571,7 @@ function Main:onRoundtime(value,metadata)
   if self.insights and self.insights.onRoundtime then self.insights:onRoundtime(self.roundtime_display) end
   if source=="text" and self.roundtime_check then self.roundtime_check:onDelay(value) end
   if self.roundtime_display==0 and self.roundtime_timer then self.adapter:cancelTimer(self.roundtime_timer); self.roundtime_timer=nil end
-  if self.walker then self.walker:onRoundtime(self.roundtime_display) end
+  if self.walker then self.walker:onRoundtime(self.roundtime_display,source) end
   if source~="gmcp" then self:refresh()
   elseif not Load.queue(self) then self:refresh("vitals") end
   self:scheduleRoundtimeTick(); return true
@@ -2994,6 +2994,8 @@ function Main:start()
     if self.roller and self.roller.onOutgoing then self.roller:onOutgoing(command) end
     local canonical=MapperModel.direction(command); local generated=command==self.generated_command
     if generated then self.generated_command=nil end
+    -- Preserve both the route and its pending mapper intent across a cast.
+    if self.world_runtime and not generated and self.walker:onSpellCommand(command) then return end
     if not self.world_runtime or not self.automapper.isReadOnlyCommand(command) then
       if not generated then require("travel").cancel(self) end
       self.walker:onManualMovement(command,generated)

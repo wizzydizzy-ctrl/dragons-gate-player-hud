@@ -7,6 +7,7 @@ local DEFAULT_TIMEOUT = 12
 local SEARCH_LIMIT = 3
 local OVERGROWN_PATH = {[8454]=8455, [8455]=8454}
 local SETTLE_SECONDS = 0.20
+local CAST_REPLY_SECONDS = 2
 local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
 
 -- Main supplies a native route as {rooms = {origin, ..., destination},
@@ -175,6 +176,7 @@ local function finish(self, kind, message, isError)
   self.route, self.origin, self.expected, self.index, self.destination, self.waiting_roundtime = nil, nil, nil, nil, nil, nil
   self.retried_step, self.backing_off, self.sent_command = nil, nil, nil
   self.confirmedFailure=nil
+  self.awaiting_cast=nil
   self.searching, self.search_attempts = nil, nil
   local _, timerError = clearTimer(self)
   local _, generatedError = clearGenerated(self)
@@ -277,8 +279,31 @@ local function issueSearch(self)
   return true
 end
 
+-- A spell can go out between a direction and its Room.Info. Keep the
+-- movement acknowledgement timer intact and hold only the NEXT send.
+local spellVerbs = {invoke=true, invok=true, invo=true, cast=true, vig=true, vigor=true, psi=true, pray=true}
+function Walker:onSpellCommand(command)
+  if not self.route or type(command)~="string" or #command>160 or command:find("[^%w '_%-]") then return false end
+  local value=command:lower():match("^ *(.-) *$")
+  local verb=value:match("^(%a+) ")
+  if not (spellVerbs[verb] or value=="vig" or value=="vigor" or value:match("^lay +hands +on +%w")) then
+    return false
+  end
+  self.awaiting_cast=true
+  return true
+end
+
 local function sendNext(self)
   if self.roundtime > 0 then return pause(self) end
+  if self.awaiting_cast then
+    -- Reuse the one walk timer. Positive roundtime cancels this short
+    -- grace period. A spell that fails without a delay cannot strand us.
+    self.awaiting_cast=nil
+    local timer,err=armTimer(self,CAST_REPLY_SECONDS,function() return sendNext(self) end)
+    if not timer then return abort(self,err) end
+    status(self,"paused","Walk paused for spell response")
+    return true
+  end
   local route = self.route
   if self.adapter.confirmedRoom or self.searching or next(self.aliases) then
     local current = callAdapter(self, "confirmedRoom")
@@ -518,9 +543,11 @@ function Walker:onRoom(value,rememberDestination)
   return settle(self)
 end
 
-function Walker:onRoundtime(value)
+function Walker:onRoundtime(value, source)
   local remaining = tonumber(value)
   if not remaining or not (remaining >= 0 and remaining < math.huge) then return true end
+  -- An old countdown ticking down is not a response to a second cast.
+  if remaining>self.roundtime or (source=="text" and remaining>0) then self.awaiting_cast=nil end
   self.roundtime = remaining
   if not self.route or self.expected or self.backing_off then return true end
   if self.searching and self.searching.phase~="ready" then return true end

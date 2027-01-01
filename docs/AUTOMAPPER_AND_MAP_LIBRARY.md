@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.67. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.68. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -100,6 +100,10 @@ Travel totals count confirmed autowalk steps, including steps taken before a sto
 5. Click **Stop** or enter `walkstop` to cancel. If the HUD offers **Find detour**, check the alternate path before starting again.
 
 A single click previews a route on an active map. Double-clicking a selected room can start a walk. Use **Preview World Map** for browsing with movement disabled. The game must report your location before the HUD can plan a walk from it.
+
+### Casting while walking
+
+You can cast Vigor or another spell during an autowalk. DGHUD waits for the current step to finish and the spell delay to clear, then continues to the same destination. If the spell gives no delay, the walk continues after a short pause. Use `walkstop` to stay where you are.
 
 ### Falls and interrupted walks
 

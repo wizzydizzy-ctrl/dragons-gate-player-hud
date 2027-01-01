@@ -1,6 +1,8 @@
-# DGHUD v0.4.67 manual acceptance checklist
+# DGHUD v0.4.68 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.68, replay a numbered Vigor cast before the room update for an autowalk step. Repeat with a named spell just after arrival. Confirm the next movement waits for both the expected room and the end of roundtime, then fires once. Check a failed spell with no delay, consecutive casts, manual movement and `walkstop` during the pause.
 
 For v0.4.67, open, zoom and close the Large Map repeatedly. Confirm previously closed windows release their snapshots. Check room selection after recentering. Resize with new gauges and longer inventory items. Test a full chat tab with wrapped lines and confirm hidden combat remains in COMBAT. Check that game output and scrollback survive rollover and restart.
 

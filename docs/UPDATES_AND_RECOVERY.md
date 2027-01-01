@@ -1,6 +1,6 @@
 # DGHUD Updates and Emergency Recovery
 
-Applies to DGHUD **v0.4.67**.
+Applies to DGHUD **v0.4.68**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 

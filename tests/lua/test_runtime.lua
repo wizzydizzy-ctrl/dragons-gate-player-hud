@@ -4524,6 +4524,100 @@ test("developer walker waits for the previous movement acknowledgment after Stop
   assert(hud:shutdown())
 end)
 
+-- Replay a cast during the same step as a GMCP room update, or just after it.
+local function spellWalk()
+  local f=fake(); f.gmcp=gmcpRoom(175)
+  f.route={rooms={175,176,177},commands={"s","sw"}}
+  local hud=Main.new(f,{layout={},world_map=true})
+  assert(hud:start())
+  for i,id in ipairs({176,177}) do
+    assert(hud.map:ensureRoom({id=id,area_key="1",exits={}}, {x=1-i,y=-i,z=0},"1"))
+    assert(hud.map:connect(id-1,id,f.route.commands[i],false))
+  end
+  local function send(cmd) f.callbacks.sysDataSendRequest(nil,cmd) end
+  local function enter(id) f.gmcp=gmcpRoom(id); f.callbacks["gmcp.Room.Info"]() end
+  local function line(text) for _,fn in pairs(f.triggers) do fn(text) end end
+  local function fire(id)
+    id=id or assert(hud.walker.timer).id
+    local fn=assert(f.timers[id]); f.timers[id]=nil; fn()
+  end
+  assert(hud:walkTo(177)); eq(f.sentCommands[1],"s"); send("s")
+  return hud,f,send,enter,line,fire
+end
+
+test("Autowalk preserves the in-flight step when a numbered vigor cast precedes its room",function()
+  local hud,f,send,enter,line,fire=spellWalk()
+  local pending,deadline=hud.automapper.pending,hud.walker.timeout
+  send("invoke 2 at Tester")
+  eq(hud.walker.expected,176); eq(hud.walker.timeout,deadline)
+  eq(hud.automapper.pending,pending); eq(hud.automapper.discarded_moves,nil)
+  enter(176); eq(hud.walker.destination,177); eq(hud.automapper.pending,nil)
+  line("Your eyes begin to glow with a silvery light.")
+  line("Weaving those runes cost you 3 FPs.")
+  line("[5 sec. delay]")
+  eq(hud.walker.timer,nil); eq(hud.walker.waiting_roundtime,true)
+  for remaining=4,0,-1 do
+    fire(hud.roundtime_timer)
+    eq(hud.walker.roundtime,remaining); eq(#f.sentCommands,1)
+  end
+  fire(); eq(f.sentCommands[2],"sw"); send("sw"); enter(177)
+  eq(hud.last_mapper_status,"Arrived at 177"); eq(#f.sentCommands,2)
+  assert(hud:shutdown())
+end)
+
+test("Autowalk holds the next step for late spell output and ignores a stale timer",function()
+  local hud,f,send,enter,line,fire=spellWalk()
+  enter(176); send("  INVOKE   vigor at Tester  ")
+  fire() -- normal 200 ms settle passes before the server replies
+  eq(#f.sentCommands,1)
+  local late=assert(f.timers[hud.walker.timer.id])
+  hud:onRoundtime(4,"gmcp"); line("[4 sec. delay]")
+  eq(hud.walker.roundtime,4); eq(hud.walker.timer,nil)
+  late(); eq(#f.sentCommands,1)
+  send("cast armor"); line("[3 sec. delay]"); eq(hud.walker.roundtime,7)
+  hud:onRoundtime(0,"delay"); fire()
+  eq(table.concat(f.sentCommands,","),"s,sw"); send("sw"); enter(177)
+  eq(hud.last_mapper_status,"Arrived at 177"); assert(hud:shutdown())
+end)
+
+test("A spell delay before Room.Info cannot acknowledge a move or start a duplicate",function()
+  local hud,f,send,enter,line,fire=spellWalk()
+  send("invo vigor at me"); line("[4 sec. delay]")
+  local timeout=assert(hud.walker.timeout); eq(hud.walker.expected,176)
+  hud:onRoundtime(0,"delay"); eq(hud.walker.timeout,timeout); eq(#f.sentCommands,1)
+  enter(176); fire(); eq(f.sentCommands[2],"sw"); send("sw"); enter(177)
+  eq(hud.last_mapper_status,"Arrived at 177"); assert(hud:shutdown())
+end)
+
+test("A failed cast without a delay resumes once and walkstop still cancels during spell delay",function()
+  local hud,f,send,enter,line,fire=spellWalk()
+  enter(176); send("vig"); fire(); eq(#f.sentCommands,1)
+  line("You fail to invoke the spell."); fire(); eq(#f.sentCommands,2)
+  eq(f.sentCommands[2],"sw"); send("sw"); enter(177); assert(hud:shutdown())
+
+  hud,f,send,enter,line,fire=spellWalk()
+  enter(176); send("invok 2 at me"); fire()
+  local late=assert(f.timers[hud.walker.timer.id])
+  line("[5 sec. delay]"); assert(aliasCallback(f,"^walkstop$"))()
+  hud:onRoundtime(0,"delay"); late()
+  eq(hud.walker:active(),false); eq(hud.walker.timer,nil); eq(#f.sentCommands,1)
+  assert(hud:shutdown())
+end)
+
+test("Spells do not waive manual movement, chained commands, disconnection or unexpected rooms",function()
+  for _,action in ipairs({"north","invoke vigor at me;east","cast fire\nw","castaway","quit","disconnect","off route"}) do
+    local hud,f,send,enter,line=spellWalk()
+    enter(176); send("invoke 2 at me"); line("[4 sec. delay]")
+    assert(hud.walker:active())
+    if action=="disconnect" then f.callbacks.sysDisconnectionEvent()
+    elseif action=="off route" then enter(198)
+    else send(action) end
+    hud:onRoundtime(0,"delay")
+    eq(hud.walker:active(),false); eq(hud.walker.timer,nil); eq(#f.sentCommands,1)
+    assert(hud:shutdown())
+  end
+end)
+
 test("developer walking survives read-only status commands while a move is awaiting confirmation",function()
   local f=fake(); f.gmcp=gmcpRoom(175); f.route={rooms={175,176},commands={"n"}}
   local hud=Main.new(f,{layout={},developer_build=9})

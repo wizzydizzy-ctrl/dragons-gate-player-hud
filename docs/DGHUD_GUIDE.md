@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.67** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.68** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,13 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.67
+## What's new in v0.4.68
+
+- **Autowalk now waits for spell delays.** Cast Vigor or another spell while walking and DGHUD continues toward the same destination when the delay clears. You can use a spell name or number.
+- **No repeated steps.** If you cast while the game is still confirming a move, DGHUD keeps track of that step. If a spell gives no delay, walking resumes after a short pause.
+- Use `walkstop` to cancel the route. Taking a different direction yourself still stops autowalk.
+
+## v0.4.67 — Smoother chat and lower map memory use
 
 - **Large Map** now releases its room data when you close it. Reopening it repeatedly used to keep a copy of the map in memory each time.
 - **Chat** adds new messages without redrawing the whole conversation. When a tab fills up, the oldest message rolls off, including its wrapped lines. Combat stays available in COMBAT when you hide it from ALL.

@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.67** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.68** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.67
+## Latest changes — v0.4.68
+
+- **Autowalk now waits for spell delays.** Cast Vigor or another spell while walking and DGHUD continues toward the same destination when the delay clears. You can use a spell name or number.
+- **No repeated steps.** If you cast while the game is still confirming a move, DGHUD keeps track of that step. If a spell gives no delay, walking resumes after a short pause.
+- Use `walkstop` to cancel the route. Taking a different direction yourself still stops autowalk.
+
+## v0.4.67 — Smoother chat and lower map memory use
 
 - **Large Map** now releases its room data when you close it. Reopening it repeatedly used to keep a copy of the map in memory each time.
 - **Chat** adds new messages without redrawing the whole conversation. When a tab fills up, the oldest message rolls off, including its wrapped lines. Combat stays available in COMBAT when you hide it from ALL.
