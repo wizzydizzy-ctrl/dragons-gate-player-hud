@@ -715,7 +715,7 @@ function Main:displayPreferences(overrides)
     shoprenew=self:quickActionEnabled("shoprenew"),shoprenewall=self:quickActionEnabled("shoprenewall"),shoprenewmissing=self:quickActionEnabled("shoprenewmissing"),trainall=self:quickActionEnabled("trainall"),
     movement_buttons=display.movement_buttons==true,
     refresh_profile=Settings.profile(display.refresh_profile),avoid_falls=display.avoid_falls==true,
-    smart_refresh=display.smart_refresh==true,
+    refresh_on_login=display.refresh_on_login~=false,smart_refresh=display.smart_refresh==true,
     auto_refresh_seconds=Settings.refreshSeconds(display.auto_refresh_seconds),
     auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections),
     combine_skills_runes=self:combinedSkillsRunesEnabled(),skills_runes_tab=self:skillsRunesTab(),
@@ -728,6 +728,9 @@ function Main:changeAutoRefresh(key)
   local candidate=self:displayPreferences()
   if type(key)=="number" and Settings.refreshSeconds(key)==key then
     candidate.auto_refresh_seconds=key
+  elseif key=="stop_all" then
+    candidate.auto_refresh_seconds,candidate.smart_refresh,candidate.refresh_on_login=0,false,false
+  elseif key=="login" then candidate.refresh_on_login=not candidate.refresh_on_login
   elseif key=="profile" then candidate.refresh_profile=Settings.nextProfile(candidate.refresh_profile)
   elseif key=="avoid_falls" then candidate.avoid_falls=not candidate.avoid_falls
   elseif key=="smart" then
@@ -739,6 +742,7 @@ function Main:changeAutoRefresh(key)
   if not ok or not saved then return nil,"Could not save refresh settings." end
   local display=self.settings.display
   display.refresh_profile,display.avoid_falls=candidate.refresh_profile,candidate.avoid_falls
+  display.refresh_on_login=candidate.refresh_on_login
   display.smart_refresh=candidate.smart_refresh
   display.auto_refresh_seconds=candidate.auto_refresh_seconds
   display.auto_refresh_sections=candidate.auto_refresh_sections
@@ -748,6 +752,7 @@ function Main:changeAutoRefresh(key)
     root.user_settings.display=root.user_settings.display or {}
     root.user_settings.display.refresh_profile=display.refresh_profile
     root.user_settings.display.avoid_falls=display.avoid_falls
+    root.user_settings.display.refresh_on_login=display.refresh_on_login
     root.user_settings.display.smart_refresh=display.smart_refresh
     root.user_settings.display.auto_refresh_seconds=display.auto_refresh_seconds
     root.user_settings.display.auto_refresh_sections=Settings.refreshSections(display.auto_refresh_sections)
@@ -1280,6 +1285,12 @@ function Main:onCharacterEntry(name)
   local function refreshCommands()
     local collector=self.collector
     if collector and self.character_entry_started then
+      -- Skipping entry also skips its WHO ALL. Arm the saved interval
+      -- independently so a timed-only profile still gets its first check.
+      if self.settings.display and self.settings.display.refresh_on_login==false then
+        if self.quiet_refresh then self.quiet_refresh:settingsChanged() end
+        return
+      end
       -- An in-world reload also refreshes data, without a new character login.
       if name=="" or self.character_entry_name==name then collector:refresh(name~="") end
     end
@@ -2304,6 +2315,7 @@ function Main:start()
   self.walker:onRoundtime(self.roundtime_display)
   self.roundtime_check=RoundtimeCheck.new(self.adapter,function(value) return self:onRoundtime(value,"delay") end,function()
     return self.started==true and not self.update_handoff
+      and not Settings.manualRefreshOnly(self.settings.display)
       and not (self.posture and self.posture:restProtected())
       and not (self.updater and self.updater.lock)
       and not (self.collector and self.collector.active)

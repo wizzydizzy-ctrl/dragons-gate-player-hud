@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.68** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.69** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -55,9 +55,9 @@ Do not delete the profile or `DGHUDData` folder as a first response. They contai
 
 Type `info` yourself to see the full report. A background refresh hides the reports it requested, but a command you enter during that refresh takes priority and can leave both replies visible.
 
-If lines such as `[sent] tac` keep appearing, open **Options → Refresh Settings** and temporarily turn the interval **OFF**. Check whether the lines stop, then restore your interval. A separate script that prints sent commands directly to the console can bypass the HUD’s line filters.
+If lines such as `[sent] tac` keep appearing, open **Options → Refresh Settings** and select **Turn all off**. Wait for any current replies to finish. When you see **Manual only**, check whether the lines stop. To resume, choose an interval and turn **Login** on. A separate script that prints sent commands directly to the console can bypass the HUD’s line filters.
 
-To report a leak, include your Mudlet and HUD versions and the exact lines with their original line breaks. Replace names with placeholders and leave out account information.
+Send Wizzy the full session log privately, with the time of the issue and your Mudlet and HUD versions. Remove passwords, account details and private conversations first. Keep the original line breaks around the problem.
 
 ## The HUD is visible but one panel is blank
 

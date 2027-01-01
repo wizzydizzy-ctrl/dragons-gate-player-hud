@@ -1625,7 +1625,7 @@ test("pinned lists use the displayed character and refresh saved rows on all tab
   eq(open.option_text,"LIST ORDER & PINS…"); open.click()
   local b=view.pin_buttons
   eq(#calls,1); eq(calls[1][1],"list_pins"); eq(calls[1][2],nil)
-  eq(open.visible,false); eq(view.refresh_buttons.back.visible,false)
+  eq(open.visible,false); eq(view.refresh_panel,nil)
   for _,group in ipairs(view.option_groups) do eq(group.heading.visible,false) end
   assert(b.title.message:find("A &lt;B&gt;",1,true))
   assert(b[1].message:find("Pinned · Blade",1,true)); assert(b[2].message:find("Pinned · Armor",1,true))
@@ -1700,63 +1700,88 @@ test("pinned lists paginate and wrap in the options scroll box without reads on 
   assert(view:prepareForReuse(view.settings)); eq(view.pin_page,nil); eq(b.back.visible,false)
 end)
 
-test("refresh settings stay reachable on small screens and show only saved choices",function()
+test("refresh window keeps its timer, stop switch and close in reach on all screen sizes",function()
   local view=chatView()
-  local config={auto_refresh_seconds=60,auto_refresh_sections=require("settings").refreshSections()}
+  local config={auto_refresh_seconds=60,smart_refresh=true,auto_refresh_sections=require("settings").refreshSections()}
   local failed,calls=false,0
   view:setOptionsActionCallback(function(action,key)
     eq(action,"auto_refresh");calls=calls+1
     if failed then return nil end
     if type(key)=="number" then config.auto_refresh_seconds=key
+    elseif key=="stop_all" then config.auto_refresh_seconds=0;config.smart_refresh=false;config.refresh_on_login=false
+    elseif key=="login" then config.refresh_on_login=not config.refresh_on_login
+    elseif key=="smart" then config.smart_refresh=not config.smart_refresh
     else config.auto_refresh_sections[key]=not config.auto_refresh_sections[key] end
     return config
   end)
   view:applyLayout(require("layout").compute(320,240))
   view.color_toggle.click()
   view.option_action_buttons.refresh_settings.click()
-  local buttons=view.refresh_buttons
-  view:updateClock({section_ages={skills="33s",tac="4m"}})
-  assert(buttons.skills.message:find("33s") and buttons.tac.message:find("4m"))
+  local p=assert(view.refresh_panel)
+  local b=view.refresh_buttons
+  assert(view.refresh_page and not view.color_menu_visible and not view.options_scroll.visible)
+  eq(p.box.parent,view.root);eq(p.shade.raised,true);eq(b.close.raised,true)
+  eq(b.stop_all.parent,p.box)
+  assert(b.trouble.message:find("Wizzy") and b.trouble.message:find("privately") and b.trouble.message:find("passwords"))
   local choices={15,30,60,120,240,0}
   local function selection(expected)
     for _,n in ipairs(choices) do
-      eq(buttons[n].style:find("background:#172c21",1,true)~=nil,n==expected)
+      eq(b[n].style:find("background:#193729",1,true)~=nil,n==expected)
     end
   end
   selection(60)
   for _,group in ipairs(view.option_groups) do eq(group.heading.visible,false) end
   eq(view.option_action_buttons.refresh_data.visible,false)
-  for _,size in ipairs({{320,240},{780,530},{1600,900}}) do
+  for _,size in ipairs({{320,240},{480,340},{780,530},{1600,900}}) do
     view:applyLayout(require("layout").compute(size[1],size[2]))
+    assert(p.box.x>=0 and p.box.x+p.box.width<=size[1] and p.box.y>=0 and p.box.y+p.box.height<=size[2])
+    for _,tab in ipairs({"activity","reports","schedule"}) do
+      b[tab].click();eq(p.page,tab)
+      local list=p.lists[tab];eq(list.visible,true)
+      assert(list.y+list.height<=p.box.height)
+      for _,btn in pairs(b) do
+        eq(btn.visible,not btn.refresh_tab or btn.refresh_tab==tab)
+        if btn.visible then
+          local parent=btn.refresh_tab and list or p.box
+          eq(btn.parent,parent)
+          assert(btn.x>=0 and btn.x+btn.width<=parent.width,btn.name)
+          assert(btn.y>=0 and btn.y+btn.height<=(parent.content_height or parent.height),btn.name)
+        end
+      end
+    end
     local edge=0
     for _,n in ipairs(choices) do
-      local btn=buttons[n]
-      assert(btn.message:find(n==0 and "OFF" or n.."s",1,true))
-      assert(btn.x>=edge and btn.width>=40)
-      edge=btn.x+btn.width
-    end
-    for _,btn in pairs(buttons) do
-      eq(btn.visible,true);eq(btn.parent,view.options_scroll)
-      assert(btn.x>=0 and btn.x+btn.width<=view.options_scroll.width)
-      assert(btn.y>=0 and btn.y+btn.height<=view.options_scroll.content_height)
+      assert(b[n].message:find(n==0 and "OFF" or n.."s",1,true))
+      assert(b[n].x>=edge and b[n].width>=40);edge=b[n].x+b[n].width
     end
   end
-  assert(buttons.time.message:find("Game Time",1,true))
-  view:updateClock({auto_refresh="10/10 · 3s ago · Next 27s"})
-  assert(buttons.hint.message:find("Next 27s",1,true))
-  for _,seconds in ipairs({15,30,60,120,240}) do
-    buttons[seconds].click();eq(config.auto_refresh_seconds,seconds);selection(seconds)
+  view:updateClock({auto_refresh="11/11 · 3s ago · Next 27s"})
+  assert(b.hint.message:find("Next 27s",1,true))
+  for _,seconds in ipairs(choices) do
+    b[seconds].click();eq(config.auto_refresh_seconds,seconds);selection(seconds)
   end
-  buttons.tac.click();eq(config.auto_refresh_sections.tac,false)
-  assert(buttons.tac.message:find("OFF",1,true))
-  failed=true;buttons.tac.click()
-  assert(buttons.tac.message:find("OFF",1,true));assert(buttons.hint.message:find("Could not save",1,true))
-  failed=false;buttons[0].click();selection(0);assert(buttons.hint.message:find("Paused",1,true))
-  buttons.back.click();eq(buttons.tac.visible,false);eq(view.option_action_buttons.refresh_data.visible,true)
-  buttons.tac.click();eq(calls,8)
-  view.option_action_buttons.refresh_settings.click();assert(buttons.tac.message:find("OFF",1,true))
-  view.color_menu_scrim.click();eq(buttons.back.visible,false)
-  view.color_toggle.click();eq(view.option_action_buttons.refresh_data.visible,true)
+  assert(b.hint.message:find("paused"))
+  b.reports.click()
+  view:updateClock({section_ages={skills="33s",tac="4m"}})
+  assert(b.skills.message:find("33s") and b.tac.message:find("4m") and b.time.message:find("Game Time"))
+  b.tac.click();eq(config.auto_refresh_sections.tac,false)
+  assert(b.tac.message:find("OFF"))
+  failed=true;b.stop_all.click()
+  assert(b.hint.message:find("Could not save"))
+  failed=false;b.stop_all.click();selection(0)
+  assert(b.hint.message:find("Manual only"))
+  b.schedule.click();assert(b.smart.message:find("OFF") and b.login.message:find("OFF"))
+  b.login.click();b.smart.click();assert(b.smart.message:find("ON") and b.login.message:find("ON"))
+  b.back.click();eq(b.close.visible,false);eq(view.option_action_buttons.refresh_data.visible,true)
+  local before=calls;b.tac.click();eq(calls,before)
+  view.option_action_buttons.refresh_settings.click();eq(view.refresh_panel,p)
+  b.reports.click();assert(b.tac.message:find("OFF"))
+  b.close.click();assert(not view.refresh_page and not p.shade.visible and not p.box.visible)
+  view.color_toggle.click();view.option_action_buttons.refresh_settings.click()
+  p.shade.click();eq(b.close.visible,false)
+  assert(View.validateReusable(view,view.settings))
+  view:showRefreshSettings();assert(view:prepareForReuse(view.settings))
+  assert(not p.shade.visible and not view.refresh_page)
 end)
 
 test("main input alignment defaults off immediately after automatic main wrap",function()
@@ -7577,10 +7602,11 @@ test("automatic history is scrollable, escaped and hidden when leaving refresh s
     list[i]={at=100+i,seconds=3,result="Timeout",kind="Auto",missing="TAC, INFO MAGICK",retrying=true,retried=""}
   end
   view:updateClock({refresh_history=list})
+  view.refresh_buttons.activity.click()
   local label=view.refresh_buttons.history
   local text=label.message:gsub("<br>"," ")
   assert(text:find("retry queued") and text:find("TAC"),text:sub(1,280))
-  eq(label.y+label.height,view.options_scroll.content_height)
+  eq(label.y+label.height,view.refresh_panel.lists.activity.content_height)
   view.refresh_buttons.back.click();eq(label.visible,false)
 end)
 

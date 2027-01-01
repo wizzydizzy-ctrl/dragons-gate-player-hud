@@ -276,6 +276,8 @@ function Quiet:settingsChanged()
   self.pending={}
   if self.active then self.active.cancelled=true end
   local period=preferences(self.hud)
+  local display=self.hud.settings and self.hud.settings.display
+  if display and display.refresh_on_login==false then self.loginPending=nil end
   if not self.loginPending then self.due=period>0 and now(self)+period or nil end
 end
 -- Merge repeated changes into one idle read. A busy room must not drive
@@ -316,9 +318,9 @@ end
 function Quiet:owned(command)
   return self.sending and type(command)=="string" and self.sending==command:lower():match("^%s*(.-)%s*$")
 end
-local function yieldReport(batch,key)
+local function yieldReport(batch,key,independent)
   batch.interrupted=true
-  batch.preservePrompts=true
+  if not independent then batch.preservePrompts=true end
   batch.visible[key]=true
   batch.rows[key]=nil
 end
@@ -357,8 +359,14 @@ function Quiet:onOutgoing(command)
       and not batch.discard and not batch.interrupted and not batch.rejected
       and batch.wanted.inventory and batch.commands[1]~="inventory" and batch.final~="inventory"
     if queued then batch.queuedInventory=true end
+    -- A plain TAC or rune read can overlap a periodic group. Keep every
+    -- possible match public. Only NEW, unrelated reports can earn a bare
+    -- separator. Targeted reads and out-of-order replies stay conservative.
+    local independent=batch.periodic and not batch.discard and not batch.rejected and
+      (aliases[command]=="tac" or ((key=="info runespells" or key=="info magick")
+        and command:match("^info%s+%a+$")))
     if not (batch.who and command=="who all") then
-      if batch.periodic and (not key or queued) then
+      if batch.periodic and (not key or queued or independent) then
         -- An action can be queued behind the whole quiet group. Discard
         -- earlier separators, but let newly recognized hidden reports
         -- account for their own bare prompts. Vitals stay public.
@@ -373,7 +381,7 @@ function Quiet:onOutgoing(command)
       batch.public=true
       batch.reader:rankBoundary()
     end
-    if key and not queued then yieldReport(batch,key) end
+    if key and not queued then yieldReport(batch,key,independent) end
   end
   return false
 end
@@ -446,6 +454,9 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   if not h.character_entry_started or not h.started then return false end
   local clock=now(self)
   local period,sections=preferences(h)
+  -- A manual-only profile never starts a background group, even from
+  -- a queued practice baseline or delayed verification.
+  if not manual and not direct and Settings.manualRefreshOnly(h.settings and h.settings.display) then return false end
   -- Gate every background source here, including event reads, rune checks,
   -- missing-report retries and a reload in an already active session.
   -- A typed command, the refresh button and explicit sidebar reads stay manual.
@@ -689,10 +700,21 @@ function Quiet:finish(batch,complete)
   if not batch.announce then return end
   local message
   if not complete then message="Refresh incomplete. The full reply never arrived."
+  elseif #missing==1 and missing[1]=="TAC" then
+    local why=batch.visible.tac and "your own TAC took priority"
+      or (batch.moved or batch.room~=room(self.hud)) and "your location changed"
+      or not batch.seen.tac and "the rank heading was missing or unfamiliar"
+      or "the rank list was incomplete"
+    message=(batch.login and "Login" or "Manual").." refresh could not confirm TAC because "..why.."."
   elseif #missing>0 then message="Refresh incomplete. Could not confirm "..table.concat(missing,", ").."."
   elseif not rendered or not updated then message="Refresh failed. Could not update the display." end
   if message then
-    message=message..(retrying and " Missing enabled reports will retry once when idle." or " Run dghud refresh to retry.")
+    if #missing==1 and missing[1]=="TAC" and complete then
+      if retrying then message=message.." TAC will retry once when idle."
+      elseif not batch.visible.tac then message=message.." Type tac to check now." end
+    else
+      message=message..(retrying and " Missing enabled reports will retry once when idle." or " Run dghud refresh to retry.")
+    end
   end
   -- Printing before the last trigger could move the cursor off the rune footer.
   if self.row then self.notice={ok=not message,message=message}
@@ -713,7 +735,7 @@ function Quiet:tick()
   end
   local gear=h.equipped
   if gear then gear:expire(clock) end
-  local inspect=gear and gear.light and gear.light.queued
+  local inspect=gear and gear.light and gear.light.queued and not Settings.manualRefreshOnly(h.settings and h.settings.display)
   if not (inspect or self.active or self.pack.queued or self.pack.request or next(self.pending) or self.due and clock>=self.due) then return end
   if self.adapter.isCharacterActive and not self.adapter:isCharacterActive() then
     self:reset()
@@ -765,7 +787,11 @@ function Quiet:tick()
   if next(jobs) then self:request(false,false,false,false,jobs) end
 end
 local function completed(self,batch,clock)
-  if not batch.interrupted then
+  -- A player can queue TAC while a short group is still arriving.
+  -- Its own rows stay visible. Only separators earned by the subsequent
+  -- unrelated reports can follow that group's last line.
+  if not batch.interrupted or (batch.periodic and batch.gameplay and not batch.preservePrompts
+      and not batch.public and not batch.rejected and batch.prompts>0) then
     self.tail={clock=clock,left=3,prompts=batch.prompts,expires=clock+1,preservePrompts=batch.preservePrompts}
   end
   self:finish(batch,true)
@@ -882,6 +908,9 @@ function Quiet:onLine(value)
       self.tail=nil
     end
     owner.prompts=owner.prompts-1
+    -- A burst can include blank spacers between each pair of prompts.
+    -- Renew only the spacer allowance, never the time limit or prompt count.
+    if not batch and owner.prompts>0 then owner.left=3 end
     owner.expectPrompt=nil
     self.row=value; self.prompt=vitals and "vitals" or true
     if batch and batch.last==batch.final and batch.final~="info magick" then
@@ -893,7 +922,8 @@ function Quiet:onLine(value)
   -- Limit cleanup to the immediate separators.
   local blank=value:match("^[ \t\r]*$")~=nil
   if not batch then
-    if blank and self.tail and self.tail.clock==clock and self.tail.left>0 then
+    if blank and self.tail and self.tail.left>0 and (self.tail.clock==clock
+        or self.tail.prompts>0 and clock<=self.tail.expires and not self.tail.preservePrompts) then
       self.tail.left=self.tail.left-1; self.row=value; return true
     end
     self.tail=nil
@@ -929,6 +959,10 @@ function Quiet:onLine(value)
   batch.last=key
   local owned=not batch.visible[key]
   batch.public=not owned
+  if not owned and batch.gameplay then
+    batch.prompts=0
+    batch.expectPrompt=nil
+  end
   if owned then
     if not blank then batch.received[key]=clock end
     if batch.reader:ended(blank) then batch.closed=key

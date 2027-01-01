@@ -152,13 +152,17 @@ test("combined settings serialize privately per profile and retain saved choices
     loadfile=function(name) if not files[name] then return nil,"missing" end; return loadstring(files[name]) end
     local config={side_text_scale=.9,combine_skills_runes=false,skills_runes_tab="runes",auto_wrap=false,align_input=true,main_skills=false,skill_filter=false,shoprenew=false,shoprenewall=true,shoprenewmissing=false,trainall=false}
     eq(assert(Adapter.displaySettingsSnapshot(config)).auto_refresh_seconds,60)
+    eq(assert(Adapter.displaySettingsSnapshot(config)).refresh_on_login,true)
+    eq(Adapter.displaySettingsSnapshot({side_text_scale=1,refresh_on_login="yes"}),nil)
     for _,seconds in ipairs({15,30,60,120,240,0}) do
+      config.refresh_on_login=seconds~=0
       config.smart_refresh=seconds==120
       config.refresh_profile=seconds==120 and "Adaptive" or "Normal"
       config.auto_refresh_seconds=seconds
       config.auto_refresh_sections={tac=false,["info runespells"]=false}
       assert(Adapter.new():saveDisplaySettings(config))
       local loaded=assert(Adapter.loadDisplaySettings())
+      eq(loaded.refresh_on_login,seconds~=0)
       eq(loaded.smart_refresh,seconds==120)
       eq(loaded.refresh_profile,config.refresh_profile)
       eq(loaded.auto_refresh_seconds,seconds)

@@ -1,6 +1,8 @@
-# DGHUD v0.4.68 manual acceptance checklist
+# DGHUD v0.4.69 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.69, open Refresh Settings and test Schedule, Reports and History on a small screen. Choose Turn all off and check that Manual only persists after restart. Verify that login and timed checks stay off while `dghud refresh` and typed TAC still work. Restore the timer, overlap a manual TAC with a group and verify that only the background prompts disappear.
 
 For v0.4.68, replay a numbered Vigor cast before the room update for an autowalk step. Repeat with a named spell just after arrival. Confirm the next movement waits for both the expected room and the end of roundtime, then fires once. Check a failed spell with no delay, consecutive casts, manual movement and `walkstop` during the pause.
 

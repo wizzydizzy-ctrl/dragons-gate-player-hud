@@ -38,6 +38,9 @@ function Settings.refreshSeconds(value)
   for _,seconds in ipairs(Settings.refreshIntervals) do if value==seconds then return seconds end end
   return 60
 end
+function Settings.manualRefreshOnly(display)
+  return display and display.refresh_on_login==false and display.auto_refresh_seconds==0
+end
 function Settings.refreshSections(value)
   local sections={}
   for _,key in ipairs(Settings.refreshCommands) do
@@ -126,6 +129,7 @@ function Settings.resolve(defaults,input)
   resolved.display.movement_buttons=resolved.display.movement_buttons==true
   resolved.display.refresh_profile=Settings.profile(resolved.display.refresh_profile)
   resolved.display.avoid_falls=resolved.display.avoid_falls==true
+  resolved.display.refresh_on_login=resolved.display.refresh_on_login~=false
   resolved.display.smart_refresh=resolved.display.smart_refresh==true
   resolved.display.auto_refresh_seconds=Settings.refreshSeconds(resolved.display.auto_refresh_seconds)
   resolved.display.auto_refresh_sections=Settings.refreshSections(resolved.display.auto_refresh_sections)

@@ -796,7 +796,7 @@ function View.new(settings)
   actionLabels.character_insights="CHARACTER INSIGHTS"
   actionLabels.account_info="ACCOUNT INFO…"
   actionLabels.refresh_settings="REFRESH SETTINGS…"
-  self:createRefreshMenu()
+  self.refresh_buttons={}
   self:createPinMenu()
   self.option_action_order,self.option_action_buttons={},{}
   for i,group in ipairs(self.option_groups) do
@@ -2083,6 +2083,7 @@ function View:applyLayout(layout)
   self:layoutSkillSettings(layout)
   self:layoutCharacterInsights(layout)
   self:layoutAccountInfo(layout)
+  self:layoutRefreshSettings(layout)
   self:layoutHelp(layout)
   self:layoutFeedback(layout)
   self:layoutSupport(layout)
@@ -2118,85 +2119,6 @@ function View:hideLatentPsionAlert()
   if self.layout then self:layoutLatentPsionAlert(self.layout) end
   return true
 end
--- Use a second page of the existing scrollable Options menu, including on
--- small screens. Every selection is saved before the button changes state.
-local refreshLabels={skills="Skills",tac="Tactical",status="Combat status",inventory="Inventory",
-  delay="Roundtime",info="Character",["info religion"]="Religion",
-  ["info runespells"]="Prepared spells",["info languages"]="Language",time="Game Time",["info magick"]="Rune weaves"}
-function View:createRefreshMenu()
-  self.refresh_buttons={}
-  local function control(key)
-    local button=label("DGHUD.Header.Refresh."..tostring(key):gsub(" ","_"),self.options_scroll)
-    self.refresh_buttons[key]=button
-    button:hide()
-    button:setClickCallback(function()
-      if self.disposed or not self.root or not self.color_menu_visible or not self.refresh_page then return end
-      if key=="back" then
-        self.refresh_page=false
-      elseif key~="hint" and self.options_action_callback then
-        local ok,result=pcall(self.options_action_callback,"auto_refresh",key)
-        self.refresh_save_error=not ok or type(result)~="table"
-        if not self.refresh_save_error then
-          local display=self.settings.display or {}
-          display.refresh_profile=RefreshSettings.profile(result.refresh_profile)
-          display.smart_refresh=result.smart_refresh==true
-          display.auto_refresh_seconds=result.auto_refresh_seconds
-          display.auto_refresh_sections=RefreshSettings.refreshSections(result.auto_refresh_sections)
-          self.settings.display=display
-        end
-      end
-      self:layoutColorMenu(self.layout)
-      return not self.refresh_save_error
-    end)
-  end
-  control("back"); control("hint"); control("smart"); control("profile")
-  for _,seconds in ipairs(RefreshSettings.refreshIntervals) do control(seconds) end
-  for _,command in ipairs(RefreshSettings.refreshCommands) do control(command) end
-end
-
-function View:layoutRefreshMenu(width,row,font)
-  local t=self.settings.theme
-  local display=self.settings.display or {}
-  local seconds=RefreshSettings.refreshSeconds(display.auto_refresh_seconds)
-  local sections=RefreshSettings.refreshSections(display.auto_refresh_sections)
-  local function show(key,text,y,x,w,on)
-    local button=self.refresh_buttons[key]
-    local color=on==nil and t.accent or on and t.jade or t.muted
-    button:setStyleSheet("background:"..(on and "#172c21" or "#101814")..";color:"..color..";border:1px solid "..(on and t.jade or t.border)..";border-radius:4px;")
-    button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
-    place(button,x,y,w,row-2)
-    if button.raise then button:raise() end
-  end
-  show("back","‹ OPTIONS &nbsp; / &nbsp; AUTO REFRESH",0,0,width)
-  local count=#RefreshSettings.refreshIntervals
-  for i,n in ipairs(RefreshSettings.refreshIntervals) do
-    local left=math.floor((i-1)*width/count)
-    show(n,n==0 and "OFF" or n.."s",row,left,math.floor(i*width/count)-left-2,n==seconds)
-  end
-  self.refresh_row_font=font
-  self.refresh_row_width=width
-  self.refresh_age_labels={}
-  local any=false
-  for i,command in ipairs(RefreshSettings.refreshCommands) do
-    local on=sections[command]
-    any=any or on
-    show(command,refreshLabels[command].." &nbsp; "..(on and "ON" or "OFF"),(i+2)*row,0,width,on)
-  end
-  local smart=display.smart_refresh==true
-  show("smart","Smart refresh &nbsp; "..(smart and "ON" or "OFF"),(#RefreshSettings.refreshCommands+3)*row,0,width,smart)
-  local name=RefreshSettings.profile(display.refresh_profile)
-  show("profile","Profile · "..name.."  ›",(#RefreshSettings.refreshCommands+4)*row,0,width,name~="Normal")
-  if self.refresh_buttons.profile.setToolTip then
-    self.refresh_buttons.profile:setToolTip("Cycle Normal, Practice, Hunting, Minimal and Adaptive. Adaptive follows combat, training, shopping, exploration and idle time. Your interval and switches still apply.")
-  end
-  if self.refresh_buttons.smart.setToolTip then
-    self.refresh_buttons.smart:setToolTip("Reuse recent readings, watch skill and target changes, and skip unchanged backpack checks for up to two minutes. Full refresh always checks everything.")
-  end
-  self.refresh_hint_font=seconds>0 and any and math.min(font,11) or nil
-  local hint=(seconds==0 or not any) and "Paused · Manual refresh still works" or "Login and manual refresh check all"
-  show("hint",self.refresh_save_error and "Could not save. Try again." or hint,2*row,0,width)
-end
-
 -- Menu widths are layout pixels. Geyser's raw widget widths can be strings.
 local function menuText(value,width,font)
   local text=tostring(value or ""):gsub("%c"," ")
@@ -2382,42 +2304,11 @@ end
 -- Profile-wide, including while the game is at character selection.
 require("account_view").attach(View,label,place,menuText,input)
 
-local function refreshHistory(view,width,font,top)
-  local items=view.refresh_history or {}
-  local lines,count={},0
-  local function line(text,color)
-    local html,n=menuText(text,width-8,font)
-    lines[#lines+1]="<span style='color:"..color.."'>"..html.."</span>"
-    count=count+n
-  end
-  local t=view.settings.theme
-  line(view.refresh_success and ("Last successful refresh · "..os.date("%b %d %H:%M:%S",view.refresh_success))
-    or "Waiting for a successful refresh",t.text)
-  for _,text in ipairs(view.refresh_stats and view.refresh_stats.summary or {}) do line(text,t.text) end
-  line("Last 20 checks",t.accent)
-  if #items==0 then line("No completed checks yet.",t.muted) end
-  for _,e in ipairs(items) do
-    local brief=os.date("%H:%M:%S",e.at).."  "..e.kind.."  "..e.result.."  "..(e.seconds==0 and "<1" or e.seconds).."s"
-    line(brief,e.missing=="" and t.text or t.accent)
-    if e.reason then line(e.reason,t.muted) end
-    if e.retried~="" then line("Retried "..e.retried,t.muted) end
-    if e.missing~="" then line("Missing "..e.missing..(e.retrying and " · retry queued" or ""),t.accent) end
-  end
-  local panel=view.refresh_buttons.history
-  if not panel then
-    panel=label("DGHUD.Header.Refresh.history",view.options_scroll,"background:"..t.panel..";",view.geyser)
-    view.refresh_buttons.history=panel
-  end
-  local height=count*(font+6)+10
-  panel:echo(View.withFont(table.concat(lines,"<br>"),font))
-  place(panel,0,top,width,height)
-  return top+height
-end
+require("refresh_view").attach(View,label,place,menuText)
 
 function View:layoutColorMenu(layout)
-  for _,button in pairs(self.refresh_buttons) do button:hide() end
   for _,button in pairs(self.pin_buttons) do button:hide() end
-  if not self.color_menu_visible or self.refresh_page or self.pin_page or self.account_page then
+  if not self.color_menu_visible or self.pin_page or self.account_page then
     for _,group in ipairs(self.option_groups) do group.heading:hide() end
     for _,button in pairs(self.option_action_buttons) do button:hide() end
   end
@@ -2429,7 +2320,7 @@ function View:layoutColorMenu(layout)
   local height=tonumber(layout.window_height) or 800
   local anchor=self.options_anchor or {}
   local y=(tonumber(anchor.y) or 0)+(tonumber(anchor.height) or 0)+4
-  local menuWidth=math.min(self.pin_page and 610 or self.refresh_page and 316 or 304,math.max(1,width-8))
+  local menuWidth=math.min(self.pin_page and 610 or 304,math.max(1,width-8))
   local inner=math.max(12,menuWidth-28) -- reserve space for the vertical scrollbar
   local row=math.max(30,(layout.color_toggle_font or 11)+16)
   local font=math.min(13,layout.color_toggle_font or 11)
@@ -2437,8 +2328,6 @@ function View:layoutColorMenu(layout)
   local raised={self.color_menu_scrim,self.color_menu,self.color_menu_bg,self.options_scroll}
   if self.pin_page then
     total=self:layoutPinMenu(inner,row,font,raised)
-  elseif self.refresh_page then
-    total=refreshHistory(self,inner,math.min(font,11),row*(#RefreshSettings.refreshCommands+5))
   else
     self.option_inner=inner
     self:renderColorOptions()
@@ -2464,7 +2353,6 @@ function View:layoutColorMenu(layout)
   self.options_scroll.content_height=total
   raised[#raised+1]=self.color_toggle
   View.raiseCards(raised)
-  if self.refresh_page then self:layoutRefreshMenu(inner,row,font) end
   return true
 end
 local colorPalette={"#FFFFFF","#C0C0C0","#808080","#000000","#FF6860","#FFA34D","#FFD966","#79D98B","#56CFD2","#74A9FF","#B69CFF","#F29CCC"}
@@ -4047,11 +3935,7 @@ function View:selectOptionsAction(action)
     if self.refresh_page or self.pin_page then return end
     return self:showPinMenu("skills")
   end
-  if action=="refresh_settings" then
-    if not self.color_menu_visible or self.pin_page then return end
-    self.refresh_page=true; self.refresh_save_error=false
-    return self:layoutColorMenu(self.layout)
-  end
+  if action=="refresh_settings" then return self:showRefreshSettings() end
   self:setColorMenuVisible(false)
   if action=="character_insights" then return self:showCharacterInsights() end
   if action=="skill_settings" then return self:showSkillSettings() end
@@ -4182,7 +4066,7 @@ function View:setMapLibraryImportPending(value,combine) self.map_library_import_
 function View:setColorMenuVisible(visible)
   if self.account_page then self:hideAccountInfo() end
   self.pin_page=nil
-  self.refresh_page=false; self.refresh_save_error=false
+  self:hideRefreshSettings()
   self.color_menu_visible=visible==true
   if self.color_menu_visible then self:hideSkillSettings(); self:hideCharacterInsights() end
   if self.color_menu_visible and self.color_settings_visible then self:hideColorSettings() end
@@ -4732,37 +4616,7 @@ function View:updateClock(clock)
   end
   if self.practice_visible then self:renderPracticePanel() end
   if self.account_page then self:updateAccountInfo() end
-  local summary=self.refresh_page and clock and clock.refresh_stats and table.concat(clock.refresh_stats.summary,"|")
-  if self.refresh_page and self.color_menu_visible and clock and clock.refresh_history
-      and (self.refresh_history~=clock.refresh_history or self.refresh_summary~=summary) then
-    self.refresh_stats=clock.refresh_stats
-    self.refresh_summary=summary
-    self.refresh_success=clock.refresh_success
-    self.refresh_history=clock.refresh_history
-    self:layoutColorMenu(self.layout)
-  end
-  if self.refresh_page and self.color_menu_visible and self.refresh_row_font and clock and clock.section_ages then
-    local sections=RefreshSettings.refreshSections((self.settings.display or {}).auto_refresh_sections)
-    for _,command in ipairs(RefreshSettings.refreshCommands) do
-      local text=refreshLabels[command].." &nbsp; "..(sections[command] and "ON" or "OFF").." · "..esc(clock.section_ages[command] or "—")
-      local pending=clock.refresh_stats and clock.refresh_stats.nextRead[command]
-      if pending and sections[command] then text=text.." · "..esc(pending) end
-      if self.refresh_age_labels[command]~=text then
-        local font=self.refresh_row_font
-        local button=self.refresh_buttons[command]
-        if pending and sections[command] then
-          local chars=#text:gsub("&nbsp;"," "):gsub("·"," ")
-          font=math.min(font,math.max(9,math.floor((self.refresh_row_width-10)/(chars*.65))))
-        end
-        button:echo(View.withFont("<center><b>"..text.."</b></center>",font))
-        self.refresh_age_labels[command]=text
-      end
-    end
-  end
-  if self.refresh_page and self.color_menu_visible and self.refresh_hint_font and not self.refresh_save_error
-      and clock and clock.auto_refresh then
-    self.refresh_buttons.hint:echo(View.withFont("<center><b>"..esc(clock.auto_refresh).."</b></center>",self.refresh_hint_font))
-  end
+  if self.refresh_page then self:updateRefreshSettings(clock) end
   local layout=self.layout or {mode="wide",body_font=16,heading_font=20}; local t=self.settings.theme
   local text=View.clockContent(layout,t,clock)
   if self.clock_text~=text then self.clock_header:echo(text);self.clock_text=text end
@@ -4825,9 +4679,15 @@ function View.validateReusable(candidate,settings)
   end
   if not reusableLabel(candidate.option_action_buttons and candidate.option_action_buttons.refresh_settings)
       or type(candidate.refresh_buttons)~="table" then return nil,"Missing refresh settings" end
-  for _,group in ipairs({{"back","hint"},RefreshSettings.refreshIntervals,RefreshSettings.refreshCommands}) do
-    for _,key in ipairs(group) do
-      if not reusableLabel(candidate.refresh_buttons[key]) then return nil,"Missing refresh control" end
+  if candidate.refresh_panel then
+    for _,group in ipairs({{"back","hint","title","close","schedule","reports","activity","history","stop_all",
+        "smart","login","profile","intro","profile_note","help","trouble","report_note"},RefreshSettings.refreshIntervals,RefreshSettings.refreshCommands}) do
+      for _,key in ipairs(group) do
+        if not reusableLabel(candidate.refresh_buttons[key]) then return nil,"Missing refresh control" end
+      end
+    end
+    for _,key in ipairs({"schedule","reports","activity"}) do
+      if not reusableWidget((candidate.refresh_panel.lists or {})[key]) then return nil,"Missing refresh list" end
     end
   end
   local skillSettingsValid,skillSettingsError=SkillSettingsView.validate(candidate,reusableWidget,reusableLabel)
@@ -4971,7 +4831,7 @@ end
 function View:prepareForReuse(settings)
   local valid,why=View.validateReusable(self,settings); if not valid then return nil,why end
   self:bindChatSizeCallbacks()
-  self.refresh_page=false; self.refresh_save_error=false
+  self:hideRefreshSettings()
   self:hideAccountInfo()
   self:hidePracticePanel()
   self:hideCharacterInsights(); self:setAssignNotice(nil)
@@ -5048,6 +4908,7 @@ function View:delete()
     pcall(setProfileStyleSheet,"")
     self.floor_controls_styled=nil
   end
+  pcall(self.hideRefreshSettings,self)
   pcall(self.stopRollerAlertPreview,self)
   pcall(self.hideRollerResultAlert,self)
   self.roller_settings_visible=false; self.roller_draft=nil; self.roller_alert_status=nil

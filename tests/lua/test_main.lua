@@ -2121,6 +2121,115 @@ test("periodic refresh overlap protects command prompts, chat, health changes an
   end)
 end)
 
+test("three quiet prompts before a queued manual TAC do not hide the player's rank or prompt",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f)
+    periodicOnly(h,"status","inventory","delay");f:advance(30)
+    f:sendCommand("tac")
+    eq(f:input(">tac"),false);eq(f:input(">"),false)
+    for _,row in ipairs({"Body Armor: 4%.","Items equipped:","Items carried:","Your inventory totals 0.0 lbs.",
+      "You may act at any time!",">","",">","","",">"}) do assert(f:input(row),row) end
+    eq(f:input(">"),false)
+    for _,row in ipairs({"Standing in this rank is:","Tester","Standing behind you at 7 UDs, is:","silver golem",">"}) do
+      assert(not f:input(row),row)
+    end
+    eq(h.tactical.ranks[2].groups[1].name,"silver golem")
+    eq(f:input(quietPrompt),false);eq(f:input('Friend says, "Wait!"'),false)
+    assert(h:shutdown())
+  end)
+end)
+
+test("an overlapping timed TAC keeps both ambiguous rosters public, then hides only unrelated separators",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f)
+    periodicOnly(h,"tac","status","inventory","delay","info magick");f:advance(30)
+    f:sendCommand("tac")
+    for _,row in ipairs({"Standing in this rank is:","Tester",">"}) do eq(f:input(row),false) end
+    for _,row in ipairs({"Body Armor: 4%.",">","Items equipped:","Items carried:","Your inventory totals 0.0 lbs.",">",
+      "You may act at any time!",">"}) do assert(f:input(row),row) end
+    for _,row in ipairs({"Standing in this rank is:","Tester",">","",">"}) do eq(f:input(row),false) end
+    assert(h:shutdown())
+  end)
+end)
+
+test("an announced missing TAC identifies login or manual, explains the failure and obeys timer OFF",function()
+  withRoot(function()
+    local h,f=quietRuntime(false,false,{auto_refresh_seconds=60,smart_refresh=false})
+    local function omitTac(line) return line:match("^Standing ") or line=="Tester" or line:match("^practice target") end
+    f:login();groupReply(f,omitTac)
+    local msg=f.reports[1].message
+    assert(msg:find("Login") and msg:find("TAC") and msg:find("heading") and msg:find("retry once"),msg)
+    assert(h.quiet_refresh.pending.tac)
+    assert(h:changeAutoRefresh(0));eq(h.quiet_refresh.pending.tac,nil)
+    f:advance(121);eq(#f.quiet,fullCount)
+    assert(h:refreshCharacterData());groupReply(f,omitTac)
+    msg=f.reports[2].message
+    assert(msg:find("Manual") and msg:find("TAC") and not msg:find("retry once"),msg)
+    eq(h.quiet_refresh.pending.tac,nil);f:advance(121);eq(#f.quiet,2*fullCount)
+    assert(h:shutdown())
+  end)
+end)
+
+test("a manual rune report keeps its text and prompt during independent background checks",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"status","inventory","delay")
+    f:advance(30);f:sendCommand("info runespell");f:sendCommand("info magic")
+    eq(f:input("The heal rune has been renewed as requested."),false)
+    eq(f:input(">"),false)
+    for _,row in ipairs({"Body Armor: 4%.",">","Items equipped:","Items carried:","Your inventory totals 0.0 lbs.",">",
+      "You may act at any time!",">"}) do assert(f:input(row),row) end
+    for _,row in ipairs({"You have prepared the following corridors...",">",runeHeader," fire - 7 weaves remain",runeFooter,">"}) do
+      assert(not f:input(row),row)
+    end
+    assert(h:shutdown())
+  end)
+end)
+
+test("spaced tail prompts spend only confirmed periodic report credits",function()
+  withRoot(function()
+    local h,f=reloadedQuietRuntime();groupReply(f);f:advance(30);groupReply(f)
+    for i=1,fullCount do eq(f:input(""),true);eq(f:input(">"),true) end
+    eq(f:input(">"),false);eq(f:input(">look"),false)
+    assert(h:shutdown())
+  end)
+end)
+
+test("Turn all off is atomic, clears deferred login and retries, and allows manual checks",function()
+  withRoot(function()
+    local h,f=quietRuntime(false,false,{auto_refresh_seconds=15,smart_refresh=true,refresh_profile="Adaptive"})
+    f:login();groupReply(f)
+    local q=h.quiet_refresh
+    q.loginPending=true;q.pending.tac={retry=true,at=0}
+    local save=f.saveDisplaySettings
+    function f:saveDisplaySettings() return nil end
+    assert(not h:changeAutoRefresh("stop_all"))
+    assert(q.loginPending and q.pending.tac and h.settings.display.smart_refresh)
+    f.saveDisplaySettings=save
+    local result=assert(h:changeAutoRefresh("stop_all"))
+    eq(result.smart_refresh,false);eq(result.refresh_on_login,false);eq(result.auto_refresh_seconds,0)
+    eq(q.loginPending,nil);eq(next(q.pending),nil);eq(q.due,nil)
+    f.quiet={};f.sent={};q:onEvent("inventory");q:activity("Roster")
+    h.equipped.light={id="torch",queued=true,command="look at torch"}
+    f:advance(300);eq(#f.quiet,0);eq(#f.sent,0)
+    assert(not q:request(false));assert(h:refreshCharacterData());eq(#f.quiet,fullCount);groupReply(f)
+    h:onCharacterExit();f:login();f:advance(300)
+    eq(#f.sent,0);eq(#f.quiet,fullCount)
+    assert(h:shutdown())
+  end)
+end)
+
+test("login OFF survives reload with a timer, or stays manual with no automatic reads",function()
+  for _,period in ipairs({0,30}) do
+    withRoot(function()
+      local h,f=quietRuntime(true,false,{auto_refresh_seconds=period,refresh_on_login=false})
+      eq(#f.quiet,0);eq(#f.sent,0)
+      f:advance(29);eq(#f.quiet,0);f:advance(1)
+      eq(#f.quiet,period==0 and 0 or fullCount)
+      assert(h:shutdown())
+    end)
+  end
+end)
+
 test("a fresh profile refreshes every 60 seconds and all interval choices reschedule from selection",function()
   withRoot(function()
     _G.DGHUD={}

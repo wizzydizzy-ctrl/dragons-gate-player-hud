@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.68** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.69** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,14 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.68
+## Latest changes — v0.4.69
+
+- **Refresh Settings has its own window.** Open **Options → Refresh Settings** to choose a schedule, select individual reports or review your last 20 checks in History.
+- **Turn all off** puts the HUD in **Manual only** mode. It stops the timer, Smart refresh, login and reload checks, automatic retries and the login roster. You can still type `dghud refresh` or request a single report. To restart, select an interval and turn **Login** back on.
+- **Fewer stray prompts.** Timed checks handle extra blank lines and overlapping TAC or rune requests more reliably. Your typed results stay visible.
+- **Clearer TAC warnings.** If a login or manual refresh misses only TAC, the HUD explains what happened and whether it will retry.
+
+## v0.4.68 — Autowalk resumes after casting
 
 - **Autowalk now waits for spell delays.** Cast Vigor or another spell while walking and DGHUD continues toward the same destination when the delay clears. You can use a spell name or number.
 - **No repeated steps.** If you cast while the game is still confirming a move, DGHUD keeps track of that step. If a spell gives no delay, walking resumes after a short pause.
@@ -689,9 +696,17 @@ After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh com
 
 **Resting** pauses automatic checks, including tactical and delay checks. They resume when you see `You stir from your rest.` If a check is overdue, only one refresh runs. You can still type commands yourself.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. Your typed TAC and rune replies stay visible. When a prompt cannot be matched safely to a background report, it stays visible.
 
-Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all eleven reports.
+Open **Options → Refresh Settings** to choose how this profile checks character data. The window has three tabs. Your choices save immediately.
+
+- **Schedule** sets the interval to 15, 30, 60, 120 or 240 seconds. The default is 60 seconds. **OFF** in this row stops timed checks, event checks and automatic retries. **Smart refresh** can reuse recent results and check changes early. Switching off Smart refresh alone leaves the timer running.
+- **Reports** lets you skip individual scheduled checks, including **Tactical**. A full refresh still requests all eleven reports.
+- **History** shows the last 20 checks. If TAC is missing, check whether your location changed, your own command took priority or the rank list was incomplete.
+
+**Seeing extra lines or prompts?** Click **Turn all off** on any tab. When you see **Manual only**, the timer, Smart refresh and login checks are off. A reply already in progress can finish. Login checks include the refresh on profile reload and the visible `who all` on character entry. You can still type `tac`, `dghud refresh` or any other command. To resume, choose an interval and turn **Login** on. Enable **Smart refresh** if you want it.
+
+**Report stray output to Wizzy.** Send the full session log privately, along with the approximate time, HUD version and what you were doing. Remove passwords, account details and private conversations first. The HUD does not send your log automatically.
 
 Background checks wait briefly during movement and combat. If you just requested a report, DGHUD skips that report for the current interval. Missed checks never stack up. Commands you type keep their visible replies. If two requests overlap and the HUD cannot tell which reply is yours, you may see both.
 

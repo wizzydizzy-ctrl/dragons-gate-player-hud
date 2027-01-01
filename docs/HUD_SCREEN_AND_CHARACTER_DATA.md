@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.68 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.69 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -529,11 +529,19 @@ After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh com
 
 **Resting** pauses automatic checks, including tactical and delay checks. They resume when you see `You stir from your rest.` If a check is overdue, only one refresh runs. You can still type commands yourself.
 
-Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. If you request the same report yourself, you may see extra prompts while the replies overlap.
+Background checks skip these notices. DGHUD hides extra `>` prompts it can match to its own reports, including room and health prompts between automatic replies. After a full background refresh with ten matching health prompts, the HUD can also hide one identical final prompt. Changed vitals, typed commands and the final health prompt after login or manual refresh stay visible. If you act during an automatic refresh, DGHUD continues to hide standalone `>` prompts from newly recognized background reports. It leaves your action results and health prompts visible. Your typed TAC and rune replies stay visible. When a prompt cannot be matched safely to a background report, it stays visible.
 
-At login and on `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells`, `info languages`, `time` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
+On an enabled login check or a manual `dghud refresh`, DGHUD sends `skills`, `tac`, `status`, `inventory`, `delay`, `info`, `info religion`, `info runespells`, `info languages`, `time` and `info magick` together in that order. At login only, `who all` follows the group and shows the roster once. The HUD syncs the game clock automatically. Type `time` to see the full reply.
 
-Under **Options → Refresh Settings**, choose **15s**, **30s**, **60s** (default), **120s**, **240s** or **OFF**. Existing profiles keep their saved interval. Each report has a separate switch. For example, turn off **Tactical** to refresh it only at login, on a full refresh or when you type `tac`. Choices save immediately for this profile. Login and `dghud refresh` always request all eleven reports.
+Open **Options → Refresh Settings** to choose how this profile checks character data. The window has three tabs. Your choices save immediately.
+
+- **Schedule** sets the interval to 15, 30, 60, 120 or 240 seconds. The default is 60 seconds. **OFF** in this row stops timed checks, event checks and automatic retries. **Smart refresh** can reuse recent results and check changes early. Switching off Smart refresh alone leaves the timer running.
+- **Reports** lets you skip individual scheduled checks, including **Tactical**. A full refresh still requests all eleven reports.
+- **History** shows the last 20 checks. If TAC is missing, check whether your location changed, your own command took priority or the rank list was incomplete.
+
+**Seeing extra lines or prompts?** Click **Turn all off** on any tab. When you see **Manual only**, the timer, Smart refresh and login checks are off. A reply already in progress can finish. Login checks include the refresh on profile reload and the visible `who all` on character entry. You can still type `tac`, `dghud refresh` or any other command. To resume, choose an interval and turn **Login** on. Enable **Smart refresh** if you want it.
+
+**Report stray output to Wizzy.** Send the full session log privately, along with the approximate time, HUD version and what you were doing. Remove passwords, account details and private conversations first. The HUD does not send your log automatically.
 
 **Smart refresh** starts off. Turn it on to reuse recent readings and check religion and memorized spells less often. At the default 60-second interval, those two reports normally refresh every three minutes. A skill progress notice can trigger an earlier skill check. A change to practice targets can trigger an earlier tactical check while the Tactical tab is open. Repeated changes share a check and the HUD waits for a quiet moment. Disabled sections stay off for background checks. You can still type any command to see its reply.
 
@@ -547,7 +555,7 @@ Combat fields update as DGHUD recognizes them. A complete skill table ending in 
 
 A confirmed free rune renewal counts as zero silver. If a separate personal trigger already sends two reports on each renewal, remove those two sends or replace them with `DGHUD.controller.quiet_refresh:afterRenewal()` on this build. The replacement groups the enabled spell and rune reads after the queue finishes. It respects **OFF** and does not change the commands you type.
 
-Scroll down in **Refresh Settings** to review the last 20 automatic checks for this session. Each row shows local time, the result and the elapsed seconds. **Auto** means a timed check, **Event** follows an action such as a purchase, and **Retry** means a missing section was requested again. For example, a result of **10/11** with **Missing TAC** means ten reports succeeded. The list contains no game text and opens without sending extra commands.
+Open **Refresh Settings → History** to review the last 20 checks for this session. Each row shows local time, the result and the elapsed seconds. **Auto** means a timed check, **Event** follows an action such as a purchase, and **Retry** means a missing section was requested again. For example, a result of **10/11** with **Missing TAC** means ten reports succeeded. The list contains no game text and opens without sending extra commands.
 
 ## Data that updates immediately through GMCP
 
