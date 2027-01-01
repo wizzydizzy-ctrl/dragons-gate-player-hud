@@ -1,5 +1,11 @@
 local Model={}
 
+-- Only explicit vertical travel by a bounded distance is a mappable flight.
+function Model.flight(command)
+  return type(command)=="string" and (command:match("^fly up [1-9]%d?$")~=nil
+    or command:match("^fly down [1-9]%d?$")~=nil)
+end
+
 local aliases={
   north="n",n="n",northeast="ne",ne="ne",east="e",e="e",
   southeast="se",se="se",south="s",s="s",southwest="sw",sw="sw",

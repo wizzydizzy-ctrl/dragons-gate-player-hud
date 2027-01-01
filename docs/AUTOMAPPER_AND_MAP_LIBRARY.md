@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.72. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.73. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -14,7 +14,9 @@ If a newer release exists, run `dghud update`. For an existing map problem, use 
 
 The **Dragons Gate World Map** comes with DGHUD.
 
-> 6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,552 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+
+**New coverage** includes Sky Lake, the Wolf Trap tunnels, Ice Crevasse, Pirate Island and the revised Rathan gate, gardens and library. Tanga Jungle is mapped for reference. Only Barren Beach is currently open. Search for a room or a map label in the Large Map.
 
 **Spur – Administration Building** has a separate map for the eight rooms inside. Enter with `go build` on Shoteron Way (1327). The lobby (1328) leads southwest to the governor’s office and southeast to reception. From reception, go northeast to the council room or southeast to the clerks. Either route reaches the mayor’s office. Use `go door` in either office or retreat, and `go exit` in the lobby to return to Shoteron Way.
 
@@ -28,7 +30,7 @@ The World Map includes **Saldaea**, **Tazanda'ar Keep**, **Spur – Sky** and **
 
 Plan ship travel yourself. Go to Silverwake Landing, make the crossing in game and start a new walk on arrival. The World Map leaves scheduled crossings and falls out of automatic routes.
 
-All 6,144 rooms are available offline after installation. The shipyard, warehouse, dry-docked boat and sewers are grouped under **Emjedah**. The ladder down from the warehouse, the grate and the trap have only been recorded in one direction. Check the return route before setting off. The map is a starting point for exploring. Some exits may have changed since they were recorded.
+All 6,552 rooms are available offline after installation. The shipyard, warehouse, dry-docked boat and sewers are grouped under **Emjedah**. The ladder down from the warehouse, the grate and the trap have only been recorded in one direction. Check the return route before setting off. The map is a starting point for exploring. Some exits may have changed since they were recorded.
 
 Open **Options → Change Map** or type `dghud map change`. You can also use **Map Settings → Change Map**. The small toolbar shows **⇄** when space is limited.
 
@@ -53,7 +55,13 @@ If a backup fails verification, keep the current map open. You can still browse 
 
 ## Travel settings and shortcuts
 
-Open **Map Settings → Travel** while logged in. Changes on this tab save immediately for your character and the selected map. **Standard** keeps the usual map routing. **Shortest** counts steps. **Fastest** estimates the cost of crossing water. **Avoid swimming** excludes known swim exits and rooms marked as water. If no dry route is available, choose a different mode. You can keep **Avoid Fall Risks** enabled in Options with any mode.
+Open **Map Settings → Travel** while logged in. Changes on this tab save immediately for your character and the selected map. **Standard** prefers routes around Town Square Center, sewer entrances, one-way crossings between areas, concealed passages and flights. It can use those paths when necessary. You can still select Town Square Center as your destination. **Shortest** counts steps. **Fastest** estimates the cost of crossing water. **Avoid swimming** excludes known swim exits and rooms marked as water. If no dry route is available, choose a different mode. You can keep **Avoid Fall Risks** enabled in Options with any mode.
+
+**To keep a room out of your routes**, right-click its box on the embedded map or Large Map while logged in and stationary. A red slash marks the room. Right-click it again to clear the flag. These flags apply even when there is no alternative. You can unflag a room by number with `dghud map travel danger 1234`. Flags are saved per character and map. A read-only preview cannot change them.
+
+**Wings** mark flights with a mapped destination. Hover over the room to see the direction and distance. Search for `flight` or use the icon legend. A flight on the map does not guarantee that your character can fly.
+
+**Hidden passages** are remembered after a successful search and crossing. If a route needs one, the walker can still search up to three times. A failed search never creates a connection. If you lose your balance before a fall, the intended direction is discarded so the landing cannot replace that exit.
 
 Travel estimates start at half a second per step and five seconds per swim. As you autowalk, the HUD learns separate walking and swimming times for this character on this map. **Travel** shows each average once it has samples. **Fastest**, the preview and the progress display use the same estimates. A shallow crossing or a named exit like `go shore` counts as an ordinary step unless the command calls for swimming. Delays, searches, combat and incomplete map data can change it. New deep-water notices can add an aqua marker to a confirmed room. The walker still learns the actual swim direction from a successful crossing. Unmarked water may still require a swim.
 

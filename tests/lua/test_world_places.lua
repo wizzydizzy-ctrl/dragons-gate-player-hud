@@ -102,3 +102,8 @@ test("same-area drops keep services without adding walk commands",function()
   eq(info[1].kind,"fall");eq(info[1].symbol,"!");eq(info[1].detail,"Fall risk · Sign")
   eq(#model.rooms[1].special_exits,0)
 end)
+
+test("a named altar uses the deity symbol even without an explicit altar annotation",function()
+  local p=convert({room(1,"Altar of Odarous, Rathan"),room(2,"Altar of Set"),room(3,"Road to the Altar of Sa")})
+  eq(p[1].symbol,"Ω");eq(p[2].symbol,"§");eq(p[3],nil)
+end)

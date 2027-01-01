@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.72** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.73** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,14 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.72
+## Latest changes — v0.4.73
+
+- **The World Map now has 6,552 rooms in 32 areas.** Explore Sky Lake, the Wolf Trap tunnels, Pirate Island and the revised Rathan streets. Tanga Jungle is mapped but closed beyond Barren Beach.
+- **Right-click a room to avoid it.** A red slash marks it on both maps. Right-click again to clear it. These choices belong to your character and the selected map.
+- **Standard routes prefer easier crossings.** The walker looks for alternatives to Town Square Center, sewers, one-way area changes, hidden passages and flights. Wings mark confirmed flights.
+- **Falls and searches** now keep better records. Losing balance clears the intended direction. Finding and crossing a hidden passage teaches the walker that it may need a search.
+
+## v0.4.72 — Character creation
 
 - **Character creation now pauses background refreshes.** DGHUD stops automatic commands such as `skills` and `tac` so they can't fill in your character's name.
 - **The pause lasts through both name prompts.** It stays in place after a match, after `rr stop`, and if you reload the HUD. The autoroller can still reroll normally.
@@ -512,7 +519,7 @@ Click **↗ Large Map** or enter `dghud map large` to open a separate window on 
 
 Open **Options → Change Map** to see the credit for the included **Dragons Gate World Map**. Your current map stays selected.
 
-> 6,144 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
+> 6,552 rooms across 32 areas. World Map layout and labels are in large part from the Merlin Client starter map, mapped by Daemon. Used with permission. See [merlinclient.com](https://merlinclient.com/).
 
 ## Previous changes — v0.4.1
 

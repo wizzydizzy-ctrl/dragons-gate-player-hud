@@ -42,7 +42,8 @@ local function route(hud, origin, destination, alternate, from, blocked)
     from,blocked=roomID(from),commandKey(blocked)
     if not from or not blocked or not hud.map:isOwned(from) then return nil,"invalid blocked exit" end
   end
-  if alternate or opts.low or (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
+  local custom=alternate or opts.low or (opts.mode and opts.mode~="standard") or next(opts.danger or {})
+  if custom then
     raw,err=Travel.find(hud.map,origin,destination,opts,Preview.avoid(hud) and marked,from,blocked)
   else
     raw,err=hud.map:route(origin,destination)
@@ -58,6 +59,7 @@ local function route(hud, origin, destination, alternate, from, blocked)
     shaped,err=Travel.find(hud.map,origin,destination,opts,marked)
     if not shaped then return nil,"No route avoiding marked falls" end
   end
+  if not custom then shaped=Travel.preferSafer(hud.map,shaped,destination,opts,marked) end
   local steps = #shaped.commands
   if steps == 0 or #shaped.rooms ~= steps + 1 or roomID(shaped.rooms[1]) ~= origin
       or roomID(shaped.rooms[steps + 1]) ~= destination then return nil, "invalid map route" end

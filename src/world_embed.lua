@@ -95,6 +95,8 @@ function Embed:display()
   local name=row and row.name or "Explore in Large Map"
   local hint=row and (name.." · #"..row.id) or name
   if row and row.detail and row.detail~="" then hint=hint.." · "..row.detail end
+  if row and v.snapshot and v.snapshot.avoid and v.snapshot.avoid[row.id] then hint="Avoid for autowalk · "..hint end
+  if row and not self.readOnly and not v.readOnly then hint=hint.." · Right-click to toggle avoidance" end
   if row and row.stubs then
     local exits={}
     for _,dir in ipairs(row.stubs) do exits[#exits+1]=compass[dir] end
@@ -208,10 +210,26 @@ function Embed:walkAction()
   return self.action=="confirm" and "confirm" or "walk"
 end
 
+-- Both sizes use the rendered frame for hit testing. A flag never
+-- initiates a walk or a Staff jump, or changes a read-only map preview.
+function Embed:flagRoom(e)
+  local v=active(self)
+  if not v or v.readOnly or self.readOnly or v.pendingFrame or self.hud.walker:active() then return end
+  local review=self.hud.map_review
+  local id=self:hit(e)
+  if not id or not review or not review.observe or not v.known[id] then return end
+  local note=review:observe("travelEdit","danger",id)
+  if note then
+    self.hover=nil
+    self:notice({op="status",status=note})
+  end
+end
+
 function Embed:bind()
   local image=self.image
   image:setClickCallback(function(e)
     self.drag=nil
+    if e and e.button=="RightButton" then return self:flagRoom(e) end
     if e and Embed.leftButton(e) then
       local v=active(self)
       local walking=v and not self.readOnly and not v.readOnly and self.hud.walker:active()

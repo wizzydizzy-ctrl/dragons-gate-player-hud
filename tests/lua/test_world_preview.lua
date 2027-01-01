@@ -286,3 +286,33 @@ test("avoid fall risks previews the safe branch or refuses a hazardous only rout
     eq(Preview.compute(hud,4),nil)
   end)
 end)
+
+test("standard routes prefer safe paths, keep fallback and honor explicit exclusions",function()
+  local travel=require("travel")
+  for _,risk in ipairs({"Town Square Center","Sewers","one way","search","flight"}) do
+    local edge=risk=="flight" and "fly up 20" or risk=="search" and "go crack" or nil
+    local exits={[1]={east=3,north=not edge and 2 or nil},[2]={east=5},[3]={east=4},[4]={north=5},[5]={}}
+    local data={}
+    local map={isOwned=function() return true end,validateRouteStep=function(_,f,t,cmd) return true,cmd end}
+    local api={
+      getRoomExits=function(i) return exits[i] end,
+      getSpecialExits=function(i) return i==1 and edge and {[2]={[edge]="0"}} or {} end,
+      getRoomArea=function(i) return risk=="one way" and i==2 and 2 or 1 end,
+      getRoomUserData=function(i,k)
+        if k=="dghud.room_name" then return i==2 and risk or "Road" end
+        return data[i..k]
+      end,
+      setRoomUserData=function(i,k,val) data[i..k]=val;return true end,
+    }
+    map.api=api
+    if risk=="search" then assert(travel.rememberSearch(map,1,2,edge)) end
+    local route={rooms={1,2,5},commands={edge or "north","east"}}
+    local preferred=travel.preferSafer(map,route,5,{mode="standard"})
+    eq(table.concat(preferred.rooms,","),"1,3,4,5",risk)
+    eq(travel.preferSafer(map,route,5,{mode="shortest"}),route)
+    local backup=assert(travel.find(map,1,5,{mode="standard",danger={[3]=true}}))
+    eq(table.concat(backup.rooms,","),"1,2,5",risk)
+    eq(travel.find(map,1,5,{mode="standard",danger={[2]=true,[3]=true}}),nil)
+    if risk=="Town Square Center" then eq(assert(travel.find(map,1,2,{})).rooms[2],2) end
+  end
+end)

@@ -226,3 +226,18 @@ test("a drop uses its own dashed line and updates without adding a native exit",
   a.falls=nil;data.revision=3
   assert(not has(d:render(data,frame()),style))
 end)
+
+test("coincident one-way exits draw safely and update wings and avoidance on a cached page",function()
+  local a,b=room(1,0,0),room(2,0,0)
+  a.special={2}
+  local d=Drawing.new()
+  local view={rooms={a,b}}
+  local svg=assert(d:render(view,frame()))
+  assert(not has(svg,"nan") and not has(svg,"#fff4bd") and not has(svg,"#ff786a"))
+  a.flight="fly up 20"; b.x=3;view.avoid={[1]=true};view.revision=1
+  svg=assert(d:render(view,frame()))
+  assert(has(svg,"#fff4bd") and has(svg,"#ff786a"))
+  a.flight=nil;view.avoid=nil;view.revision=2
+  svg=assert(d:render(view,frame()))
+  assert(not has(svg,"#fff4bd") and not has(svg,"#ff786a"))
+end)

@@ -2170,7 +2170,7 @@ function Main:walkTo(destination,providedRoute,acceptedFall,recovery)
   local travel=require("travel")
   local opts=self.world_runtime and travel.options(self) or {}
   if not route then
-    if opts.low or (opts.mode and opts.mode~="standard") or next(opts.danger or {}) then
+    if self.world_runtime then
       route,routeErr=require("world_preview").forward(self,current,destination)
     else route,routeErr=self.map:route(current,destination) end
   end
@@ -2310,6 +2310,9 @@ function Main:start()
     local ok,err=self.owner.adapter:sendCommand(command)
     if ok==false or err~=nil then self.owner.generated_command=nil; return nil,err or "movement command failed" end
     return true
+  end
+  function walkerAdapter:rememberSearch(fromID,toID,command)
+    if self.owner.world_runtime then return require("travel").rememberSearch(self.owner.map,fromID,toID,command) end
   end
   function walkerAdapter:validateStep(fromID,toID,command)
     if self.owner.world_runtime then return require("world_mapper").validateStep(self.owner.map,fromID,toID,command) end

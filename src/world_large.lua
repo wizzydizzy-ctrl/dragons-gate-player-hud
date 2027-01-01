@@ -11,13 +11,14 @@ local icons={
   {"†","Altar of Taath"},{"S","Altar of Sa"},{"§","Altar of Set"},{"E","Altar of Elindale"},
   {"∞","Altar of Rinanni"},{"Ω","Altar of Odarous"},{"?","Altar of Unknown"},
   {"≋","Swimming (aqua)"},{"~","Water"},{"o","Drinking water"},{"F","Fountain"},{"W","Well"},{"O","Pond or pool"},
-  {"≈","Stream"},{"=","Stairs"},{"#","Ladder"},{"V","Trapdoor"},{"@","Hole"},{"!","Drop"}
+  {"≈","Stream"},{"=","Stairs"},{"#","Ladder"},{"V","Trapdoor"},{"@","Hole"},{"!","Drop"},{"↟","Flight"}
 }
 local names,symbols={},{}
 for _,pair in ipairs(icons) do names[pair[1]]=pair[2]; symbols[pair[2]:lower()]=pair[1] end
 
 local function service(text)
   if symbols[text] then return symbols[text] end
+  if text:match("^flight ") then return "↟" end
   if text:find("fountain") then return "F" end
   if text:find("well") then return "W" end
   if text:find("pond") or text:find("pool") then return "O" end
@@ -49,6 +50,7 @@ local function describe(v,r)
   local title=(r.symbol and r.symbol~="" and r.symbol.."  " or "").."#"..r.id.."  "..(r.name or "Room")
   local detail=areaName(v,r.area).." · Floor "..r.z
   if r.detail and r.detail~="" then detail=r.detail.." · "..detail end
+  if v.snapshot and v.snapshot.avoid and v.snapshot.avoid[r.id] then detail="Avoid for autowalk · "..detail end
   return title,detail
 end
 
@@ -351,7 +353,7 @@ function Large:display(hint)
     or not v.known[v.current] and "No current room yet · Drag to pan · Scroll to zoom"
     or hint
     or browsing and "Recenter to follow your room"
-    or "Click a room to preview a route · Drag to pan · Scroll to zoom"
+    or "Click to preview · Right-click to avoid · Drag to pan · Scroll to zoom"
   local brief=status
   if self.action=="confirm" and #status*7>self.width-110 then
     brief=v.preview and v.preview.returnable==false and "No mapped return!" or "Return unknown!"

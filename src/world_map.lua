@@ -8,6 +8,7 @@ local Layout = require("world_label_layout")
 local DIGEST = "__WORLD_MAP_SHA256__"
 -- Published map digests and minimum native room counts, for forward upgrades only.
 local PREVIOUS = {
+  ["56aea9456f102945f16dfdf93950262c204f8950299a4c84d4b3fc0b2015e834"]=6144, -- v0.4.48 through v0.4.72
   ["e7132f3f8fe4fe9de66704d8727fc1409a8e1714096f164b8a346cfb5cd65147"]=4377, -- v0.4.0
   ["a5b6967afacc0af70b914f08c3e545e7350bf1045c323513352e2ab0bb41d631"]=4807, -- v0.4.7
   ["4624cef4088cd22660f7220ecc5a6529c83d4c7e0b3beb71e0e6ace32b4aa646"]=4856, -- v0.4.29
@@ -150,9 +151,18 @@ local function previewData(model, details)
     local place = details.places[room.id] or {}
     local list = stubs[room.id]
     if list then table.sort(list) end
-    data.rooms[#data.rooms+1] = {id=room.id, area=areas[room.partition], x=room.x, y=room.y, z=room.z,
-      name=room.name ~= "" and room.name or "Room", symbol=place.symbol,
-      falls=details.falls[room.id],detail=Converter.describeFalls(place.detail,details.falls[room.id]),
+    local flight,detail,symbol=nil,place.detail,place.symbol
+    for _,edge in ipairs(room.special_exits) do
+      if require("mapper_model").flight(edge.command) then
+        flight=edge.command
+        detail=(detail and detail~="" and detail.." · " or "").."Flight "..flight:sub(5)
+        symbol=symbol or "↟"
+        break
+      end
+    end
+    data.rooms[#data.rooms+1] = {id=room.id, area=areas[room.partition], x=room.x, y=room.y, z=room.z,flight=flight,
+      name=room.name ~= "" and room.name or "Room", symbol=symbol,
+      falls=details.falls[room.id],detail=Converter.describeFalls(detail,details.falls[room.id]),
       exits=targets(room.exits), special=targets(room.special_exits, true), stubs=list}
   end
   return data

@@ -196,3 +196,16 @@ test("DGHUD chart rejects invalid IDs, duplicate zones and coordinate collisions
   local map = assert(Chart.convert(chart({zone("one", {room(999999999, 0, 0)})})))
   eq(map.rooms[1].id, 999999999)
 end)
+
+test("only bounded vertical flight commands survive conversion and native validation",function()
+  local a,b=room(1,0,0),room(2,1,0)
+  a.special={{cmd="fly up 20",to=2},{cmd="fly down 0",to=2},{cmd="fly up 100",to=2},
+    {cmd="fly up 1;look",to=2},{cmd="fly east 20",to=2},{cmd="fly up",to=2}}
+  local model,meta=Chart.convert(chart({zone("sky",{a,b})}))
+  assert(model,meta)
+  eq(meta.stats.quarantined_special,5)
+  eq(meta.stats.special_exits,1)
+  assert(Transfer.new():validate(model))
+  model.rooms[1].special_exits[1].command="fly up 1;quit"
+  eq(Transfer.new():validate(model),nil)
+end)

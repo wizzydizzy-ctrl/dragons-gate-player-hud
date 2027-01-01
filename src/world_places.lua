@@ -70,7 +70,7 @@ local templeMarks={temple_taath="†",temple_sa="S",temple_set="§",temple_elind
   temple_rinanni="∞",temple_odarous="Ω",temple_unknown="?"}
 local function temple(name)
   name=name:lower()
-  if not name:find("%f[%a]temple%f[%A]") then return end
+  if not name:find("%f[%a]temple%f[%A]") and not name:match("^altar of ") then return end
   for _,deity in ipairs(deities) do
     if name:find("%f[%a]"..deity:lower().."%f[%A]") then return deity end
   end
@@ -125,8 +125,11 @@ function Places.collect(rooms,sources,callouts)
     local id=room.id
     indexed[id]=room
     temples[id]=temple(room.name)
+    if temples[id] and room.name:lower():match("^altar of ") then
+      altar[id]=true; queue[#queue+1]=id
+    end
     for _,tag in ipairs(callouts[id] or {}) do
-      if tag=="altar" and temples[id] then altar[id]=true; queue[#queue+1]=id; break end
+      if tag=="altar" and temples[id] and not altar[id] then altar[id]=true; queue[#queue+1]=id; break end
     end
   end
   -- Mark a temple entrance only if that wing has no reachable named altar.

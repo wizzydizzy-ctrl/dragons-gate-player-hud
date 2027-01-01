@@ -595,6 +595,9 @@ function Walker:onRoom(value,rememberDestination)
   end
   if not self.expected or actual ~= self.expected then return abort(self, "unexpected room " .. tostring(value)) end
 
+  if self.search_attempts and self.search_attempts>0 and self.adapter.rememberSearch then
+    callAdapter(self,"rememberSearch",self.origin,actual,self.sent_command)
+  end
   if actual == self.destination and self.index == #self.route.commands then
     -- Only this last expected step completes a walk. A late or manual
     -- arrival after an interruption can report "arrived" without counting.

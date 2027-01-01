@@ -613,3 +613,53 @@ test("additional explicit crossings need a confirmed arrival and reject command 
     eq(ChartMapper.isMovementCommand(cmd..";quit"),false)
   end
 end)
+
+test("vertical flights require an actual room change and a positive bounded distance",function()
+  local chart,map=fixture()
+  chart:onRoom(info(9897))
+  for _,cmd in ipairs({"fly","fly up","fly east 4","fly up 0","fly down 100","fly up 20;quit","fly down 2 now"}) do
+    assert(not ChartMapper.isMovementCommand(cmd))
+    chart:onOutgoing(cmd);eq(chart.pending,nil)
+  end
+  chart:onOutgoing("fly up 20");chart:onRoom(info(9897));eq(#map.specials,0)
+  chart:onRoom(info(2587));eq(#map.specials,1)
+  edge(map.specials[1],9897,2587,"fly up 20")
+  chart:onOutgoing("fly down 10");chart:onRoom(info(9897))
+  edge(map.specials[2],2587,9897,"fly down 10")
+end)
+
+test("thrown off balance before a drop never reassigns the intended direction",function()
+  local chart,api=fallingFixture()
+  api.setExit(5601,5602,"nw")
+  chart:onOutgoing("nw")
+  eq(chart:onLine("You are thrown off balance!"),"fall")
+  chart:onLine("You stumble and fall down!")
+  chart:onRoom(info(8611))
+  eq(api.getRoomExits(5601).nw,5602)
+  eq(api.getRoomUserData(5601,"dghud.falls"),"8611")
+end)
+
+test("a manual search remembers a matching, confirmed crossing but never a failed or stale search",function()
+  for _,case in ipairs({"success","wrong target","late","failed","no header","no match","interrupted"}) do
+    local chart,map=fixture()
+    local saved={}
+    map.api={getRoomUserData=function() end,setRoomUserData=function(i,k,t) saved[i..k]=t;return true end}
+    function map:isOwned(i) return self.rooms[i] and self.rooms[i].owned end
+    function map:validateRouteStep(i,t,cmd)
+      local e=self.specials[1]
+      return e and e.from==i and e.to==t and e.command==cmd
+    end
+    chart:onRoom(info(1))
+    chart:onOutgoing("search room for shaft")
+    if case~="no header" then chart:onLine("You search the area thoroughly.") end
+    if case=="no match" then chart:onLine("You find nothing.") end
+    chart:onLine("  You find a dark shaft.")
+    if case=="late" then map.now=map.now+31 end
+    if case=="interrupted" then chart:onOutgoing("inventory");chart:onOutgoing("say hi") end
+    chart:onOutgoing(case=="wrong target" and "go door" or "go shaft")
+    eq(next(saved),nil)
+    if case=="failed" then chart:onWrongDirection() end
+    chart:onRoom(info(2))
+    if case=="success" then eq(saved["1dghud.search.go shaft"],"2") else eq(next(saved),nil) end
+  end
+end)

@@ -268,3 +268,27 @@ test("a pan followed immediately by a double click cannot activate a previous ro
   v.pendingFrame=nil
   img.setDoubleClickCallbackValue(hit);eq(v.request,"walk 2\n")
 end)
+
+test("right-click toggles the hit room without walking and ignores unavailable surfaces",function()
+  local e,v,image=fixture()
+  local count=0
+  e.hud.map_review={observe=function(_,event,action,id)
+    eq(event,"travelEdit");eq(action,"danger");eq(id,2);count=count+1
+    return "Flag changed."
+  end}
+  local hit={x=145,y=70,button="RightButton"}
+  local function press()
+    image.setClickCallbackValue(hit)
+    image.setReleaseCallbackValue(hit)
+    image.setDoubleClickCallbackValue(hit)
+    eq(v.request,nil);eq(e.drag,nil)
+  end
+  press();eq(count,1)
+  v.pendingFrame={};press();v.pendingFrame=nil
+  v.readOnly=true;press();v.readOnly=nil
+  hit.x=1;press();hit.x=145
+  e.hud.walker.active=function() return true end;press();eq(count,1)
+  e.hud.walker.active=function() return false end
+  e.large=true;e.hud.large_map_view_id=v
+  press();eq(count,2)
+end)

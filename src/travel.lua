@@ -43,8 +43,83 @@ function Travel.allowed(api,opts,from,to,cmd)
   return true
 end
 
+-- Observed concealed passages are *costs*, never new exits. A newly
+-- learned hint belongs to one native room, command and verified endpoint.
+local concealed={
+  [12111]={"go ledge",12137}, [2678]={"go path",2680},
+  [2679]={"go trail",10738}, [10738]={"go trail",2679},
+  [2282]={"go path",2415}, [5251]={"go ladder",7898},
+  [8454]={"go overgrown",8455}, [8455]={"go overgrown",8454},
+}
+
+function Travel.rememberSearch(map,from,to,cmd)
+  local api=map.api
+  local key=Chart.commandKey(cmd)
+  if not (api and api.setRoomUserData and map.validateRouteStep and key and key:match("^go ")
+      and map:isOwned(from) and map:isOwned(to) and map:validateRouteStep(from,to,key)) then return end
+  if metadata(api,from,"search."..key)~=tostring(to) then
+    return api.setRoomUserData(from,"dghud.search."..key,tostring(to))
+  end
+end
+
+-- Check only the selected native route first. Most walks never need a
+-- second graph search. Cache lookups for this one plan, never across maps.
+local function riskReader(api,destination)
+  local areas,sewer,center={},{},{}
+  local function area(id)
+    if areas[id]==nil then areas[id]=api.getRoomArea and api.getRoomArea(id) or false end
+    return areas[id]
+  end
+  local function classify(id)
+    if sewer[id]~=nil then return end
+    local name=metadata(api,id,"room_name"):lower():gsub("%.$","")
+    sewer[id]=name=="sewer" or name=="sewers" or name=="the sewers"
+      or metadata(api,id,"partition")=="dghud:room-288"
+    center[id]=name=="town square center"
+  end
+  local function oneWay(id,to)
+    if not (api.getRoomExits and api.getSpecialExits and area(id) and area(to)) or area(id)==area(to) then return false end
+    for _,back in pairs(api.getRoomExits(to) or {}) do if tonumber(back)==id then return false end end
+    for back,cmds in pairs(api.getSpecialExits(to,true) or {}) do
+      if tonumber(back)==id then
+        for _,lock in pairs(cmds) do if lock==false or lock==0 or lock=="0" then return false end end
+      end
+    end
+    return true
+  end
+  return function(id,to,cmd)
+    classify(to)
+    if center[to] and to~=destination then return true end
+    if sewer[to] then
+      classify(id)
+      if not sewer[id] and to~=destination then return true end
+    end
+    if Model.flight(cmd) then return true end
+    if cmd:match("^go ") then
+      local seed=concealed[id]
+      if seed and seed[1]==cmd and seed[2]==to or tonumber(metadata(api,id,"search."..cmd))==to then return true end
+    end
+    return oneWay(id,to)
+  end
+end
+
+function Travel.preferSafer(map,route,destination,opts,avoid)
+  if opts.mode and opts.mode~="standard" or not map.api then return route end
+  local risky=riskReader(map.api,destination)
+  for i,cmd in ipairs(route.commands) do
+    local from,to=route.rooms[i],route.rooms[i+1]
+    if not (from and to and Chart.isMovementCommand(cmd)) then return route end
+    if risky(from,to,cmd) then
+      -- Never swap in a newly discovered route through a marked fall.
+      return Travel.find(map,route.rooms[1],destination,opts,avoid) or route
+    end
+  end
+  return route
+end
+
 local function less(a,b)
   if a.wet~=b.wet then return a.wet<b.wet end
+  if a.risks~=b.risks then return a.risks<b.risks end
   return a.cost<b.cost or (a.cost==b.cost and a.id<b.id)
 end
 
@@ -84,7 +159,8 @@ function Travel.find(map,origin,destination,opts,avoid,from,command)
     return nil,"alternate route search is unavailable"
   end
   local match=type(destination)=="function" and destination
-  local q={{id=origin,cost=0,wet=0}}
+  local risky=(not opts.mode or opts.mode=="standard") and riskReader(api,destination)
+  local q={{id=origin,cost=0,wet=0,risks=0}}
   local best,parent,move,wet={[origin]=q[1]},{},{},{}
   local pace=opts.pace or defaults
   local function water(id)
@@ -96,7 +172,7 @@ function Travel.find(map,origin,destination,opts,avoid,from,command)
       local to=tonumber(target)
       if not to or to<1 or to%1~=0 or blocked(opts,to) then return end
       local prev,old=best[id],best[to]
-      if old and (old.wet<prev.wet or (old.wet==prev.wet and old.cost<=prev.cost)) then return end
+      if old and not less(prev,old) then return end
       if id==from and Chart.commandKey(cmd)==command then return end
       if not map:isOwned(to) or (avoid and avoid(map,to)) then return end
       local ok,stored=Chart.validateStep(map,id,to,cmd)
@@ -107,7 +183,8 @@ function Travel.find(map,origin,destination,opts,avoid,from,command)
       -- Only a swimming command costs swim time, even on freshwater.
       local wetStep=opts.low and (swim or water(to))
       local weight=opts.mode=="fastest" and (swim and pace.swim or pace.walk) or 1
-      local nextStep={id=to,cost=prev.cost+weight,wet=prev.wet+(wetStep and 1 or 0)}
+      local nextStep={id=to,cost=prev.cost+weight,wet=prev.wet+(wetStep and 1 or 0),
+        risks=prev.risks+(risky and risky(id,to,stored or cmd) and 1 or 0)}
       if old and not less(nextStep,old) then return end
       best[to],parent[to],move[to]=nextStep,id,stored or cmd
       push(q,nextStep)

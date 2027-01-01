@@ -385,7 +385,20 @@ function events.travelEdit(self,action,n)
     end
   elseif action=="sethome" and n and h.map:isOwned(n) then t.home=n;msg="Home set to #"..n.."."
   else return "Check the room number and your current map." end
-  if not saveTravel(self) then return "Travel storage unavailable. This change is session only." end
+  local saved=saveTravel(self)
+  if action=="danger" then
+    for _,slot in ipairs({"world_mini","large_map_view_id"}) do
+      local v=h[slot]
+      if type(v)=="table" and v.ready and not v.readOnly and v.snapshot then
+        v.snapshot.avoid=t.danger
+        v.snapshot.revision=(v.snapshot.revision or 0)+1
+        v.preview=nil
+        v.embed:reset()
+        v:send({op="preview"})
+      end
+    end
+  end
+  if not saved then return "Travel storage unavailable. This change is session only." end
   return msg
 end
 

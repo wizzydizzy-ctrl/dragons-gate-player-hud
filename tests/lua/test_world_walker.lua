@@ -1133,3 +1133,21 @@ test("only a successful final command yields a destination, including after a pr
   eq(report(2),nil);assert(a:fire());eq(report(3),3)
   eq(report(3),nil)
 end)
+
+test("a successful search is remembered only after the matching room arrives",function()
+  for _,to in ipairs({2,9}) do
+    local w,a=passageWalk("go shaft")
+    local count=0
+    function a:rememberSearch(origin,target,cmd)
+      count=count+1
+      self.observed={origin,target,cmd}
+    end
+    beginSearch(w,a,"go shaft","shaft")
+    searchResult(w,a,"  You find a dark shaft.")
+    w:onRoundtime(3);readyAfterSearch(w,a)
+    eq(count,0)
+    a.room=to;w:onRoom(to)
+    eq(count,to==2 and 1 or 0)
+    if to==2 then eq(table.concat(a.observed,","),"1,2,go shaft") end
+  end
+end)

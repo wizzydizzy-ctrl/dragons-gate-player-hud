@@ -157,7 +157,7 @@ local function specialExits(source, out, rooms, stats, sentinel, budget)
     end
     if cmd == "fall" then
       stats.fall_exits = stats.fall_exits + 1
-    elseif cmd:match("^go [a-z0-9][a-z0-9' %-]*$") then
+    elseif cmd:match("^go [a-z0-9][a-z0-9' %-]*$") or require("mapper_model").flight(cmd) then
       local id = roomID(entry.to) or false
       local group = commands[cmd]
       if not group then

@@ -50,7 +50,7 @@ local function sortedExits(values,special,roomIDs)
     if special then
       local command=text(item.command,160,false); if not command then return nil,"entry "..index.." has an invalid command" end
       command=command:match("^%s*(.-)%s*$"):lower(); if command=="" then return nil,"entry "..index.." has an empty command" end
-      local verb=command:match("^(%a+)"); if not SAFE_TRAVEL[verb] or (verb=="jump" and not command:match("^jump [a-z0-9][a-z0-9' %-]*$")) then return nil,"entry "..index.." uses unsafe travel command '"..command.."'" end
+      local verb=command:match("^(%a+)"); if (not SAFE_TRAVEL[verb] and not require("mapper_model").flight(command)) or (verb=="jump" and not command:match("^jump [a-z0-9][a-z0-9' %-]*$")) then return nil,"entry "..index.." uses unsafe travel command '"..command.."'" end
       key=command; item={command=command,to=to}
     else
       local direction=type(item.direction)=="string" and DIRECTION_ALIASES[item.direction:lower():match("^%s*(.-)%s*$")] or nil

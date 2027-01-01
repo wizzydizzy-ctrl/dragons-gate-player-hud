@@ -1,6 +1,8 @@
-# DGHUD v0.4.72 manual acceptance checklist
+# DGHUD v0.4.73 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.73, upgrade a default map, reopen, and confirm the previous copy and its edits are available. Verify that a personal map stays selected. Right-click a room on each map and check the red slash and route exclusion. Switch characters, return, and clear it. Preview 1432 to 1436 and then 1432 to 1431. Only the second route should visit Town Square Center. Check the gate between 12005 and 5632, the wings at 9897 and the altar at 10036.
 
 For v0.4.72, replay character creation with a recent GMCP name and timed refreshes enabled. Test a match and a manual stop. Wait past the refresh interval on both name prompts, reload the HUD and return to the menu. Verify that no automatic refresh commands are sent until the game welcomes the character. Check that the saved login and timer choices still apply.
 
@@ -229,7 +231,7 @@ Mudlet starter UI acceptance: in a disposable Mudlet 5 profile that has the `mud
 
 ## World Map acceptance
 
-1. Install in a disposable empty profile. Verify the included map opens with 6,144 rooms and 643 labels and the mapper-off preference is honored in a separate test.
+1. Install in a disposable empty profile. Verify the included map opens with 6,552 rooms and 685 labels and the mapper-off preference is honored in a separate test.
 2. Upgrade a personal map with notes, a label, a special exit and a recent edit. Check that preview sends no commands and leaves the active map and index unchanged.
 3. Switch, save, reopen, return to My Maps and verify the latest personal edits. Repeat after a restart. Truncated or corrupted files must never replace the active map.
 4. Check zoom in both sizes, icon search, title-bar maximize and restore, return warnings, Stop, blocked doors and detours. Record the OS and Mudlet version used. Keep offline and live travel results separate.

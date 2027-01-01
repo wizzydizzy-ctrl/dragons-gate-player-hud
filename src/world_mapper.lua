@@ -133,6 +133,7 @@ function ChartMapper.isReadOnlyCommand(command)
 end
 
 local function travelCategory(command)
+  if Model.flight(command) then return "flight" end
   local verb, args = command:match("^(%S+) ?(.*)$")
   if not travelVerbs[verb] or (args == "" and not standaloneVerbs[verb]) then return nil end
   for word in args:gmatch("[^ ]+") do
@@ -282,6 +283,7 @@ end
 
 local function clearLocation(self)
   clearDrops(self)
+  self.discovery = nil
   self.current_id = nil
   self.current_exits = nil
   self.arrival_direction = nil
@@ -311,12 +313,28 @@ function ChartMapper:expirePending(now)
   return self.pending
 end
 
+-- A manual search is only a hint about cost, never authority to create
+-- a link. Require the search header, a matching find and the next crossing.
+local function searchIntent(self,value,now)
+  local prior=self.discovery
+  self.discovery=nil
+  if not value or not self.current_id or self.pending then return end
+  if value=="search" or value=="search room" or value:match("^search room for [a-z]") then
+    self.discovery={room=self.current_id,at=now}
+    return
+  end
+  if not prior or not prior.found or prior.room~=self.current_id or now<prior.at or now-prior.at>30 then return end
+  local target=value:match("^go (.+)$")
+  if target and (" "..prior.found):sub(-#target-1)==" "..target then return true end
+end
+
 function ChartMapper:onOutgoing(command)
   local now = self.clock()
   self:expirePending(now)
   local value = normalizeCommand(command)
   if sessionExit[value] then self:onDisconnect(); return nil end
   if isReadOnly(value) then return nil end
+  local discovered=searchIntent(self,value,now)
   clearDrops(self)
 
   local direction = value and self.model.direction(value)
@@ -353,6 +371,7 @@ function ChartMapper:onOutgoing(command)
     kind = direction and "direction" or "special",
     direction = direction,
     category = category or nil,
+    discovered = discovered,
     command = value,
     sent_at = now,
     deadline = now + timeout,
@@ -502,6 +521,7 @@ function ChartMapper:onRoom(rawGMCPInfo)
 
   local previous = self.current_id
   local moved = previous ~= room.id
+  if moved then self.discovery=nil end
   if self.falling and (now<self.falling or now-self.falling>=4) then clearDrops(self) end
   local intent, queue
   if moved then
@@ -556,6 +576,9 @@ function ChartMapper:onRoom(rawGMCPInfo)
   self.current_exits = room.exits
   if moved then self.arrival_direction = observed and intent and intent.direction or nil end
   if not observed then return fail(self, observeErr, true) end
+  if intent and intent.discovered then
+    require("travel").rememberSearch(self.map,intent.from,room.id,intent.command)
+  end
 
   if moved and previous and self.discarded_moves then
     self.discarded_moves = self.discarded_moves - 1
@@ -589,6 +612,7 @@ function ChartMapper:onWrongDirection()
 end
 
 local fallMessages={
+  ["You are thrown off balance!"]="slip",
   ["As you attempt to move, you slip and lose your balance!"]="slip",
   ["You stumble and fall down!"]="down",
   ["You fall..."]="drop",
@@ -601,6 +625,19 @@ function ChartMapper:onLine(line)
   -- A stumble is also possible without leaving the room. Discard the
   -- attempted step immediately, but wait for a fall or an actual landing.
   local fall=fallMessages[message]
+  local discovery=self.discovery
+  if discovery and message then
+    local elapsed=self.clock()-discovery.at
+    if fall or elapsed<0 or elapsed>30 then self.discovery=nil
+    elseif message=="You search the area thoroughly." or message=="You search the room thoroughly." then
+      discovery.header=true
+    elseif discovery.header and not discovery.found then
+      local item=message:lower():match("^you find ([a-z][a-z' %-]*)[.!]$")
+      if item and (item:match("^a ") or item:match("^an ") or item:match("^the ")) and #item<=160 then
+        discovery.found=item
+      elseif message~="" then self.discovery=nil end
+    end
+  end
   if fall then
     local now=self.clock()
     -- Only a single live request can identify which step actually slipped.

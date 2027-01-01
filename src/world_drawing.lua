@@ -269,7 +269,7 @@ local function refreshPage(page,snapshot)
       local old=page.rooms[n]
       if not old or old.id~=r.id or old.x~=r.x or old.y~=r.y or old.symbol~=r.symbol
           or not sameList(old.exits,r.exits) or not sameList(old.special,r.special) or not sameList(old.falls,r.falls) then return false end
-      old.stubs=r.stubs
+      old.stubs,old.flight=r.stubs,r.flight
     end
   end
   if n~=#page.rooms then return false end
@@ -293,7 +293,7 @@ local function buildPage(snapshot,f)
     if onPage(r,f) and number(r.id) and not page.byID[r.id] then
       local symbol=clean(r.symbol,64):gsub("\n","")
       local _,chars=symbol:gsub("[^\128-\191]","")
-      local room={x=r.x,y=r.y,id=r.id,edges={},symbol=r.symbol,stubs=r.stubs,
+      local room={x=r.x,y=r.y,id=r.id,edges={},symbol=r.symbol,stubs=r.stubs,flight=r.flight,
         exits=copyList(r.exits),special=copyList(r.special),falls=copyList(r.falls),
         glyph=escape(symbol),font=min(0.66,0.9/max(1,chars)),
         fill=symbol=="" and "#456966" or services[symbol] or sky}
@@ -314,7 +314,7 @@ local function buildPage(snapshot,f)
   local function add(room,ids,special,fall)
     for _,id in ipairs(rows(ids)) do
       local other=page.byID[id]
-      if other and other~=room then
+      if other and other~=room and (other.x~=room.x or other.y~=room.y) then
         local edge=room.edges[id]
         if not edge then
           edge={points=linkPath(index,room,other)}
@@ -444,7 +444,7 @@ local function rect(x,y,side,radius)
     x-side/2,y-side/2,side,side,radius)
 end
 
-local function drawRooms(out,page,view,active,current,selected)
+local function drawRooms(out,page,view,active,current,selected,avoid)
   local s=view.scale
   local side,size=s*0.92,min(5,max(1.6,s*0.17))
   local radius=min(side/6,4)
@@ -458,7 +458,13 @@ local function drawRooms(out,page,view,active,current,selected)
         '" stroke-width="'..(pinned and "2" or "0.8")..'"'..
         ((here or pinned) and "" or ' stroke-opacity="0.3"')..'/>'
       local font=side*r.font
-      if r.glyph~="" and side>=9 and font>=1 then
+      if r.flight and side>=9 then
+        -- Draw a small pair of wings without depending on emoji fonts.
+        local cy=y+(r.symbol=="↟" and 0 or -side*.45)
+        out[#out+1]=fmt('<path transform="translate(%.3f %.3f) scale(%.3f)"',x,cy,side/24)..
+          ' d="M0 4 Q-1 -4 -11 -6 Q-10 0 -5 0 L-8 0 Q-6 4 0 4 Q6 4 8 0 L5 0 Q10 0 11 -6 Q1 -4 0 4Z" fill="#fff4bd" stroke="#142d31" stroke-width="1"/>'
+      end
+      if r.glyph~="" and (not r.flight or r.symbol~="↟") and side>=9 and font>=1 then
         out[#out+1]=fmt('<text x="%.3f" y="%.3f" font-size="%.2f"',x,y+font*0.35,font)..
           ' font-weight="bold" text-anchor="middle" fill="'..ink..'">'..r.glyph..'</text>'
       end
@@ -471,6 +477,11 @@ local function drawRooms(out,page,view,active,current,selected)
         out[#out+1]=rect(x,y,side+4,4)..' fill="none" stroke="'..gold..'" stroke-width="2"/>'
       end
       if type(r.stubs)=="table" then stubs(out,r.stubs,x,y,side/2,size) end
+      if avoid and avoid[r.id] then
+        out[#out+1]=rect(x,y,side,radius)..' fill="none" stroke="#ff786a" stroke-width="2"/>'
+        out[#out+1]=fmt('<path d="M%.3f %.3fL%.3f %.3f"',x-side*.4,y+side*.4,x+side*.4,y-side*.4)..
+          ' stroke="#ff786a" stroke-width="2"/>'
+      end
     end
   end
 end
@@ -529,7 +540,7 @@ function Drawing:render(snapshot,f,highlights)
   }
   drawLinks(out,page,view,active)
   drawLabels(out,page,view)
-  drawRooms(out,page,view,active,snapshot.current,selected)
+  drawRooms(out,page,view,active,snapshot.current,selected,snapshot.avoid)
   out[#out+1]="</svg>"
   view.svg=table.concat(out)
   page.last=view

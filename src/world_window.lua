@@ -10,7 +10,7 @@ local function append(out,id)
   if id and id>0 then out[#out+1]=id end
 end
 
-local function room(api,id)
+local function room(api,id,map)
   local x,y,z=api.getRoomCoordinates(id)
   local area=api.getRoomArea(id)
   if not (x and y and z and area) then return end
@@ -20,15 +20,39 @@ local function room(api,id)
     if type(d)=="number" and d>=1 and d<=12 then append(stubs,d) end
   end
   for _,to in pairs(api.getRoomExits(id) or {}) do append(ordinary,to) end
-  for to in pairs(api.getSpecialExits(id,true) or {}) do append(special,to) end
+  local flight
+  for to,commands in pairs(api.getSpecialExits(id,true) or {}) do
+    append(special,to)
+    if type(commands)=="table" then
+      for cmd in pairs(commands) do
+        if require("mapper_model").flight(cmd) and tonumber(to) and tonumber(to)~=id
+            and map:isOwned(tonumber(to)) and api.getRoomArea(tonumber(to)) then
+          flight=cmd
+        end
+      end
+    end
+  end
   table.sort(stubs); table.sort(ordinary); table.sort(special)
   local falls=require("world_mapper").drops(api,id)
   local name=api.getRoomUserData(id,"dghud.room_name")
   local symbol,detail=Places.swimMarker(id,name,api.getRoomChar(id),api.getRoomUserData(id,"dghud.chart.detail"))
-  return {id=id,area=area,x=x,y=y,z=z,name=name and name~="" and name or "Room",
+  if flight then
+    detail=(detail and detail~="" and detail.." · " or "").."Flight "..flight:sub(5)
+    if not symbol or symbol=="" then symbol="↟" end
+  end
+  return {id=id,area=area,x=x,y=y,z=z,flight=flight,name=name and name~="" and name or "Room",
     falls=falls,detail=require("world_import").describeFalls(detail,falls),
     symbol=symbol,
     stubs=#stubs>0 and stubs or nil,exits=#ordinary>0 and ordinary or nil,special=#special>0 and special or nil}
+end
+
+local function syncFlags(hud,data)
+  local owner=hud.character_entry_started and (hud.character_entry_name or hud.insight_identity)
+  if data.avoidOwner==owner then return end
+  local review=hud.map_review
+  local travel=review and review.observe and review:observe("travel")
+  data.avoidOwner=owner
+  data.avoid=travel and travel.danger
 end
 
 local function snapshot(hud,current,large)
@@ -45,7 +69,7 @@ local function snapshot(hud,current,large)
     return nil,"Showing the complete map in Mudlet.",true
   end
   for _,id in ipairs(ids) do
-    local r=room(api,id)
+    local r=room(api,id,map)
     if r then
       data.rooms[#data.rooms+1]=r
       areas[r.area]=true
@@ -67,6 +91,7 @@ local function snapshot(hud,current,large)
       end
     end
   end
+  syncFlags(hud,data)
   if #data.labels==0 then data.labels=nil end
   return data,known
 end
@@ -259,7 +284,7 @@ end
 function Window:refreshDrop(id)
   local map=self.hud.map
   if self.readOnly or not self:isRunning() or not self.current or not map:isOwned(id) then return end
-  local r=room(map.api,id)
+  local r=room(map.api,id,map)
   if not r then return end
   self.known[id]=r
   self.preview=nil
@@ -269,11 +294,12 @@ end
 function Window:move(id)
   local map=self.hud.map
   if self.readOnly or not self:isRunning() or not map:isOwned(id) then return end
-  local r=room(map.api,id)
+  local r=room(map.api,id,map)
   if not r then return end
+  syncFlags(self.hud,self.snapshot)
   local changed={r}
   if self.current and id~=self.current and map:isOwned(self.current) then
-    changed[2]=room(map.api,self.current)
+    changed[2]=room(map.api,self.current,map)
   end
   if id~=self.current then
     self.preview=nil
