@@ -1,4 +1,4 @@
--- The options scroll box owns these labels. Only visible rows need widgets.
+-- The list preferences window owns these labels. Only visible rows need widgets.
 local Order=require("list_order")
 local Menu={}
 local labels={name="Name",level="Level",uses="Uses left",ready="Ready",number="Number",
@@ -35,7 +35,7 @@ function Menu.layout(view,page,show,setY,width,pageSize,hints)
   end
   local function draw()
     page.notice,page.error=nil,nil
-    return view:layoutColorMenu(view.layout)
+    return view:layoutPreferences(view.layout)
   end
   local function save(args,message,focus)
     page.saving=true
@@ -57,7 +57,7 @@ function Menu.layout(view,page,show,setY,width,pageSize,hints)
   local function target(value)
     return function() return view:showPinMenu(kind,nil,nil,page,value) end
   end
-  line({{"back","‹ Options"},{"title",page.character or page.owner,"title",nil,2},{"close","Close"}})
+  line({{"title",page.character or page.owner,"title"}})
   local tabs={}
   for _,k in ipairs({"skills","runes","spells"}) do
     tabs[#tabs+1]={k,k:gsub("^%l",string.upper),k==kind and "active"}

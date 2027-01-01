@@ -23,7 +23,7 @@ Custom heights are limited to **80–600 pixels**. A short window may show less 
 
 Changes save immediately for this Mudlet profile and survive character changes, profile restarts, and HUD updates. A failed save leaves the previous size active. No game command or history reload is needed.
 
-Chat stays full-width above the main display; it is not a freely floating window. Smaller chat frees main-display space, not space in the independent right-side Skills / Runes card. **OPTIONS → HUD TEXT → Small** can fit more sidebar rows without changing the main game font. See [responsive layout](OPTIONS_AND_DISPLAY.md#resizing-and-responsive-behavior).
+Chat stays full-width above the main display; it is not a freely floating window. Smaller chat frees main-display space, not space in the independent right-side Skills / Runes card. **OPTIONS → DISPLAY & INPUT → HUD TEXT → Small** can fit more sidebar rows without changing the main game font. See [responsive layout](OPTIONS_AND_DISPLAY.md#resizing-and-responsive-behavior).
 
 Use **OPTIONS → CHAT SETTINGS** to clear only the visible chatbox or permanently remove all saved DGHUD chat history. Permanent deletion requires two clicks; the command-line equivalent requires the full `dghud chat clear saved confirm` phrase.
 

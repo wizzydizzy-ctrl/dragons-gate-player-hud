@@ -579,6 +579,57 @@ test("late recognition ends on manual commands, expiry or a character change",fu
   end
 end)
 
+test("hidden periodic TAC can return just a prompt between skills and the next report",function()
+  for _,timing in ipairs({"between","grouped","solo","rank"}) do
+    local h,q=clocked("skills","tac","delay")
+    if timing=="solo" then h,q=clocked("tac") end
+    h.visibility=require("visibility_tracker").new(h)
+    assert(h.visibility:onLine("You slip into the shadows!"))
+    h.settings.display.auto_refresh_seconds=15
+    q:settingsChanged()
+    for i=1,3 do
+      eq(h:advance(15),timing=="solo" and "tac" or "skills,tac,delay")
+      if timing=="solo" then
+        h:reply({"",">"})
+      else
+        h:reply(sections[1][2])
+        if timing~="grouped" then h:reply({">"}) end
+        if timing=="rank" then h:reply(sections[2][2]) end
+        if timing~="grouped" then h:reply({"",">"}) end
+        h:reply({ready,">"})
+        if timing=="grouped" then h:reply({">",">"}) end
+      end
+      eq(q.active,nil);eq(q.pending.tac,nil)
+      h:reply({">"," ** Current hit points: 134 out of 186"},true)
+      if timing=="rank" then
+        eq(q:history()[1].missing,"");assert(h.tactical.ranks)
+      else
+        eq(q:history()[1].missing,"TAC");eq(q:history()[1].retrying,false)
+        eq(h.tactical.ranks,nil);eq(q:sectionAges().tac,"—")
+      end
+    end
+  end
+end)
+
+test("an empty hidden TAC cannot claim manual, stale, interrupted, late or vitals prompts",function()
+  for _,mode in ipairs({"manual","other","stale","moved","public","late","vitals","command","target","visible","unrequested"}) do
+    local h,q=clocked("tac","delay")
+    if mode=="unrequested" then h,q=clocked("delay") end
+    h.visibility=require("visibility_tracker").new(h)
+    h.visibility:apply(mode=="visible" and "visible" or "hidden")
+    if mode=="stale" then h.visibility:setStaleAfter(10) end
+    h:advance(60)
+    if mode=="manual" then q:onOutgoing("tac");h:reply(sections[2][2],true)
+    elseif mode=="other" then q:onOutgoing("look")
+    elseif mode=="moved" then h.tactical:onRoom(43)
+    elseif mode=="public" then h:reply({"Someone says, \"Hi!\""},true)
+    elseif mode=="late" then h:advance(1)
+    elseif mode=="command" then h:reply({">look"},true)
+    elseif mode=="target" then h:reply({"An orc attacks you!"},true) end
+    h:reply({mode=="vitals" and "[42] 130/186 hp, 10/90 ftg >" or ">"},true)
+  end
+end)
+
 test("quiet timeout keeps closed reports, retries only missing ones once after idle",function()
   local h,q=clocked("tac","inventory","info magick")
   h:advance(60);h:reply(sections[4][2]);h:reply({elements," cold - 5 weaves remain"})

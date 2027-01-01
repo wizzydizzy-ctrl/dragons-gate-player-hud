@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED_EDITION='player'
 EXPECTED_REPOSITORY='dragons-gate-player-hud'
-EXPECTED_VERSION='0.4.70'
+EXPECTED_VERSION='0.4.71'
 class BuildTest(unittest.TestCase):
     def test_packed_comments_leave_literals_and_source_lines_intact(self):
         import runpy
@@ -222,7 +222,7 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(manifest['view_schema'],5)
             self.assertRegex(manifest['view_contract'],r'^[0-9a-f]{64}$')
             expected_contract=hashlib.sha256()
-            for filename in ('view.lua','refresh_view.lua','map_panel.lua','map_list.lua','inventory_care_view.lua','account_view.lua','account_reports.lua','journal_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
+            for filename in ('view.lua','options_view.lua','list_order_view.lua','refresh_view.lua','map_panel.lua','map_list.lua','inventory_care_view.lua','account_view.lua','account_reports.lua','journal_view.lua','roll_insights_view.lua','character_insights_view.lua','insight_details_view.lua','navigation.lua','skill_settings_view.lua','chat_channels.lua','chat_sounds.lua','chat_size.lua'):
                 payload=(ROOT/'src'/filename).read_bytes()
                 expected_contract.update(filename.encode('utf-8')+b'\0')
                 expected_contract.update(len(payload).to_bytes(8,'big'))

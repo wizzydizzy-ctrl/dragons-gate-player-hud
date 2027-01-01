@@ -65,7 +65,8 @@ function View:createSkillSettings()
   self.skill_settings_title=label("DGHUD.SkillSettings.Title",self.skill_settings_panel)
   self.skill_settings_content=Geyser.ScrollBox:new({name="DGHUD.SkillSettings.Content",x=12,y=44,width=616,height=664},self.skill_settings_panel)
   for _,name in ipairs({"text","quick_help","shoprenew","shoprenewall","shoprenewmissing","trainall","format","filter","preset","primary_caption","direction_caption","secondary_caption","secondary_direction_caption","summary","status","reset","cancel","save"}) do
-    self["skill_settings_"..name]=label("DGHUD.SkillSettings."..name,self.skill_settings_content)
+    local parent=(name=="save" or name=="cancel") and self.skill_settings_panel or self.skill_settings_content
+    self["skill_settings_"..name]=label("DGHUD.SkillSettings."..name,parent)
   end
   self.skill_settings_tabs={}
   for _,key in ipairs({"main","sidebar"}) do self.skill_settings_tabs[key]=label("DGHUD.SkillSettings.Tab."..key,self.skill_settings_content) end
@@ -273,7 +274,7 @@ function View:renderSkillSettings()
   local secondary=skillSortLabels[config.secondary]:gsub("<br>"," ")
   text(self.skill_settings_summary,"<b>"..(self.skill_settings_target=="main" and "Main display" or "Sidebar")..":</b> "..primary.." · "..skillSortDirections[config.direction]..(config.secondary~="none" and "<br>then "..secondary.." · "..skillSortDirections[config.secondary_direction] or "<br>No secondary key")..(config.tertiary~="none" and "<br>then "..skillSortLabels[config.tertiary]:gsub("<br>"," ").." · "..skillSortDirections[config.tertiary_direction] or ""))
   text(self.skill_settings_status,self.skill_settings_error and "<span style='color:"..t.hp.."'><b>"..safeText(self.skill_settings_error).."</b></span>" or skillSortHelp)
-  button(self.skill_settings_reset,"RESET TO DEFAULTS",false); button(self.skill_settings_cancel,"CANCEL",false); button(self.skill_settings_save,"SAVE",false)
+  button(self.skill_settings_reset,"RESET TO DEFAULTS",false); button(self.skill_settings_cancel,"CANCEL",false); button(self.skill_settings_save,"SAVE",true)
   return true
 end
 function View:layoutSkillSettings(layout)
@@ -282,19 +283,19 @@ function View:layoutSkillSettings(layout)
   if not self.skill_settings_visible then for _,widget in ipairs(widgets) do widget:hide() end; return true end
   local width,height=math.max(1,tonumber(layout.window_width) or 1200),math.max(1,tonumber(layout.window_height) or 800)
   local margin=math.min(18,math.floor(width/20),math.floor(height/20))
-  local anchor=self.options_anchor or {}
-  local top=math.min(height-1,math.max(0,(tonumber(anchor.y) or 0)+(tonumber(anchor.height) or 0)+4))
-  local pw,ph=math.min(660,width-margin*2),math.min(760,math.max(1,height-top-margin))
+  local pw,ph=math.min(740,width-margin*2),math.min(740,height-margin*2)
+  local top=math.floor((height-ph)/2)
   local padding=math.min(12,math.floor(pw/10),math.floor(ph/10))
   local viewport=math.max(1,pw-padding*2)
   self.skill_settings_title_lines=viewport>=360 and 1 or viewport>=170 and 2 or 3
   local header=math.min(20+24*self.skill_settings_title_lines,math.floor(ph*.4))
   place(self.skill_settings_overlay,0,0,"100%","100%")
-  place(self.skill_settings_panel,0,top,pw,ph)
+  place(self.skill_settings_panel,math.floor((width-pw)/2),top,pw,ph)
   place(self.skill_settings_bg,0,0,pw,ph)
   place(self.skill_settings_title,padding,padding,math.max(1,pw-padding*2),math.max(1,header-padding))
   if header-padding<self.skill_settings_title_lines*21 then self.skill_settings_title:hide() end
-  place(self.skill_settings_content,padding,header,viewport,math.max(1,ph-header-padding))
+  local footer=math.min(40,math.floor(ph*.34))
+  place(self.skill_settings_content,padding,header,viewport,math.max(1,ph-header-padding-footer))
   -- Very narrow windows retain readable text and permit horizontal scrolling.
   local inner=math.max(220,viewport-18); self.skill_settings_content.content_width=inner
   self.skill_settings_font=math.max(13,math.min(15,tonumber(layout.body_font) or 13))
@@ -344,7 +345,11 @@ function View:layoutSkillSettings(layout)
   for line in (status.."<br>"):gmatch("(.-)<br>") do statusRows=statusRows+math.max(1,math.ceil(#line/math.max(1,math.floor(inner/(font*.58))))) end
   full(self.skill_settings_status,math.max(3,statusRows)*(font+6))
   full(self.skill_settings_reset,row)
-  place(self.skill_settings_cancel,0,y,tabw,row); place(self.skill_settings_save,tabw+gap,y,tabw,row); y=y+row+gap
+  local actionWidth=math.max(1,math.floor((viewport-gap)/2))
+  local actionY=ph-padding-footer+math.min(4,math.floor(footer/5))
+  local actionHeight=math.max(1,ph-padding-actionY)
+  place(self.skill_settings_cancel,padding,actionY,actionWidth,actionHeight)
+  place(self.skill_settings_save,padding+actionWidth+gap,actionY,actionWidth,actionHeight)
   self.skill_settings_content.content_height=y
   self:renderSkillSettings(); View.raiseCards(widgets); return true
 end
@@ -357,7 +362,7 @@ function SkillSettingsView.validate(candidate,widgetValid,labelValid)
     local widget=candidate["skill_settings_"..name]
     local valid=(name=="panel" or name=="content") and widgetValid or labelValid
     if not valid(widget) then return nil,"preserved HUD view is missing skill_settings_"..name end
-    local parent=(name=="panel" or name=="overlay") and candidate.root or (name=="bg" or name=="title" or name=="content") and panel or content
+    local parent=(name=="panel" or name=="overlay") and candidate.root or (name=="bg" or name=="title" or name=="save" or name=="cancel" or name=="content") and panel or content
     if widget.container~=parent then return nil,"preserved HUD skill settings parent is invalid" end
     if ({overlay=true,shoprenew=true,shoprenewall=true,shoprenewmissing=true,trainall=true,format=true,filter=true,preset=true,reset=true,cancel=true,save=true})[name] and type(widget.setClickCallback)~="function" then return nil,"preserved HUD skill settings button is incomplete" end
   end

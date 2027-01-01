@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.70 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.71 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -21,7 +21,7 @@ The HUD syncs the game clock automatically. Type `time` to see the full reply. B
 
 ## Main display and command input
 
-In **OPTIONS**, **ALIGN INPUT: OFF** appears immediately after **AUTO MAIN WRAP**. Its tooltip describes **Align input with main display (left edge only)**. Input alignment is optional and off by default; click the row to turn it on or off. When on, Mudlet's main command input follows the main display's left edge as the window is resized. The input ends before the native Search and status controls, which stay visible together on the right. Search remains on the right; the input is not aligned to the full width of the main display.
+Open **Options → Display & Input** to find **Align Input** just below **Auto Main Wrap**. Its tooltip describes **Align input with main display (left edge only)**. Input alignment is optional and off by default; click the row to turn it on or off. When on, Mudlet's main command input follows the main display's left edge as the window is resized. The input ends before the native Search and status controls, which stay visible together on the right. Search remains on the right; the input is not aligned to the full width of the main display.
 
 Your normal native command input remains available with the same draft, command history, and alias behavior. Turning alignment **OFF** restores the previous input stylesheet and compact-input preference, so the Search and status controls return to their previous visibility. Your alignment choice survives updates and restarts.
 
@@ -33,7 +33,7 @@ Input alignment is independent of **AUTO MAIN WRAP**, which controls line wrappi
 
 Click a tab to see the latest captured list. Switching tabs sends no game commands. Use `skill`, `info magick`, `info runespells` or `tac` to update a specific list. Manual output stays visible in the main display.
 
-**OPTIONS → COMBINED SKILLS / RUNES** defaults to **ON**. Turn it off for a separate Skills card below the Runes, Spells and Tactical tabs. The layout and selected shared tab are saved per profile.
+**OPTIONS → SKILL DISPLAY → COMBINED SKILLS / RUNES** defaults to **ON**. Turn it off for a separate Skills card below the Runes, Spells and Tactical tabs. The layout and selected shared tab are saved per profile.
 
 Short windows use compact tabs, labeled **INV**, **RUN**, **SPL**, **SKL** and **TAC** when space is tight. Scroll to see long names and additional rows. In the shortest layouts the Inventory totals scroll with the items. Enlarge the pane if there is too little space for the tabs. Each Mudlet MultiView pane adjusts independently.
 
@@ -345,7 +345,7 @@ Identity and characteristics come from GMCP plus `info` and `info religion`. Whe
 
 ## Hidden, visible, and unknown
 
-The row below Food and Water shows **Visibility: Hidden**, **Visible**, or **Unknown**. It begins Unknown and resets on character changes. Hide it with **OPTIONS → HIDDEN / VISIBLE: OFF**; the saved choice survives reloads, updates, and restarts.
+The row below Food and Water shows **Visibility: Hidden**, **Visible**, or **Unknown**. It begins Unknown and resets on character changes. Hide it with **OPTIONS → DISPLAY & INPUT → HIDDEN / VISIBLE: OFF**; the saved choice survives reloads, updates, and restarts.
 
 Confirmed self notices such as `You slip into the shadows!`, `You are already unable to be seen!`, and `You are hidden.` show Hidden. `You are invisible.` and `You are now invisible.` also show Hidden: this is a concealment indicator, not a distinction between hiding and magical invisibility. `You reveal yourself!` and `You are no longer invisible.` show Visible. Command echoes such as `set invis on` or `set invis off` do not change status before the game's confirmation. Quoted chat, NPC actions, failed hide attempts, and other characters' INFO do not change it.
 
@@ -374,7 +374,7 @@ The Location section uses GMCP Room information:
 - room flags; and
 - available exits.
 
-To show the optional compass and travel buttons, turn on **OPTIONS → MOVEMENT BUTTONS**. They start off. Available exits light up on the compass. The four travel buttons send `go portal`, `go door`, `go gate` and `go arch`. Your keypad settings and map controls work independently.
+To show the optional compass and travel buttons, turn on **OPTIONS → MOVEMENT & ROUTES → MOVEMENT BUTTONS**. They start off. Available exits light up on the compass. The four travel buttons send `go portal`, `go door`, `go gate` and `go arch`. Your keypad settings and map controls work independently.
 
 See [Automapper and Map Library](AUTOMAPPER_AND_MAP_LIBRARY.md) for map controls.
 

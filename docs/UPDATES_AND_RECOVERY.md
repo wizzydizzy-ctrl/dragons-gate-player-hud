@@ -1,6 +1,6 @@
 # DGHUD Updates and Emergency Recovery
 
-Applies to DGHUD **v0.4.70**.
+Applies to DGHUD **v0.4.71**.
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -45,7 +45,7 @@ Do not enter `dghud update` repeatedly while one update is still running.
 
 ## Automatic updates
 
-Automatic updates are off by default. Toggle them through **OPTIONS → AUTOMATIC UPDATES**.
+Automatic updates are off by default. Toggle them through **OPTIONS → HUD UPDATES → AUTOMATIC UPDATES**.
 
 When enabled, DGHUD attempts the same verified update process after entering a character. When disabled, it skips network update work and immediately starts the normal character-data refresh.
 

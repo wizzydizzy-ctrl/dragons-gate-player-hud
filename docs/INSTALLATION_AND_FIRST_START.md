@@ -1,6 +1,6 @@
 # DGHUD Installation and First Start
 
-This guide covers DGHUD **v0.4.70** including the [quiet character refresh](#first-character-login).
+This guide covers DGHUD **v0.4.71** including the [quiet character refresh](#first-character-login).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -91,9 +91,9 @@ The bridge copies and verifies personal settings, chat history, map collections,
 
 Open **OPTIONS** and check these items:
 
-- Leave **Automatic Updates** off until you decide you want login-time updates.
-- Choose **HUD Text: Small, Normal, or Large** for your screen.
-- For the [combined sidebar](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar), leave **COMBINED SKILLS / RUNES ON** for equal-sized Inventory and Skills / Runes cards below content-sized Combat, or turn it OFF for the unchanged separate boxes. Skills is selected initially; the preference and chosen tab are remembered per profile.
+- In **HUD Updates**, leave **Automatic Updates** off until you decide you want login-time updates.
+- Open **Display & Input** to choose small, normal or large HUD text.
+- For the [combined sidebar](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar), open **Skill Display** and leave **Combined Skills / Runes** on for equal-sized Inventory and Skills / Runes cards below content-sized Combat, or turn it OFF for the unchanged separate boxes. Skills is selected initially; the preference and chosen tab are remembered per profile.
 - Open **Color Settings** and disable any highlight you do not want.
 - Open **Map Settings** and decide which special travel types should begin submaps; separate submaps start off by default.
 - Open **Skills & Runes** to choose main-display and sidebar sorting independently. **SKILL FILTERS** defaults ON: try `skill weapons` or `skill id` to narrow the main results while keeping the complete sidebar. For native arguments such as `skill Rath`, choose **SKILL FILTERS OFF → Save**; this choice survives reloads and updates, separately from **MAIN SKILLS** formatting.

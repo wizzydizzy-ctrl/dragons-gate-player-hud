@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.70. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.71. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -109,7 +109,7 @@ You can cast Vigor or another spell during an autowalk. DGHUD waits for the curr
 
 If you slip and fall down during an autowalk, DGHUD waits out any delay, sends **stand** once, and waits for the game to confirm you are standing. If you are still in the same room and the exit is unchanged, it retries the step and continues to your destination. It retries up to three times per step. Use **walkstop** to cancel.
 
-Check the room number in the fall warning. To review a marked crossing before walking, click once. Double-clicking to walk accepts the warning for that trip. Turn on **Options → Avoid Fall Risks** to look for a route around marked rooms. If none exists, the HUD stays put. This setting starts off. It cannot detect unmarked hazards.
+Check the room number in the fall warning. To review a marked crossing before walking, click once. Double-clicking to walk accepts the warning for that trip. Turn on **Options → MOVEMENT & ROUTES → Avoid Fall Risks** to look for a route around marked rooms. If none exists, the HUD stays put. This setting starts off. It cannot detect unmarked hazards.
 
 An unexpected arrival stops the walk and keeps the destination. Wait for the game to confirm the new room, then review **Retry route** or **Find detour**. If the fall takes you to another room, DGHUD stops so you can check where you landed. A preview can show an exit that failed at least twice on this map. Use `dghud map review failures` to check the list.
 
@@ -182,7 +182,7 @@ The controls above and below the embedded map are:
 - **−** — Zoom out.
 - **Center button** — Recenter on your current room.
 - **+** — Zoom in.
-- **Compass buttons** — Turn on **OPTIONS → MOVEMENT BUTTONS** for the compass and the four GO buttons. They start off. Your map and keyboard controls remain available.
+- **Compass buttons** — Turn on **OPTIONS → MOVEMENT & ROUTES → MOVEMENT BUTTONS** for the compass and the four GO buttons. They start off. Your map and keyboard controls remain available.
 - **MAP SETTINGS** — Open all mapper controls.
 - **Click a known room** — Preview a route on your active map.
 - **Change Map** — Switch maps or open a read-only preview.

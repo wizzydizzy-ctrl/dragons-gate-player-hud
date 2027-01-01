@@ -328,6 +328,8 @@ function Quiet:activity(reason,firstRoom)
     local batch=self.active
     -- Welcome can precede the first Room.Info. Bind this login to that
     -- room only before TAC starts. An actual move always retires the roster.
+    if batch then batch.hiddenTacAt=nil end
+    if self.tail then self.tail.hiddenTacAt=nil end
     if batch and batch.login and firstRoom and not batch.moved and not batch.seen.tac then
       batch.room=firstRoom
     elseif batch then batch.moved=true end
@@ -373,6 +375,7 @@ function Quiet:onOutgoing(command)
   if self.prompt or (key and self.rowKey==key) then self.row=nil; self.prompt=nil end
   local batch=self.active
   if batch then
+    batch.hiddenTacAt=nil
     -- A plain inventory queued behind a periodic group will follow its
     -- later reports. Only use that ordering when inventory is in the middle
     -- of the group. Targeted lookups and ambiguous replies stay public.
@@ -550,6 +553,12 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
     room=room(h),login=login,count=0,announce=login or manual,seen={},prompts=0,jobs=jobs,
     periodic=periodic,direct=direct,trackVitals=periodic or (not direct and (jobs~=nil or verifyRunes))}
   if batch.trackVitals then batch.live=liveVitals(self) end
+  -- A hidden character can get a prompt with no rank text. Only a timed
+  -- read or its background follow-up may own that otherwise ambiguous row.
+  if batch.trackVitals and wanted.tac and h.visibility and batch.room and not h.tactical.pending then
+    local visibility=h.visibility:status()
+    if visibility.status=="hidden" and not visibility.stale then batch.hiddenTacAt=batch.preciseStart end
+  end
   if wanted["info magick"] and h.rune_learning then batch.runeCheck=h.rune_learning:take() end
   if verifyRunes and not batch.runeCheck then return false end
   for key in pairs(wanted) do
@@ -693,13 +702,22 @@ function Quiet:finish(batch,complete)
         batch.reason=(batch.reason and batch.reason.." · " or "")..command:upper().." — "..reason
       end
       local prior=batch.jobs and batch.jobs[key]
-      if not silent and not (prior and prior.retry) and not self.pending[key] and not batch.interrupted
+      -- With no rank text while hidden, leave TAC unconfirmed. The next
+      -- normal cycle will check again without immediately repeating TAC.
+      local quietTac=key=="tac" and complete and not batch.seen.tac and not batch.rejected
+        and (batch.emptyTac or batch.hiddenTacAt and (not batch.wanted.skill or batch.seen.skill))
+      if not quietTac and not silent and not (prior and prior.retry) and not self.pending[key] and not batch.interrupted
           and not batch.cancelled and period>0 and (not sections or sections[command]~=false)
           and (key~="tac" or not batch.moved and batch.room==room(self.hud)) then
         self.pending[key]={at=clock+SETTLE,retry=true,room=batch.room}
         retrying=true
       end
     end
+  end
+  if self.tail and #missing==1 and missing[1]=="TAC" and batch.hiddenTacAt and not batch.rejected
+      and not batch.interrupted and (not batch.wanted.skill or batch.seen.skill) then
+    self.tail.hiddenTacAt=batch.hiddenTacAt
+    self.tail.room=batch.room
   end
   self.applying=nil
   local rendered,updated=pcall(self.hud.refresh,self.hud)
@@ -898,6 +916,7 @@ function Quiet:onLine(value)
     self.tail=nil
     if batch then
       batch.rejected=true
+      batch.hiddenTacAt=nil
       batch.reason="Queue full"
       if batch.queuedInventory then yieldReport(batch,"inventory") end
     end
@@ -916,6 +935,22 @@ function Quiet:onLine(value)
     end
   end
   local owner=batch or self.tail
+  -- Spend real report separators first. One more bare prompt can be the
+  -- empty TAC, either in place or grouped at the end of the same reply.
+  -- It never verifies a roster, earns a vitals prompt or extends a deadline.
+  if owner and owner.hiddenTacAt and owner.prompts==0 and value:match("^ *> *$")
+      and not owner.preservePrompts and promptInTime(self,owner.hiddenTacAt)
+      and owner.room==room(self.hud) and not self.hud.tactical.pending
+      and (not batch or not batch.wanted.skill or batch.seen.skill) then
+    owner.hiddenTacAt=nil
+    if batch then
+      batch.emptyTac=true
+      batch.reader:promptBoundary()
+      if batch.final=="tac" then completed(self,batch,clock) end
+    end
+    self.row=value; self.prompt=true
+    return true
+  end
   local vitals=false
   if owner and owner.prompts>0 and not owner.preservePrompts and Parser.isRefreshVitalsPrompt(value) then
     if (owner.vitals and owner.vitals~=value) or (owner.live and not matchesLive(self,owner,value)) then
@@ -979,6 +1014,7 @@ function Quiet:onLine(value)
   if blank and batch.public then return false end
   if not key then
     if not blank then
+      batch.hiddenTacAt=nil
       if batch.last=="skill" then batch.skillOwner=nil end
       batch.expectPrompt=nil; batch.trackVitals=nil
       -- A visible result after an action owns its prompt. Resume only
@@ -994,6 +1030,7 @@ function Quiet:onLine(value)
     -- No preceding quiet section, or another report broke the sequence.
     yieldReport(batch,key)
   end
+  if key=="tac" then batch.hiddenTacAt=nil end
   batch.last=key
   local owned=not batch.visible[key]
   batch.public=not owned

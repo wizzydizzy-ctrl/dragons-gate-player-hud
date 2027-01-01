@@ -15,6 +15,7 @@ local SkillSort=require("skill_sort")
 local SkillSettingsView=require("skill_settings_view")
 local RefreshSettings=require("settings")
 local MapPanel=require("map_panel")
+local Preferences=require("options_view")
 local View={}; View.__index=View
 local mainInputAlignmentTooltip="Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."
 function View.withFont(text,size) return "<span style='font-size:"..tonumber(size).."px'>"..text.."</span>" end
@@ -495,7 +496,7 @@ function View:selectInventorySection(section)
   return section
 end
 function View:overlayOpen()
-  return self.account_page~=nil or self.character_insights_visible or self.color_menu_visible or self.color_settings_visible or self.chat_settings_visible or self.keybindings_visible or self.skill_settings_visible or self.help_visible or self.feedback_visible or self.support_visible or self.roller_settings_visible or self.roller_result_alert_visible or self.latent_alert_visible or self.map_settings_visible or self.map_library_visible
+  return self.preference_page~=nil or self.refresh_page==true or self.account_page~=nil or self.character_insights_visible or self.color_menu_visible or self.color_settings_visible or self.chat_settings_visible or self.keybindings_visible or self.skill_settings_visible or self.help_visible or self.feedback_visible or self.support_visible or self.roller_settings_visible or self.roller_result_alert_visible or self.latent_alert_visible or self.map_settings_visible or self.map_library_visible
 end
 
 -- A narrow, separate hit target keeps switching tabs local and command-free.
@@ -771,10 +772,10 @@ function View.new(settings)
   end
   self.option_groups={
     {title="Character","character_insights","account_info","refresh_data","refresh_settings","roller_settings"},
-    {title="Skills & lists","skill_settings","list_pins","main_skills","combine_skills_runes"},
-    {title="Display & chat","text_size","color_settings","chat_settings","visibility_status","auto_main_wrap","align_main_input","base_ui_toggle"},
-    {title="Maps & controls","keybindings_settings","movement_buttons","avoid_falls","map_settings"},
-    {title="Help & updates","command_help","auto_update","support"},
+    {title="Skills & lists","skill_settings","list_display","list_pins"},
+    {title="Display & chat","display_settings","color_settings","chat_settings"},
+    {title="Maps & controls","keybindings_settings","travel_settings","map_settings"},
+    {title="Help & updates","command_help","update_settings","support"},
   }
   local actionLabels={command_help="HELP & COMMANDS…",refresh_data="REFRESH CHARACTER DATA",auto_update="AUTOMATIC UPDATES: OFF",base_ui_toggle="MUDLET UI: UNAVAILABLE",text_size="HUD TEXT: NORMAL",auto_main_wrap="AUTO MAIN WRAP: ON",align_main_input="ALIGN INPUT: OFF",chat_settings="CHAT SETTINGS…",keybindings_settings="KEYBINDINGS…",color_settings="COLOR SETTINGS…",map_settings="MAP SETTINGS…",roller_settings="AUTOROLLER…",support="SUPPORT…"}
   if self.settings.world_map then
@@ -797,8 +798,13 @@ function View.new(settings)
   actionLabels.account_info="ACCOUNT INFO…"
   actionLabels.refresh_settings="REFRESH SETTINGS…"
   self.refresh_buttons={}
-  self:createPinMenu()
+  actionLabels.display_settings="DISPLAY & INPUT…"
+  actionLabels.list_display="SKILL DISPLAY…"
+  actionLabels.travel_settings="MOVEMENT & ROUTES…"
+  actionLabels.update_settings="HUD UPDATES…"
   self.option_action_order,self.option_action_buttons={},{}
+  self:createPreferences(actionLabels)
+  self:createPinMenu()
   for i,group in ipairs(self.option_groups) do
     group.heading=label("DGHUD.Header.Options.Group"..i,self.options_scroll,
       "background:#20332a;color:"..t.jade..";font-weight:700;border-bottom:1px solid "..t.border..";")
@@ -807,7 +813,7 @@ function View.new(settings)
       local button=label("DGHUD.Header.Options."..key,self.options_scroll)
       button.option_text=actionLabels[key]
       button:setClickCallback(function()
-        if not self.refresh_page and not self.pin_page and not self.account_page then return self:selectOptionsAction(key) end
+        if not self.refresh_page and not self.preference_page and not self.account_page then return self:selectOptionsAction(key) end
       end)
       self.option_action_order[#self.option_action_order+1]=key
       self.option_action_buttons[key]=button
@@ -834,7 +840,7 @@ function View.new(settings)
   self.color_settings_close:setClickCallback(function() return self:hideColorSettings() end); self.color_settings_overlay:setClickCallback(function() return self:hideColorSettings() end); self.color_settings_visible=false
   for _,widget in ipairs({self.color_menu_scrim,self.color_menu,self.color_menu_bg,self.options_scroll}) do widget:hide() end
   for _,widget in ipairs({self.color_settings_overlay,self.color_settings_panel,self.color_settings_bg,self.color_settings_title,self.color_settings_content,self.color_settings_close}) do widget:hide() end; for _,button in pairs(self.color_option_buttons) do button:hide() end
-  for _,button in pairs(self.option_action_buttons) do button:hide() end
+  for _,key in ipairs(self.option_action_order) do self.option_action_buttons[key]:hide() end
   self.clock_header=label("DGHUD.Header.Clock",self.root,"background:transparent;color:"..t.text..";padding:8px 18px;")
   self.attribute_strip=label("DGHUD.AttributeStrip",self.root,"background:transparent;color:"..t.text..";padding:10px 12px;")
   self.chat_container=Geyser.Container:new({name="DGHUD.Chat",x=0,y=0,width=100,height=240},self.root)
@@ -1183,6 +1189,7 @@ function View.new(settings)
   for _,widget in ipairs({self.map_library_overlay,self.map_library_panel,self.map_library_bg,self.map_library_title,self.map_library_copy,self.map_library_search_label,self.map_library_search,self.map_library_list,self.map_collection_list,self.map_library_copy_button,self.map_library_close}) do widget:hide() end; for _,button in pairs(self.map_library_filters) do button:hide() end; for _,button in pairs(self.map_library_modes) do button:hide() end; for _,button in pairs(self.map_library_actions) do button:hide() end; for _,button in pairs(self.map_collection_actions) do button:hide() end; for _,button in pairs(self.map_library_download_actions) do button:hide() end
   self:setChatVisible(settings.chat and settings.chat.visible)
   self:setChatSounds(settings.chat and settings.chat.sounds)
+  self:styleOptionWindows()
   return self
 end
 function View:isChatVisible()
@@ -2077,6 +2084,7 @@ function View:applyLayout(layout)
   self:applyChatWrap(layout)
   if self.practice_visible then self:renderPracticePanel() end
   self:layoutColorMenu(layout)
+  self:layoutPreferences(layout)
   self:layoutColorSettings(layout)
   self:layoutChatSettings(layout)
   self:layoutKeybindingSettings(layout)
@@ -2145,9 +2153,10 @@ local pinHints={skills="skill",runes="info magick",spells="info runespells"}
 local pinPageSize=8
 local pinControls={"back","close","title","skills","runes","spells","hint","previous","count","next"}
 function View:createPinMenu()
-  self.pin_buttons={}
+  self.pin_buttons={back=self.preferences.back,close=self.preferences.close}
   local function control(key)
-    local button=label("DGHUD.Header.Pins."..key,self.options_scroll)
+    if self.pin_buttons[key] then return end
+    local button=label("DGHUD.Header.Pins."..key,self.preferences.body)
     self.pin_buttons[key]=button
     button:hide()
   end
@@ -2157,7 +2166,7 @@ end
 
 -- Only an explicit open, tab choice or save reads pins. Relayouts are passive.
 function View:showPinMenu(kind,notice,failed,previous,display,focus)
-  if self.disposed or not self.root or not self.color_menu_visible or not self.layout then return end
+  if self.disposed or not self.root or self.preference_page~="list_pins" or not self.layout then return end
   local ok,data,err=pcall(self.options_action_callback,"list_pins",display or (previous and previous.target))
   local page={kind=kind,rows={},number=1}
   self.pin_page=page
@@ -2195,7 +2204,7 @@ function View:showPinMenu(kind,notice,failed,previous,display,focus)
   page.pages=math.max(1,math.ceil(#page.rows/pinPageSize))
   page.number=math.min(page.number,page.pages)
   self:bindPinMenu()
-  return self:layoutColorMenu(self.layout)
+  return self:layoutPreferences(self.layout)
 end
 
 function View:bindPinMenu()
@@ -2203,13 +2212,11 @@ function View:bindPinMenu()
   local number=page.number
   local function bind(key,callback)
     self.pin_buttons[key]:setClickCallback(function()
-      if self.disposed or not self.root or not self.color_menu_visible or self.pin_page~=page
+      if self.disposed or not self.root or self.preference_page~="list_pins" or self.pin_page~=page
           or page.number~=number or page.saving then return end
       return callback()
     end)
   end
-  bind("back",function() self.pin_page=nil; return self:layoutColorMenu(self.layout) end)
-  bind("close",function() return self:setColorMenuVisible(false) end)
   for _,kind in ipairs(pinKinds) do bind(kind,function() return self:showPinMenu(kind) end) end
   for _,key in ipairs({"previous","next"}) do
     bind(key,function()
@@ -2217,7 +2224,7 @@ function View:bindPinMenu()
       if target<1 or target>page.pages then return end
       page.number,page.notice=target,nil
       self:bindPinMenu()
-      return self:layoutColorMenu(self.layout)
+      return self:layoutPreferences(self.layout)
     end)
   end
   for i=1,pinPageSize do
@@ -2244,13 +2251,13 @@ function View:layoutPinMenu(width,row,font,raised)
   local function show(key,text,x,w,style,callback)
     local button=self.pin_buttons[key]
     if not button then
-      button=label("DGHUD.Header.Pins."..key,self.options_scroll,nil,self.geyser)
+      button=label("DGHUD.Header.Pins."..key,self.preferences.body,nil,self.geyser)
       self.pin_buttons[key]=button
     end
     if callback then
       local number=page.number
       button:setClickCallback(function()
-        if self.disposed or not self.root or not self.color_menu_visible or self.pin_page~=page
+        if self.disposed or not self.root or self.preference_page~="list_pins" or self.pin_page~=page
             or page.number~=number or page.saving or style=="disabled" then return end
         return callback()
       end)
@@ -2269,11 +2276,7 @@ function View:layoutPinMenu(width,row,font,raised)
   if page.sort and page.owner then
     return require("list_order_view").layout(self,page,show,function(v) y=v end,width,pinPageSize,pinHints)
   end
-  local half=math.floor(width/2)
-  y=y+math.max(show("back","‹ OPTIONS",0,half-1),show("close","CLOSE",half+1,half-1))
-  local title="LIST ORDER & PINS"
-  if page.character and page.character~="" then title=title.." · "..page.character end
-  y=y+show("title",title,0,width,"title")
+  y=y+show("title",page.character or "Current character",0,width,"title")
   local slot=math.floor(width/3)
   local h=0
   for i,kind in ipairs(pinKinds) do
@@ -2305,12 +2308,12 @@ end
 require("account_view").attach(View,label,place,menuText,input)
 
 require("refresh_view").attach(View,label,place,menuText)
+Preferences.attach(View,label,place,menuText)
 
 function View:layoutColorMenu(layout)
-  for _,button in pairs(self.pin_buttons) do button:hide() end
-  if not self.color_menu_visible or self.pin_page or self.account_page then
+  if not self.color_menu_visible or self.account_page then
     for _,group in ipairs(self.option_groups) do group.heading:hide() end
-    for _,button in pairs(self.option_action_buttons) do button:hide() end
+    for _,key in ipairs(self.option_action_order) do self.option_action_buttons[key]:hide() end
   end
   if not self.color_menu_visible then
     self.color_menu_scrim:hide(); self.color_menu:hide(); self.color_menu_bg:hide(); self.options_scroll:hide()
@@ -2320,17 +2323,15 @@ function View:layoutColorMenu(layout)
   local height=tonumber(layout.window_height) or 800
   local anchor=self.options_anchor or {}
   local y=(tonumber(anchor.y) or 0)+(tonumber(anchor.height) or 0)+4
-  local menuWidth=math.min(self.pin_page and 610 or 304,math.max(1,width-8))
+  local menuWidth=math.min(320,math.max(1,width-8))
   local inner=math.max(12,menuWidth-28) -- reserve space for the vertical scrollbar
   local row=math.max(30,(layout.color_toggle_font or 11)+16)
   local font=math.min(13,layout.color_toggle_font or 11)
   local total=0
   local raised={self.color_menu_scrim,self.color_menu,self.color_menu_bg,self.options_scroll}
-  if self.pin_page then
-    total=self:layoutPinMenu(inner,row,font,raised)
-  else
+  do
     self.option_inner=inner
-    self:renderColorOptions()
+    self:renderOptionsMenu()
     local function add(button,h)
       place(button,0,total,inner,h)
       raised[#raised+1]=button
@@ -3178,6 +3179,7 @@ function View:renderChatSounds(font)
 end
 function View:chatSettingsWidgets()
   local widgets={self.chat_settings_overlay,self.chat_settings_panel,self.chat_settings_bg,self.chat_settings_title,self.chat_settings_content,self.chat_settings_visibility,self.chat_settings_text,self.chat_settings_sources_caption,self.chat_settings_clear_visible,self.chat_settings_clear_saved,self.chat_settings_status,self.chat_settings_close,self.chat_sound_caption,self.chat_sound_explanation,self.chat_sound_volume,self.chat_sound_volume_down,self.chat_sound_volume_up,self.chat_sound_status}
+  widgets[#widgets+1]=self.chat_settings_x
   widgets[#widgets+1]=self.chat_settings_outgoing
   widgets[#widgets+1]=self.chat_settings_height_caption
   for _,key in ipairs(chatSizeControls) do widgets[#widgets+1]=self["chat_settings_height_"..key] end
@@ -3189,7 +3191,7 @@ function View:layoutChatSettings(layout)
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
   local widgets=self:chatSettingsWidgets(); if not self.chat_settings_visible then for _,widget in ipairs(widgets) do widget:hide() end; return true end
   local width,height=math.max(1,layout.window_width or 1200),math.max(1,layout.window_height or 800); local margin=layout.mode=="compact" and 8 or 18; local pw,ph=math.min(740,math.max(1,width-margin*2)),math.min(740,math.max(1,height-margin*2)); local x=math.floor((width-pw)/2); local y=math.floor((height-ph)/2); local font=math.max(layout.mode=="compact" and 9 or 10,math.min(14,(layout.body_font or 14)-2)); local pad=math.max(6,math.min(14,math.floor(math.min(pw,ph)*.03))); local gap=6; local title_h=math.max(24,font+14); local close_h=math.max(26,font+14); local close_y=math.max(pad,ph-pad-close_h); local content_y=pad+title_h+gap; local content_h=math.max(1,close_y-gap-content_y); local inner_w=math.max(1,pw-pad*2); self.chat_settings_compact_copy=pw<430
-  place(self.chat_settings_overlay,0,0,"100%","100%"); place(self.chat_settings_panel,x,y,pw,ph); place(self.chat_settings_bg,0,0,"100%","100%"); place(self.chat_settings_title,pad,pad,pw-pad*2,title_h); place(self.chat_settings_content,pad,content_y,inner_w,content_h); place(self.chat_settings_close,math.max(pad,pw-pad-110),close_y,math.min(110,pw-pad*2),close_h)
+  place(self.chat_settings_overlay,0,0,"100%","100%"); place(self.chat_settings_panel,x,y,pw,ph); place(self.chat_settings_bg,0,0,"100%","100%"); place(self.chat_settings_title,pad,pad,pw-pad*2-40,title_h); place(self.chat_settings_x,pw-pad-34,pad,34,title_h); place(self.chat_settings_content,pad,content_y,inner_w,content_h); place(self.chat_settings_close,math.max(pad,pw-pad-110),close_y,math.min(110,pw-pad*2),close_h)
   local control_w=listViewportWidth(self.chat_settings_content,inner_w,self.list_scrollbar_width); self.chat_settings_font=font
   local cy=0; local visibility_h=math.max(36,font+22); place(self.chat_settings_visibility,0,cy,control_w,visibility_h); cy=cy+visibility_h+gap
   place(self.chat_settings_outgoing,0,cy,control_w,visibility_h); cy=cy+visibility_h+gap
@@ -3249,7 +3251,8 @@ end
 function View:setVisibilityDisplay(enabled)
   self.settings.display=self.settings.display or {}; self.settings.display.visibility_status=enabled~=false
   local button=self.option_action_buttons and self.option_action_buttons.visibility_status
-  if button then button.option_text="HIDDEN / VISIBLE: "..(enabled~=false and "ON" or "OFF"); button:echo("<center><b>"..button.option_text.."</b></center>") end
+  if button then button.option_text="HIDDEN / VISIBLE: "..(enabled~=false and "ON" or "OFF") end
+  if self.preference_page=="display_settings" and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return enabled~=false
 end
 function View:showChatSettings()
@@ -3265,16 +3268,16 @@ function View:showChatSettings()
   self.chat_settings_visible=true; self.chat_settings_clear_pending=false; self.chat_settings_status_text=nil; self:setColorMenuVisible(false); if self.layout then self:layoutChatSettings(self.layout) end; return true
 end
 function View:hideChatSettings() if self.disposed or not self.root then return nil,"HUD view is unavailable." end; self.chat_settings_visible=false; self.chat_settings_clear_pending=false; for _,widget in ipairs(self:chatSettingsWidgets()) do widget:hide() end; return true end
-function View:keybindingWidgets() local widgets={self.keybindings_overlay,self.keybindings_panel,self.keybindings_bg,self.keybindings_title,self.keybindings_content,self.keybindings_text,self.keybindings_enable,self.keybindings_defaults,self.keybindings_status,self.keybindings_save,self.keybindings_cancel}; for _,field in pairs(self.keybinding_fields or {}) do widgets[#widgets+1]=field.caption; widgets[#widgets+1]=field.input end; return widgets end
+function View:keybindingWidgets() local widgets={self.keybindings_overlay,self.keybindings_panel,self.keybindings_bg,self.keybindings_title,self.keybindings_x,self.keybindings_content,self.keybindings_text,self.keybindings_enable,self.keybindings_defaults,self.keybindings_status,self.keybindings_save,self.keybindings_cancel}; for _,field in pairs(self.keybinding_fields or {}) do widgets[#widgets+1]=field.caption; widgets[#widgets+1]=field.input end; return widgets end
 function View:layoutKeybindingSettings(layout)
   local widgets=self:keybindingWidgets(); if not self.keybindings_visible then for _,widget in ipairs(widgets) do widget:hide() end; return true end
   local width,height=math.max(1,layout.window_width or 1200),math.max(1,layout.window_height or 800); local margin=layout.mode=="compact" and 8 or 18; local pw,ph=math.min(720,width-margin*2),math.min(620,height-margin*2); local x=math.floor((width-pw)/2); local y=math.floor((height-ph)/2); local font=math.max(9,math.min(13,(layout.body_font or 14)-3)); local footer=52
-  place(self.keybindings_overlay,0,0,"100%","100%"); place(self.keybindings_panel,x,y,pw,ph); place(self.keybindings_bg,0,0,"100%","100%"); place(self.keybindings_title,14,9,pw-28,32); place(self.keybindings_content,14,44,pw-28,ph-44-footer)
+  place(self.keybindings_overlay,0,0,"100%","100%"); place(self.keybindings_panel,x,y,pw,ph); place(self.keybindings_bg,0,0,"100%","100%"); place(self.keybindings_title,14,9,pw-68,32); place(self.keybindings_x,pw-48,9,34,28); place(self.keybindings_content,14,44,pw-28,ph-44-footer)
   local inner=pw-38; place(self.keybindings_text,0,0,inner,46); place(self.keybindings_enable,0,50,inner,32); place(self.keybindings_defaults,0,88,inner,32)
   local columns=pw>=540 and 2 or 1; local gap=10; local cw=columns==2 and (inner-gap)/2 or inner; local rowHeight=43; local top=128
   for index,key in ipairs(self.keybinding_order) do local column=(index-1)%columns; local row=math.floor((index-1)/columns); local field=self.keybinding_fields[key]; local fx=column*(cw+gap); local fy=top+row*rowHeight; place(field.caption,fx,fy,cw,18); place(field.input,fx,fy+18,cw,23); field.input:setStyleSheet("background:#080b0a;border:1px solid "..self.settings.theme.border..";border-radius:3px;color:"..self.settings.theme.text..";font-size:"..font.."px;") end
   local rows=math.ceil(#self.keybinding_order/columns); local statusY=top+rows*rowHeight+8; place(self.keybindings_status,0,statusY,inner,50); self.keybindings_content.content_height=statusY+54
-  local bw=120; place(self.keybindings_cancel,pw-14-bw*2-10,ph-42,bw,32); place(self.keybindings_save,pw-14-bw,ph-42,bw,32); self:renderKeybindingSettings(false); View.raiseCards(widgets); return true
+  local bw=math.min(120,math.max(1,math.floor((pw-38)/2))); place(self.keybindings_cancel,pw-14-bw*2-10,ph-42,bw,32); place(self.keybindings_save,pw-14-bw,ph-42,bw,32); self:renderKeybindingSettings(false); View.raiseCards(widgets); return true
 end
 function View:renderKeybindingSettings(populate)
   if not self.keybindings_draft then return true end; local font=self.layout and math.max(9,math.min(13,(self.layout.body_font or 14)-3)) or 11; local t=self.settings.theme
@@ -3645,6 +3648,7 @@ function View:layoutRollerResultAlert(layout)
 end
 function View:layoutRollerSettings(layout)
   local widgets={self.roller_overlay,self.roller_panel,self.roller_bg,self.roller_content,self.roller_title,self.roller_status,self.roller_save,self.roller_cancel,self.roller_arrange_caption,self.roller_minimums_only}; for _,button in pairs(self.roller_arrange_buttons or {}) do widgets[#widgets+1]=button end; for _,entry in pairs(self.roller_fields or {}) do widgets[#widgets+1]=entry.caption; widgets[#widgets+1]=entry.input end; for _,button in pairs(self.roller_toggles or {}) do widgets[#widgets+1]=button end; for _,button in pairs(self.roller_action_buttons or {}) do widgets[#widgets+1]=button end
+  widgets[#widgets+1]=self.roller_x
   widgets[#widgets+1]=self.roller_session_best
   for _,widget in ipairs(self:rollerAlertSettingsWidgets()) do widgets[#widgets+1]=widget end
   if not self.roller_settings_visible then
@@ -3662,11 +3666,12 @@ function View:layoutRollerSettings(layout)
     View.raiseCards({self.roller_overlay,self.roller_panel,self.roller_bg})
     return self:layoutRollInsights(panelWidth,panelHeight,font)
   end
-  local tabWidth=math.min(156,math.floor(panelWidth*.42))
-  place(self.roller_title,14,8,panelWidth-34-tabWidth,header-8)
-  self.roller_title:echo(View.withFont(panelWidth<440 and "<b>AUTOROLLER</b>" or "<b>AUTOROLLER SETTINGS</b>",font+2))
-  place(self.roller_insight_tab,panelWidth-14-tabWidth,3,tabWidth,header-6)
-  self.roller_insight_tab:echo(View.withFont("<center><b>ROLL INSIGHTS</b></center>",math.min(font,math.max(9,math.floor(tabWidth/11)))))
+  local tabWidth=math.min(156,math.floor((panelWidth-40)*.42))
+  place(self.roller_title,14,6,panelWidth-74-tabWidth,header-6)
+  place(self.roller_x,panelWidth-48,3,34,header-6)
+  self.roller_title:echo(View.withFont(panelWidth<480 and "<b>AUTOROLLER</b>" or "<b>AUTOROLLER SETTINGS</b>",font+2))
+  place(self.roller_insight_tab,panelWidth-54-tabWidth,3,tabWidth,header-6)
+  self.roller_insight_tab:echo(View.withFont(panelWidth<320 and "<center>Insights</center>" or "<center><b>ROLL INSIGHTS</b></center>",math.min(font,math.max(9,math.floor(tabWidth/11)))))
   widgets[#widgets+1]=self.roller_insight_tab
   local gap=10; local contentWidth=math.max(1,panelWidth-28); local compact=layout.mode=="compact"; local columns=not compact and panelWidth>=400 and 2 or 1; local columnWidth=columns==2 and (contentWidth-gap)/2 or contentWidth; local contentTop=header; local viewportHeight=math.max(1,panelHeight-header-footer); local rowHeight=42; local modeSectionHeight=compact and 110 or 64
   place(self.roller_content,14,contentTop,contentWidth,viewportHeight)
@@ -3785,7 +3790,7 @@ function View:setAutoUpdateEnabled(enabled)
   if button then
     button.option_text=self.settings.developer_build and "DEVELOPER BUILD: LOCAL UPDATES" or "AUTOMATIC UPDATES: "..(self.auto_update_enabled and "ON" or "OFF")
   end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return self.auto_update_enabled
 end
 function View:setBaseUIVisible(enabled,available)
@@ -3793,7 +3798,7 @@ function View:setBaseUIVisible(enabled,available)
   self.base_ui_available=available==true
   local button=self.option_action_buttons and self.option_action_buttons.base_ui_toggle
   if button then button.option_text="MUDLET UI: "..(not self.base_ui_available and "UNAVAILABLE" or (self.base_ui_visible and "ON" or "OFF")) end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return self.base_ui_visible
 end
 function View:setDisplayTextSize(name)
@@ -3802,21 +3807,21 @@ function View:setDisplayTextSize(name)
   self.display_text_size=name
   local button=self.option_action_buttons and self.option_action_buttons.text_size
   if button then button.option_text="HUD TEXT: "..name:upper() end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return name
 end
 function View:setMainConsoleAutoWrap(enabled)
   self.main_console_auto_wrap=enabled~=false
   local button=self.option_action_buttons and self.option_action_buttons.auto_main_wrap
   if button then button.option_text="AUTO MAIN WRAP: "..(self.main_console_auto_wrap and "ON" or "OFF") end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return self.main_console_auto_wrap
 end
 function View:setMainSkillsEnabled(enabled)
   self.main_skills_enabled=enabled~=false
   local button=self.option_action_buttons and self.option_action_buttons.main_skills
   if button then button.option_text="MAIN SKILLS: "..(self.main_skills_enabled and "ON" or "OFF") end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return self.main_skills_enabled
 end
 function View:setMovementButtons(enabled)
@@ -3825,7 +3830,7 @@ function View:setMovementButtons(enabled)
     button.option_text="MOVEMENT BUTTONS: "..(enabled and "ON" or "OFF")
     if button.setToolTip then button:setToolTip("Show the compass and GO buttons below the map. Keypad bindings are separate.") end
   end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
 end
 function View:setCombinedSkillsRunes(enabled)
   self.combine_skills_runes=enabled~=false
@@ -3837,7 +3842,7 @@ function View:setCombinedSkillsRunes(enabled)
     if button.setToolTip then pcall(button.setToolTip,button,"Share a taller box for Skills, Runes, Spells and Tactical. OFF keeps Skills separate when space allows. Switching tabs sends no game command.") end
   end
   if self.layout then self:applyLayout(self.layout) end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return self.combine_skills_runes
 end
 function View:bindSkillsRunesCallbacks()
@@ -3908,7 +3913,7 @@ function View:setMainInputAligned(enabled,reason)
     button.option_text="ALIGN INPUT: "..(self.main_input_aligned and (self.main_input_alignment_reason and "ON (PAUSED)" or "ON") or "OFF")
     if button.setToolTip then pcall(button.setToolTip,button,self.main_input_alignment_reason and ("Input alignment paused: "..safeText(self.main_input_alignment_reason)) or mainInputAlignmentTooltip) end
   end
-  if self.color_menu_visible then self:renderColorOptions() end
+  if self.preference_page and not self.pin_page and not self.preferences.saving then self:layoutPreferences(self.layout) end
   return self.main_input_aligned
 end
 function View:setFeedbackCallback(callback) self.feedback_callback=type(callback)=="function" and callback or nil; return true end
@@ -3922,18 +3927,19 @@ function View:setMapSettingsActionCallback(callback) self.map_settings_action_ca
 function View:selectOptionsAction(action)
   if self.disposed or not self.root then return nil,"HUD view is unavailable." end
   if self.account_page then return end
-  if action=="avoid_falls" and self.options_action_callback then
+  if self.preferences and self.preferences.keys[action] then
+    if not self.options_action_callback then return nil,"options action is unavailable" end
+    if action~="avoid_falls" then return self.options_action_callback(action) end
     local saved=self.options_action_callback("auto_refresh",action)
     if not saved then return nil,"Could not save route settings." end
     self.settings.display.avoid_falls=saved.avoid_falls
     self.option_action_buttons.avoid_falls.option_text="AVOID FALL RISKS: "..(saved.avoid_falls and "ON" or "OFF")
-    self:renderColorOptions()
     return true
   end
   if action=="account_info" then return self:showAccountInfo() end
-  if action=="list_pins" then
-    if self.refresh_page or self.pin_page then return end
-    return self:showPinMenu("skills")
+  if Preferences.has(action) then
+    if self.refresh_page or self.preference_page then return end
+    return self:showPreferences(action)
   end
   if action=="refresh_settings" then return self:showRefreshSettings() end
   self:setColorMenuVisible(false)
@@ -4065,7 +4071,7 @@ function View:selectedMapLibraryEntry() return self.map_library_selected and sel
 function View:setMapLibraryImportPending(value,combine) self.map_library_import_pending=value==true; self.map_library_combine_pending=self.map_library_import_pending and combine==true; if self.layout then self:layoutMapLibrary(self.layout) end; return true end
 function View:setColorMenuVisible(visible)
   if self.account_page then self:hideAccountInfo() end
-  self.pin_page=nil
+  self:hidePreferences()
   self:hideRefreshSettings()
   self.color_menu_visible=visible==true
   if self.color_menu_visible then self:hideSkillSettings(); self:hideCharacterInsights() end
@@ -4081,12 +4087,17 @@ function View:renderColorOptions()
     button:setStyleSheet("background:"..(enabled and "#17231c" or "#111512")..";border:1px solid "..(enabled and "#385044" or t.border)..";border-radius:4px;color:"..color..";font-weight:700;")
     button:echo(View.withFont("<center>"..button.option_text.." &nbsp; <b>"..(enabled and "ON" or "OFF").."</b></center>",font))
   end
-  local menuFont=math.min(13,font)
-  for _,button in pairs(self.option_action_buttons or {}) do
+  return true
+end
+function View:renderOptionsMenu()
+  local t=self.settings.theme
+  local menuFont=math.min(13,self.layout and self.layout.color_toggle_font or 11)
+  for _,key in ipairs(self.option_action_order or {}) do
+    local button=self.option_action_buttons[key]
     local text,lines=menuText(button.option_text,self.option_inner or 276,menuFont)
     button.option_lines=lines
-    button:setStyleSheet("background:#151d18;border:1px solid "..t.border..";border-radius:4px;color:"..t.accent..";font-weight:700;")
-    button:echo(View.withFont("<center>"..text.."</center>",menuFont))
+    button:setStyleSheet("background:#14231e;border:1px solid "..t.border..";border-radius:5px;color:"..t.text..";font-weight:600;")
+    button:echo(View.withFont("&nbsp; "..text,menuFont))
   end
   return true
 end
@@ -4205,7 +4216,7 @@ end
 function View:setColorOptions(options)
   options=type(options)=="table" and options or {}
   for _,key in ipairs(self.color_option_order) do if options[key]~=nil then self.color_options[key]=options[key]~=false end end
-  self.color_enabled=self.color_options.enabled~=false; self:setColorEnabled(self.color_enabled); self:renderColorOptions(); return true
+  self.color_enabled=self.color_options.enabled~=false; self:setColorEnabled(self.color_enabled); return true
 end
 function View:selectColorOption(key)
   if not self.color_option_buttons[key] then return nil,"unknown color option" end
@@ -4664,6 +4675,11 @@ function View.validateReusable(candidate,settings)
   local expectedSettings=type(settings)=="table" and settings.view_settings_contract or nil
   if type(expected)~="string" or #expected~=64 or candidate.view_contract~=expected then return nil,"preserved HUD view contract does not match" end
   if type(expectedSettings)~="string" or #expectedSettings~=64 or candidate.view_settings_contract~=expectedSettings then return nil,"preserved HUD settings contract does not match" end
+  local intact,problem=Preferences.validate(candidate,reusableWidget,reusableLabel)
+  if not intact then return nil,problem end
+  for _,id in ipairs({"keybindings_x","chat_settings_x","roller_x"}) do
+    if not reusableLabel(candidate[id]) then return nil,"Missing window control" end
+  end
   if type(candidate.option_groups)~="table" or #candidate.option_groups~=5 then return nil,"Missing options groups" end
   for _,group in ipairs(candidate.option_groups) do
     if not reusableLabel(group.heading) then return nil,"Missing options heading" end
@@ -4831,6 +4847,7 @@ end
 function View:prepareForReuse(settings)
   local valid,why=View.validateReusable(self,settings); if not valid then return nil,why end
   self:bindChatSizeCallbacks()
+  self:hidePreferences()
   self:hideRefreshSettings()
   self:hideAccountInfo()
   self:hidePracticePanel()
@@ -4909,6 +4926,7 @@ function View:delete()
     self.floor_controls_styled=nil
   end
   pcall(self.hideRefreshSettings,self)
+  pcall(self.hidePreferences,self)
   pcall(self.stopRollerAlertPreview,self)
   pcall(self.hideRollerResultAlert,self)
   self.roller_settings_visible=false; self.roller_draft=nil; self.roller_alert_status=nil

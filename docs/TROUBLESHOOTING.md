@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.70** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.71** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -111,14 +111,14 @@ The fix refreshes hidden-row edits locally. You should not need to send Enter or
 - In the [combined layout](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar), select **Skills** or **Runes** below Inventory, then put the mouse over the list itself, not its title or surrounding card. Both lists keep updating while hidden; switching tabs sends no request.
 - Use the vertical bar on the right for more rows.
 - Use the horizontal bar at the bottom for long names or hidden columns.
-- Try **OPTIONS → HUD TEXT: Small** if the window is narrow.
+- Try **OPTIONS → DISPLAY & INPUT → HUD TEXT: Small** if the window is narrow.
 - The existing **INV**, **RUN**, and **SKL** compact tabs are a fallback only when a short or narrow window needs them for readable space. At compact widths they appear above the chatbox. Inventory's Equipped, Carried, Backpack, Damaged and Repair sections remain available. If the window is exceptionally short, enlarge it vertically to restore the optional list strip; the game console is kept visible first.
 
-The lists retain all parsed rows even when only part of the list fits. In the combined layout, **OPTIONS → COMBINED SKILLS / RUNES OFF** restores separate Skills and Runes boxes without changing fonts, sorting, colors, column alignment, or scrollbars. The preference and selected combined-card tab are remembered per profile through updates, restarts, and character changes.
+The lists retain all parsed rows even when only part of the list fits. In the combined layout, **OPTIONS → SKILL DISPLAY → COMBINED SKILLS / RUNES OFF** restores separate Skills and Runes boxes without changing fonts, sorting, colors, column alignment, or scrollbars. The preference and selected combined-card tab are remembered per profile through updates, restarts, and character changes.
 
 ## Text wraps differently after resizing
 
-DGHUD calculates wrap columns from the actual main-display and chatbox pixel widths while **OPTIONS → AUTO MAIN WRAP** is on. Turn it off if you want Mudlet's profile preference to control the main game window instead. Chatbox wrapping remains responsive either way.
+DGHUD calculates wrap columns from the actual main-display and chatbox pixel widths while **OPTIONS → DISPLAY & INPUT → AUTO MAIN WRAP** is on. Turn it off if you want Mudlet's profile preference to control the main game window instead. Chatbox wrapping remains responsive either way.
 
 For automatic wrapping, run:
 

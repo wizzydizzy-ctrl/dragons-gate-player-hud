@@ -1577,7 +1577,7 @@ test("color options menu exposes current and future feature toggles",function()
   view:setColorOptions({enabled=true,notice=true,room=true,exits=false,currency=true,races=true,classes=true,portal=true,attack=true,damage=true,danger=true,recovery=true,upkeep=true,spell=true,discovery=true,illumination=true})
   view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
   eq(view.color_menu_visible,true); eq(view.color_menu.visible,true); eq(view.color_menu_scrim.visible,true)
-  eq(#view.option_action_order,23); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
+  eq(#view.option_action_order,17); view:setAutoUpdateEnabled(false); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: OFF"); view:setAutoUpdateEnabled(true); eq(view.option_action_buttons.auto_update.option_text,"AUTOMATIC UPDATES: ON"); eq(view:setDisplayTextSize("small"),"small"); eq(view.option_action_buttons.text_size.option_text,"HUD TEXT: SMALL"); eq(view:setMainConsoleAutoWrap(false),false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF"); eq(view:setMainConsoleAutoWrap(true),true); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: ON"); view.option_action_buttons.color_settings.click(); eq(view.color_settings_visible,true)
   for _,key in ipairs(view.color_option_order) do eq(view.color_option_buttons[key].visible,true) end
   eq(view.color_option_buttons.room.message:find("ROOM TITLES",1,true)~=nil,true)
   eq(view.color_option_buttons.exits.message:find("OFF",1,true)~=nil,true)
@@ -1600,7 +1600,7 @@ test("movement buttons are opt-in and the menu reflects the saved choice",functi
     view:setMovementButtons(calls==1)
     return true
   end)
-  view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
+  view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click(); assert(view.option_action_buttons.travel_settings.click())
   eq(button.visible,true); button.click()
   eq(calls,1); eq(button.option_text,"MOVEMENT BUTTONS: ON")
   button.click()
@@ -1674,7 +1674,7 @@ test("pinned lists explain missing data and keep failed saves retryable",functio
   view.color_menu_scrim.click(); b[1].click(); eq(writes,2); eq(view.pin_page,nil)
 end)
 
-test("pinned lists paginate and wrap in the options scroll box without reads on resize",function()
+test("pinned lists paginate and wrap in the centered pin window without reads on resize",function()
   local view=chatView()
   local data={owner="a",skills={{name=string.rep("Long",22)}}}
   for i=2,10 do data.skills[i]={name="Skill "..i} end
@@ -1685,14 +1685,16 @@ test("pinned lists paginate and wrap in the options scroll box without reads on 
   local b=view.pin_buttons
   for _,size in ipairs({{1600,900},{320,240},{220,120}}) do
     view:applyLayout(require("layout").compute(size[1],size[2]))
-    for _,button in pairs(b) do
-      eq(button.parent,view.options_scroll); eq(button.visible,true)
-      assert(button.x>=0 and button.x+button.width<=view.options_scroll.width)
-      assert(button.y>=0 and button.y+button.height<=view.options_scroll.content_height)
+    for key,button in pairs(b) do
+      if key=="back" or key=="close" then eq(button.parent,view.preferences.box);eq(button.visible,true) else
+      eq(button.parent,view.preferences.body); eq(button.visible,true)
+      assert(button.x>=0 and button.x+button.width<=view.preferences.body.width)
+      assert(button.y>=0 and button.y+button.height<=view.preferences.body.content_height)
+      end
     end
     assert(b[1].message:find("<br>",1,true)); assert(b[2].y>=b[1].y+b[1].height)
   end
-  assert(view.options_scroll.content_height>view.options_scroll.height)
+  assert(view.preferences.body.content_height>view.preferences.body.height)
   local stale=b[1].click
   b.next.click(); stale(); eq(b[3].visible,false); assert(b[1].message:find("Skill 9",1,true))
   b.previous.click(); eq(b[8].visible,true); eq(calls,1)
@@ -1787,12 +1789,12 @@ end)
 test("main input alignment defaults off immediately after automatic main wrap",function()
   local view=chatView(); local button=view.option_action_buttons.align_main_input
   eq(view.main_input_aligned,false); eq(button.option_text,"ALIGN INPUT: OFF")
-  eq(button.tooltip,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."); eq(button.parent,view.options_scroll)
-  eq(table.concat(view.option_action_order,","),"character_insights,account_info,refresh_data,refresh_settings,roller_settings,skill_settings,list_pins,main_skills,combine_skills_runes,text_size,color_settings,chat_settings,visibility_status,auto_main_wrap,align_main_input,base_ui_toggle,keybindings_settings,movement_buttons,avoid_falls,map_settings,command_help,auto_update,support")
-  view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
+  eq(button.tooltip,"Align input with main display (left edge only). Input ends before Mudlet's native Search/status controls, which stay visible on the right. Your normal input, draft, history, and aliases remain available. OFF restores the previous input style and compact-input preference."); eq(button.parent,view.preferences.body)
+  eq(table.concat(view.option_action_order,","),"character_insights,account_info,refresh_data,refresh_settings,roller_settings,skill_settings,list_display,list_pins,display_settings,color_settings,chat_settings,keybindings_settings,travel_settings,map_settings,command_help,update_settings,support")
+  view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click())
   eq(button.visible,true); assert(button.message:find("ALIGN INPUT: OFF",1,true))
   local wrap=view.option_action_buttons.auto_main_wrap
-  eq(button.y,wrap.y+wrap.height)
+  assert(button.y>=wrap.y+wrap.height)
 end)
 test("Mudlet starter UI option is reversible and refreshes its actual status",function()
   local view=chatView(); local button=view.option_action_buttons.base_ui_toggle
@@ -1803,10 +1805,10 @@ test("Mudlet starter UI option is reversible and refreshes its actual status",fu
   view:setOptionsActionCallback(function(action)
     eq(action,"base_ui_toggle"); visible=not visible; return view:setBaseUIVisible(visible,true)
   end)
-  view:applyLayout(require("layout").compute(420,360)); view.color_toggle.click()
+  view:applyLayout(require("layout").compute(420,360)); view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click())
   eq(checked,1); eq(button.option_text,"MUDLET UI: ON"); eq(button.visible,true)
   eq(button.click(),false); eq(button.option_text,"MUDLET UI: OFF"); eq(view.color_menu_visible,false)
-  view.color_toggle.click(); eq(checked,2); eq(button.option_text,"MUDLET UI: OFF")
+  view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click()); eq(checked,2); eq(button.option_text,"MUDLET UI: OFF")
 end)
 
 test("main input alignment setter refreshes hidden and open menus independently of wrap",function()
@@ -1814,10 +1816,10 @@ test("main input alignment setter refreshes hidden and open menus independently 
   view:setMainConsoleAutoWrap(false)
   eq(view:setMainInputAligned(true),true); eq(view.main_input_aligned,true)
   eq(button.option_text,"ALIGN INPUT: ON"); eq(view.color_menu_visible,false)
-  view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
+  view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click())
   assert(button.message:find("ALIGN INPUT: ON",1,true))
   eq(view:setMainInputAligned(false),false); eq(view.main_input_aligned,false)
-  assert(button.message:find("ALIGN INPUT: OFF",1,true)); eq(view.color_menu_visible,true)
+  assert(button.message:find("ALIGN INPUT: OFF",1,true)); eq(view.preference_page,"display_settings")
   eq(view.main_console_auto_wrap,false); eq(view.option_action_buttons.auto_main_wrap.option_text,"AUTO MAIN WRAP: OFF")
   local tooltip=button.tooltip
   view:setMainInputAligned(true); view:applyLayout(require("layout").compute(320,260))
@@ -1826,7 +1828,7 @@ end)
 
 test("main input alignment optional reason shows paused safely and restores the legacy tooltip",function()
   local view=chatView(); local button=view.option_action_buttons.align_main_input; local originalTip=button.tooltip
-  view:applyLayout(require("layout").compute(420,280)); view.color_toggle.click()
+  view:applyLayout(require("layout").compute(420,280)); view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click())
   eq(view:setMainInputAligned(true,"  <native&input>\nnot ready  "),true)
   eq(view.main_input_aligned,true); eq(button.option_text,"ALIGN INPUT: ON (PAUSED)")
   assert(button.message:find("ON (PAUSED)",1,true)); assert(button.tooltip:find("&lt;native&amp;input&gt; not ready",1,true))
@@ -1850,21 +1852,21 @@ test("main input alignment clicks delegate toggling to the options callback",fun
   end)
   view:applyLayout(require("layout").compute(1200,800))
   for _,wanted in ipairs({true,false}) do
-    view.color_toggle.click(); eq(view.option_action_buttons.align_main_input.click(),wanted)
+    view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click()); eq(view.option_action_buttons.align_main_input.click(),wanted)
     eq(calls[#calls],"align_main_input"); eq(view.main_input_aligned,wanted)
-    view.color_toggle.click(); assert(view.option_action_buttons.align_main_input.message:find(wanted and "ALIGN INPUT: ON" or "ALIGN INPUT: OFF",1,true))
-    view.color_toggle.click()
+    view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click()); assert(view.option_action_buttons.align_main_input.message:find(wanted and "ALIGN INPUT: ON" or "ALIGN INPUT: OFF",1,true))
+    view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click())
   end
   eq(#calls,2)
 end)
 
 test("main input alignment keeps its state when the options action is unavailable or fails",function()
-  local view=chatView(); view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click()
+  local view=chatView(); view:applyLayout(require("layout").compute(1200,800)); view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click())
   local ok,err=view.option_action_buttons.align_main_input.click()
   eq(ok,nil); eq(err,"options action is unavailable"); eq(view.main_input_aligned,false)
   view:setMainInputAligned(true)
   view:setOptionsActionCallback(function(action) eq(action,"align_main_input"); return nil,"Could not save alignment" end)
-  view.color_toggle.click(); ok,err=view.option_action_buttons.align_main_input.click()
+  view.color_toggle.click(); assert(view.option_action_buttons.display_settings.click()); ok,err=view.option_action_buttons.align_main_input.click()
   eq(ok,nil); eq(err,"Could not save alignment"); eq(view.main_input_aligned,true)
   eq(view.option_action_buttons.align_main_input.option_text,"ALIGN INPUT: ON")
 end)
@@ -5769,8 +5771,9 @@ end)
 test("main skills display option starts on toggles independently and preserves sidebar formatting",function()
   local view=chatView(); local button=view.option_action_buttons.main_skills
   eq(view.main_skills_enabled,true); eq(button.option_text,"MAIN SKILLS: ON")
-  eq(button.parent,view.options_scroll); eq(view:setMainSkillsEnabled(false),false); eq(button.option_text,"MAIN SKILLS: OFF")
+  eq(button.parent,view.preferences.body); eq(view:setMainSkillsEnabled(false),false); eq(button.option_text,"MAIN SKILLS: OFF")
   local action; view:setOptionsActionCallback(function(value) action=value; return false end)
+  view:applyLayout(require("layout").compute(1200,800));view.color_toggle.click();assert(view.option_action_buttons.list_display.click())
   button.click(); eq(action,"main_skills")
   eq(View.skillDisplayName("Sharp Weapons"),"Sharp Weapons")
   eq(view:setMainSkillsEnabled(true),true); eq(button.option_text,"MAIN SKILLS: ON")
@@ -5833,7 +5836,7 @@ test("Skills Settings routes through Options and retains the main skills action"
   assert(button.click()); eq(calls[1],"skill_settings"); eq(view.color_menu_visible,false)
   eq(view.skill_settings_visible,true); eq(view.skill_settings_draft.main_skills,false)
   eq(view.skill_settings_draft.skill_filter,true); eq(view.skill_settings_filter.visible,true)
-  view:hideSkillSettings(); assert(view.option_action_buttons.main_skills.click()); eq(calls[2],"main_skills")
+  view:hideSkillSettings(); view.color_toggle.click(); assert(view.option_action_buttons.list_display.click()); assert(view.option_action_buttons.main_skills.click()); eq(calls[2],"main_skills")
 end)
 test("Skills Settings edits both independent tabs as a draft and applies the saved snapshot",function()
   local view=skillSettingsView(); local snapshot=skillSettingsFixture(false); local payload; local saves=0
@@ -6064,13 +6067,13 @@ test("Skills Settings remains bounded readable and scrollable on narrow and shor
     view:applyLayout(require("layout").compute(size[1],size[2]))
     eq(view.skill_settings_panel,panel); eq(view.skill_settings_content,content)
     eq(view.skill_settings_filter.visible,true); eq(view.skill_settings_filter.container,content)
-    eq(panel.x,0); eq(panel.y,math.min(size[2]-1,view.options_anchor.y+view.options_anchor.height+4))
+    eq(panel.x,math.floor((size[1]-panel.width)/2)); eq(panel.y,math.floor((size[2]-panel.height)/2))
     eq(panel.x>=0,true); eq(panel.y>=0,true); eq(panel.x+panel.width<=size[1],true); eq(panel.y+panel.height<=size[2],true)
     eq(content.width>0,true); eq(content.height>0,true)
     eq(content.x+content.width<=panel.width,true); eq(content.y+content.height<=panel.height,true)
-    eq(view.skill_settings_font>=13,true); eq(content.content_height>=view.skill_settings_save.y+view.skill_settings_save.height,true)
+    eq(view.skill_settings_font>=13,true); assert(content.y+content.height<=view.skill_settings_save.y); assert(view.skill_settings_save.y+view.skill_settings_save.height<=panel.height)
     eq(view.skill_settings_filter.y+view.skill_settings_filter.height<=content.content_height,true)
-    eq(view.skill_settings_filter.y+view.skill_settings_filter.height<=view.skill_settings_save.y,true)
+    eq(view.skill_settings_cancel.y,view.skill_settings_save.y);eq(view.skill_settings_save.container,panel)
     local buttons={}
     for _,widget in ipairs(view:skillSettingsWidgets()) do
       if widget.container==content then
@@ -6126,7 +6129,7 @@ test("Skills Settings explains all grouped filters without covering tabs at smal
     eq(view.skill_settings_filter.width,view.skill_settings_content.content_width)
     assert(hint.y>=view.skill_settings_filter.y+view.skill_settings_filter.height,"filter toggle overlaps skill hint")
     assert(view.skill_settings_tabs.main.y>=hint.y+hint.height,"skill hint overlaps tabs")
-    assert(view.skill_settings_content.content_height>=view.skill_settings_save.y+view.skill_settings_save.height)
+    assert(view.skill_settings_content.y+view.skill_settings_content.height<=view.skill_settings_save.y)
   end
 end)
 
@@ -6600,14 +6603,13 @@ end)
 test("combine Options control follows controller state including a successfully saved false",function()
   local view=combinedSkillsRunesView(); view:applyLayout(require("layout").compute(1920,1080))
   local button=view.option_action_buttons.combine_skills_runes; local calls=0
-  local index
-  for i,key in ipairs(view.option_action_order) do if key=="main_skills" then index=i end end
-  eq(view.option_action_order[index+1],"combine_skills_runes")
+  eq(view.preferences.keys.main_skills,"list_display")
+  eq(view.preferences.keys.combine_skills_runes,"list_display")
   view:setOptionsActionCallback(function(action)
     calls=calls+1; eq(action,"combine_skills_runes")
     return view:setCombinedSkillsRunes(false)
   end)
-  view.color_toggle.click(); eq(button.visible,true)
+  view.color_toggle.click(); assert(view.option_action_buttons.list_display.click()); eq(button.visible,true);assert(button.y>view.option_action_buttons.main_skills.y)
   eq(button.click(),false); eq(calls,1)
   eq(button.option_text,"COMBINED SKILLS / RUNES: OFF"); eq(view.right_lists_presentation,"stacked")
   view:setCombinedSkillsRunes(true); eq(calls,1)
@@ -7876,9 +7878,9 @@ test("list editor moves across pages, sorts three keys, shares pins and respects
     view:applyLayout(require("layout").compute(size[1],size[2]))
     local visible={}
     for key,widget in pairs(b) do
-      if widget.visible then
-        assert(widget.x>=0 and widget.x+widget.width<=view.options_scroll.width,key)
-        assert(widget.y>=0 and widget.y+widget.height<=view.options_scroll.content_height,key)
+      if widget.visible and widget.parent==view.preferences.body then
+        assert(widget.x>=0 and widget.x+widget.width<=view.preferences.body.width,key)
+        assert(widget.y>=0 and widget.y+widget.height<=view.preferences.body.content_height,key)
         for _,other in ipairs(visible) do
           assert(other.x+other.width<=widget.x or widget.x+widget.width<=other.x or
             other.y+other.height<=widget.y or widget.y+widget.height<=other.y,key)
@@ -8056,4 +8058,50 @@ test("under load hidden lists paint the newest state when reopened",function()
     eq(shown,nil)
   end
   view:setSkillsRunesTab("runes");eq(shown,"Flame")
+end)
+
+test("new options windows keep their navigation visible and reuse one frame",function()
+  local v=chatView()
+  local p=v.preferences
+  local clicks=0
+  v:setOptionsActionCallback(function(action,key)
+    clicks=clicks+1
+    if action=="auto_refresh" and key=="avoid_falls" then return {avoid_falls=true} end
+    return nil,"Could not save <setting>"
+  end)
+  v:applyLayout(require("layout").compute(1200,800));v.color_toggle.click()
+  for _,name in ipairs({"list_display","update_settings","travel_settings","display_settings"}) do
+    assert(v.option_action_buttons[name].click())
+    assert(v:overlayOpen());eq(v.preference_page,name);assert(not v.color_menu.visible)
+    for _,size in ipairs({{1600,900},{1024,600},{420,310},{320,240},{220,120}}) do
+      v:applyLayout(require("layout").compute(size[1],size[2]))
+      eq(v.preferences,p);eq(p.back.visible,true);eq(p.close.visible,true)
+      eq(p.box.x,math.floor((size[1]-p.box.width)/2));eq(p.box.y,math.floor((size[2]-p.box.height)/2))
+      assert(p.body.y>=p.close.y+p.close.height and p.body.y+p.body.height<=p.box.height)
+      for key,id in pairs(p.keys) do
+        local b=v.option_action_buttons[key]
+        eq(b.visible,id==name)
+        if b.visible then assert(b.x+b.width<=p.body.width and b.y+b.height<=p.body.content_height) end
+      end
+    end
+    p.back.click();assert(v.color_menu_visible);eq(v.preference_page,nil)
+    assert(not p.box.visible and not p.shade.visible)
+  end
+  eq(clicks,0)
+  v:applyLayout(require("layout").compute(800,600))
+  v.option_action_buttons.travel_settings.click()
+  v.option_action_buttons.avoid_falls.click()
+  assert(v.settings.display.avoid_falls);eq(v.preference_page,"travel_settings")
+  v.option_action_buttons.movement_buttons.click()
+  assert(p.status.message:find("&lt;setting&gt;",1,true))
+  p.close.click(); v.option_action_buttons.movement_buttons.click();eq(clicks,2)
+  eq(p.shade.visible,false);assert(not v:overlayOpen())
+end)
+test("new editor close buttons dismiss the right window without saving",function()
+  local v=chatView();v:applyLayout(require("layout").compute(420,320))
+  v:showChatSettings();assert(v.chat_settings_x.visible);v.chat_settings_x.click();assert(not v.chat_settings_visible)
+  v:showKeybindingSettings({enabled=false,commands={}});assert(v.keybindings_x.visible)
+  v.keybindings_x.click();assert(not v.keybindings_visible)
+  v:showRollerSettings({min_stats={}});assert(v.roller_x.visible)
+  v.roller_x.click();assert(not v.roller_settings_visible);assert(not v.roller_x.visible)
 end)

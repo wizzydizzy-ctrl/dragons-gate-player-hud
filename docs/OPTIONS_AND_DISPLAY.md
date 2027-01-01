@@ -1,10 +1,28 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.70** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.71** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
 The **OPTIONS** button is at the far left of the header. The current DGHUD version is shown beside it. The menu groups related controls under **Character**, **Skills & lists**, **Display & chat**, **Maps & controls**, and **Help & updates**.
+
+## Finding a setting
+
+Open **Options** and choose a window. **Refresh Character Data** and **Large Map** still open directly.
+
+| Choose | What you can change |
+| --- | --- |
+| **Display & Input** | Text size, automatic wrap, input alignment, visibility status and Mudlet’s starter panel |
+| **Skill Display** | Format the main skill list or combine the sidebar lists |
+| **Skills & Runes** | Skill filters, sort rules and quick commands |
+| **List Order & Pins** | Choose Skills, Runes or Spells. Pin favorites and arrange each list by character. |
+| **Movement & Routes** | Show the compass and GO buttons or avoid known fall risks |
+| **HUD Updates** | Check your installed version and turn automatic updates on or off |
+| **Refresh Settings** | Set the timer and profile, choose reports and check recent refreshes |
+
+**Display & Input**, **Skill Display**, **List Order & Pins**, **Movement & Routes** and **HUD Updates** save changes as you make them. Use **‹ Options** or **‹ Back** to return to the menu. **Close** takes you back to the game. These windows open inside Mudlet.
+
+In **Skills & Runes**, scroll through the settings and use **Save** or **Cancel** at the bottom of the window. In editors with a Save button, closing with **×** discards unsaved edits. Chat changes take effect immediately.
 
 ## Account Info
 
@@ -87,7 +105,7 @@ Open **Options → Character Insights → Hunting**. Tracking starts off. Use th
 
 ## Mudlet UI
 
-The option is labeled **MUDLET UI** (or **MUDLET STARTER UI** in some builds). **OFF** means Mudlet's separate starter dock (extra map, chat, and vitals) is hidden; **ON** means it is shown. DGHUD defaults it off when no explicit show/hide choice has been saved, without touching the game-text window, command line, toolbar, or HUD mapper. Click the option to switch it. Mudlet remembers your choice across restarts and HUD updates. The extra dock may overlap the HUD when shown, but you can drag it by its title bar.
+Open **Options → Display & Input**. The option is labeled **MUDLET UI** (or **MUDLET STARTER UI** in some builds). **OFF** means Mudlet's separate starter dock (extra map, chat, and vitals) is hidden; **ON** means it is shown. DGHUD defaults it off when no explicit show/hide choice has been saved, without touching the game-text window, command line, toolbar, or HUD mapper. Click the option to switch it. Mudlet remembers your choice across restarts and HUD updates. The extra dock may overlap the HUD when shown, but you can drag it by its title bar.
 
 If that starter package is not installed in the profile, the option reports that it is unavailable and changes nothing. Mudlet's own `baseui show` and `baseui hide` commands still work; reopening OPTIONS refreshes the toggle's status.
 
@@ -109,7 +127,7 @@ Sizing is saved per profile and survives restarts, character changes, and update
 
 ## Hidden / Visible
 
-**OPTIONS → HIDDEN / VISIBLE** starts ON. It shows a compact visibility row below Food and Water, using confirmed self hide/reveal messages and own INFO. Unknown and stale observations are explicitly labeled. Turn it OFF to hide the row; the setting saves independently of other display choices. It does not enable periodic INFO requests. See [Visibility](HUD_SCREEN_AND_CHARACTER_DATA.md#hidden-visible-and-unknown).
+**OPTIONS → DISPLAY & INPUT → HIDDEN / VISIBLE** starts ON. It shows a compact visibility row below Food and Water, using confirmed self hide/reveal messages and own INFO. Unknown and stale observations are explicitly labeled. Turn it OFF to hide the row; the setting saves independently of other display choices. It does not enable periodic INFO requests. See [Visibility](HUD_SCREEN_AND_CHARACTER_DATA.md#hidden-visible-and-unknown).
 
 ## Keybindings
 
@@ -197,7 +215,7 @@ The **Roundtime** switch controls scheduled `delay` requests. A separate check c
 
 ## Automatic Updates
 
-The button shows whether automatic updates are **ON** or **OFF**. The default is off.
+Open **Options → HUD Updates**. The button shows whether automatic updates are **ON** or **OFF**. The default is off.
 
 When enabled, DGHUD checks for and applies a newer verified release after character entry, then refreshes character data. With updates off, DGHUD goes straight to the login refresh. Your selection is saved outside the replaceable package and is not reset by an update.
 
@@ -212,7 +230,7 @@ See [Updates and Emergency Recovery](UPDATES_AND_RECOVERY.md).
 
 ## HUD Text
 
-The **HUD TEXT** button cycles through:
+Open **Options → Display & Input** and click **HUD Text** to cycle through the available sizes.
 
 - **Small**
 - **Normal**
@@ -233,7 +251,7 @@ The setting is saved and survives updates.
 
 ## Movement buttons
 
-**OPTIONS → MOVEMENT BUTTONS** starts **OFF**. Turn it on for the compass and the four travel buttons below the map. This choice stays with your profile. It leaves keyboard movement, keypad bindings and map controls alone. If space is tight, enlarge your pane to show the controls.
+**OPTIONS → MOVEMENT & ROUTES → MOVEMENT BUTTONS** starts **OFF**. Turn it on for the compass and the four travel buttons below the map. This choice stays with your profile. It leaves keyboard movement, keypad bindings and map controls alone. If space is tight, enlarge your pane to show the controls.
 
 <a id="pinned-lists"></a>
 ## List Order & Pins
@@ -267,13 +285,13 @@ Keep **Main Skills** on for sorted, formatted skills in the main display. With i
 
 ## Combined Skills / Runes
 
-**OPTIONS → COMBINED SKILLS / RUNES** starts **ON**. Inventory and the shared **Skills / Runes / Spells / Tactical** card split the right sidebar evenly. **Skills** opens initially. Choose a tab to see its last report without sending a command.
+**OPTIONS → SKILL DISPLAY → COMBINED SKILLS / RUNES** starts **ON**. Inventory and the shared **Skills / Runes / Spells / Tactical** card split the right sidebar evenly. **Skills** opens initially. Choose a tab to see its last report without sending a command.
 
 Turn it **OFF** to keep Skills separate below the Runes, Spells and Tactical tabs. The layout and selected shared tab are saved per profile. Short windows may still use compact tabs. See [Right sidebar](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
 ## Main-window word wrap
 
-**AUTO MAIN WRAP** defaults to **ON**. In that mode, DGHUD recalculates Mudlet's main game-window wrap width whenever the window is resized so room text follows the usable center display.
+In **Options → Display & Input**, **Auto Main Wrap** defaults to **ON**. In that mode, DGHUD recalculates Mudlet's main game-window wrap width whenever the window is resized so room text follows the usable center display.
 
 Turn **AUTO MAIN WRAP: OFF** when you want to control Mudlet's main-window wrap manually. Once it is off, DGHUD stops changing that value during resizing, reloads, and updates. Set your preferred wrap normally in Mudlet's profile preferences; the OFF choice is saved outside the package and survives updates.
 
@@ -326,7 +344,7 @@ Each filtered request still asks the game for fresh skill data, so wait for that
 
 ## Align command input
 
-Turn **OPTIONS → ALIGN INPUT: ON** to line up the command input's **left edge** with the main game display. It follows the window as you resize it. The input ends before Mudlet's native Search and status controls, which stay visible together on the right. Search remains on the right; this does not align the input to the full width of the main display. The default is **OFF**, and your choice survives updates and restarts independently of automatic word wrap.
+Turn **OPTIONS → DISPLAY & INPUT → ALIGN INPUT: ON** to line up the command input's **left edge** with the main game display. It follows the window as you resize it. The input ends before Mudlet's native Search and status controls, which stay visible together on the right. Search remains on the right; this does not align the input to the full width of the main display. The default is **OFF**, and your choice survives updates and restarts independently of automatic word wrap.
 
 This keeps Mudlet's native input, command history, current draft, and aliases. Turn the option **OFF** to restore the prior input stylesheet and compact-input preference, including the previous visibility of Search and status controls. Requires Mudlet 5.0 or newer.
 
@@ -334,7 +352,7 @@ This keeps Mudlet's native input, command history, current draft, and aliases. T
 
 Mudlet 5.1.0 has a [reported command-line margin bug](https://github.com/Mudlet/Mudlet/issues/12351): the input can grow vertically when you begin typing. DGHUD does not apply its alignment margin on that version, including test builds that identify as 5.1.0. It restores the original input stylesheet and compact-input preference from its recovery record.
 
-If your saved alignment choice is ON, Options shows **ALIGN INPUT: ON (PAUSED)**. Hover over it for the explanation. Your ON choice stays saved; click the button to explicitly choose OFF if you prefer. Resizing, reloading, or updating cannot reapply DGHUD's margin while the compatibility pause is active. If restoring the native input fails, DGHUD reports that failure and keeps the recovery record for another attempt.
+If your saved alignment choice is ON, **Display & Input** shows **ALIGN INPUT: ON (PAUSED)**. Hover over it for the explanation. Your ON choice stays saved; click the button to explicitly choose OFF if you prefer. Resizing, reloading, or updating cannot reapply DGHUD's margin while the compatibility pause is active. If restoring the native input fails, DGHUD reports that failure and keeps the recovery record for another attempt.
 
 Alignment also pauses if Mudlet's version cannot be read safely or is older than 5.0. Current compatibility policy permits 5.0.x and versions 5.1.1 or newer; this is not a claim that every future build has been GUI-tested. Default alignment remains OFF. The safeguard does not read, clear, or resend your typed text, history, or aliases.
 

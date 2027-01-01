@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.70** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.71** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,17 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.70
+## What's new in v0.4.71
+
+- **Options is easier to navigate.** Open **Display & Input** for text size, line wrapping, input alignment, visibility and the Mudlet starter panel. **Skill Display**, **Movement & Routes** and **HUD Updates** each have their own settings window.
+- **List Order & Pins** opens in a centered window. You can scroll through skills, runes and spells while keeping Back and Close within reach.
+- **Skills & Runes** keeps Save and Cancel visible while you scroll. Chat Settings, Keybindings and the Autoroller have a new close button in the top corner.
+- **Quieter refreshes while hidden.** If TAC returns just a prompt, the HUD can hide that extra prompt and wait for the next scheduled check. Typing `tac` yourself still shows the reply.
+- **Less work when opening Options.** The menu and color controls now redraw separately. Your saved settings carry over.
+
+[Find a setting](OPTIONS_AND_DISPLAY.md#finding-a-setting)
+
+## v0.4.70 — Autowalk recovery and quieter refreshes
 
 - **Autowalk gets you back on your feet.** If you slip and fall in place, DGHUD waits for any delay, sends `stand` once and waits for the game to confirm you are standing. It retries the same step and keeps your destination. After three retries or a drop into a different room, the walk stops so you can check your position. Use `walkstop` to cancel at any time.
 - **Quieter automatic refreshes.** DGHUD now recognizes delayed groups of matching health and fatigue prompts and the “You last fed” line in background status checks. Changed health or fatigue, manually requested results and game messages stay visible.
@@ -660,10 +670,10 @@ With **SKILL FILTERS ON**, filtering remains independent of custom or disabled c
 - **Top-center chatbox:** Saved communication with category filters.
 - **Center:** The normal Dragons Gate game display.
 - **Bottom-center:** Resource bars without covering the command line.
-- The left side shows your character details, Combat, equipment when space allows, your room and map. Enable **OPTIONS → MOVEMENT BUTTONS** if you use the compass or GO buttons.
+- The left side shows your character details, Combat, equipment when space allows, your room and map. Enable **OPTIONS → MOVEMENT & ROUTES → MOVEMENT BUTTONS** if you use the compass or GO buttons.
 - The right side splits the available height evenly between **Inventory** and the **Skills / Runes / Spells / Tactical** tabs. [Spells](HUD_SCREEN_AND_CHARACTER_DATA.md#spells) shows prepared corridors from `info runespells`. **Runes** shows elemental weave counts from `info magick`.
 
-Use **OPTIONS → COMBINED SKILLS / RUNES** to give Skills a separate card. Short windows use compact tabs. See the [sidebar guide](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
+Use **OPTIONS → SKILL DISPLAY → COMBINED SKILLS / RUNES** to give Skills a separate card. Short windows use compact tabs. See the [sidebar guide](HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
 Under **OPTIONS → Skills & Runes**, each [quick command](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts) has its own switch, **ON** by default. Renew normally to teach the HUD each rune’s maximum. `shoprenewmissing` checks fresh `info magick` and renews only runes below a known maximum. Use `shoprenewstop` to cancel. `trainall` skips **Brawling** and **Dodging** even at zero uses.
 

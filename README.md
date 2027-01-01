@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.70** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.71** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,17 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.70
+## Latest changes — v0.4.71
+
+- **Options is easier to navigate.** Open **Display & Input** for text size, line wrapping, input alignment, visibility and the Mudlet starter panel. **Skill Display**, **Movement & Routes** and **HUD Updates** each have their own settings window.
+- **List Order & Pins** opens in a centered window. You can scroll through skills, runes and spells while keeping Back and Close within reach.
+- **Skills & Runes** keeps Save and Cancel visible while you scroll. Chat Settings, Keybindings and the Autoroller have a new close button in the top corner.
+- **Quieter refreshes while hidden.** If TAC returns just a prompt, the HUD can hide that extra prompt and wait for the next scheduled check. Typing `tac` yourself still shows the reply.
+- **Less work when opening Options.** The menu and color controls now redraw separately. Your saved settings carry over.
+
+[Find a setting](docs/OPTIONS_AND_DISPLAY.md#finding-a-setting)
+
+## v0.4.70 — Autowalk recovery and quieter refreshes
 
 - **Autowalk gets you back on your feet.** If you slip and fall in place, DGHUD waits for any delay, sends `stand` once and waits for the game to confirm you are standing. It retries the same step and keeps your destination. After three retries or a drop into a different room, the walk stops so you can check your position. Use `walkstop` to cancel at any time.
 - **Quieter automatic refreshes.** DGHUD now recognizes delayed groups of matching health and fatigue prompts and the “You last fed” line in background status checks. Changed health or fatigue, manually requested results and game messages stay visible.
@@ -669,9 +679,9 @@ See [outgoing CONTACT and combined LINK settings](docs/CHATBOX.md#outgoing-conta
 
 ### Combined Skills / Runes sidebar
 
-**Combat** sits on the left between your character details and room information. Use **OPTIONS → MOVEMENT BUTTONS** to show the compass and four GO buttons. They start off and have no effect on keypad bindings.
+**Combat** sits on the left between your character details and room information. Use **OPTIONS → MOVEMENT & ROUTES → MOVEMENT BUTTONS** to show the compass and four GO buttons. They start off and have no effect on keypad bindings.
 
-The right sidebar splits evenly between **Inventory** and a shared **Skills / Runes / Spells / Tactical** card. **OPTIONS → COMBINED SKILLS / RUNES** lets you give Skills a separate card. Smaller panes can use compact tabs. See [the sidebar guide](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
+The right sidebar splits evenly between **Inventory** and a shared **Skills / Runes / Spells / Tactical** card. **OPTIONS → SKILL DISPLAY → COMBINED SKILLS / RUNES** lets you give Skills a separate card. Smaller panes can use compact tabs. See [the sidebar guide](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#right-sidebar).
 
 Use `info magick` for rune weaves and `info runespells` for prepared spells, shortcuts and cast counts. Switching tabs sends no commands.
 
@@ -741,7 +751,7 @@ Only recognized refresh replies are hidden. Unrecognized or interleaved output s
 
 The header shows your computer’s local time and the Dragons Gate clock. Between `time` readings, game time advances locally at 2× speed by default. The header shows **Day** from 6:00 AM through 7:59 PM and **Night** otherwise.
 
-The compact `OPTIONS ▾` control includes Automatic Updates, a **MUDLET UI** toggle, persistent `HUD TEXT`, and **AUTO MAIN WRAP** toggles, plus Help & Commands, Color Settings, Map Settings, Autoroller, and Support. Automatic updates are off by default. Mudlet's optional starter dock (its extra map/chat/vitals panel) is hidden by default when the HUD first encounters it; turn **MUDLET UI** on if you want that dock, and Mudlet remembers your choice across sessions and HUD updates. This does not hide game text or the command line. Automatic main-window wrapping is on by default; turn it off to keep full manual control of Mudlet's profile wrap preference. `HUD TEXT` cycles through Small, Normal, and Large for the side cards without changing the main game-console font. Each section opens its own responsive settings box, so the top menu stays short and every related change can be made in one place. Every highlight is on by default and can be toggled independently in Color Settings: room titles, exits/directions, currency, travel objects, attacks aimed at you, damage received, danger/movement blocks, recovery, ongoing costs, spell threats, and discoveries/loot. Normal room prose and chat remain unchanged. Preferences survive HUD reloads and updates without changing personal Mudlet triggers or colors.
+The [Options guide](docs/OPTIONS_AND_DISPLAY.md#finding-a-setting) lists each settings window. Open **Display & Input** for text size, wrap, alignment and the Mudlet starter panel. **HUD Updates** controls automatic updates, which start off. Mudlet's optional starter dock (its extra map/chat/vitals panel) is hidden by default when the HUD first encounters it; turn **MUDLET UI** on if you want that dock, and Mudlet remembers your choice across sessions and HUD updates. This does not hide game text or the command line. Automatic main-window wrapping is on by default; turn it off to keep full manual control of Mudlet's profile wrap preference. `HUD TEXT` cycles through Small, Normal, and Large for the side cards without changing the main game-console font. Each section opens its own responsive settings box, so the top menu stays short and every related change can be made in one place. Every highlight is on by default and can be toggled independently in Color Settings: room titles, exits/directions, currency, travel objects, attacks aimed at you, damage received, danger/movement blocks, recovery, ongoing costs, spell threats, and discoveries/loot. Normal room prose and chat remain unchanged. Preferences survive HUD reloads and updates without changing personal Mudlet triggers or colors.
 
 **OPTIONS → Keybindings** enables customizable HUD-owned number-pad controls. The standard layout uses 7/8/9/4/6/1/2/3 for compass movement, 5 for `look`, `+` for `up`, and `-` for `down`; 0, decimal, multiply, divide, and keypad Enter are available but unassigned. On Windows, keep Num Lock on; on macOS, use the actual numeric keypad normally. The feature starts off, leaves the full set inactive if a requested key conflicts with an existing Mudlet key, never deletes personal keys, and preserves choices through updates.
 

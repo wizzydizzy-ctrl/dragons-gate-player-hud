@@ -250,7 +250,7 @@ test("quick Save applies the successful returned snapshot independently of draft
   end)
 end)
 
-test("quick controls help and Save stay within scrollable content across narrow and short sizes",function()
+test("quick controls scroll while Save stays pinned on narrow and short windows",function()
   withView(snapshot(),function(view)
     assert(view:showSkillSettings(snapshot()))
     local panel,content=view.skill_settings_panel,view.skill_settings_content
@@ -259,7 +259,7 @@ test("quick controls help and Save stay within scrollable content across narrow 
       eq(view.skill_settings_panel,panel); eq(view.skill_settings_content,content)
       assert(panel.x>=0 and panel.y>=0 and panel.x+panel.width<=size[1] and panel.y+panel.height<=size[2])
       assert(content.width>0 and content.height>0 and content.x+content.width<=panel.width and content.y+content.height<=panel.height)
-      assert(view.skill_settings_font>=13); assert(content.content_height>=view.skill_settings_save.y+view.skill_settings_save.height)
+      assert(view.skill_settings_font>=13); if size[2]>1 then assert(content.y+content.height<=view.skill_settings_save.y);assert(view.skill_settings_save.y+view.skill_settings_save.height<=panel.height) end
       if view.skill_settings_title.visible then
         assert(view.skill_settings_title.height>=view.skill_settings_title_lines*21)
       end
@@ -277,7 +277,7 @@ test("quick controls help and Save stay within scrollable content across narrow 
         local a,b=buttons[i],buttons[j]
         eq(a.x<b.x+b.width and b.x<a.x+a.width and a.y<b.y+b.height and b.y<a.y+a.height,false)
       end end
-      for _,key in ipairs(quickKeys) do assert(view["skill_settings_"..key].y<view.skill_settings_save.y) end
+      for _,key in ipairs(quickKeys) do assert(view["skill_settings_"..key].y<content.content_height) end
       assert(view.skill_settings_quick_help.height>=4*(view.skill_settings_font+6))
       assert(content.content_height>content.height)
     end
