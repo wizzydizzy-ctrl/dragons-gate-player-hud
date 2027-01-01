@@ -452,7 +452,9 @@ test("refresh result immediately prints one colored line and resets the color",f
     eq(output[1],"\n<green>[DGHUD] Refresh completed.<reset>\n")
     assert(adapter:reportRefreshResult(false,"Refresh timed out."))
     eq(output[2],"\n<red>[DGHUD] Refresh timed out.<reset>\n")
-    eq(#output,2)
+    assert(adapter:reportRefreshResult(false,"No TAC ranks while hidden.",true))
+    eq(output[3],"\n<gold>[DGHUD] No TAC ranks while hidden.<reset>\n")
+    eq(#output,3)
   end)
   cecho=saved
   if not ok then error(err,0) end

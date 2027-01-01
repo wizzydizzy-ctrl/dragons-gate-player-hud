@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.74** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.75** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.74
+## Latest changes — v0.4.75
+
+- **Refresh after a blank TAC.** If you type `tac` and see only a prompt, you can use **Refresh Character Data** immediately. A late rank list can still update the sidebar if you stay in the same room without starting another action.
+- **No ranks while hidden.** When the HUD confirms you’re hidden and no rank list arrives, it updates the other reports and skips the immediate TAC retry. Earlier ranks stay marked stale.
+
+## v0.4.74 — Chat filters
 
 - **Keep arrivals and departures in chat.** Open **OPTIONS → Chat Settings → Hide From Main Window** and turn **WORLD** on. Leave **Show in ALL → WORLD** on to keep seeing those notices in ALL.
 - **Choose which messages to hide.** ROOM, PRIVATE, LINK, STAFF, COMBAT and GAINS also have separate switches. All start off. Chat history and sound settings stay the same.

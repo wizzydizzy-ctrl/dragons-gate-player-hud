@@ -1,6 +1,6 @@
 # DGHUD Troubleshooting
 
-This guide covers DGHUD **v0.4.74** including the [quiet character refresh](#the-character-refresh-seems-delayed).
+This guide covers DGHUD **v0.4.75** including the [quiet character refresh](#the-character-refresh-seems-delayed).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -145,6 +145,8 @@ The panel data is not deleted.
 Version 0.4.12 raises the panel, its tabs and its list above the dimmed background. Use `dghud insights combat` to open Combat directly. Clicking outside leaves the panel open. Press **Close** to dismiss it.
 
 ## The character refresh seems delayed
+
+If you see **No TAC ranks while hidden**, the other reports finished. The HUD leaves earlier ranks marked stale. Type `tac` to check again when visible. A prompt alone does not tell you who is in the room. You can use **Refresh Character Data** immediately after a prompt-only reply.
 
 After login or **Refresh Character Data**, look for a green `[DGHUD] Refresh completed.` in the main display. DGHUD checks all eleven replies before confirming. A red message identifies a failed command, missing data or a timeout. Run `dghud refresh` to retry.
 

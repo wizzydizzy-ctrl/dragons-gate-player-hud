@@ -407,6 +407,11 @@ function Quiet:onOutgoing(command)
       batch.reader:rankBoundary()
     end
     if key and not queued then yieldReport(batch,key,independent) end
+    -- A typed TAC owns any matching rows. A TAC-only retry now has
+    -- nothing left to collect and must not lock the refresh button.
+    if aliases[command]=="tac" and #batch.commands==1 and batch.wanted.tac then
+      self:finish(batch,false)
+    end
   end
   return false
 end
@@ -424,9 +429,9 @@ function Quiet:busy()
     or (h.roller and h.roller.state and h.roller.state.active)
     or (h.walker and h.walker:active()) or h.update_handoff or (h.updater and h.updater.lock)
 end
-local function notify(self,ok,message)
+local function notify(self,ok,message,partial)
   if self.adapter.reportRefreshResult then
-    pcall(self.adapter.reportRefreshResult,self.adapter,ok,message)
+    pcall(self.adapter.reportRefreshResult,self.adapter,ok,message,partial)
   end
 end
 
@@ -501,6 +506,10 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   -- Keep the original deadline. Moving it on every action lets repeated
   -- attacks postpone the entire group for the duration of a hunt.
   local scheduled=periodic and self.due or clock
+  if manual and self.active and self.active.soloTacPrompt and not self.active.seen.tac then
+    self.active.interrupted=true
+    self:finish(self.active,false)
+  end
   if self:busy() then
     if login then self.loginPending=true; self.due=clock+1 end
     if periodic then
@@ -566,6 +575,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
     self.pending[key]=nil
     if jobs and not jobs[key].retry and not jobs[key].paced then self.eventAfter=clock+EVENT_INTERVAL end
   end
+  if wanted.tac then h.tactical.late=nil end
   if wanted.skill then
     self.trainingSkills=nil
     batch.skillOwner=trainingOwner(self)
@@ -645,7 +655,7 @@ function Quiet:finish(batch,complete)
   if batch.discard then return end
   self.applying=true
   local missing,clock,retrying={},now(self),false
-  local confirmedTail=0
+  local confirmedTail,confirmed=0,{}
   local period,sections=preferences(self.hud)
   -- A silent server can return an entire group after the timeout. Don't
   -- queue a second copy behind it. Keep only enough to recognize the first
@@ -685,7 +695,26 @@ function Quiet:finish(batch,complete)
       end
     end
     confirmedTail=valid and confirmedTail+1 or 0
-    if valid then
+    confirmed[key]=valid
+  end
+  -- On login INFO comes after TAC. Wait for validated self INFO before
+  -- deciding whether a missing heading warrants a retry. A hidden player
+  -- can get just a prompt, which is never evidence of an empty room.
+  local hiddenTac=false
+  if complete and batch.wanted.tac and not batch.seen.tac and not batch.visible.tac and not batch.unfamiliarTac
+      and not batch.moved and batch.room==room(self.hud) and not batch.rejected
+      and not batch.interrupted and not batch.cancelled and not self.hud.tactical.pending then
+    local visibility=self.hud.visibility and self.hud.visibility:status()
+    hiddenTac=visibility and visibility.status=="hidden" and not visibility.stale
+    if hiddenTac then
+      local t=self.hud.tactical
+      t.failure="No ranks while hidden"
+      if t.ranks then t.stale="Incomplete" end
+    end
+  end
+  for _,command in ipairs(batch.commands) do
+    local key=report(command)
+    if confirmed[key] then
       self.failures[key]=nil
       self.updated[key]=batch.received[key]
     else
@@ -695,6 +724,7 @@ function Quiet:finish(batch,complete)
         local reason
         if batch.visible[key] then reason="Manual report took precedence"
         elseif key=="tac" and (batch.moved or batch.room~=room(self.hud)) then reason="Room changed"
+        elseif key=="tac" and hiddenTac then reason="No ranks while hidden"
         elseif not batch.seen[key] then reason="No matching header"
         elseif key=="info magick" and batch.reader.badElement then reason="Unrecognized weave row"
         elseif key=="info magick" and not batch.reader.sawElements then reason="No confirmed rune list"
@@ -706,7 +736,7 @@ function Quiet:finish(batch,complete)
       -- With no rank text while hidden, leave TAC unconfirmed. The next
       -- normal cycle will check again without immediately repeating TAC.
       local quietTac=key=="tac" and complete and not batch.seen.tac and not batch.rejected
-        and (batch.emptyTac or batch.hiddenTacAt and (not batch.wanted.skill or batch.seen.skill))
+        and not batch.unfamiliarTac and (hiddenTac or batch.emptyTac or batch.hiddenTacAt and (not batch.wanted.skill or batch.seen.skill))
       if not quietTac and not silent and not (prior and prior.retry) and not self.pending[key] and not batch.interrupted
           and not batch.cancelled and period>0 and (not sections or sections[command]~=false)
           and (key~="tac" or not batch.moved and batch.room==room(self.hud)) then
@@ -747,7 +777,9 @@ function Quiet:finish(batch,complete)
   end
   if not batch.announce then return end
   local message
-  if not complete then message="Refresh incomplete. The full reply never arrived."
+  local partial=hiddenTac and #missing==1 and rendered and updated
+  if partial then message="No TAC ranks while hidden. Other reports updated."
+  elseif not complete then message="Refresh incomplete. The full reply never arrived."
   elseif #missing==1 and missing[1]=="TAC" then
     local why=batch.visible.tac and "your own TAC took priority"
       or (batch.moved or batch.room~=room(self.hud)) and "your location changed"
@@ -756,7 +788,7 @@ function Quiet:finish(batch,complete)
     message=(batch.login and "Login" or "Manual").." refresh could not confirm TAC because "..why.."."
   elseif #missing>0 then message="Refresh incomplete. Could not confirm "..table.concat(missing,", ").."."
   elseif not rendered or not updated then message="Refresh failed. Could not update the display." end
-  if message then
+  if message and not partial then
     if #missing==1 and missing[1]=="TAC" and complete then
       if retrying then message=message.." TAC will retry once when idle."
       elseif not batch.visible.tac then message=message.." Type tac to check now." end
@@ -765,8 +797,8 @@ function Quiet:finish(batch,complete)
     end
   end
   -- Printing before the last trigger could move the cursor off the rune footer.
-  if self.row then self.notice={ok=not message,message=message}
-  else notify(self,not message,message) end
+  if self.row then self.notice={ok=not message,message=message,partial=partial}
+  else notify(self,not message,message,partial) end
 end
 function Quiet:tick()
   local h=self.hud
@@ -774,7 +806,7 @@ function Quiet:tick()
   local clock=now(self)
   if self.notice then
     local notice=self.notice; self.notice=nil
-    notify(self,notice.ok,notice.message)
+    notify(self,notice.ok,notice.message,notice.partial)
   end
   local checking=self.pack.request or self.pack.queued
   self.pack:expire(clock)
@@ -1015,6 +1047,10 @@ function Quiet:onLine(value)
   if blank and batch.public then return false end
   if not key then
     if not blank then
+      if batch.wanted.tac and not batch.seen.tac then
+        if #batch.commands==1 and Parser.isPrompt(value) then batch.soloTacPrompt=true end
+        if value:match("^%s*Standing .-rank") or value:match("^%s*Standing .-you at ") then batch.unfamiliarTac=true end
+      end
       batch.hiddenTacAt=nil
       if batch.last=="skill" then batch.skillOwner=nil end
       batch.expectPrompt=nil; batch.trackVitals=nil
@@ -1083,6 +1119,6 @@ function Quiet:hide(value)
     if prompt then pcall(self.adapter.hideRefreshPrompt,self.adapter,value,nil,prompt=="vitals")
     else pcall(self.adapter.hideRefreshLine,self.adapter,value) end
   end
-  if notice then notify(self,notice.ok,notice.message) end
+  if notice then notify(self,notice.ok,notice.message,notice.partial) end
 end
 return Quiet

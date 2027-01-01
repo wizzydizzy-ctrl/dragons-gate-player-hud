@@ -1,6 +1,8 @@
-# DGHUD v0.4.74 manual acceptance checklist
+# DGHUD v0.4.75 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.75, replay a login with no TAC ranks and a confirmed hidden character in INFO. Check for one gold notice, no immediate retry and a visible WHO list. Type `tac`, replay just `>` and immediately refresh character data. Verify a fresh rank list updates the sidebar. Repeat with several prompts before the first manual rank. Check that the roster stays visible and that partial ranks or missing TAC without confirmed hiding still produce a warning.
 
 For v0.4.74, start with all main window filters off. In Chat Settings, switch WORLD on under Hide From Main Window. Replay an arrival, a regular departure and an unexpected departure between two ordinary game lines. Check for intact neighbors, no blank rows, one copy in WORLD and one in ALL. Switch WORLD off under Show in ALL. Only WORLD should receive new notices. Hide the chatbox and confirm the main window shows new notices again. Reopen the profile and verify both choices persist. Check PRIVATE and LINK independently with a direct thought and an ESP broadcast.
 

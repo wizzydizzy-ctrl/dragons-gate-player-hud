@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.74** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.75** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.74
+## What's new in v0.4.75
+
+- **Refresh after a blank TAC.** If you type `tac` and see only a prompt, you can use **Refresh Character Data** immediately. A late rank list can still update the sidebar if you stay in the same room without starting another action.
+- **No ranks while hidden.** When the HUD confirms you’re hidden and no rank list arrives, it updates the other reports and skips the immediate TAC retry. Earlier ranks stay marked stale.
+
+## v0.4.74 — Chat filters
 
 - **Keep arrivals and departures in chat.** Open **OPTIONS → Chat Settings → Hide From Main Window** and turn **WORLD** on. Leave **Show in ALL → WORLD** on to keep seeing those notices in ALL.
 - **Choose which messages to hide.** ROOM, PRIVATE, LINK, STAFF, COMBAT and GAINS also have separate switches. All start off. Chat history and sound settings stay the same.

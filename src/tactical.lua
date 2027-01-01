@@ -108,6 +108,7 @@ local function totals(ranks,practice,me)
   return total,nearest
 end
 function Tactical:accept(ranks,clock)
+  self.late=nil
   local practice=totals(ranks,true)>0 or (self.summary and self.summary.practice) or false
   local me=self.identity and self.identity()
   me=type(me)=="string" and me:lower():match("^%s*(%S+)") or nil
@@ -132,6 +133,7 @@ function Tactical:publish()
   return true
 end
 local function clearRoom(self)
+  self.late=nil
   self.summary=nil
   self.ranks=nil; self.recorded=nil; self.stale=nil; self.pending=nil
   self.hint=nil; self.hintUntil=nil; self.failure=nil
@@ -146,6 +148,7 @@ function Tactical:onRoom(room)
   if not id or id<=0 or id>=math.huge or id%1~=0 or id==self.room then return false end
   if self.onActivity then self.onActivity("Movement",self.room==nil and id or nil) end
   self.room=id
+  self.late=nil
   -- A reload may have missed the first room event. Never carry a snapshot
   -- of an unknown room into the first confirmed room after such a reload.
   if not (self.ranks or self.pending or self.failure or self.hint) then return false end
@@ -153,6 +156,7 @@ function Tactical:onRoom(room)
   return self:publish()
 end
 function Tactical:invalidate(reason)
+  self.late=nil
   if self.onActivity and (reason=="Movement" or reason=="Combat") then self.onActivity(reason) end
   if not self.pending and (not self.ranks or self.stale) then return false end
   -- A combat or movement event can make the newest roster stale immediately.
@@ -164,6 +168,7 @@ end
 function Tactical:onOutgoing(command)
   if type(command)~="string" then return false end
   command=trim(command):lower()
+  if command~="" then self.late=nil end
   if command=="tac" or command=="tactical" or command=="tactics" then
     local clock=now(self)
     saveReport(self,clock)
@@ -185,8 +190,8 @@ function Tactical:onOutgoing(command)
   end
   return false
 end
-function Tactical:incomplete()
-  self.pending=nil; self.failure="Incomplete tac"
+function Tactical:incomplete(reason)
+  self.pending=nil; self.failure=reason or "Incomplete tac"
   if self.ranks then self.stale="Incomplete" end
   return self:publish()
 end
@@ -199,6 +204,7 @@ function Tactical:tick()
   local changed=false
   if self.hintUntil and clock>=self.hintUntil then self.hint=nil; self.hintUntil=nil; changed=true end
   local p=self.pending
+  if self.late and clock>=self.late.expires then self.late=nil end
   if p and clock>=p.expires then return self:incomplete() end
   if ready(p,clock) and clock>p.lastRow then return self:finish(clock) end
   if self.recorded and not self.stale and clock-self.recorded>=FRESH_SECONDS then self.stale="Age"; changed=true end
@@ -265,6 +271,16 @@ function Tactical:onLine(raw)
     return self:invalidate("Combat")
   end
 
+  -- A queued command may have supplied the prompt before TAC actually
+  -- arrived. Only a real heading can reopen that read, within its original
+  -- deadline and before any other command, combat or room change.
+  if self.late then
+    if now(self)>=self.late.expires then self.late=nil
+    elseif rankOffset(line) then
+      self.pending,self.late,self.failure=self.late,nil,nil
+      self:publish()
+    end
+  end
   local p=self.pending
   if not p then return false end
   local clock=now(self)
@@ -277,7 +293,12 @@ function Tactical:onLine(raw)
     if current then return self:finish(clock) end
     return false
   end
-  if prompt and current then return self:finish(clock) end
+  if prompt then
+    if current then return self:finish(clock) end
+    -- Release the UI immediately. A prompt alone is not a roster.
+    self.late=p
+    return self:incomplete("No ranks returned")
+  end
   if line=="" and ready(p,clock) then return self:finish(clock) end
   if line=="" or line:match("^%-+$") then return false end
   local offset=rankOffset(line)

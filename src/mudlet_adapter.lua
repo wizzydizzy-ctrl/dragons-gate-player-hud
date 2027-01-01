@@ -1274,9 +1274,10 @@ function Adapter:alertLatentPsion()
   return true
 end
 function Adapter:reportCharacterRefresh() cecho("\n<gold>[DGHUD]<reset> Refreshing inventory, combat, character, religion, runes, prepared spells, language, skills, and time…\n"); return true end
-function Adapter:reportRefreshResult(success,message)
+function Adapter:reportRefreshResult(success,message,partial)
   -- In a trigger after deleteLine(), echo appends to the preceding row.
-  local text=success and "<green>[DGHUD] Refresh completed." or "<red>[DGHUD] "..tostring(message or "Refresh failed.")
+  local text=success and "<green>[DGHUD] Refresh completed."
+    or (partial and "<gold>" or "<red>").."[DGHUD] "..tostring(message or "Refresh failed.")
   cecho("\n"..text.."<reset>\n")
   return true
 end

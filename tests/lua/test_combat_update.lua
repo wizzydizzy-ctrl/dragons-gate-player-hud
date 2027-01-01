@@ -61,6 +61,35 @@ test("tactical ignores unsolicited, malformed, interrupted, oversized and incomp
   eq(#t:status().ranks,4)
 end)
 
+test("an empty manual TAC expires early without inventing a roster or refreshing old data",function()
+  for _,prompt in ipairs({">","[9] 100/120 hp, 8/80 ftg >"}) do
+    local t,a=tracker()
+    report(t);a.clock=110;t:onOutgoing("tac");t:onLine(prompt)
+    eq(t.pending,nil);eq(t.recorded,100);assert(t:status().stale)
+    eq(t:status().failure,"No ranks returned")
+    t:onLine("");t:onLine(prompt);t:onLine("");t:onLine(prompt)
+    a.clock=113;t:tick()
+    t:onLine("Standing in this rank is:");t:onLine("You");t:onLine(">")
+    eq(t.recorded,113);eq(t:status().failure,nil);eq(#t:status().ranks,1)
+    t:onOutgoing("tac");t:onLine("");t:onLine(">look");a.clock=116;t:tick()
+    assert(t.pending)
+  end
+end)
+
+test("late TAC headings cannot revive a read across a timeout, movement, combat or a new command",function()
+  for _,case in ipairs({"timeout","movement","combat","command","reset"}) do
+    local t,a=tracker()
+    t:onOutgoing("tac");t:onLine(">")
+    if case=="timeout" then a.clock=110
+    elseif case=="movement" then t:onRoom(101)
+    elseif case=="combat" then t:onLine("The guard attacks you!")
+    elseif case=="command" then t:onOutgoing("look")
+    else t:reset() end
+    t:onLine("Standing in this rank is:");t:onLine("You");t:onLine(">")
+    eq(t.ranks,nil);eq(t.pending,nil)
+  end
+end)
+
 test("tactical freshness expires on time, movement and combat, clearing across rooms and sessions",function()
   local t,a=tracker()
   report(t); t:onRoom("100"); eq(t:status().stale,false)
