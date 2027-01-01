@@ -4545,6 +4545,97 @@ local function spellWalk()
   return hud,f,send,enter,line,fire
 end
 
+local walkSlip="As you attempt to move, you slip and lose your balance!"
+local walkDown="    You stumble and fall down!"
+
+test("Spiraling Tunnel slip stands once, waits for the game and finishes the original route",function()
+  local hud,f,send,enter,line,fire=spellWalk()
+  local expired=assert(f.timers[hud.walker.timer.id])
+  line(walkSlip)
+  eq(hud.walker.recovering,"slipping"); eq(hud.automapper.pending,nil)
+  line(walkDown); line(walkDown); expired()
+  eq(#f.sentCommands,1); eq(hud.walker.destination,177); eq(hud.walker.index,1)
+  eq(hud.posture:status().sitting,true)
+  fire(); eq(f.sentCommands[2],"stand"); send("stand")
+  local stale=assert(f.timers[hud.walker.timer.id])
+  eq(hud.automapper.pending,nil); eq(hud.walker.expected,nil)
+  line('Rae says, "You stand up."'); line(">"); line(walkDown)
+  eq(hud.walker.recovering,"standing"); eq(#f.sentCommands,2)
+  line("You stand up."); line("You stand up."); stale()
+  eq(hud.posture:status().standing,true); eq(hud.posture:status().sitting,false)
+  fire(); eq(f.sentCommands[3],"s"); send("s")
+  line("You notice something from the corner of your eye, and as you turn to see what it is... your feet try to slip out from under you!")
+  enter(176); fire(); eq(f.sentCommands[4],"sw"); send("sw"); enter(177)
+  eq(hud.last_mapper_status,"Arrived at 177"); eq(#f.sentCommands,4)
+  eq(hud.walker.recovering,nil); eq(hud.walker.fall_attempts,nil)
+  assert(hud:shutdown())
+end)
+
+test("Fall recovery honors delays before standing and before moving, even across a late standing reply",function()
+  local hud,f,send,enter,line,fire=spellWalk()
+  line(walkSlip); line("[2 sec. delay]"); line(walkDown)
+  eq(hud.walker.waiting_roundtime,true)
+  for i=1,2 do fire(hud.roundtime_timer); eq(#f.sentCommands,1) end
+  fire(); eq(f.sentCommands[2],"stand"); send("stand")
+  local deadline=hud.walker.timer
+  line("[2 sec. delay]"); fire(hud.roundtime_timer)
+  eq(hud.walker.timer,deadline); eq(hud.walker.recovering,"standing")
+  line("You are already standing."); eq(hud.walker.waiting_roundtime,true)
+  fire(hud.roundtime_timer); eq(#f.sentCommands,2)
+  fire(); eq(f.sentCommands[3],"s")
+  assert(hud:shutdown())
+end)
+
+test("A real drop or changed room cancels the slip retry, including stale timers",function()
+  for _,reason in ipairs({"drop","room","stale gmcp","manual","stop","dead","unconscious","stand timeout","slip timeout"}) do
+    local hud,f,send,enter,line,fire=spellWalk()
+    line(walkSlip)
+    if reason~="slip timeout" then line(walkDown) end
+    local stale=assert(f.timers[hud.walker.timer.id])
+    if reason=="drop" then line("You fall..."); enter(177); line("You bounce and continue to fall...")
+    elseif reason=="room" then enter(176)
+    elseif reason=="stale gmcp" then f.gmcp=gmcpRoom(176); fire()
+    elseif reason=="manual" then send("nw")
+    elseif reason=="stop" then hud.walker:stop("walkstop")
+    elseif reason=="dead" then line("You are dead!")
+    elseif reason=="unconscious" then line("You pass out!")
+    elseif reason=="stand timeout" then fire(); send("stand"); fire(); line("You stand up.")
+    else fire() end
+    stale()
+    assert(not hud.walker:active(),reason)
+    eq(#f.sentCommands,reason=="stand timeout" and 2 or 1)
+    assert(hud:shutdown())
+  end
+end)
+
+test("Only an owned, unambiguous step authorizes a stand",function()
+  for _,ambiguous in ipairs({true,false}) do
+    local hud,f,send,enter,line,fire=spellWalk()
+    if ambiguous then assert(hud.automapper:onOutgoing("n")) else hud.automapper:onWrongDirection() end
+    line(walkSlip); line(walkDown); line("You stand up.")
+    assert(not hud.walker:active()); eq(#f.sentCommands,1)
+    assert(hud:shutdown())
+  end
+end)
+
+test("Standing requirement retries are bounded per step, then reset on arrival",function()
+  for _,advance in ipairs({true,false}) do
+    local hud,f,send,enter,line,fire=spellWalk()
+    for i=1,3 do
+      line("You must stand up first!"); fire(); eq(f.sentCommands[2*i],"stand"); send("stand")
+      line("You stand up."); fire(); eq(f.sentCommands[2*i+1],"s"); send("s")
+    end
+    if advance then
+      enter(176); fire(); send("sw"); line(walkDown); fire()
+      eq(f.sentCommands[9],"stand"); eq(hud.walker.fall_attempts,1)
+    else
+      line(walkSlip); line(walkDown)
+      eq(#f.sentCommands,7); assert(not hud.walker:active()); eq(hud.walker.last_interruption.destination,177)
+    end
+    assert(hud:shutdown())
+  end
+end)
+
 test("Autowalk preserves the in-flight step when a numbered vigor cast precedes its room",function()
   local hud,f,send,enter,line,fire=spellWalk()
   local pending,deadline=hud.automapper.pending,hud.walker.timeout

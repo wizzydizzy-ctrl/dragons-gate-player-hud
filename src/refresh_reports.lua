@@ -155,10 +155,11 @@ local function combatRow(s)
 end
 
 -- The game omits zero units, including seconds. Require a complete
--- descending interval inside STATUS, never just a mention of a drug.
+-- descending interval inside STATUS, never just a mention in chat.
 local units = {day=4, hr=3, hour=3, min=2, minute=2, sec=1, second=1}
-local function dose(s)
+local function statusInterval(s)
   local time = s:match("^It has been (.+) since your last dose of the drug%.$")
+    or s:match("^You last fed (.+) ago%.$")
   if not time then return false end
   local previous = 5
   while true do
@@ -184,7 +185,7 @@ local function status(self, s, indented, _, listRow)
     or s:match("^You are towards the back of the area at %d+ UDs? from center!$")
     or s:match("^You are still protected by the %d+ hour novice protection%.$")
     or s:match("^Your martial art belt ranking is: [%w ]+%.$")
-    or dose(s)
+    or statusInterval(s)
 end
 
 local function inventory(self, s, indented)

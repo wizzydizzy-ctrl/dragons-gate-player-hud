@@ -13,6 +13,26 @@ local function precise(self)
   if self.adapter.chatSoundTime then return self.adapter:chatSoundTime() end
   return self.adapter:epoch()
 end
+-- Several reports can finish before their prompts arrive. For extra or
+-- standalone prompts require a matching room and both complete GMCP bars
+-- at send and at display. Never use a previous character's saved HUD data.
+local function liveVitals(self)
+  local data=self.adapter.getGMCP and self.adapter:getGMCP()
+  local r=type(data)=="table" and type(data.Room)=="table" and data.Room.Info
+  local v=type(data)=="table" and type(data.Char)=="table" and data.Char.Vitals
+  if type(r)~="table" or type(v)~="table" then return end
+  local room,hp,cap,ftg,max=tonumber(r.num),tonumber(v.hp),tonumber(v.hp_max),tonumber(v.fatigue),tonumber(v.fatigue_max)
+  if room and room>0 and hp and cap and cap>0 and ftg and max and max>0 then
+    return "["..room.."]"..hp.."/"..cap.."hp,"..ftg.."/"..max.."ftg>"
+  end
+end
+local function matchesLive(self,owner,value)
+  return owner.live==value:gsub(" ","") and owner.live==liveVitals(self)
+end
+local function promptInTime(self,at)
+  local age=precise(self)-at
+  return age>=0 and age<0.75
+end
 local COMMANDS=Settings.refreshCommands
 local DEADLINE=10
 local ACTIVITY_GRACE=3
@@ -60,7 +80,7 @@ function Quiet:reset()
   self.pack=Pack.new()
   self.late=nil
   self.trainingSkills=nil
-  self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil
+  self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil; self.lookVitals=nil
   self.prompt=nil; self.notice=nil; self.rowKey=nil
   self.recent={}; self.deferUntil=nil
   self.lastAuto=nil; self.lastSuccess=nil; self.waiting=nil; self.historyRows={}
@@ -326,6 +346,7 @@ local function yieldReport(batch,key,independent)
 end
 function Quiet:onOutgoing(command)
   if self:owned(command) then return true end
+  self.lookVitals=nil
   if self.hud.equipped then self.hud.equipped:manual(command) end
   self.policy:outgoing(command,now(self))
   if self.pack:onOutgoing(command,now(self)) and responsive(self.hud) then
@@ -527,7 +548,8 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   local batch={startedAt=clock,preciseStart=precise(self),reader=reader,rows={},visible={},received={},echoes={},expires=clock+DEADLINE,
     commands=commands,wanted=wanted,final=report(commands[#commands]),
     room=room(h),login=login,count=0,announce=login or manual,seen={},prompts=0,jobs=jobs,
-    periodic=periodic,direct=direct,trackVitals=periodic}
+    periodic=periodic,direct=direct,trackVitals=periodic or (not direct and (jobs~=nil or verifyRunes))}
+  if batch.trackVitals then batch.live=liveVitals(self) end
   if wanted["info magick"] and h.rune_learning then batch.runeCheck=h.rune_learning:take() end
   if verifyRunes and not batch.runeCheck then return false end
   for key in pairs(wanted) do
@@ -613,6 +635,7 @@ function Quiet:finish(batch,complete)
   if batch.discard then return end
   self.applying=true
   local missing,clock,retrying={},now(self),false
+  local confirmedTail=0
   local period,sections=preferences(self.hud)
   -- A silent server can return an entire group after the timeout. Don't
   -- queue a second copy behind it. Keep only enough to recognize the first
@@ -651,6 +674,7 @@ function Quiet:finish(batch,complete)
         pcall(self.hud.rune_learning.observe,self.hud.rune_learning,batch.runeCheck,result)
       end
     end
+    confirmedTail=valid and confirmedTail+1 or 0
     if valid then
       self.failures[key]=nil
       self.updated[key]=batch.received[key]
@@ -679,11 +703,16 @@ function Quiet:finish(batch,complete)
   end
   self.applying=nil
   local rendered,updated=pcall(self.hud.refresh,self.hud)
-  -- Only grant a trailing vitals prompt after matching earlier separators.
-  if complete and #missing==0 and rendered and updated and self.tail
-      and batch.trackVitals and not batch.preservePrompts
-      and batch.expectPrompt and batch.prompts==1 then
+  -- Reuse the last exact separator for a single final prompt. Multiple
+  -- deferred prompts, or a report with no earlier sample, also need GMCP.
+  -- An earlier missing report (such as TAC) cannot contribute a prompt.
+  if complete and rendered and updated and self.tail and confirmedTail>=batch.prompts
+      and (#missing==0 or batch.live) and not batch.rejected and not batch.cancelled
+      and batch.trackVitals and not batch.preservePrompts and not batch.moved
+      and batch.expectPrompt and batch.prompts>0 then
     self.tail.vitals=batch.vitals
+    self.tail.live=batch.live
+    self.tail.finishedAt=precise(self)
   end
   if complete and #missing==0 and rendered and updated and not batch.interrupted and not batch.cancelled and not batch.jobs then
     self.lastSuccess=clock
@@ -750,6 +779,7 @@ function Quiet:tick()
   -- refresh must never wake the player or resend a LOOK on every tick.
   if inspect and not self.loginPending and not self:busy() then
     self.tail=nil
+    self.lookVitals=liveVitals(self)
     self.sending=gear:begin(clock)
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,self.sending)
     self.sending=nil
@@ -764,6 +794,7 @@ function Quiet:tick()
   -- confirmed. Keep this optional read outside the fixed report group.
   if self.pack:ready(clock,self.deferUntil,ACTIVITY_GRACE) and not self.loginPending and not self:busy() then
     self.tail=nil
+    self.lookVitals=liveVitals(self)
     self.pack:begin(clock)
     self.sending=Pack.command
     local ok,sent=pcall(self.adapter.sendRefreshCommand,self.adapter,self.sending)
@@ -813,6 +844,11 @@ local function observe(self,value)
     self:onEvent("training")
   end
 end
+local function finishLook(self,clock)
+  self.tail={clock=clock,left=1,prompts=1,expires=clock+1,live=self.lookVitals,finishedAt=precise(self)}
+  self.lookVitals=nil
+  self.hud:refresh()
+end
 function Quiet:onLine(value)
   self.row=nil; self.prompt=nil; self.rowKey=nil
   observe(self,value)
@@ -822,10 +858,7 @@ function Quiet:onLine(value)
     local owned,complete=gear:reply(value,clock)
     if owned then
       self.row=value
-      if complete then
-        self.tail={clock=clock,left=0,prompts=1,expires=clock+1}
-        self.hud:refresh()
-      end
+      if complete then finishLook(self,clock) end
       return true
     end
   end
@@ -835,13 +868,11 @@ function Quiet:onLine(value)
     if not owned and not self.pack.request and self.pack:unconfirmed() then self.hud:refresh() end
     if owned then
       self.row=value; self.rowKey=Pack.command
-      if complete then
-        self.tail={clock=clock,left=0,prompts=1,expires=clock+1}
-        self.hud:refresh()
-      end
+      if complete then finishLook(self,clock) end
       return true
     end
   end
+  if self.lookVitals and not value:match("^%s*$") then self.lookVitals=nil end
   local batch=self.active
   local clock=(batch or self.tail or self.late) and now(self)
   -- The first response can beat the timer tick after a long stall.
@@ -885,12 +916,16 @@ function Quiet:onLine(value)
     end
   end
   local owner=batch or self.tail
-  local vitals=batch and not batch.gameplay and batch.expectPrompt and Parser.isRefreshVitalsPrompt(value)
-  if vitals and batch.vitals and value~=batch.vitals then
-    batch.preservePrompts=true
-  elseif not batch and owner and owner.vitals==value and owner.clock==clock then
-    -- Exact match to a strict physical row, in the footer's own clock second.
-    vitals=true
+  local vitals=false
+  if owner and owner.prompts>0 and not owner.preservePrompts and Parser.isRefreshVitalsPrompt(value) then
+    if (owner.vitals and owner.vitals~=value) or (owner.live and not matchesLive(self,owner,value)) then
+      owner.preservePrompts=true
+    elseif batch then
+      vitals=not batch.gameplay and (batch.expectPrompt or
+        (batch.live and batch.trackVitals and batch.promptAt and promptInTime(self,batch.promptAt)))
+    elseif owner.finishedAt and promptInTime(self,owner.finishedAt) then
+      vitals=owner.live~=nil or (owner.prompts==1 and owner.vitals==value)
+    end
   end
   -- A bare prompt can arrive between reports, or several may arrive together
   -- just after the last line. Spend at most one per recognized report.
@@ -903,8 +938,11 @@ function Quiet:onLine(value)
       batch.reader:promptBoundary()
     end
     if batch and batch.trackVitals then
-      if vitals then batch.vitals=value else batch.trackVitals=nil end
-    elseif not batch and vitals then
+      if vitals then
+        batch.vitals=value
+        if batch.expectPrompt then batch.promptAt=precise(self) end
+      else batch.trackVitals=nil end
+    elseif not batch and vitals and owner.prompts==1 then
       self.tail=nil
     end
     owner.prompts=owner.prompts-1

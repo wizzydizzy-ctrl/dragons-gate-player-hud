@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.69. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.70. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -22,7 +22,7 @@ Every HUD update includes the World Map. When a new edition arrives and the stan
 
 To keep using your edited map through future releases, rename it under **My Maps**. Personal maps, renamed copies, forks and community maps stay selected. Run `dghud map world preview` to look around or `dghud map world use` to open the included edition. Finish walking or editing first. If verification fails, check **My Maps** before retrying.
 
-**Orange dashed lines** mark drops between rooms on the same map and floor. Hover over the starting room for known landing numbers. When you slip, DGHUD stops walking and clears the attempted movement. It records each room the server reports during a fall. Drops never become travel commands. The mapper also recognizes explicit crossings such as `jump gap`, `squeeze through crack` and `swim across river` when a room change follows.
+**Orange dashed lines** mark drops between rooms on the same map and floor. Hover over the starting room for known landing numbers. DGHUD clears the attempted step when you slip and records each room the server reports during a fall. Drops never become travel commands. The mapper also recognizes explicit crossings such as `jump gap`, `squeeze through crack` and `swim across river` when a room change follows.
 
 The World Map includes **Saldaea**, **Tazanda'ar Keep**, **Spur – Sky** and **Spur – Twin Towers Mansion**. Search for `Sky over` to find the streets and landmarks beneath 348 Sky rooms. Two rooms lack a confirmed ground name. The map also adds the Palace Road and City Hall in Rathan and new paths outside the Spur.
 
@@ -107,9 +107,11 @@ You can cast Vigor or another spell during an autowalk. DGHUD waits for the curr
 
 ### Falls and interrupted walks
 
+If you slip and fall down during an autowalk, DGHUD waits out any delay, sends **stand** once, and waits for the game to confirm you are standing. If you are still in the same room and the exit is unchanged, it retries the step and continues to your destination. It retries up to three times per step. Use **walkstop** to cancel.
+
 Check the room number in the fall warning. To review a marked crossing before walking, click once. Double-clicking to walk accepts the warning for that trip. Turn on **Options → Avoid Fall Risks** to look for a route around marked rooms. If none exists, the HUD stays put. This setting starts off. It cannot detect unmarked hazards.
 
-An unexpected arrival stops the walk and keeps the destination. Wait for the game to confirm the new room, then review **Retry route** or **Find detour**. The HUD never resumes automatically after a fall. A preview can show an exit that failed at least twice on this map. Use `dghud map review failures` to check the list.
+An unexpected arrival stops the walk and keeps the destination. Wait for the game to confirm the new room, then review **Retry route** or **Find detour**. If the fall takes you to another room, DGHUD stops so you can check where you landed. A preview can show an exit that failed at least twice on this map. Use `dghud map review failures` to check the list.
 
 ### Hidden passages
 

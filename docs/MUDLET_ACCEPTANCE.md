@@ -1,6 +1,8 @@
-# DGHUD v0.4.69 manual acceptance checklist
+# DGHUD v0.4.70 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.70, replay a slip and knockdown on an active walk. Confirm one stand after the delay, then the original direction only after standing is confirmed. Repeat with a drop into another room and check that no movement follows. Check a timed refresh with three identical delayed prompts and a feeding interval. Verify that changed vitals and manual reports stay visible.
 
 For v0.4.69, open Refresh Settings and test Schedule, Reports and History on a small screen. Choose Turn all off and check that Manual only persists after restart. Verify that login and timed checks stay off while `dghud refresh` and typed TAC still work. Restore the timer, overlap a manual TAC with a group and verify that only the background prompts disappear.
 

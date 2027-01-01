@@ -297,6 +297,21 @@ test("STATUS recognizes equipment by layout including previously unseen item nam
     "[Shadowy Paths of Taath]", item})
 end)
 
+test("feeding ages belong only to an open STATUS report and use complete descending durations",function()
+  local function fed(t) return "You last fed "..t.." ago." end
+  local r=Reports.new()
+  check(r,fed("1 hr, 26 mins"))
+  check(r,"OR: 3 DR: 93","stat")
+  for _,t in ipairs({"14 secs","50 secs","6 mins","6 mins, 22 secs","1 hr, 26 mins",
+      "1 day, 2 hrs, 3 mins, 4 secs","3 days, 1 min","1 hour, 12 seconds"}) do check(r,fed(t),"stat") end
+  feed(r,nil,{fed(""),fed("3 mins, 2 hrs"),fed("1 hr, 1 hr"),fed("1 meal"),
+    fed("4 secs").." Look!",'Lira says, "'..fed("1 hr")..'"'})
+  check(r,"You have no equipment readied.","stat")
+  check(r,fed("5 mins"))
+  check(r,"Items equipped:","inventory")
+  check(r,fed("4 secs"))
+end)
+
 test("STATUS accepts drug intervals with skipped or omitted units only inside a report", function()
   local r = Reports.new()
   local function dose(time) return "It has been "..time.." since your last dose of the drug." end

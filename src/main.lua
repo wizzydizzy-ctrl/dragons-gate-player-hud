@@ -1836,13 +1836,13 @@ function Main:callSpecialTransition(method,...)
   return result,err
 end
 function Main:callAutomapper(method,...)
-  local callOk,result,err,rejectedCommand,drops=pcall(self.automapper[method],self.automapper,...)
+  local callOk,result,err,rejectedCommand,drops,fall=pcall(self.automapper[method],self.automapper,...)
   if not callOk then
     err=result; result=nil
     pcall(self.automapper.onWrongDirection,self.automapper)
     self:mapperStatus("error",err,true)
   end
-  return result,err,rejectedCommand,drops
+  return result,err,rejectedCommand,drops,fall
 end
 function Main:mapStatus()
   local managed=0; for _ in pairs(self.managed_rooms or {}) do managed=managed+1 end
@@ -2272,8 +2272,8 @@ function Main:start()
   local walkerAdapter={owner=self}
   function walkerAdapter:sendCommand(command)
     local large,mini=self.owner.large_map_view_id,self.owner.world_mini
-    if self.owner.world_runtime then self.owner.map_review:observe("moving",command) end
-    if not self.owner.walker.searching then
+    if command~="stand" and self.owner.world_runtime then self.owner.map_review:observe("moving",command) end
+    if command~="stand" and not self.owner.walker.searching then
       if self.owner.world_runtime then pcall(require("travel").warning,self.owner,self.owner.walker,command) end
       if type(large)=="table" and large.progress then pcall(large.progress,large,self.owner.walker,command) end
       if mini then pcall(mini.progress,mini,self.owner.walker,command) end
@@ -2292,6 +2292,18 @@ function Main:start()
     if hud:mapperEnabled() and not hud.map_collection_unsafe and hud.automapper and not hud.automapper:expirePending() then
       return hud.automapper:currentRoom()
     end
+  end
+  function walkerAdapter:canRecoverFall(origin)
+    local hud=self.owner
+    local g=hud.adapter:getGMCP()
+    local info=g and g.Room and g.Room.Info
+    local hp=g and g.Char and g.Char.Vitals and tonumber(g.Char.Vitals.hp)
+    if not info or tonumber(info.num)~=origin or hud.automapper.ignore_sends_until then return nil,"location uncertain after fall" end
+    if (hp and hp<=0) or hud.update_handoff or (hud.updater and hud.updater.lock)
+        or hud.posture:restProtected() or hud.posture:pending() or hud.posture:status().unconscious then
+      return nil,"cannot safely continue after fall"
+    end
+    return true
   end
   function walkerAdapter:schedule(delay,callback) return self.owner.adapter:schedule(delay,callback) end
   function walkerAdapter:cancelTimer(id) return self.owner.adapter:cancelTimer(id) end
@@ -2939,7 +2951,8 @@ function Main:start()
         if previous~=0 and previous~=self.shopping.s.room then self.quick_actions:endVisit() end
       end
     end
-    if self.world_runtime and self.walker:active() and arrived and arrived~=self.walker.origin and arrived~=self.walker.expected then
+    -- During fall recovery let the mapper record the landing before the walker stops.
+    if self.world_runtime and self.walker:active() and not self.walker.recovering and arrived and arrived~=self.walker.origin and arrived~=self.walker.expected then
       if self.walker.expected and self.map_review then self.map_review:observe("failed") end
       self.walker:onRoom(arrived,true)
       self.automapper:onWrongDirection()
@@ -3203,10 +3216,10 @@ function Main:start()
       if type(line)=="string" and (line:find("water",1,true) or line:find("swim",1,true)) then
         pcall(require("travel").mark,self,line)
       end
-      local outcome,_,rejectedCommand,drops=self:callAutomapper("onLine",line)
+      local outcome,_,rejectedCommand,drops,fall=self:callAutomapper("onLine",line)
       if outcome=="fall" then
         require("travel").cancel(self)
-        if self.walker and self.walker:active() then self.walker:stop("slip or fall",true) end
+        if self.walker and self.walker:active() then self.walker:onFall(fall,rejectedCommand) end
         for _,id in ipairs(drops or {}) do
           for _,view in pairs({self.world_mini,self.large_map_view_id}) do
             if type(view)=="table" and view.refreshDrop then pcall(view.refreshDrop,view,id) end

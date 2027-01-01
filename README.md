@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.69** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.70** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.69
+## Latest changes — v0.4.70
+
+- **Autowalk gets you back on your feet.** If you slip and fall in place, DGHUD waits for any delay, sends `stand` once and waits for the game to confirm you are standing. It retries the same step and keeps your destination. After three retries or a drop into a different room, the walk stops so you can check your position. Use `walkstop` to cancel at any time.
+- **Quieter automatic refreshes.** DGHUD now recognizes delayed groups of matching health and fatigue prompts and the “You last fed” line in background status checks. Changed health or fatigue, manually requested results and game messages stay visible.
+
+## v0.4.69 — Refresh Settings and manual-only mode
 
 - **Refresh Settings has its own window.** Open **Options → Refresh Settings** to choose a schedule, select individual reports or review your last 20 checks in History.
 - **Turn all off** puts the HUD in **Manual only** mode. It stops the timer, Smart refresh, login and reload checks, automatic retries and the login roster. You can still type `dghud refresh` or request a single report. To restart, select an interval and turn **Login** back on.

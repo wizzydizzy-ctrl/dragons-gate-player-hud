@@ -5,6 +5,7 @@ Walker.__index = Walker
 
 local DEFAULT_TIMEOUT = 12
 local SEARCH_LIMIT = 3
+local FALL_RETRY_LIMIT = 3
 local OVERGROWN_PATH = {[8454]=8455, [8455]=8454}
 local SETTLE_SECONDS = 0.20
 local CAST_REPLY_SECONDS = 2
@@ -23,6 +24,7 @@ local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
 --   confirmedRoom() -> current owned room ID or nil while a move is pending.
 --     Confirm the precise, persisted and owned edge. An optional replacement
 --     is the validated spelling of the same command, e.g. "n" for "north".
+--   canRecoverFall(origin) -> true only while location and posture allow recovery.
 --   sendCommand(command, true) -> true or nil, reason. Mark as HUD-generated
 --     before sending. This call may deliver outgoing or GMCP events inline.
 --   schedule(seconds, callback) -> timer ID or nil, reason. One-shot and async.
@@ -178,6 +180,7 @@ local function finish(self, kind, message, isError)
   self.confirmedFailure=nil
   self.awaiting_cast=nil
   self.searching, self.search_attempts = nil, nil
+  self.recovering, self.fall_attempts = nil, nil
   local _, timerError = clearTimer(self)
   local _, generatedError = clearGenerated(self)
   local err = timerError or generatedError
@@ -293,6 +296,18 @@ function Walker:onSpellCommand(command)
   return true
 end
 
+-- A slip can precede a drop through several rooms. Wait for a positive
+-- knockdown, then for a separate standing acknowledgement. Neither timeout
+-- can authorize a command. The original step stays at the same route index.
+local function waitForPosture(self,phase,reason)
+  self.recovering=phase
+  local timer,err=armTimer(self,timeoutSeconds(self.timeout_seconds),function()
+    return interrupt(self,reason,"stand")
+  end)
+  if not timer then return abort(self,err) end
+  return true
+end
+
 local function sendNext(self)
   if self.roundtime > 0 then return pause(self) end
   if self.awaiting_cast then
@@ -309,6 +324,21 @@ local function sendNext(self)
     local current = callAdapter(self, "confirmedRoom")
     if self.route ~= route then return nil, "walk canceled" end
     if roomID(current) ~= self.origin then return abort(self, "check your location before walking") end
+  end
+  local retryFall=self.recovering=="upright"
+  if self.recovering then
+    local safe,reason=callAdapter(self,"canRecoverFall",self.origin)
+    if self.route~=route then return nil,"walk canceled" end
+    if not safe then return interrupt(self,reason or "check your position after falling","stand") end
+    if self.recovering=="down" then
+      local ok,err=waitForPosture(self,"standing","standing was not confirmed")
+      if not ok then return nil,err end
+      local sent,why=callAdapter(self,"sendCommand","stand",true)
+      if self.route~=route then return nil,"walk canceled" end
+      if sent~=true or why then return interrupt(self,why or "could not stand","stand") end
+      return true
+    end
+    if not retryFall then return true end
   end
   if self.searching then
     local command,reason=validateStep(self,route,self.index)
@@ -328,6 +358,12 @@ local function sendNext(self)
   local command, validationError = validateStep(self, route, self.index)
   if self.route ~= route then return nil, "walk canceled" end
   if not command then return abort(self, validationError) end
+  if retryFall then
+    if self.sent_command~=command then return interrupt(self,"passage changed after fall") end
+    self.recovering=nil
+    status(self,"walking","Back on your feet. Continuing to "..self.destination)
+    if self.route~=route then return nil,"walk canceled" end
+  end
   if self.retried_step and command ~= self.sent_command then
     return interrupt(self, "passage changed during turn delay")
   end
@@ -357,6 +393,38 @@ local function retireStep(self)
   if not ok then return abort(self,why) end
   self.expected=nil
   return true
+end
+
+function Walker:onFall(fall,rejectedCommand)
+  if not self.route then return true end
+  if fall~="slip" and fall~="down" then
+    return self:stop("fall to another room",true)
+  end
+  if self.recovering then
+    if self.recovering=="slipping" and fall=="down" then
+      local ok,err=clearTimer(self)
+      if not ok then return abort(self,err) end
+    elseif self.recovering=="upright" then
+      return interrupt(self,"fell again before moving","stand")
+    else
+      return true -- Duplicate lines for the same fall cannot queue another stand.
+    end
+  else
+    if not self.expected or not self.sent_command or not rejectedCommand or not self.adapter.confirmedRoom
+        or ChartMapper.commandKey(rejectedCommand)~=ChartMapper.commandKey(self.sent_command) then
+      return self:stop("unconfirmed step after fall",true)
+    end
+    local ok,err=retireStep(self)
+    if not ok then return nil,err end
+    if (self.fall_attempts or 0)>=FALL_RETRY_LIMIT then
+      return interrupt(self,"slipped again after three retries","stand")
+    end
+    self.fall_attempts=(self.fall_attempts or 0)+1
+    if fall=="slip" then return waitForPosture(self,"slipping","fall was not confirmed") end
+  end
+  self.recovering="down"
+  status(self,"paused","You fell. Standing before retrying the step.")
+  if self.route then return settle(self) end
 end
 
 local function beginSwim(self,direction)
@@ -536,6 +604,7 @@ function Walker:onRoom(value,rememberDestination)
   self.origin, self.expected, self.index = actual, nil, self.index + 1
   self.retried_step, self.sent_command = nil, nil
   self.searching, self.search_attempts = nil, nil
+  self.recovering, self.fall_attempts = nil, nil
   local canceled, timerError = clearTimer(self)
   if not canceled then return abort(self, timerError) end
   local cleared, generatedError = clearGenerated(self)
@@ -550,6 +619,7 @@ function Walker:onRoundtime(value, source)
   if remaining>self.roundtime or (source=="text" and remaining>0) then self.awaiting_cast=nil end
   self.roundtime = remaining
   if not self.route or self.expected or self.backing_off then return true end
+  if self.recovering=="slipping" or self.recovering=="standing" then return true end
   if self.searching and self.searching.phase~="ready" then return true end
   if remaining > 0 then return pause(self) end
   if self.waiting_roundtime then return settle(self) end
@@ -568,6 +638,19 @@ function Walker:onWrongDirection(direction)
 end
 
 function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
+  if self.recovering then
+    local text=(ChartMapper.gameMessage(line) or ""):lower()
+    if text=="you lose consciousness." or text=="you pass out!" or text=="you are dead!" then
+      return interrupt(self,"check your condition before continuing")
+    end
+  end
+  if self.recovering and self.recovering~="slipping" and ChartMapper.standing(line) then
+    if self.recovering=="upright" then return true end
+    local ok,err=retireStep(self)
+    if not ok then return nil,err end
+    self.recovering="upright"
+    return settle(self)
+  end
   if self.searching then return searchResponse(self,line) end
   if not self.sent_command then
     local blocked = self.last_interruption
@@ -583,6 +666,7 @@ function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
     return true
   end
   local message, kind, requirement, needsSwim = ChartMapper.movementFailure(line, self.sent_command)
+  if self.recovering=="slipping" and requirement=="stand" then return self:onFall("down") end
   -- Never search, retry or fall back to the original after a correction fails.
   if (kind == "blocked" or kind == "movement_limit") and sentAlias(self) then
     return interrupt(self, message, requirement)
@@ -590,6 +674,7 @@ function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
   if kind == "blocked" then
     if self.expected and self.adapter.confirmedRoom and rejectedCommand and
         ChartMapper.commandKey(rejectedCommand)==ChartMapper.commandKey(self.sent_command) then
+      if requirement=="stand" then return self:onFall("down",rejectedCommand) end
       -- commandKey treats "swim sw" and "sw" as the same mapped exit.
       -- A rejected swim must never become another swim or a search for "sw".
       if Model.swimDirection(self.sent_command) or Model.swimDirection(rejectedCommand) then

@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.69** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.70** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.69
+## What's new in v0.4.70
+
+- **Autowalk gets you back on your feet.** If you slip and fall in place, DGHUD waits for any delay, sends `stand` once and waits for the game to confirm you are standing. It retries the same step and keeps your destination. After three retries or a drop into a different room, the walk stops so you can check your position. Use `walkstop` to cancel at any time.
+- **Quieter automatic refreshes.** DGHUD now recognizes delayed groups of matching health and fatigue prompts and the “You last fed” line in background status checks. Changed health or fatigue, manually requested results and game messages stay visible.
+
+## v0.4.69 — Refresh Settings and manual-only mode
 
 - **Refresh Settings has its own window.** Open **Options → Refresh Settings** to choose a schedule, select individual reports or review your last 20 checks in History.
 - **Turn all off** puts the HUD in **Manual only** mode. It stops the timer, Smart refresh, login and reload checks, automatic retries and the login roster. You can still type `dghud refresh` or request a single report. To restart, select an interval and turn **Login** back on.
@@ -177,7 +182,7 @@ DGHUD saves and verifies your current map, turns mapping on and opens a fresh co
 
 - **World Map** now has 6,135 rooms across 31 areas. Explore the lower Icy Crevasse, the waterfall and Ilmand’s Tower in Tarath Bends. Rathanus Road now passes through the missing room before Southern Plaza.
 - **Your current map stays selected.** Look for a one-time message after entering the game. Open **Options → Change Map → Use World Map** to load the new edition as a separate copy. You can return to the previous one under **My Maps**.
-- **Slips and falls** stop an active walk. The mapper marks each reported drop with an orange dashed line and shows landing room numbers on hover. The walker never uses a fall as a shortcut. The mapper also recognizes more passages, including jumps, squeezes and swims through named exits.
+- **Slips and falls** during a walk can knock you down. If you stay in the same room, DGHUD stands you up, waits for confirmation and retries the step up to three times. A drop into another room stops the walk. The mapper marks each reported drop with an orange dashed line and shows landing room numbers on hover. The walker never uses a fall as a shortcut. The mapper also recognizes more passages, including jumps, squeezes and swims through named exits.
 - **Options → List Order & Pins** lets you move skills, runes and spells, order your pins and hold individual rows in place. Sort remaining skills or spells by up to three fields, or sort runes by weaves and name. Try highest level, then fewest uses, then name. The sidebar updates immediately and the main display follows on your next report.
 
 ## Previous changes — v0.4.44

@@ -588,15 +588,25 @@ function ChartMapper:onWrongDirection()
   return true
 end
 
+local fallMessages={
+  ["As you attempt to move, you slip and lose your balance!"]="slip",
+  ["You stumble and fall down!"]="down",
+  ["You fall..."]="drop",
+  ["You bounce and continue to fall..."]="drop",
+}
+
 function ChartMapper:onLine(line)
   if not self.current_id or self.closed then return end
   local message=gameMessage(line)
   -- A stumble is also possible without leaving the room. Discard the
   -- attempted step immediately, but wait for a fall or an actual landing.
-  if message=="As you attempt to move, you slip and lose your balance!" or
-      message=="You stumble and fall down!" or message=="You fall..." or
-      message=="You bounce and continue to fall..." then
+  local fall=fallMessages[message]
+  if fall then
     local now=self.clock()
+    -- Only a single live request can identify which step actually slipped.
+    local pending=self:expirePending(now)
+    local command=pending and pending.from==self.current_id and #self.queue==0
+      and not self.ignore_sends_until and pending.command or nil
     local recent=self.recent
     local changed={}
     clearMoves(self)
@@ -610,7 +620,7 @@ function ChartMapper:onLine(line)
     self.recent=nil
     self.falling=now
     self.discarded_moves=nil
-    return "fall",nil,nil,changed
+    return "fall",nil,command,changed,fall
   end
   if message=="You land unharmed." or (message=="" and type(line)=="string" and line:find(">",1,true)) then
     clearDrops(self)

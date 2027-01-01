@@ -2446,6 +2446,135 @@ local function vitalsReply(f,intercept)
   eq(boundaries,fullCount-1)
 end
 
+local function vitalsRuntime()
+  local h,f=reloadedQuietRuntime()
+  groupReply(f)
+  f.gmcp.Room={Info={num=2564}}
+  f.gmcp.Char.Vitals={hp=201,hp_max=201,fatigue=104,fatigue_max=104}
+  h:refresh()
+  return h,f,"[2564] 201/201 hp, 104/104 ftg >"
+end
+
+test("timed feeding status, the rune footer and the separate automatic backpack read stay quiet",function()
+  withRoot(function()
+    local h,f,prompt=vitalsRuntime()
+    local fed="You last fed 1 hr, 26 mins ago."
+    f.quiet={};f:advance(30)
+    for _,line in ipairs(quietLines) do
+      if quietBoundary(line) then eq(f:input(prompt),true) end
+      if line:find("::: Equipment",1,true) then eq(f:input(fed),true);eq(f:input(""),true) end
+      if line:find("Some tin armor",1,true) then line="  An open large leather backpack [22.0 lbs]" end
+      eq(f:input(line),true)
+    end
+    eq(h.quiet_refresh.lastAuto.result,"11/11")
+    eq(f:input(prompt),true);eq(f:input(prompt),false)
+    f:advance(1)
+    eq(table.concat(f.quiet,","),refreshCommands..",look in backpack")
+    eq(f:input(packHeading.."a dagger."),true);eq(f:input(""),true);eq(f:input(prompt),true)
+    eq(f:input(" ** Lira Example has left the world."),false);eq(f:input(prompt),false)
+    eq(#f.sent,0);eq(h.last_state.inventory.backpack.items[1].name,"a dagger")
+    f:sendCommand("status")
+    for _,row in ipairs({"OR: 20 DR: 99",fed,"","You have no equipment readied.",prompt}) do eq(f:input(row),false) end
+    eq(#f.sent,1);assert(h:shutdown())
+  end)
+end)
+
+test("three delayed health prompts consume only three earned replies, before or after the last report",function()
+  withRoot(function()
+    local h,f,prompt=vitalsRuntime()
+    local function burst()
+      for _,row in ipairs({prompt,"",prompt,prompt}) do eq(f:input(row),true) end
+    end
+    for _,index in ipairs({3,8,fullCount}) do
+      f:advance(30)
+      local boundary=0
+      for _,line in ipairs(quietLines) do
+        if quietBoundary(line) then
+          boundary=boundary+1
+          if boundary==index then burst()
+          elseif boundary<index-2 or boundary>index then eq(f:input(prompt),true) end
+        end
+        assert(f:input(line),line)
+      end
+      if index==fullCount then burst() else eq(f:input(prompt),true) end
+      eq(f:input(prompt),false)
+      eq(f:input(" ** Lira Example has left the world."),false)
+      eq(h.quiet_refresh.lastAuto.result,"11/11")
+    end
+    eq(#f.sent,0);h:shutdown()
+  end)
+end)
+
+test("a short automatic group can finish across a second boundary without consuming changed vitals",function()
+  withRoot(function()
+    local h,f,prompt=vitalsRuntime()
+    local fraction=0.95
+    function f:chatSoundTime() return self.clock+fraction end
+    periodicOnly(h,"inventory","delay","time")
+    for _,action in ipairs({"same","health","fatigue","room","typed","chat","stale","expired","missing"}) do
+      if action=="missing" then f.gmcp.Room=nil end
+      f:advance(30);fraction=0.95
+      for _,row in ipairs({"Items equipped:","Items carried:","Your inventory totals 0.0 lbs.",
+          "You may act at any time!",serverTime,worldTime,sessionTime}) do eq(f:input(row),true) end
+      eq(h.quiet_refresh.lastAuto.result,"3/3")
+      fraction=0.05;f:advance(1)
+      if action=="same" then
+        for _,row in ipairs({prompt,prompt,"",prompt}) do eq(f:input(row),true) end
+      elseif action=="health" then eq(f:input("[2564] 199/201 hp, 104/104 ftg >"),false)
+      elseif action=="fatigue" then eq(f:input("[2564] 201/201 hp, 103/104 ftg >"),false)
+      elseif action=="room" then eq(f:input("[2565] 201/201 hp, 104/104 ftg >"),false)
+      elseif action=="typed" then f:sendCommand("look")
+      elseif action=="chat" then eq(f:input('Friend says, "Hello!"'),false)
+      elseif action=="stale" then f.gmcp.Char.Vitals.hp=190
+      elseif action=="expired" then f:advance(1) end
+      eq(f:input(prompt),false);f.gmcp.Char.Vitals.hp=201
+    end
+    h:shutdown()
+  end)
+end)
+
+test("a single automatic check hides only its own unchanged health prompt",function()
+  withRoot(function()
+    local h,f,prompt=vitalsRuntime()
+    f:advance(5)
+    assert(h.quiet_refresh:request(false,false,false,false,{inventory={retry=true}}))
+    for _,row in ipairs({"Items equipped:","Items carried:","Your inventory totals 0.0 lbs.",prompt}) do eq(f:input(row),true) end
+    eq(f:input(prompt),false)
+    f:sendCommand("inventory")
+    for _,row in ipairs({"Items equipped:","Items carried:","Your inventory totals 0.0 lbs.",prompt}) do eq(f:input(row),false) end
+    h:shutdown()
+  end)
+end)
+
+test("a missing TAC cannot expose later verified prompts or grant one of its own",function()
+  withRoot(function()
+    local h,f,prompt=vitalsRuntime()
+    periodicOnly(h,"tac","status","inventory","delay")
+    f:advance(30)
+    for _,row in ipairs({"OR: 20 DR: 99","You last fed 14 secs ago.","You have no equipment readied.",
+        "Items equipped:","Items carried:","Your inventory totals 0.0 lbs.","You may act at any time!"}) do
+      assert(f:input(row),row)
+    end
+    eq(h.quiet_refresh.lastAuto.result,"3/4")
+    eq(h.quiet_refresh:history()[1].missing,"TAC")
+    for i=1,3 do eq(f:input(prompt),true) end
+    eq(f:input(prompt),false)
+    h:shutdown()
+  end)
+end)
+
+test("a changed first health prompt during a timed read stays visible",function()
+  withRoot(function()
+    local h,f,prompt=vitalsRuntime()
+    f:advance(30)
+    eq(f:input("Skill Remain Level"),true);eq(f:input("Biting 33 5"),true)
+    eq(f:input("[2564] 199/201 hp, 104/104 ftg >"),false)
+    eq(f:input("Standing in this rank is:"),true);eq(f:input("Tester"),true)
+    eq(f:input(prompt),false);eq(f:input("The attack misses."),false)
+    h:shutdown()
+  end)
+end)
+
 test("only a periodic ten-report reply hides one identical final vitals prompt",function()
   withRoot(function()
     local h,f=quietRuntime()
