@@ -644,6 +644,9 @@ end
 
 local function publish(h,batch,key,lines)
   if not lines or #lines==0 or batch.visible[key] then return end
+  -- A live switch after this row wins. Still validate the buffered report
+  -- independently so a missing or malformed reply cannot count as complete.
+  if key=="info languages" and batch.newerLanguage then return Parser.parseLanguages(lines) end
   if key=="info magick" and (not batch.reader.sawElements or batch.reader.badElement) then return end
   if key=="tac" then
     if batch.moved or batch.room~=room(h) or h.tactical.pending then return end

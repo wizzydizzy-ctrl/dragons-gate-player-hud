@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This guide covers DGHUD v0.4.77 including the [quiet character refresh](#refreshing-information).
+This guide covers DGHUD v0.4.78 including the [quiet character refresh](#refreshing-information).
 
 DGHUD combines live GMCP information with complete responses to ordinary Dragons Gate commands. GMCP is preferred when the same value is available from both sources.
 
@@ -339,7 +339,7 @@ Each explicit message replaces only its matching Food or Water status. Eating or
 
 `You are dehydrated.` shows **Water: Dehydrated** in red, whether it appears by itself or within a complete INFO description. It is not treated as an absent thirst status or reset to Ok.
 
-**Language** shows the language you are speaking. The game identifies it on the first line of `info languages`. The known-language list is separate.
+**Language** shows the language you are speaking. It updates when the game confirms a switch or labels your own speech, including a question or reply to another character. Other speakers and the list of known languages leave it unchanged. You can check it at any time with `info languages`.
 
 Identity and characteristics come from GMCP plus `info` and `info religion`. When INFO includes an **MP** column, its confirmed rank also appears in the header. Numeric characteristic values are retained separately from the rank labels. Older INFO formats without MP remain supported; MP is not added to the eleven-characteristic autoroller.
 

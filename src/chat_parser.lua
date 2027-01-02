@@ -271,6 +271,8 @@ function Parser.parse(line,character,now)
   if target then return builtIn("OWN",message,{speaker=trim(character),target=target,language=language},character,now,line) end
   language,target,message=line:match('^You say in (.+) to '..name..', "(.*)"$')
   if language then return builtIn("OWN",message,{speaker=trim(character),target=target,language=language},character,now,line) end
+  language,message=line:match('^You say in (%u[%a\'%-]*), "(.*)"$')
+  if language then return builtIn("OWN",message,{speaker=trim(character),language=language},character,now,line) end
   target,message=line:match('^You say to '..name..', "(.*)"$')
   if target then return builtIn("OWN",message,{speaker=trim(character),target=target},character,now,line) end
   message=line:match("^You say (.+)$")

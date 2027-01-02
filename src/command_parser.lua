@@ -339,6 +339,12 @@ function Parser.languageLine(raw)
   if name and #name<=32 then return name end
 end
 
+-- A live switch is visible game output, never an INFO LANGUAGES heading.
+function Parser.languageChange(raw)
+  local name=infoLine(raw):match("^You are now speaking (%u[%a'%-]*)%.$")
+  if name and #name<=32 then return name end
+end
+
 function Parser.parseLanguages(lines)
   local current
   for _,raw in ipairs(lines or {}) do

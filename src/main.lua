@@ -1111,6 +1111,30 @@ function Main:characterName()
   if self.character_entry_name and self.character_entry_name~="" then return self.character_entry_name end
   return self.last_state and self.last_state.character and self.last_state.character.full_name or nil
 end
+-- Observe live server lines even when the chatbox or polling is disabled.
+-- Neither chat history nor a typed command confirms a change of language.
+function Main:observeLanguage(line)
+  if not self.character_entry_started or self.creation_paused or type(line)~="string" then return end
+  local name
+  if line:find("You are now speaking ",1,true) then name=Parser.languageChange(line) end
+  if not name and line:find(" in ",1,true) and line:find(', "',1,true) then
+    local character=self:characterName()
+    local speech=ChatParser.parse(line,character)
+    if not speech or not speech.language or not speech.language:match("^%u[%a'%-]*$") or #speech.language>32 then return end
+    if speech.category=="OWN" or (speech.category=="ROOM" and speech.speaker and
+        speech.speaker==require("chat_outgoing").serverName(character,self.adapter:getGMCP())) then
+      name=speech.language
+    end
+  end
+  if not name then return end
+  local snapshot=self.collector.snapshot
+  local batch=self.quiet_refresh and self.quiet_refresh.active
+  if batch and batch.rows["info languages"] then batch.newerLanguage=true end
+  if snapshot.language and snapshot.language.current==name then return end
+  snapshot.language={current=name}
+  self.collector.onChange(snapshot,"language",snapshot.language)
+end
+
 function Main:roundtimeHandoff()
   local snapshot=self.roundtime:handoff()
   snapshot.resting=self.posture and self.posture.resting==true or false
@@ -3308,6 +3332,7 @@ function Main:start()
     local collectingInfo=self.collector and self.collector.active and self.collector.active.command=="info"
     pcall(self.posture.onLine,self.posture,line,not collectingInfo,quietRow)
     if quietRow then return end
+    self:observeLanguage(line)
     if self.character_entry_started and self.equipped:onLine(line) then
       self.equipped.changedDuringRead=true
       self:refresh()

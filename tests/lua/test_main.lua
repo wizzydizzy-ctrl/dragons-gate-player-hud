@@ -2003,6 +2003,83 @@ local function periodicOnly(h,...)
   h.quiet_refresh:settingsChanged()
 end
 
+test("language changes immediately from the game even with chat and polling off",function()
+  withRoot(function()
+    local hud,f=quietRuntime(false,false,{auto_refresh_seconds=0,refresh_on_login=false})
+    f:input("You are now speaking Common.")
+    eq(hud.collector.snapshot.language,nil)
+    f:login()
+    eq(f:input("You are now speaking Secti."),false)
+    eq(f.view.state.character.language,"Secti")
+    for _,row in ipairs({'Friend says to Tester in Dragon, "Hello."','Friend says, "You are now speaking Dragon."',
+      'Tester Example says, "A friend speaks in Dragon."',"You are now speaking Made Up.","You cannot speak Dragon.",">speak Dragon"}) do
+      eq(f:input(row),false)
+      eq(f.view.state.character.language,"Secti")
+    end
+    eq(f:input("[123] 10/10 hp, 10/10 ftg >\27[32mYou are now speaking Go-blin-al.\27[0m"),false)
+    eq(f.view.state.character.language,"Go-blin-al")
+    f:input(">You are now speaking Common.")
+    eq(f.view.state.character.language,"Common")
+    eq(#f.quiet,0);eq(#f.sent,0)
+    f:input("Dragon's Gate Menu"); f:input("You are now speaking Secti.")
+    eq(hud.collector.snapshot.language,nil)
+    assert(hud:shutdown())
+  end)
+end)
+
+test("only the active character's live language-tagged speech corrects a stale reading",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    f.gmcp={Char={Status={name="Tester",surname="Example"},Vitals={hp=10,hp_max=10}}}
+    f:login();groupReply(f)
+    local sent,quiet=#f.sent,#f.quiet
+    for _,sample in ipairs({
+        {'Tester says to Lira in Secti, "Hello."',"Secti"},
+        {'Tester asks Lira in Common, "Ready?"',"Common"},
+        {'Tester Example says in Secti, "Hello."',"Secti"},
+        {'You ask Lira in Dragon, "Yes?"',"Dragon"},
+        {'You say in Secian to Lira, "Yes."',"Secian"},
+        {'You say in Common, "Good morning."',"Common"},
+        {'Tester says to Lira, "Hello."',"Common"},
+        {'Lira says to Tester in Secti, "Hello."',"Common"},
+        {'Testerly says to Lira in Secti, "Hello."',"Common"}}) do
+      eq(f:input(sample[1]),false)
+      eq(f.view.state.character.language,sample[2])
+    end
+    f.gmcp.Char.Status.surname="Other"
+    f:input('Tester asks Lira in Dragon, "Ready?"')
+    eq(f.view.state.character.language,"Common")
+    eq(#f.quiet,quiet);eq(#f.sent,sent)
+    assert(hud:shutdown())
+  end)
+end)
+
+test("a buffered language report cannot undo a later switch or a repeated confirmation",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    f:login()
+    groupReply(f,function(row)
+      if row==serverTime then
+        eq(f:input("You are now speaking Secti."),false)
+        eq(f.view.state.character.language,"Secti")
+      end
+    end)
+    eq(f.view.state.character.language,"Secti")
+    assert(hud.quiet_refresh.updated["info languages"])
+    periodicOnly(hud,"info languages");f:advance(30)
+    eq(f:input("Current language: Common."),true)
+    eq(f:input("You are now speaking Secti."),false)
+    eq(f:input("Known languages:"),true)
+    eq(f:input("  Common      Secti"),true)
+    eq(f:input(""),true)
+    eq(hud.quiet_refresh.lastAuto.result,"1/1")
+    eq(f.view.state.character.language,"Secti")
+    f:sendCommand("info languages");f:input("Current language: Common.")
+    eq(f.view.state.character.language,"Common")
+    assert(hud:shutdown())
+  end)
+end)
+
 test("language follows self reports only and clears on character exit",function()
   withRoot(function()
     local hud,f=quietRuntime()

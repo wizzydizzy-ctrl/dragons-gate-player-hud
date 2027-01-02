@@ -1,6 +1,8 @@
-# DGHUD v0.4.77 manual acceptance checklist
+# DGHUD v0.4.78 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.78, switch languages with timed refresh off. Check that your language updates immediately and the game confirmation stays visible. Replay a directed statement and a question in another language, then an incoming reply. Confirm only your speech updates the label, ROOM and ALL show the messages when enabled, a buffered report cannot undo a newer switch, and logout clears the label.
 
 For v0.4.77, use the 15-second Practice schedule with Smart refresh on and Login off. Replay five queue warnings before the first tick. Confirm the initial five-second wait, a two-second gap after further warnings, then one report before larger groups. Replay sustained combat with rejections every five seconds and verify later reports get a turn. Verify a manual skill table after seven seconds updates the sidebar and stays visible. Check rejection without a reply, another character’s table, rest, logout and timers off.
 
