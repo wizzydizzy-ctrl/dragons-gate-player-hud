@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.78. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.79. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -124,6 +124,8 @@ An unexpected arrival stops the walk and keeps the destination. Wait for the gam
 ### Hidden passages
 
 If the game cannot see a named passage during an automatic walk, DGHUD searches for it up to **three times at this step**. For example, if `go shaft` fails, the HUD sends `search room for shaft`. When the game reports **You find a dark shaft.**, the walker waits out the search delay, verifies your location and route, and retries `go shaft`. It keeps your original destination. Numbered passages keep their number when crossed.
+
+On the way to Emjedah, the path in the Thicket and the slightly hidden trail in the Brambles get separate search attempts. If Mudlet misses a movement notification, DGHUD can still search when the game confirms your position and the saved route matches a known hidden crossing.
 
 If another command interrupts a move, the mapper waits for the outstanding room changes before tracking new exits. Once those moves have finished, you can start a walk immediately.
 

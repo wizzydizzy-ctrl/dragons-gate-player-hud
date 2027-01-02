@@ -4898,6 +4898,114 @@ test("New South Lake autowalk swims after the deep-water reply, learns only on a
   assert(hud:shutdown())
 end)
 
+-- The Thicket and Brambles are two independent hidden crossings on the
+-- same walk. Replay only the relevant stretch of the route.
+local function thicketWalk(mode,from,to)
+  from,to=from or 2678,to or 2680
+  local f=fake()
+  f.gmcp=gmcpRoom(from)
+  local h=Main.new(f,{layout={},world_map=true})
+  assert(h:start())
+  local m,w=h.automapper,h.walker
+  local now=100
+  m.clock=function() return now end
+  local sent={}
+  local function outgoing(cmd) f:emit("sysDataSendRequest","sysDataSendRequest",cmd) end
+  function f:sendCommand(cmd)
+    sent[#sent+1]=cmd
+    if mode~="missing event" then outgoing(cmd) end
+    return true
+  end
+  local function input(line) for _,fn in pairs(f.triggers) do fn(line) end end
+  local function enter(id) f.gmcp=gmcpRoom(id);f:emit("gmcp.Room.Info") end
+  local function fire(seconds)
+    local id=assert(w.timer,"no walker timer").id
+    assert(f.timer_delays[id]>=(seconds or 0))
+    local fn=assert(f.timers[id]);f.timers[id]=nil
+    now=now+f.timer_delays[id];fn()
+  end
+  local route={rooms={from,to,2679,10738,10739},commands={"go path","se","go trail","n"}}
+  for i,id in ipairs(route.rooms) do
+    if i>1 then assert(h.map:ensureRoom({id=id,area_key="1",exits={}}, {x=0,y=i,z=0},"1")) end
+  end
+  h.map.special[1]={from=from,to=to,command="go path"}
+  h.map.special[2]={from=2679,to=10738,command="go trail"}
+  assert(h.map:connect(to,2679,"se",false));assert(h.map:connect(10738,10739,"n",false))
+  if mode=="discarded" or mode=="waiting" then
+    outgoing("n");outgoing("focus on")
+    if mode=="discarded" then input("You cannot go that way.") end
+    assert(m.ignore_sends_until and not m.pending)
+  end
+  assert(h:walkTo(10739,route))
+  eq(sent[1],"go path")
+  return h,f,sent,input,enter,fire,outgoing,function(n) now=now+n end
+end
+
+for _,mode in ipairs({"normal","discarded","missing event"}) do
+  test("autowalk searches Thicket path then Brambles trail on one trip, "..mode,function()
+    local h,f,sent,input,enter,fire=thicketWalk(mode)
+    local function crossing(noun,description,destination,attempts)
+      local n=#sent
+      input("I don't see what you are referring to.")
+      eq(h.walker.destination,10739);eq(#sent,n)
+      for i=1,attempts do
+        fire(i==1 and 0 or 5)
+        eq(sent[n+i],"search room for "..noun)
+        input("You search the area thoroughly.");input("")
+        input(i==attempts and "  You find "..description.."." or "You find nothing of interest.")
+        input("[5 sec. delay]");h:onRoundtime(0,"delay")
+        eq(#sent,n+i)
+      end
+      fire(5);eq(sent[#sent],"go "..noun);enter(destination)
+    end
+    crossing("path","a path",2680,1)
+    fire();eq(sent[#sent],"se");enter(2679)
+    fire();eq(sent[#sent],"go trail")
+    crossing("trail","a slightly hidden trail",10738,3)
+    fire();eq(sent[#sent],"n");enter(10739)
+    eq(#sent,10);eq(h.last_mapper_status,"Arrived at 10739")
+    assert(h:shutdown())
+  end)
+end
+
+test("a learned hidden passage still stops at three misses with no outgoing event",function()
+  local h,f,sent,input,enter,fire=thicketWalk("missing event",500,501)
+  h.map.api=h.map.api or {}
+  function h.map.api.getRoomUserData(id,key)
+    if id==500 and key=="dghud.search.go path" then return "501" end
+  end
+  input("I don't see what you are referring to.")
+  for i=1,3 do
+    fire(i==1 and 0 or 5)
+    eq(sent[i+1],"search room for path")
+    input("You search the area thoroughly.");input("You find nothing.")
+    input("[5 sec. delay]");h:onRoundtime(0,"delay")
+  end
+  eq(h.walker:active(),false);eq(#sent,4);eq(h.walker.last_interruption.requirement,"search")
+  assert(h:shutdown())
+end)
+
+test("untracked passage fallback needs an unchanged hidden edge and current room",function()
+  for _,mode in ipairs({"other origin","other endpoint","other room","stale","waiting","manual","quoted","unrelated","queue","late queue","removed"}) do
+    local h,f,sent,input,enter,fire,outgoing,advance=thicketWalk(
+      mode=="waiting" and "waiting" or mode=="queue" and "normal" or "missing event",
+      mode=="other origin" and 500 or 2678,mode=="other endpoint" and 501 or 2680)
+    local msg="I don't see what you are referring to."
+    if mode=="other room" then f.gmcp=gmcpRoom(500)
+    elseif mode=="stale" then advance(15)
+    elseif mode=="manual" then outgoing("go gate")
+    elseif mode=="quoted" then msg='Friend says, "'..msg..'"'
+    elseif mode=="unrelated" then msg="There is no gate here."
+    elseif mode=="queue" then h.automapper:onOutgoing("go gate")
+    elseif mode=="late queue" then outgoing("go path");h.automapper:onOutgoing("go gate")
+    elseif mode=="removed" then h.map.special[1]=nil end
+    input(msg)
+    assert(not h.walker.searching,mode)
+    eq(#sent,1)
+    assert(h:shutdown())
+  end
+end)
+
 test("World Map automatically searches a hidden passage and resumes the original multi-step walk after roundtime",function()
   for _,example in ipairs({{"shaft","a dark shaft",8326},{"path","a path",2805}}) do
     local object,description,goal=unpack(example)

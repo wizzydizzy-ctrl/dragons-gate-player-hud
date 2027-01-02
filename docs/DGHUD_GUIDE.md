@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.78** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.79** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,11 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.78
+## What's new in v0.4.79
+
+- **Hidden paths and trails.** If the mapper misses a movement command on a known hidden crossing, autowalk can still search for it. At the Thicket and Brambles, it waits out the search delay and resumes the same trip. Each passage gets up to three attempts.
+
+## v0.4.78 — Live language updates
 
 - **Current language.** The label under your name updates when the game confirms a language switch or identifies the language in your own speech, including replies and questions directed at another character. An older refresh can no longer undo a newer switch.
 

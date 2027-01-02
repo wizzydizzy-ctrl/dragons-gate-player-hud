@@ -24,6 +24,8 @@ local MOVEMENT_LIMIT_BACKOFF_SECONDS = 2
 --   confirmedRoom() -> current owned room ID or nil while a move is pending.
 --     Confirm the precise, persisted and owned edge. An optional replacement
 --     is the validated spelling of the same command, e.g. "n" for "north".
+--   canSearchUntracked(from, to, command) -> true only for a recent HUD
+--     send without a mapper intent on a verified, known hidden passage.
 --   canRecoverFall(origin) -> true only while location and posture allow recovery.
 --   sendCommand(command, true) -> true or nil, reason. Mark as HUD-generated
 --     before sending. This call may deliver outgoing or GMCP events inline.
@@ -675,6 +677,14 @@ function Walker:onLine(line, rejectedMoveCleared, rejectedCommand)
     return interrupt(self, message, requirement)
   end
   if kind == "blocked" then
+    -- Keep the narrow fallback separate from confirmed failures. It cannot
+    -- authorize a swim, a movement correction, a reroute or a stand.
+    if self.expected and not rejectedCommand and self.adapter.canSearchUntracked then
+      local target=searchTarget(message,self.sent_command)
+      if target and callAdapter(self,"canSearchUntracked",self.origin,self.expected,self.sent_command)==true then
+        return beginSearch(self,target)
+      end
+    end
     if self.expected and self.adapter.confirmedRoom and rejectedCommand and
         ChartMapper.commandKey(rejectedCommand)==ChartMapper.commandKey(self.sent_command) then
       if requirement=="stand" then return self:onFall("down",rejectedCommand) end

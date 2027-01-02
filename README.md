@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.78** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.79** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,11 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.78
+## Latest changes — v0.4.79
+
+- **Hidden paths and trails.** If the mapper misses a movement command on a known hidden crossing, autowalk can still search for it. At the Thicket and Brambles, it waits out the search delay and resumes the same trip. Each passage gets up to three attempts.
+
+## v0.4.78 — Live language updates
 
 - **Current language.** The label under your name updates when the game confirms a language switch or identifies the language in your own speech, including replies and questions directed at another character. An older refresh can no longer undo a newer switch.
 

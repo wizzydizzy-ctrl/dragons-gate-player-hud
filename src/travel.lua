@@ -43,14 +43,21 @@ function Travel.allowed(api,opts,from,to,cmd)
   return true
 end
 
--- Observed concealed passages are *costs*, never new exits. A newly
--- learned hint belongs to one native room, command and verified endpoint.
+-- Concealment is a hint attached to an existing native crossing.
+-- It never creates an exit or supplies the command to send.
 local concealed={
   [12111]={"go ledge",12137}, [2678]={"go path",2680},
   [2679]={"go trail",10738}, [10738]={"go trail",2679},
   [2282]={"go path",2415}, [5251]={"go ladder",7898},
   [8454]={"go overgrown",8455}, [8455]={"go overgrown",8454},
 }
+
+function Travel.concealed(api,from,to,cmd)
+  if not cmd or not cmd:match("^go ") then return false end
+  local seed=concealed[from]
+  return (seed and seed[1]==cmd and seed[2]==to)
+    or tonumber(metadata(api or {},from,"search."..cmd))==to
+end
 
 function Travel.rememberSearch(map,from,to,cmd)
   local api=map.api
@@ -95,10 +102,7 @@ local function riskReader(api,destination)
       if not sewer[id] and to~=destination then return true end
     end
     if Model.flight(cmd) then return true end
-    if cmd:match("^go ") then
-      local seed=concealed[id]
-      if seed and seed[1]==cmd and seed[2]==to or tonumber(metadata(api,id,"search."..cmd))==to then return true end
-    end
+    if Travel.concealed(api,id,to,cmd) then return true end
     return oneWay(id,to)
   end
 end

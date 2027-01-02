@@ -2352,10 +2352,32 @@ function Main:start()
       if type(large)=="table" and large.progress then pcall(large.progress,large,self.owner.walker,command) end
       if mini then pcall(mini.progress,mini,self.owner.walker,command) end
     end
+    self.untrackedPassage=nil
     self.owner.generated_command=command
     local ok,err=self.owner.adapter:sendCommand(command)
     if ok==false or err~=nil then self.owner.generated_command=nil; return nil,err or "movement command failed" end
+    -- The outgoing event may be missing, or the mapper can still be
+    -- discarding an old burst. Remember only our own single, sent GO.
+    -- This is never a mapper intent and cannot teach the map a new exit.
+    local m,w=self.owner.automapper,self.owner.walker
+    if self.owner.world_runtime and command:match("^go ") and w.expected and w.sent_command==command
+        and not m.pending and not m.discarded_moves and not next(m.queue) then
+      self.untrackedPassage={from=w.origin,to=w.expected,command=command,at=m.clock()}
+    end
     return true
+  end
+  function walkerAdapter:canSearchUntracked(from,to,command)
+    local step,h=self.untrackedPassage,self.owner
+    if not step or step.from~=from or step.to~=to or step.command~=command then return false end
+    local m=h.automapper
+    local age=m.clock()-step.at
+    if age<0 or age>=m.special_timeout or m.pending or m.discarded_moves or next(m.queue)
+        or self:confirmedRoom()~=from then return false end
+    local data=h.adapter:getGMCP()
+    local info=data and data.Room and data.Room.Info
+    if not info or tonumber(info.num)~=from or not require("travel").concealed(h.map.api,from,to,command) then return false end
+    local valid,stored=self:validateStep(from,to,command)
+    return valid==true and stored==command
   end
   function walkerAdapter:rememberSearch(fromID,toID,command)
     if self.owner.world_runtime then return require("travel").rememberSearch(self.owner.map,fromID,toID,command) end
@@ -2384,7 +2406,7 @@ function Main:start()
   end
   function walkerAdapter:schedule(delay,callback) return self.owner.adapter:schedule(delay,callback) end
   function walkerAdapter:cancelTimer(id) return self.owner.adapter:cancelTimer(id) end
-  function walkerAdapter:clearGenerated() self.owner.generated_command=nil end
+  function walkerAdapter:clearGenerated() self.owner.generated_command=nil; self.untrackedPassage=nil end
   local walkerFactory=self.world_runtime and require("world_walker") or MapWalker
   self.walker=walkerFactory.new(walkerAdapter,function(kind,message,isError)
     if self.world_runtime and kind=="stopped" and self.walker and self.walker.last_interruption and self.automapper:expirePending() then
@@ -3109,7 +3131,12 @@ function Main:start()
     end
     if self:mapperEnabled() then
       local sent=self.automapper:onOutgoing(command)
-      if sent and self.world_runtime then self.map_review:observe("sent") end
+      if sent and self.world_runtime then
+        -- A late send notification restores normal mapper ownership.
+        -- Never use the fallback if its queue subsequently becomes ambiguous.
+        self.walker.adapter.untrackedPassage=nil
+        self.map_review:observe("sent")
+      end
       if canonical then self:callSpecialTransition("cancel","direction") else self:callSpecialTransition("onOutgoing",command,self.automapper:currentRoom()) end
     else self:callSpecialTransition("cancel","disabled") end
   end)
