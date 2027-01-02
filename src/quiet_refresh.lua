@@ -37,6 +37,7 @@ local COMMANDS=Settings.refreshCommands
 local DEADLINE=10
 local ACTIVITY_GRACE=3
 local MANUAL_FRESH=5
+local MANUAL_SKILL_WINDOW=15
 local SETTLE,EVENT_INTERVAL=2,10
 local function preferences(h)
   local d=h.settings and h.settings.display
@@ -82,7 +83,7 @@ function Quiet:reset()
   self.trainingSkills=nil
   self.active=nil; self.row=nil; self.due=nil; self.sending=nil; self.loginPending=nil; self.tail=nil; self.lookVitals=nil
   self.prompt=nil; self.notice=nil; self.rowKey=nil
-  self.recent={}; self.deferUntil=nil
+  self.recent={}; self.deferUntil=nil; self.manualSkill=nil
   self.lastAuto=nil; self.lastSuccess=nil; self.waiting=nil; self.historyRows={}
   self.updated={}; self.failures={}; self.pending={}; self.eventAfter=nil; self.lookupUntil=nil
 end
@@ -169,6 +170,7 @@ function Quiet:recordManual(snapshot,parsed)
   if key=="stat" and (h.collector.active or not (parsed.body_armor or parsed.or_rating)) then return end
   if snapshot=="runes" and h.collector.snapshot.runes~=parsed then return end
   if snapshot=="spells" and not h.spells.items then return end
+  if key=="skill" then self.manualSkill=nil end
   self.failures[key]=nil
   self.updated[key]=now(self)
   if self.pending[key] and (self.pending[key].retry or self.pending[key].smart) then self.pending[key]=nil end
@@ -218,6 +220,7 @@ end
 -- displayed next check use this calculation.
 local function eligibleAt(self,key,t,period)
   local eligible=self.recent[key] and self.recent[key]+MANUAL_FRESH or 0
+  if key=="skill" and self.manualSkill then eligible=math.max(eligible,self.manualSkill.expires) end
   if self.pending[key] or period==0 then return eligible end
   local h=self.hud
   local d=h.settings and h.settings.display or {}
@@ -358,6 +361,14 @@ function Quiet:onOutgoing(command)
   local key=report(command)
   if key then self.late=nil end
   if key=="skill" or command:match("^train%s+raise%s") then invalidateSkills(self) end
+  if key=="skill" then
+    local c=self.hud.collector
+    self.manualSkill=nil
+    if aliases[command]=="skill" and not c.sending_requested_command and not c.sending_startup_command
+        and not c:lookupPending() and self.hud.character_entry_started then
+      self.manualSkill={expires=now(self)+MANUAL_SKILL_WINDOW}
+    end
+  end
   -- Allow a command in flight to return its own prompt before the next
   -- periodic group. Explicit login and button refreshes bypass this guard.
   if not key then self.deferUntil=math.max(self.deferUntil or 0,now(self)+1) end
@@ -536,6 +547,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
     local key=report(command)
     local last=self.recent[key]
     local skip=periodic and clock<eligibleAt(self,key,clock,period)
+      or jobs and not direct and key=="skill" and self.manualSkill and clock<self.manualSkill.expires
     if not skip and (not jobs or jobs[key]) and (direct or not (periodic or jobs) or
         ((not sections or sections[command]~=false) and (not last or clock-last>=MANUAL_FRESH))) then
       commands[#commands+1]=command
@@ -546,14 +558,29 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   -- After a queue rejection, send only a few ordered reports at a time.
   -- Each group has its own reader and deadline. No delayed send callbacks
   -- can fire after a manual command, logout, character swap or rest.
-  local paced=(periodic or jobs and not direct) and self.policy.paceUntil and clock<self.policy.paceUntil
-  if paced then
+  local limit=(periodic or jobs and not direct) and self.policy:groupSize(clock)
+  if limit then
     self.policy.nextGroup=clock+2
-    for i=#commands,4,-1 do
-      local key=report(commands[i])
-      self.pending[key]=self.pending[key] or {at=clock+2,room=room(h),paced=true}
-      commands[i]=nil
-      wanted[key]=nil
+    -- In sustained combat there may be no idle gaps between periodic
+    -- ticks. Give earlier deferred reads a turn, still in wire order.
+    if #commands>limit then
+      local priority,keep={},{}
+      for i,command in ipairs(commands) do
+        local job=self.pending[report(command)]
+        priority[i]={index=i,at=job and job.at or clock}
+      end
+      table.sort(priority,function(a,b)
+        if a.at==b.at then return a.index<b.index end
+        return a.at<b.at
+      end)
+      for i=1,limit do keep[priority[i].index]=true end
+      for i=#commands,1,-1 do
+        if not keep[i] then
+          local key=report(table.remove(commands,i))
+          self.pending[key]=self.pending[key] or {at=clock+2,room=room(h),paced=true}
+          wanted[key]=nil
+        end
+      end
     end
   end
   local current=h.last_state and h.last_state.room
@@ -577,6 +604,7 @@ function Quiet:request(login,manual,periodic,verifyRunes,jobs,direct)
   end
   if wanted.tac then h.tactical.late=nil end
   if wanted.skill then
+    self.manualSkill=nil
     self.trainingSkills=nil
     batch.skillOwner=trainingOwner(self)
   end
@@ -808,6 +836,7 @@ function Quiet:tick()
     local notice=self.notice; self.notice=nil
     notify(self,notice.ok,notice.message,notice.partial)
   end
+  if self.manualSkill and clock>=self.manualSkill.expires then self.manualSkill=nil end
   local checking=self.pack.request or self.pack.queued
   self.pack:expire(clock)
   if checking and not (self.pack.request or self.pack.queued) and self.pack:unconfirmed() then
@@ -900,6 +929,40 @@ local function finishLook(self,clock)
   self.lookVitals=nil
   self.hud:refresh()
 end
+-- A manual SKILL can wait behind gameplay for longer than the normal
+-- collector timeout, or lose its reader to another report. Listen only for
+-- its exact table, without keeping the collector busy or sending anything.
+local function manualSkillLine(self,value)
+  local read,c=self.manualSkill,self.hud.collector
+  local clock=now(self)
+  if clock>=read.expires or clock<read.expires-MANUAL_SKILL_WINDOW or #value>1024
+      or c:lookupPending() or not self.hud.character_entry_started then
+    self.manualSkill=nil
+    return
+  end
+  local line=value:gsub("\27%[[0-?]*[ -/]*[@-~]",""):match("^%s*(.-)%s*$")
+  if not read.rows then
+    if not line:match("^Skill%s+Remain%s+Level$") then return end
+    if c.active and c.active.command=="skill" then
+      self.manualSkill=nil -- the original reader still owns this reply
+    else
+      read.rows={line}
+    end
+    return
+  end
+  if c.parser.isPrompt(line) or line=="" then
+    if #read.rows==1 and line=="" then return end
+    self.manualSkill=nil
+    read.rows[#read.rows+1]=">"
+    -- Reuse strict validation. No callback, training cache or display gag.
+    c:acceptSection("skill",read.rows)
+  elseif #read.rows>=128 or not line:match("^%*?[A-Za-z][A-Za-z /'%-]*%s+%d+%s+%d+$") then
+    self.manualSkill=nil
+  else
+    read.rows[#read.rows+1]=line
+  end
+end
+
 function Quiet:onLine(value)
   self.row=nil; self.prompt=nil; self.rowKey=nil
   observe(self,value)
@@ -955,6 +1018,7 @@ function Quiet:onLine(value)
     end
     return false
   end
+  if self.manualSkill then manualSkillLine(self,value) end
   -- Some clients also pass a tagged send receipt through normal triggers.
   -- Consume at most one exact receipt per issued command in this batch.
   -- A receipt is not report data and must never confirm a refresh.

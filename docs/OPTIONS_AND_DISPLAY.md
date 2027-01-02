@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.76** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.77** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -201,7 +201,7 @@ The HUD checks each report on the next scheduled tick after its wait. A longer i
 
 **Reports** shows the age and next check for each reading. Open **History** for the activity, the number of report commands sent in the past minute, the percentage of complete groups and the average time for groups that returned. Failures, retries and queue warnings count from the start of your character session. A manual command that interrupts a group is excluded from the success rate.
 
-**Queue full** means the game rejected a command. DGHUD waits five seconds, then sends at most three automatic reports together with at least two seconds between groups for the next 30 seconds. Repeated warnings increase the wait up to one minute. You can still type commands and see their replies.
+**Queue full** means the game rejected a command. The first warning pauses automatic checks for five seconds. Further warnings during recovery require a two-second gap after the latest rejection. After repeated warnings, DGHUD tries one due report first. Once it succeeds, DGHUD can send up to three at a time, at least two seconds apart, for the rest of the 30-second recovery period. Manual replies stay visible.
 
 **Reduced load** appears when DGHUD detects repeated slow redraws or delayed ticks. It combines short bursts of health and map updates on screen, delays drawing hidden lists and spaces out routine character saves. Each individual health reading still reaches the healing tracker. Full drawing speed returns after 12 seconds without further slowdowns.
 

@@ -1,6 +1,8 @@
-# DGHUD v0.4.76 manual acceptance checklist
+# DGHUD v0.4.77 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.77, use the 15-second Practice schedule with Smart refresh on and Login off. Replay five queue warnings before the first tick. Confirm the initial five-second wait, a two-second gap after further warnings, then one report before larger groups. Replay sustained combat with rejections every five seconds and verify later reports get a turn. Verify a manual skill table after seven seconds updates the sidebar and stays visible. Check rejection without a reply, another character’s table, rest, logout and timers off.
 
 For v0.4.76, start with different favorites on two characters in an older World Map. After a map upgrade, add another star on one character. Install the update and verify both characters get their own lists, including the new star. Check the Large Map, Map Insights and `dghud map favorite list`. Remove the last favorite, reopen the profile and verify it stays removed. Check that walk totals, custom maps and personal copies stay independent.
 

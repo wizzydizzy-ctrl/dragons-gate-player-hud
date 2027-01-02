@@ -1121,12 +1121,72 @@ test("paced checks yield to manual commands, resting and a character switch",fun
   eq(h:advance(3),"");eq(next(q.pending),nil);eq(q.policy.warnings,0)
 end)
 
-test("queue delay doubles up to a minute and manual panel checks are not retries",function()
+test("Practice with login off resumes one report after repeated non-HUD queue warnings",function()
+  local h,q=clocked(unpack(commands))
+  local d=h.settings.display
+  d.auto_refresh_seconds=15;d.refresh_profile="Practice";d.refresh_on_login=false;d.smart_refresh=true
+  q:settingsChanged()
+  -- Five rejections in one burst used to turn the initial 5s into 60s.
+  h.clock=h.clock+14
+  for i=1,5 do h:reply({queueFull},true) end
+  eq(q.policy.warnings,5);eq(q.policy:wait(h.clock),5)
+  eq(h:advance(4),"")
+  h:reply({queueFull},true)
+  eq(h:advance(1),"")
+  eq(h:advance(1),"skills")
+  answerGroup(q,"skills")
+  eq(q:indicators().skills.state,"Fresh")
+  eq(h:advance(1),"")
+  eq(h:advance(1),"tac,status,inventory")
+  answerGroup(q,"tac,status,inventory")
+  eq(q.policy:count(h.clock),4)
+end)
+
+test("continuously rejected commands hold sends without adding another minute on release",function()
   local h,q=clocked("skills")
-  for _,seconds in ipairs({5,10,20,40,60,60}) do
-    h:reply({queueFull},true);eq(q.policy:wait(h.clock),seconds)
-    h.clock=h.clock+1
+  h.settings.display.auto_refresh_seconds=15;q:settingsChanged()
+  for i=1,90 do
+    h:reply({queueFull},true)
+    eq(h:advance(1),"")
   end
+  eq(q.policy.warnings,90)
+  eq(h:advance(1),"skills")
+  answerGroup(q,"skills")
+  eq(h:advance(14),"");eq(h:advance(1),"skills");answerGroup(q,"skills")
+end)
+
+test("five-second warning gaps during combat do not starve later Practice reports",function()
+  local h,q=clocked("skills","tac","status","delay")
+  local d=h.settings.display
+  d.auto_refresh_seconds=15;d.refresh_profile="Practice";d.refresh_on_login=false;d.smart_refresh=true
+  q:settingsChanged()
+  local sent={}
+  for tick=1,65 do
+    h.clock=h.clock+1
+    q:activity("Combat")
+    if tick%5==0 then h:reply({queueFull},true) end
+    local group=h:advance(0)
+    if group~="" then
+      assert(tick%5>=2);assert(not group:find(","))
+      sent[#sent+1]=group;answerGroup(q,group)
+    end
+  end
+  eq(table.concat(sent,","),"skills,tac,status,delay")
+end)
+
+test("queue recovery respects rest, OFF and the new character boundary",function()
+  local h,q=clocked("skills")
+  h.clock=h.clock+59;h:reply({queueFull,queueFull},true)
+  h.posture={restProtected=function()return true end}
+  eq(h:advance(8),"")
+  h.settings.display.auto_refresh_seconds=0;q:settingsChanged();h.posture=nil
+  eq(h:advance(3),"");eq(h:advance(60),"")
+  q:reset();eq(q.policy.warnings,0);eq(q:congested(),false)
+end)
+
+test("a successful explicit panel check remains available during queue recovery",function()
+  local h,q=clocked("skills")
+  for i=1,10 do h:reply({queueFull},true) end
   assert(q:single("skills"));answerGroup(q,"skills")
   eq(q.policy.retries,0);eq(q.policy.complete,1)
   h.clock=h.clock+61

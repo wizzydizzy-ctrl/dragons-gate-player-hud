@@ -42,14 +42,25 @@ function Policy:interval(display,key,clock)
   end
   return math.ceil(min/period)*period
 end
+-- A rejection has no command ID. A burst of gameplay commands can
+-- produce many warnings without the HUD having sent a single request.
 function Policy:warn(clock)
   self.warnings=self.warnings+1
-  local delay=self.warningAt and clock-self.warningAt<60 and math.min(self.cooldown*2,60) or 5
-  self.cooldown=delay
+  if not self.paceUntil or clock>=self.paceUntil or clock<self.warningAt then
+    self.resume=clock+5
+    self.probe=false
+  else
+    -- Hold while the server is still rejecting commands. Don't restart
+    -- the original wait or double it for each line in the same burst.
+    self.resume=math.max(self.resume,clock+2)
+    self.probe=true
+  end
   self.warningAt=clock
-  self.resume=clock+delay
   self.paceUntil=self.resume+30
   self.nextGroup=nil
+end
+function Policy:groupSize(clock)
+  if self.paceUntil and clock<self.paceUntil then return self.probe and 1 or 3 end
 end
 function Policy:wait(clock)
   if self.resume and self.resume>clock then return self.resume-clock,"Queue full" end
@@ -77,6 +88,7 @@ function Policy:record(batch,result,missing,elapsed,retries)
   end
   if batch.completed and #missing==0 and result~="Failed" then
     self.complete=self.complete+1
+    if not batch.rejected and not batch.announce and not batch.direct then self.probe=false end
   else
     self.failures=self.failures+1
   end

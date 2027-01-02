@@ -2666,6 +2666,52 @@ test("real work holds a due batch past the activity cap and releases only one gr
   end)
 end)
 
+test("manual skill updates the sidebar during queue recovery even after the collector times out",function()
+  for _,mode in ipairs({"immediate","late","blank","other report","staff","expired","exit","rejected","malformed"}) do
+    withRoot(function()
+      _G.DGHUD={}
+      local h,f=quietRuntime(false,true,{refresh_on_login=false,refresh_profile="Practice",smart_refresh=true,auto_refresh_seconds=15})
+      local q=h.quiet_refresh
+      f:login();eq(#f.quiet,0)
+      local warn="* Type-ahead queue full.  Command not processed."
+      for n=1,7 do eq(f:input(warn),false) end
+      f:sendCommand("skill")
+      local function fire()
+        local id=assert(h.collector.timeout)
+        local fn=assert(f.timers[id])
+        f.timers[id]=nil;fn()
+      end
+      if mode=="other report" then f:sendCommand("status")
+      elseif mode~="immediate" then
+        fire();fire();fire();eq(h.collector.active,nil)
+        f.clock=f.clock+7
+        eq(f:input(warn),false)
+      end
+      if mode=="staff" then
+        h.collector.native_skill_arguments=true;f:sendCommand("skill Other")
+      elseif mode=="expired" then f.clock=f.clock+30
+      elseif mode=="exit" then h:onCharacterExit()
+      elseif mode=="rejected" then
+        eq(q.updated.skill,nil);eq(#f.quiet,0)
+        h:shutdown();return
+      end
+      local second=mode=="malformed" and "First Aid   ??  3" or "*First Aid  0  3"
+      for _,row in ipairs({"Skill                     Remain Level"," Biting   83  4",second,mode=="blank" and "" or ">"}) do
+        eq(f:input(row),false)
+      end
+      if mode=="staff" or mode=="expired" or mode=="exit" or mode=="malformed" then eq(q.updated.skill,nil)
+      else
+        assert(q.updated.skill==f.clock,mode.." manual skills missed")
+        eq(h.last_state.skills.items[1].remain,83)
+        eq(q:indicators().skills.state,"Fresh")
+        eq(q:takeTrainingSkills(),nil)
+      end
+      eq(#f.quiet,0)
+      h:shutdown()
+    end)
+  end
+end)
+
 test("an early manual request does not cost a whole later interval",function()
   withRoot(function()
     local h,f=reloadedQuietRuntime();groupReply(f);periodicOnly(h,"skills");f.quiet={}

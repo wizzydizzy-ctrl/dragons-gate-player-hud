@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.76** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.77** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.76
+## What's new in v0.4.77
+
+- **Refresh during busy sessions.** Repeated queue warnings no longer restart a minute-long wait. When the game has room again, DGHUD checks one report first and gives delayed reports a turn.
+- **Manual skills.** A complete `skill` or `skills` reply can now update the sidebar for up to 15 seconds after you ask, even if the first wait ended or another report started. Your list stays visible in the main window.
+
+## v0.4.76 — World Map favorites recovery
 
 - **World Map favorites follow your character.** Stars now stay with each character in this Mudlet profile when the bundled World Map changes. Walk totals and personal maps remain separate.
 - **Already updated?** Open the current World Map while logged in. DGHUD looks for that character’s previous stars in saved World Maps, keeps current picks first and restores matching rooms up to 32 favorites. Check the star filter on the Large Map or type `dghud map favorite list`.
