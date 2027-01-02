@@ -399,6 +399,121 @@ test("walk counts and stars use a confirmed character, never legacy traffic, ano
   h.current.id="alternate";eq(summary().count,0);eq(summary().visits,0)
 end)
 
+-- Use genuine review files from the old per-collection reader. The
+-- collection name is deliberately useless for determining provenance.
+local earlier="56aea9456f102945f16dfdf93950262c204f8950299a4c84d4b3fc0b2015e834"
+local function edition(h,key,when,digest)
+  local item={id=key,created_at=when,name="Renamed",source={kind="library",
+    publisher="DGHUD",slug="dghud-world-map",artifact_id=digest or require("sha256").hex(h.bytes)}}
+  h.current=item;h.marker=item.id
+  h.history=h.history or {}
+  h.history[#h.history+1]=item
+  function h.map_collections:list() return h.history end
+  return item
+end
+local function legacy(h,item,who,rows)
+  local key=item.id.."/"..item.created_at..(who and "/walker/"..who or "")
+  local leaf="map-review-"..require("sha256").hex(key)..".tsv"
+  local body=""
+  for _,r in ipairs(rows) do body=body.."R\t"..r[1].."\t"..r[2].."\t"..r[3].."\t0\t\n" end
+  h.files[leaf]="DGHUD-Review-1\t"..Storage.checksum(leaf.."\n"..body).."\n"..body
+  return leaf
+end
+test("current World Map recovers earlier personal stars on login without changing existing pins or visit totals",function()
+  local h=fixture()
+  for n=11,16 do h:room(n) end
+  local old=edition(h,"old",2,earlier)
+  local prior=legacy(h,old,"dace",{{11,8,1},{12,1,1},{14,1,1},{16,0,1}})
+  local original=h.files[prior]
+  legacy(h,old,nil,{{13,0,1}})
+  legacy(h,old,"deklan",{{15,0,1}})
+  local latest=edition(h,"new",8)
+  local existing=legacy(h,latest,"dace",{{12,3,1},{14,2,0},{16,0,0}})
+  local recent=h.files[existing]
+  h.review:observe("character")
+  local p=h.review:observe("summary",true)
+  eq(p.count,3);eq(p.visits,5);eq(p.unique,2);eq(#p.rows,3)
+  eq(p.pins[11],true);eq(p.pins[12],true);eq(p.pins[14],true)
+  eq(p.pins[13],nil);eq(p.pins[15],nil);eq(p.pins[16],nil)
+  eq(h.files[prior],original);eq(h.files[existing],recent)
+  eq(#h.review:observe("summary").rows,2)
+  has(h:show("favorite list"),"#11 Bank")
+  h.character_entry_name="Deklan";h.review:observe("character")
+  eq(h.review:observe("summary").count,1);eq(h.review:observe("pins").pins[15],true)
+  h.character_entry_name="Other";h.review:observe("character");eq(h.review:observe("summary").count,0)
+  h.character_entry_name="DACE";h:reload();eq(h.review:observe("summary").count,3)
+  eq(h.files[existing],recent)
+end)
+test("World Map stars survive replacement and deletion of the older copy, including removal of the last star",function()
+  local h=fixture();h:room(11);h:room(12)
+  local old=edition(h,"one",1)
+  has(h:show("favorite 11"),"Added")
+  local initial=h.review:observe("pins").key
+  h.history={}
+  local latest=edition(h,"two",2)
+  h:reload();eq(h.review:observe("pins").pins[11],true)
+  eq(h.review:observe("place",initial,11),nil)
+  eq(h.review:observe("summary").visits,0)
+  has(h:show("favorite 11"),"Removed")
+  old.source.artifact_id=earlier;h.history[#h.history+1]=old
+  legacy(h,old,"dace",{{11,2,1}})
+  h:reload();eq(h.review:observe("summary").count,0)
+  edition(h,"three",3)
+  eq(h.review:observe("summary").count,0)
+  has(h:show("favorite 12"),"Added")
+  h.current=latest;h.marker=latest.id;h:reload()
+  eq(h.review:observe("pins").pins[11],nil);eq(h.review:observe("pins").pins[12],true)
+end)
+test("World Map restoration excludes custom maps, forks, unknown revisions and unverified characters",function()
+  local h=fixture();for i=11,16 do h:room(i) end
+  local a=edition(h,"private",1,earlier);a.forked_from="source"
+  local b=edition(h,"other",2,earlier);b.source.publisher="someone"
+  local c=edition(h,"unverified",3,string.rep("a",64))
+  local m=edition(h,"different",4,earlier);m.source.kind="local_map"
+  for i,item in ipairs({a,b,c,m}) do legacy(h,item,"dace",{{10+i,0,1}}) end
+  local previous=edition(h,"previous",5,earlier)
+  legacy(h,previous,"dace",{{15,0,1},{999,0,1}})
+  local latest=edition(h,"latest",6)
+  h.character_entry_started=false;eq(h.review:observe("pins"),nil)
+  h.character_entry_started=true;h.marker="unrelated";eq(h.review:observe("pins"),nil)
+  h.marker=latest.id;eq(h.review:observe("summary").count,1)
+  eq(h.review:observe("pins").pins[15],true)
+  local fork=edition(h,"own",7);fork.forked_from=latest.id
+  eq(h.review:observe("summary").count,0)
+  has(h:show("favorite 16"),"Added")
+  h.current=latest;h.marker=latest.id
+  eq(h.review:observe("pins").pins[16],nil)
+end)
+test("recovery refuses corrupt records, retains current choices at capacity and never replaces a damaged favorite file",function()
+  local h=fixture();for n=1,35 do h:room(n) end
+  local old=edition(h,"older",1,earlier)
+  local older=legacy(h,old,"dace",{{33,1,1},{34,1,1}})
+  local damaged=edition(h,"damaged",2,earlier)
+  local bad=legacy(h,damaged,"dace",{{35,0,1}})
+  h.files[bad]=h.files[bad].."junk"
+  local latest=edition(h,"latest",3)
+  local rows={};for n=1,31 do rows[n]={n,0,1} end
+  legacy(h,latest,"dace",rows)
+  local p=h.review:observe("summary")
+  eq(p.count,32);eq(p.pins[35],nil)
+  for i=1,31 do eq(p.pins[i],true) end
+  assert(h.files[older]);assert(h.files[bad]:match("junk$"))
+  local file
+  for k in pairs(h.files) do if k:match("^map%-favorites%-") then file=k end end
+  assert(file);h.files[file]="damaged";h:reload()
+  has(h:show("favorite 1"),"session only");eq(h.files[file],"damaged")
+end)
+test("a failed favorite write can be retried without importing deleted stars again",function()
+  local h=fixture();h:room(11);h:room(12)
+  local old=edition(h,"older",1,earlier)
+  legacy(h,old,"dace",{{11,0,1}})
+  edition(h,"latest",2);h.readOnly=true
+  eq(h.review:observe("pins").pins[11],true)
+  has(h:show("favorite 11"),"session only")
+  h.readOnly=false;assert(h.review:observe("flush"))
+  h:reload();eq(h.review:observe("summary").count,0)
+end)
+
 local Travel=require("travel")
 local Planner=require("world_preview")
 local function journey()

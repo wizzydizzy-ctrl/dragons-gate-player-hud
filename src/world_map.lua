@@ -355,6 +355,15 @@ local function new(options)
     return model, details
   end
 
+  -- Only the bundled working copy shares stars across releases. A fork
+  -- inherits its parent's metadata but remains a separate personal map.
+  function World.favoriteSource(item)
+    if not item or item.forked_from or not worldSource(item.source) then return end
+    local hash=item.source.artifact_id
+    if hash==digest then return "current" end
+    if previous[hash] then return "previous" end
+  end
+
   function World.available(hud)
     local available, why = guarded(INVALID, load, hud, true)
     if not available then return false, why end

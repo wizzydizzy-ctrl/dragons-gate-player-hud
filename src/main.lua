@@ -177,7 +177,11 @@ local function restorePreviousMap(hud,saved,message)
 end
 
 local function showSelectedMap(hud)
-  if hud.map_review then hud.map_review:observe("flush") end
+  if hud.map_review then
+    hud.map_review:observe("flush")
+    -- A map upgrade can complete after login and before the map is opened.
+    hud.map_review:observe("pins")
+  end
   if hud.walker then hud.walker:stop("map changed") end
   -- The previous map may have required the native editor. Re-evaluate the
   -- selected map before drawing so its view also works without a resize.

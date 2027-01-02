@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.75** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.76** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.75
+## What's new in v0.4.76
+
+- **World Map favorites follow your character.** Stars now stay with each character in this Mudlet profile when the bundled World Map changes. Walk totals and personal maps remain separate.
+- **Already updated?** Open the current World Map while logged in. DGHUD looks for that character’s previous stars in saved World Maps, keeps current picks first and restores matching rooms up to 32 favorites. Check the star filter on the Large Map or type `dghud map favorite list`.
+
+## v0.4.75 — TAC and login refresh fixes
 
 - **Refresh after a blank TAC.** If you type `tac` and see only a prompt, you can use **Refresh Character Data** immediately. A late rank list can still update the sidebar if you stay in the same room without starting another action.
 - **No ranks while hidden.** When the HUD confirms you’re hidden and no rank list arrives, it updates the other reports and skips the immediate TAC retry. Earlier ranks stay marked stale.
@@ -143,7 +148,7 @@ DGHUD saves and verifies your current map, turns mapping on and opens a fresh co
 ## Changes in v0.4.58
 
 - **Map Insights** ranks completed autowalk destinations. Each walk adds one to its final room. Intermediate rooms, manual movement, teleports and stops don't count.
-- **Favorites** and walk counts save separately for each character on each map. To copy your old shared stars to the character you're playing, type `dghud map favorite import`. Old room visits stay out of the new rankings.
+- **Favorites** stay with your character through bundled World Map updates. DGHUD checks earlier saved World Maps for missing stars the first time it builds the new list. Personal maps and walk counts stay separate. To copy your old shared stars to the character you're playing, type `dghud map favorite import`. Old room visits stay out of the new rankings.
 
 ## Changes in v0.4.57
 

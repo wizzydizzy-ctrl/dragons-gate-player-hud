@@ -159,7 +159,7 @@ local function active(self,key)
   if not key then return end
   if key~=self.key then
     flush(self)
-    local leaf="map-review-"..require("sha256").hex(key)..".tsv"
+    local leaf=(self.prefix or "map-review-")..require("sha256").hex(key)..".tsv"
     local bytes=self.store:readData(leaf,LIMIT)
     local data=decode(leaf,bytes)
     self.key,self.leaf,self.data,self.expected,self.dirty=key,leaf,data or empty(),bytes,0
@@ -216,6 +216,76 @@ local function touch(list,n,cmd,data)
   row=row or {id=n,cmd=cmd,count=0,dirs=""}
   list[#list+1]=row
   return row
+end
+
+-- Read the old per-collection files once, newest first. Copy only explicit
+-- personal stars. Never import shared stars, trips, failures or walk approvals.
+local function recoverStars(self,file,who,current)
+  local map,manager=self.hud.map,self.hud.map_collections
+  local seen={}
+  local function merge(data,existing)
+    if not data then return end
+    for i=#data.rooms,1,-1 do
+      local r=data.rooms[i]
+      if file.data.pins>=PINS then return end
+      if not seen[r.id] then
+        if r.pin and (existing or map:isOwned(r.id)) then
+          local row=touch(file.data.rooms,r.id,nil,file.data)
+          row.pin=true
+          file.data.pins=file.data.pins+1
+          seen[r.id]=true
+        elseif r.count==0 then
+          -- A zero-visit unstarred row could only come from removing a star.
+          seen[r.id]=true
+        end
+      end
+    end
+  end
+  merge(self.personal.data,true)
+  local items=manager.list and manager:list() or {}
+  table.sort(items,function(a,b)
+    if a.created_at==b.created_at then return a.id>b.id end
+    return a.created_at>b.created_at
+  end)
+  for _,item in ipairs(items) do
+    if file.data.pins>=PINS then break end
+    if item.id~=current.id and self.world.favoriteSource(item)=="previous" then
+      local key=item.id.."/"..item.created_at.."/walker/"..who
+      local leaf="map-review-"..require("sha256").hex(key)..".tsv"
+      merge(decode(leaf,self.store:readData(leaf,LIMIT)),false)
+    end
+  end
+  if file.data.pins>0 then
+    file.dirty=1
+    flush(file)
+  end
+end
+
+-- Keep this file outside the replaceable package and map collection.
+-- An existing file, even an empty one, is authoritative after migration.
+local function favorites(self)
+  local mine=personal(self)
+  if not mine then return end
+  local item=self.hud.map_collections:active()
+  if not self.world.favoriteSource or self.world.favoriteSource(item)~="current" then return self.personal end
+  local file,who=self.stars,owner(self)
+  local key="world/v1/walker/"..who
+  if file.key~=key then
+    active(file,key)
+    if file.expected==false then
+      if self.personal.expected==nil then file.expected=nil
+      else recoverStars(self,file,who,item) end
+    elseif file.expected==nil then
+      -- A damaged or interrupted save must never be overwritten.
+      for _,r in ipairs(mine.rooms) do
+        if r.pin then
+          touch(file.data.rooms,r.id,nil,file.data).pin=true
+          file.data.pins=file.data.pins+1
+        end
+      end
+    end
+  end
+  return file
 end
 
 local function endpoint(map,n,cmd)
@@ -502,7 +572,9 @@ end
 function events.character(self)
   local who=owner(self)
   if self.owner==who then return end
+  flush(self.stars)
   self.owner=who
+  if who then events.pins(self) end
   self.trip=nil
   flush(self.travelFile)
   flush(self.paceFile)
@@ -541,6 +613,7 @@ end
 
 local function saveBoth(self)
   local saved=flush(self.personal)
+  saved=flush(self.stars) and saved
   flush(self.travelFile)
   flush(self.paceFile)
   return flush(self) and saved
@@ -559,6 +632,7 @@ function Review.new(hud,store,world)
     world=world or require("world_map"),dirty=0,
     paceFile={store=store,profile=ok and profile,dirty=0},
     travelFile={store=store,profile=ok and profile,dirty=0},
+    stars={store=store,profile=ok and profile,dirty=0,prefix="map-favorites-"},
     personal={store=store,profile=ok and profile,dirty=0}},Review)
 end
 
@@ -577,15 +651,17 @@ local function label(map,n)
   return "#"..n
 end
 
-local function favorite(self,data,arg)
+local function favorite(self,file,arg)
+  local data=file.data
   local m,map=self.hud.automapper,self.hud.map
   local here=arg=="" or arg=="here"
   local n=here and not m.pending and id(m.current_id) or id(arg:match("^#?(%d+)$"))
   if not n then return "Use dghud map favorite here when stationary, or dghud map favorite ROOM." end
-  for _,r in ipairs(data.rooms) do
+  for i,r in ipairs(data.rooms) do
     if r.id==n and r.pin then
       r.pin,data.pins=false,data.pins-1
-      self.personal.dirty=self.personal.dirty+1
+      if file==self.stars then table.remove(data.rooms,i) end
+      file.dirty=file.dirty+1
       return "Removed #"..n.." from favorites."
     end
   end
@@ -593,24 +669,28 @@ local function favorite(self,data,arg)
   if data.pins>=PINS then return "Favorites full. Toggle a favorite off first." end
   touch(data.rooms,n,nil,data).pin=true
   data.pins=data.pins+1
-  self.personal.dirty=self.personal.dirty+1
+  file.dirty=file.dirty+1
   return "Added "..label(map,n).." to favorites."
 end
 
 -- Both surfaces read the same private favorites that the command edits.
 function events.pins(self)
-  local data=personal(self)
-  if not data then return end
+  local file=favorites(self)
+  if not file then return end
   local pins={}
-  for _,r in ipairs(data.rooms) do if r.pin then pins[r.id]=true end end
-  return {key=self.personal.key,pins=pins}
+  for _,r in ipairs(file.data.rooms) do if r.pin then pins[r.id]=true end end
+  return {key=self.personal.key,pins=pins,count=file.data.pins}
 end
 
 function events.summary(self,onlyFavorites)
   local p=events.pins(self)
   if not p then return end
   local data=self.personal.data
-  p.rows,p.visits,p.unique,p.count={},0,0,data.pins
+  p.rows,p.visits,p.unique={},0,0
+  local remaining={}
+  if onlyFavorites then
+    for n in pairs(p.pins) do remaining[n]=true end
+  end
   p.character=character(self)
   p.current=id(self.hud.automapper.current_id)
   p.areas={}
@@ -619,11 +699,13 @@ function events.summary(self,onlyFavorites)
     for title,area in pairs(api.getAreaTable() or {}) do p.areas[area]=title end
   end
   local function row(n,count)
+    remaining[n]=nil
     if count>0 then p.unique=p.unique+1; p.visits=p.visits+count end
     if count>0 or (onlyFavorites and p.pins[n]) then p.rows[#p.rows+1]={id=n,count=count,pin=p.pins[n]} end
   end
   for _,r in ipairs(data.rooms) do row(r.id,r.count) end
   for n,count in pairs(data.older) do row(n,count) end
+  for n in pairs(remaining) do p.rows[#p.rows+1]={id=n,count=0,pin=true} end
   table.sort(p.rows,function(a,b)
     if a.count==b.count then return a.id<b.id end
     return a.count>b.count
@@ -743,17 +825,18 @@ local function report(self,data,filter,page)
       end
     end
   end
-  local mine=(show("frequent") or show("favorites")) and personal(self)
-  if mine then
-    for i=#mine.rooms,1,-1 do
-      local r=mine.rooms[i]
-      if r.pin and show("favorites") then
-        add("favorites",map:isOwned(r.id) and label(map,r.id) or "#"..r.id.." (unavailable)")
-      end
-      if show("frequent") and r.count>0 and map:isOwned(r.id) then frequent[#frequent+1]=r end
+  local stars=show("favorites") and favorites(self)
+  if stars then
+    for i=#stars.data.rooms,1,-1 do
+      local r=stars.data.rooms[i]
+      if r.pin then add("favorites",map:isOwned(r.id) and label(map,r.id) or "#"..r.id.." (unavailable)") end
     end
   end
-  if mine and show("frequent") then
+  local mine=show("frequent") and personal(self)
+  if mine then
+    for _,r in ipairs(mine.rooms) do
+      if r.count>0 and map:isOwned(r.id) then frequent[#frequent+1]=r end
+    end
     for n,count in pairs(mine.older) do
       if map:isOwned(n) then frequent[#frequent+1]={id=n,count=count} end
     end
@@ -794,18 +877,18 @@ local function command(self,input)
   local verb,arg=input:lower():match("^(%a+) *(.-) *$")
   if verb~="review" and verb~="favorite" then return "Use dghud map review." end
   if verb=="favorite" then
-    local mine=personal(self)
+    local mine=favorites(self)
     if not mine then return "Enter the game with a character to use map favorites." end
     if arg=="import" then
       local added=0
       local pins=events.pins(self).pins
       for _,r in ipairs(data.rooms) do
-        if r.pin and not pins[r.id] and mine.pins<PINS and self.hud.map:isOwned(r.id) then
+        if r.pin and not pins[r.id] and mine.data.pins<PINS and self.hud.map:isOwned(r.id) then
           favorite(self,mine,tostring(r.id))
           added=added+1
         end
       end
-      return "Copied "..added.." shared favorites to this character."..(mine.pins>=PINS and " Favorites full." or "")
+      return "Copied "..added.." shared favorites to this character."..(mine.data.pins>=PINS and " Favorites full." or "")
     end
     if arg~="list" then return favorite(self,mine,arg) end
   end
@@ -827,7 +910,8 @@ function Review:command(input)
   end
   local saved,result=pcall(saveBoth,self)
   if not saved or not result or (self.data and self.expected==nil)
-      or (self.personal.data and self.personal.expected==nil) then
+      or (self.personal.data and self.personal.expected==nil)
+      or (self.stars.data and self.stars.expected==nil and self.stars.dirty>0) then
     return text.."\nReview storage unavailable. Changes are session only."
   end
   return text

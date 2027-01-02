@@ -1,6 +1,8 @@
-# DGHUD v0.4.75 manual acceptance checklist
+# DGHUD v0.4.76 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.76, start with different favorites on two characters in an older World Map. After a map upgrade, add another star on one character. Install the update and verify both characters get their own lists, including the new star. Check the Large Map, Map Insights and `dghud map favorite list`. Remove the last favorite, reopen the profile and verify it stays removed. Check that walk totals, custom maps and personal copies stay independent.
 
 For v0.4.75, replay a login with no TAC ranks and a confirmed hidden character in INFO. Check for one gold notice, no immediate retry and a visible WHO list. Type `tac`, replay just `>` and immediately refresh character data. Verify a fresh rank list updates the sidebar. Repeat with several prompts before the first manual rank. Check that the roster stays visible and that partial ranks or missing TAC without confirmed hiding still produce a warning.
 

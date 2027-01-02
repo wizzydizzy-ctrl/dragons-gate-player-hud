@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.75** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.76** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.75
+## Latest changes — v0.4.76
+
+- **World Map favorites follow your character.** Stars now stay with each character in this Mudlet profile when the bundled World Map changes. Walk totals and personal maps remain separate.
+- **Already updated?** Open the current World Map while logged in. DGHUD looks for that character’s previous stars in saved World Maps, keeps current picks first and restores matching rooms up to 32 favorites. Check the star filter on the Large Map or type `dghud map favorite list`.
+
+## v0.4.75 — TAC and login refresh fixes
 
 - **Refresh after a blank TAC.** If you type `tac` and see only a prompt, you can use **Refresh Character Data** immediately. A late rank list can still update the sidebar if you stay in the same room without starting another action.
 - **No ranks while hidden.** When the HUD confirms you’re hidden and no rank list arrives, it updates the other reports and skips the immediate TAC retry. Earlier ranks stay marked stale.

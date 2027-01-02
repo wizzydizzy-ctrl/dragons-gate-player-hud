@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.75. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.76. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -269,7 +269,9 @@ dghud mapper status
 
 ## Review your routes and favorite rooms
 
-Open **Options → Map Insights**, **Map Settings → Insights** or type `dghud map insights`. DGHUD saves walk counts and favorites separately for each character and map in this Mudlet profile.
+Open **Options → Map Insights**, **Map Settings → Insights** or type `dghud map insights`. Each character has a favorite list for the current World Map in this Mudlet profile. The list survives World Map updates and resets. Walk counts, older saved maps and personal copies keep their own records.
+
+**Recovering favorites after a map update** is automatic. When the current World Map is active, DGHUD checks this character’s saved stars once, starting with the current map and then earlier bundled maps, newest first. It adds matching rooms up to the 32-star limit. The old files stay intact. Keep the previous maps in **My Maps** until you have checked each character. Older stars cannot be recovered if the earlier map record or personal favorite data is gone. Once the list is saved, removing stars is permanent, even when you remove the last one.
 
 - **Walks** counts completed autowalks. A 30-step walk adds one to the destination. The starting room and the 29 rooms along the way get zero. Manual movement, teleports, canceled walks and interrupted walks you finish yourself add nothing.
 - **Steps** estimates how many mapped moves it takes to get there from the room shown at the top. **Here** is your current room. A dash means the HUD could not confirm a route. Click **Refresh** after moving.
