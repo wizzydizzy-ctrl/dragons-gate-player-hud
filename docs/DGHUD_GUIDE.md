@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.81** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.82** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,11 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.81
+## What's new in v0.4.82
+
+- The Combat panel displays **Berserk** for the Barbarian stance `BERSERK!`. Customize its bright pink text under **Options → Color Settings → Text Styles → Combat**. Combat and Skills Insights track Berserk separately from Frenzied.
+
+## v0.4.81 — Account Info and DGCore training
 
 - **Account Info** shows names above color-coded race and class. Training details stay together above the countdown and local return time. The same layout and colors carry through the tabs.
 - **Training** hands the shortcut to DGCore when its TrainAll feature is available. Use `trainall order` in DGCore to switch between lowest and highest level first. Automatic HUD checks wait until the queue finishes.

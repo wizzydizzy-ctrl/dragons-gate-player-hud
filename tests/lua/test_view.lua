@@ -949,8 +949,8 @@ local function colorEditor(config,id,width,height)
   view.color_settings_styles_tab.click(); assert(view.color_style_rows[id or "room"].click())
   return view
 end
-test("Combat colors all five stances and confirmed posture in wide and narrow layouts",function()
-  local values={Defensive="#75AEFF",Careful="#61DDE8",Normal="#C8B5FF",Aggressive="#FFAA56",Frenzied="#FF7474"}
+test("Combat colors all six stances and confirmed posture in wide and narrow layouts",function()
+  local values={Defensive="#75AEFF",Careful="#61DDE8",Normal="#C8B5FF",Aggressive="#FFAA56",Frenzied="#FF7474",Berserk="#FF73C8"}
   for _,columns in ipairs({1,2}) do
     local function show(name,posture,config)
       return View.detailsContent({stance=name},nil,{accent="#fff",hp="#EF806F"},{details_columns=columns},posture,config)

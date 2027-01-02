@@ -203,6 +203,22 @@ test("STAT reconstructs split labels and units while retaining damage bonus toke
   eq(r.body_armor,9); eq(r.or_rating,25); eq(r.dr,115); eq(r.move.current,3); eq(r.move.maximum,6)
   eq(r.damage_bonus,"10/+2"); eq(r.stance,"Normal")
 end)
+test("Barbarian Berserk is a single stance across status, wrapped rows and strategy changes",function()
+  local prefix="OR: 19 DR: 77 Move Rate: 5/5 UDs Dam Bonus: Good/None Stance:"
+  for _,word in ipairs({"BERSERK!","Berserk","berserk!","BERSERK"}) do
+    eq(Parser.parseStance("Stance: "..word),"Berserk")
+    eq(Parser.parseStance("Attack strategy set to: "..word.." -- Charge!"),"Berserk")
+    local r=assert(Parser.parseStatCombat({prefix,"\27[31m"..word.."\27[0m"}))
+    eq(r.stance,"Berserk");eq(r.or_rating,19);eq(r.dr,77)
+    eq(Parser.parseStatCombat({prefix.." "..word}).stance,"Berserk")
+  end
+  for _,bad in ipairs({"BERSERK!!","Berserk Attack","Normal!","BERSERK! extra","Berserk<script>"}) do
+    eq(Parser.parseStatCombat({"Stance: "..bad}),nil)
+    eq(Parser.parseStance("Attack strategy set to: "..bad),nil)
+  end
+  eq(Parser.parseStance("Someone says: Stance: BERSERK!"),nil)
+end)
+
 test("standalone strategy confirmations accept alphabetic stances and prompt prefixes",function()
   for _,stance in ipairs({"Frenzied","Aggressive","Normal","Defensive","Cautious"}) do
     for _,prefix in ipairs({"","> ","[199] 301/301 hp, 173/173 ftg > "}) do

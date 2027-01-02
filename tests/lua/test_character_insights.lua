@@ -1611,6 +1611,20 @@ test("dust drop and local trigger echo keep the roundtime without recording trig
   local r=h:snapshot().outcomes.session.turn[4];eq(r.dust,1);eq(r.timed,1);eq(r.seconds,5)
 end)
 
+test("Berserk combat and skill use stay separate from Frenzied after reopen",function()
+  local h0=fixture();local h=h0:new();assert(h:start("Alpha"))
+  h:onStance("Frenzied");h:onLine("You claw at the practice target!");h:onLine("The attack misses.")
+  h:onStance(require("command_parser").parseStance("Stance: BERSERK!"))
+  h:onSkills({{name="First Aid",level=7,remain=4}})
+  h:onLine("You claw at the practice target!");h:onLine("The attack is a good slash to the torso.")
+  h:onSkills({{name="First Aid",level=7,remain=3}})
+  eq(h:snapshot().stances.current,"Berserk")
+  assert(h:stop());h=h0:new();assert(h:start("Alpha"))
+  local lifetime=h:snapshot().stances.lifetime
+  eq(lifetime.Berserk.hits,1);eq(lifetime.Berserk.uses["First Aid"],1)
+  eq(lifetime.Frenzied.misses,1);eq(lifetime.Frenzied.hits,0)
+end)
+
 test("stance clocks, outcomes by starting level, and per-character combat survive reload",function()
   local f=fixture();local h=f:new();assert(h:start("Alpha"))
   local Parser=require("command_parser")

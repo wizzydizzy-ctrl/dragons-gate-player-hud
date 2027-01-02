@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.81** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.82** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,11 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.81
+## Latest changes — v0.4.82
+
+- The Combat panel displays **Berserk** for the Barbarian stance `BERSERK!`. Customize its bright pink text under **Options → Color Settings → Text Styles → Combat**. Combat and Skills Insights track Berserk separately from Frenzied.
+
+## v0.4.81 — Account Info and DGCore training
 
 - **Account Info** shows names above color-coded race and class. Training details stay together above the countdown and local return time. The same layout and colors carry through the tabs.
 - **Training** hands the shortcut to DGCore when its TrainAll feature is available. Use `trainall order` in DGCore to switch between lowest and highest level first. Automatic HUD checks wait until the queue finishes.

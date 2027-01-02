@@ -1,6 +1,8 @@
-# DGHUD v0.4.81 manual acceptance checklist
+# DGHUD v0.4.82 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.82, replay `Stance: BERSERK!` in a Barbarian status report. Check the Combat panel, the editable Berserk color, both stance reports and a return to Normal. Only automatic refresh output should be hidden.
 
 For v0.4.81, open Account Info and compare All, Timers, Ready and Overview. Verify that names sit above race and class, training sits above countdown and local time, and ready characters retain their green highlight. Check all tabs after changing characters, shrinking the window and reopening the profile.
 

@@ -148,10 +148,11 @@ end
 
 local function combatRow(s)
   if s:match("^Body Armor: %d+%%%.$") then return true end
-  local tail = s:match("^OR: %d+ DR: %d+(.*)$")
-  if not tail then return false end
-  if tail == "" then return true end
-  return tail:match("^ Move Rate: %d+/%d+ UDs Dam Bonus: [%w+%-]+/[%w+%-]+ Stance: %a+$")
+  if s:match("^OR: %d+ DR: %d+$") then return true end
+  local stance = s:match("^OR: %d+ DR: %d+ Move Rate: %d+/%d+ UDs Dam Bonus: [%w+%-]+/[%w+%-]+ Stance: ?(%S*)$")
+    or s:match("^Stance: (%S+)$")
+  if stance == "" then return true, "stance" end
+  return Parser.stanceToken(stance)
 end
 
 -- The game omits zero units, including seconds. Require a complete
@@ -173,6 +174,10 @@ local function statusInterval(s)
 end
 
 local function status(self, s, indented, _, listRow)
+  if self.part == "stance" then
+    self.part = nil
+    if Parser.stanceToken(s) == "Berserk" then return true end
+  end
   if s == "::: Equipment Readied :::" then self.part, self.itemList = "equipment", true; return true end
   if s == "You have no equipment readied." then self.part = "statEnd"; return true end
   if self.part == "equipment" then return Parser.isReadiedEquipment(s, indented, listRow and self.itemList) end
@@ -452,7 +457,8 @@ end
 local function start(s)
   if s == "Skill Remain Level" then return "skill" end
   if rankHeading(s) then return "tac", s:match("^Standing in this rank ") and "current" or "roster" end
-  if combatRow(s) then return "stat" end
+  local combat, continuation = combatRow(s)
+  if combat then return "stat", continuation end
   if s == "Items equipped:" or s == "Items carried:" then return "inventory" end
   if delay(s) then return "delay" end
   if vitals(s) then return "info", "vitals" end

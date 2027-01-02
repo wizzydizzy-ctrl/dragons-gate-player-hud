@@ -90,6 +90,17 @@ test("TAC accepts wrapped rosters and rear ranks without treating loose names as
   check(r, "OR: 19 DR: 77 Move Rate: 5/5 UDs Dam Bonus: Good/None Stance: Defensive", "stat")
 end)
 
+test("quiet STATUS takes a Berserk row but never an unrelated exclamation",function()
+  local r=Reports.new()
+  local row="OR: 13 DR: 74 Move Rate: 9/9 UDs Dam Bonus: Good/None Stance:"
+  check(r,row.." BERSERK!", "stat")
+  check(r,"Stance: BERSERK!", "stat")
+  check(r,'Friend says, "Stance: BERSERK!"')
+  check(r,row.." BERSERK!!")
+  check(r,row,"stat");check(r,"BERSERK!","stat");check(r,"BERSERK!")
+  check(r,row,"stat");check(r,"Charge!");check(r,"BERSERK!")
+end)
+
 test("quiet TAC accepts known creature rosters only in an open rank", function()
   local r = Reports.new()
   local cave = "Tester, grumpy troll, grumpy troll"

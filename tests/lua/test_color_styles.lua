@@ -59,9 +59,9 @@ local function styleEquals(actual, expected)
   for key in pairs(styleFields) do eq(actual[key], expected[key]) end
 end
 
-test("style registry includes all 79 base, palette, skill and combat entries with stable metadata", function()
+test("style registry includes all 80 base, palette, skill and combat entries with stable metadata", function()
   local entries, again, seen = Styles.entries(), Styles.entries(), {}
-  eq(#entries, 79)
+  eq(#entries, 80)
   for index, entry in ipairs(entries) do
     eq(seen[entry.id], nil); seen[entry.id] = entry
     eq(again[index].id, entry.id)
@@ -94,7 +94,7 @@ test("style registry includes all 79 base, palette, skill and combat entries wit
     table.sort(names)
     for _, name in ipairs(names) do count = count+1; eq(entries[count].id, palette[2]..":"..name) end
   end
-  eq(count+3+7, #entries)
+  eq(count+3+8, #entries)
   for offset,id in ipairs({"skill_ready","skill_combat","skill_utility"}) do eq(entries[count+offset].id,id) end
   eq(seen.portal.label, "Travel objects / shops")
   eq(seen.portal.default.bold, false)
@@ -298,7 +298,7 @@ test("registry and returned styles cannot be changed through caller-owned copies
   entries[1].id = "changed"; entries[1].default.foreground = "#000000"
   entries[21].name = "changed"; entries[21].default.enabled = false; entries[2] = nil
   eq(Styles.entries()[1].id, "room"); eq(Styles.entries()[21].name, "anthian")
-  eq(Styles.entries()[21].default.enabled, true); eq(#Styles.entries(), 79)
+  eq(Styles.entries()[21].default.enabled, true); eq(#Styles.entries(), 80)
   local defaults = Styles.defaults("room"); defaults.foreground = "#000000"
   eq(Styles.defaults("room").foreground, "#E0B84F")
   local config = {room_color={1,2,3},styles={room={background={4,5,6}}}}

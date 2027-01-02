@@ -1,7 +1,7 @@
 -- Stances come only from the personal STATUS / attack-strategy collector.
 -- SKILLS reports the change between two readings, not when it happened.
 local Storage=require("character_storage")
-local M={order={"Defensive","Careful","Normal","Aggressive","Frenzied","Unknown"}}
+local M={order={"Defensive","Careful","Normal","Aggressive","Frenzied","Berserk","Unknown"}}
 local valid={}
 for _,name in ipairs(M.order) do valid[name:lower()]=name end
 function M.name(value)

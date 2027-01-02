@@ -1119,6 +1119,26 @@ test("account sheets consume only the completed character refresh and scoped roo
     hud:shutdown()
   end)
 end)
+test("Barbarian Berserk updates the HUD and Account Info on quiet refresh and manual status stays visible",function()
+  withRoot(function()
+    local hud,f=quietRuntime()
+    f:login()
+    for _,line in ipairs(quietLines) do
+      local row,n=line:gsub("Stance: Aggressive","Stance: BERSERK!")
+      local hidden=f:input(row)
+      if n>0 then assert(hidden) end
+    end
+    eq(f.view.state.combat.stance,"Berserk");eq(hud.sheets.active.parts.stance.rows[1][2],"Berserk")
+    eq(f:input("Attack strategy set to: Normal"),false)
+    eq(f.view.state.combat.stance,"Normal")
+    f:sendCommand("status")
+    eq(f:input("Stance: BERSERK!"),false)
+    eq(f.view.state.combat.stance,"Berserk");f:input(">")
+    eq(f:input("Stance: Defensive"),false);eq(f.view.state.combat.stance,"Defensive")
+    assert(hud:shutdown())
+  end)
+end)
+
 test("quiet login and refresh batch all eleven reads once and preserve unrelated lines",function()
   for _,mode in ipairs({"plain","no blanks","prompts"}) do
     withRoot(function()

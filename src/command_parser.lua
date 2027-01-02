@@ -104,13 +104,22 @@ function Parser.parseInventory(lines)
   return nil,"incomplete inventory response"
 end
 
+-- The Barbarian status uses BERSERK! while history and style keys use
+-- plain stance names. No other stance accepts punctuation.
+function Parser.stanceToken(value)
+  if not value then return nil end
+  local word,bang=value:match("^([A-Za-z]+)(!?)$")
+  if word and word:lower()=="berserk" then return "Berserk" end
+  if bang=="" then return word end
+end
+
 local COMBAT_FIELDS={
   {label="Body Armor",key="body_armor",pattern="^(%d+)%%%.$"},
   {label="OR",key="or_rating",pattern="^(%d+)$"},
   {label="DR",key="dr",pattern="^(%d+)$"},
   {label="Move Rate",key="move",pattern="^(%d+)%s*/%s*(%d+)%s+UDs$"},
   {label="Dam Bonus",key="damage_bonus",pattern="^(%S+)$"},
-  {label="Stance",key="stance",pattern="^([A-Za-z]+)$"},
+  {label="Stance",key="stance",parse=Parser.stanceToken},
 }
 local function combatStart(line)
   for _,field in ipairs(COMBAT_FIELDS) do
@@ -132,7 +141,9 @@ local function combatRow(row,result)
   for index,entry in ipairs(fields) do
     local value=trim(row:sub(entry.last+1,fields[index+1] and fields[index+1].first-1 or #row))
     if entry.field.key=="damage_bonus" then value=value:gsub("%s*/%s*","/") end
-    local first,second=value:match(entry.field.pattern)
+    local first,second
+    if entry.field.parse then first=entry.field.parse(value)
+    else first,second=value:match(entry.field.pattern) end
     if first then
       local key=entry.field.key
       if key=="move" then result.move={current=tonumber(first),maximum=tonumber(second)}
@@ -142,9 +153,12 @@ local function combatRow(row,result)
   end
 end
 function Parser.parseStance(value)
-  local stance,tail=infoLine(value):match("^Attack strategy set to:%s*([A-Za-z]+)(.*)$")
-  -- Validate the entire stance token; explanatory prose is only allowed after --.
-  if stance and (tail=="" or tail:match("^%s+%-%-%s+")) then return stance end
+  local line=infoLine(value)
+  local label=line:match("^Stance:%s*(%S+)$")
+  if label then return Parser.stanceToken(label) end
+  local stance,tail=line:match("^Attack strategy set to:%s*(%S+)(.*)$")
+  -- Explanatory prose is only allowed after --.
+  if stance and (tail=="" or tail:match("^%s+%-%-%s+")) then return Parser.stanceToken(stance) end
   return nil
 end
 function Parser.parseStatCombat(lines)
@@ -152,7 +166,7 @@ function Parser.parseStatCombat(lines)
   for _,raw in ipairs(lines or {}) do
     local line=infoLine(raw); local stance=Parser.parseStance(raw)
     local pending=row:match(":%s*$") or row:match("/%s*$") or row:match("Move Rate:%s*%d+%s*/%s*%d+%s*$")
-    local token,rest=line:match("^([A-Za-z%d/%%%.%+%-]+)%s*(.*)$")
+    local token,rest=line:match("^([A-Za-z%d/%%%.%+%-%!]+)%s*(.*)$")
     local continuation=pending and token and (rest=="" or combatStart(rest) or rest:match("^UDs%f[%A]") or (token=="UDs" and rest=="Dam"))
     continuation=continuation or (row:match("%f[%a]Move%s*$") and line:match("^Rate:")) or (row:match("%f[%a]Dam%s*$") and line:match("^Bonus:"))
     if stance then result.stance=stance; row=""; parts=0

@@ -91,6 +91,7 @@ combatStyle("stance_careful","Careful","#61DDE8")
 combatStyle("stance_normal","Normal","#C8B5FF")
 combatStyle("stance_aggressive","Aggressive","#FFAA56")
 combatStyle("stance_frenzied","Frenzied","#FF7474")
+combatStyle("stance_berserk","Berserk","#FF73C8")
 combatStyle("posture_standing","Standing","#62DF98")
 combatStyle("posture_sitting","Sitting","#FFDA60")
 

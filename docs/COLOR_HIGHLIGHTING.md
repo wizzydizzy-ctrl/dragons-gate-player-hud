@@ -52,6 +52,7 @@ Open **OPTIONS → COLOR SETTINGS → TEXT STYLES → Combat**. Select a stance 
 | Normal | Lavender |
 | Aggressive | Orange |
 | Frenzied | Red |
+| Berserk | Bright pink |
 
 **Standing** is green and **Sitting** is yellow. **Unconscious** takes priority over both. The HUD waits for the game to confirm your posture and keeps the words visible alongside the colors.
 
