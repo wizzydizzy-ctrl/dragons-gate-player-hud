@@ -771,7 +771,18 @@ end
 function Main:quickActionEnabled(name)
   return not (type(self.settings.display)=="table" and self.settings.display[name]==false)
 end
+-- Older installations can still use the HUD shortcut until DGCore supplies
+-- TrainAll. The Core alias owns keyboard dispatch when both are installed.
+local function coreTrainAll()
+  local core=rawget(_G,"DGCore")
+  return core and core.trainall
+end
+
+Main.coreTrainAll=true
+
 function Main:runQuickAction(name)
+  local training=coreTrainAll()
+  if training and training.busy() then return nil,"TrainAll is running. Use trainallstop to stop it." end
   if not self.started or not self.quick_actions then return nil,"Quick commands are unavailable. Run dghud reload." end
   if self.quick_actions:busy() then return nil,"A shortcut is already running. Use shoprenewstop or trainallstop to stop it." end
   if (self.collector and self.collector.active) or (self.quiet_refresh and self.quiet_refresh.active) then return nil,"Character data is still refreshing. Wait, then try again." end
@@ -3157,13 +3168,19 @@ function Main:start()
   for _,name in ipairs({"shoprenew","shoprenewall","shoprenewmissing","trainall"}) do
     local action=name
     self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^(?i:"..action..")$",function()
+      if action=="trainall" and coreTrainAll() then return true end
       local ok,err,reported=self:runQuickAction(action)
       if not ok and not reported and self.adapter.reportCommandError then self.adapter:reportCommandError(err) end
       return ok,err
     end)
   end
   for _,name in ipairs({"shoprenewstop","trainallstop"}) do
-    self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^(?i:"..name..")$",function()
+    local action=name
+    self.runtime.aliases[#self.runtime.aliases+1]=self.adapter:addAlias("^(?i:"..action..")$",function()
+      if action=="trainallstop" and coreTrainAll() then
+        local legacy=self.quick_actions and self.quick_actions.current
+        if not legacy or legacy.name~="trainall" then return true end
+      end
       if self.quick_actions then return self.quick_actions:cancel("Stopped by you.") end
       return true
     end)

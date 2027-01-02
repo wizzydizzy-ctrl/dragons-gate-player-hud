@@ -204,7 +204,7 @@ test("raised skill keeps its original duration and target after a deadline corre
   r=Returns.new(f,f)
   local row=r:report()[1]
   eq(row.minutes,33);eq(row.totalSeconds,7200);eq(row.targetLevel,9)
-  eq(Reports.returnLabel(row,true),"Training · First Aid · Lv 8 → 9 · 2h total")
+  eq(Reports.returnLabel(row,true),"Training - First Aid - Level 8 > 9 - 2 hours")
   f.at=row.due
   eq(r:report()[1].minutes,0);eq(r:report()[1].totalSeconds,7200)
   assert(r:onLine("Welcome to Dragon's Gate, Ash!"))
@@ -215,7 +215,7 @@ test("basic lessons keep the named new skill and five minute duration without a 
   r:onLine("There you are given instruction in the basics of the Identify Gems/Minerals skill until your return.","Ash")
   r:onLine("It will take about five minutes (real-time) to complete your training...","Ash")
   assert(r:onLine(deadline,"Ash"))
-  eq(Reports.returnLabel(Returns.new(f,f):report()[1]),"Identify Gems/Minerals · Lv 1 · 5m total")
+  eq(Reports.returnLabel(Returns.new(f,f):report()[1]),"Identify Gems/Minerals - Level 1 - 5 minutes")
 end)
 test("wrapped lessons and unobserved levels do not borrow information from another timer",function()
   local r,f=fixture()
@@ -225,7 +225,7 @@ test("wrapped lessons and unobserved levels do not borrow information from anoth
   r:onLine("your training...","Ash")
   assert(r:onLine(deadline,"Ash"))
   local row=Returns.new(f,f):report()[1]
-  eq(Reports.returnLabel(row),"Spellcasting · 1h 30m total");eq(row.targetLevel,nil)
+  eq(Reports.returnLabel(row),"Spellcasting - 1h 30m");eq(row.targetLevel,nil)
   r:onLine("You just died!","Ash")
   assert(r:onLine(deadline,"Ash"))
   row=Returns.new(f,f):report()[1]

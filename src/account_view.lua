@@ -21,20 +21,6 @@ end
 local function stamp(at)
   return os.date("%b %d, %Y  %H:%M %Z",at)
 end
-local function timer(r)
-  local m=r.minutes
-  if not m then return r.active and "In game" or "No recorded timer" end
-  if r.kind=="timeout" and m>0 and r.localTime then
-    return "Out until "..r.localTime..(r.unsaved and " · Not saved yet" or "")
-  end
-  local label=Reports.returnLabel(r,true)
-  if Reports.playable(r) then
-    return Reports.readyLabel.."  ·  "..label..(r.unsaved and " · Not saved yet" or ""),r.localTime
-  end
-  local left=Reports.countdown(r.seconds or m*60,"In game")
-  return label.."  ·  "..left..(r.unsaved and " · Not saved yet" or ""),r.localTime
-end
-
 local function lifetime(page,line,t)
   local data=page.progress
   if not data then return end
@@ -70,9 +56,7 @@ local function details(page,line,t)
   if page.sheetError then line("Not saved yet","Some readings may be missing.",t.hp) end
   if tab=="Overview" then
     local r=page.selected
-    local state,due=timer(r)
-    line(r.details or r.name,state,t.accent,true,nil,Reports.playable(r))
-    if due then line("Local return time",due) end
+    Reports.character(line,t,r)
     if not next(parts) then
       line("No saved readings yet","Play this character to start saving details.",t.muted)
       return lifetime(page,line,t)
@@ -150,7 +134,7 @@ local function details(page,line,t)
         local room=rooms[n]
         local box=room.box and "Box · "..room.box or "Box not inspected"
         if room.moves then box=box.."  ·  Changes recorded" end
-        line("›  "..room.label.."  ·  "..stamp(room.at),(room.balance or "Balance unknown").."  /  "..box,t.text,false,n)
+        line("›  "..room.label.."\n"..stamp(room.at),(room.balance or "Balance unknown").."\n"..box,nil,false,n)
       end
     else
       line(r.label,"Last seen  ·  "..stamp(r.at),t.accent,true)
@@ -172,15 +156,69 @@ local function details(page,line,t)
     if not page.repairError and #page.orders==0 then line("No outstanding repairs recorded","",t.muted) end
     for _,o in ipairs(page.orders) do
       local ready=not o.pending and o.due<=os.time()
-      line(o.name,o.pending and "Awaiting server time" or (ready and "Ready  ·  " or "Pickup  ·  ")..Server.formatLocal(o.due),
+      local status=o.pending and "Awaiting server time" or ready and "Ready for pickup" or "Pickup"
+      local fee=o.fee and "  ·  "..o.fee.." silver" or ""
+      line(o.name.."\n"..o.shop.." #"..o.room,status..fee..(o.pending and "" or "\n"..Server.formatLocal(o.due)),
         ready and t.jade or t.accent,true)
       if page.tools then Reports.place(page,line,t,"repair shop",o) end
-      line(o.shop,"Room #"..o.room..(o.fee and "  ·  "..o.fee.." silver" or ""))
     end
   end
 end
 
-function Panel.attach(View,label,place,wrap,input)
+local sky,lilac,mint,soft,green="#92d6ff","#d2baff","#8ee3c7","#b1c5c0","#8affb1"
+
+function Panel.attach(View,label,place,escape,input)
+  -- Keep game text escaped. Only the report's field and row separators
+  -- become rich text, so names and descriptions cannot inject markup.
+  local function rich(text,colors,separator,bold)
+    local parts={}
+    local i=1
+    repeat
+      local first,last
+      if separator then first,last=text:find(separator,i,true) end
+      local color=colors[#parts+1] or colors[#colors]
+      local value=first and text:sub(i,first-1) or text:sub(i)
+      parts[#parts+1]="<span style='color:"..color.."'>"..escape(value).."</span>"
+      if last then i=last+1 end
+    until not last
+    local body=table.concat(parts,"<span style='color:#809991'>"..(separator or "").."</span>")
+    return bold and "<b>"..body.."</b>" or body
+  end
+
+  local function column(value,right,role,t,color,heading,key,playable)
+    local first,second=tostring(value or ""):match("^([^\n]*)\n?(.*)$")
+    local identity=role=="compare" or not right and (role=="timer" or role=="identity")
+    if identity then
+      return rich(first,{playable and green or t.text},nil,true).."<br>"..rich(second,{sky,lilac}," - ")
+    end
+    local ink=color==t.muted and soft or color==t.hp and "#ff9588" or color==t.jade and mint or color
+    if role=="timer" then
+      local main=rich(first,{ink,t.text,sky,lilac}," - ",true)
+      return main.."<br>"..rich(second,{playable and green or mint,soft}," - ",playable)
+    end
+    local primary=ink or (right and sky or t.text)
+    if heading and right and ink==t.accent then primary=sky end
+    local body=rich(first,{primary,ink or mint,soft}," · ",heading or key and not right)
+    if second~="" then body=body.."<br>"..rich(second,{soft,sky}," · ") end
+    return body
+  end
+
+  -- Measure the actual Mudlet font. Shrink a crowded cell slightly first.
+  -- Exceptionally long text remains reachable inside the scroll box.
+  local function fit(widget,body,align,font,width,rows)
+    local function measure(size)
+      widget:echo("<div align='"..align.."' style='white-space:nowrap'>"..View.withFont(body,size).."</div>")
+      if widget.getSizeHint then
+        local ok,w,h=pcall(widget.getSizeHint,widget)
+        if ok and type(w)=="number" and w>0 and type(h)=="number" then return w+2,h end
+      end
+      return width,rows*(size+5)
+    end
+    local w,h=measure(font)
+    if w>width and font>11 then w,h=measure(math.max(11,math.floor(font*width/w))) end
+    return w,math.max(rows*(font+5),h)
+  end
+
   local function create(v)
     local g,t=v.geyser,v.settings.theme
     local p={cells={}}
@@ -320,9 +358,9 @@ function Panel.attach(View,label,place,wrap,input)
     if not layout or not q then return end
     local p=self.account_buttons or create(self)
     local sw,sh=layout.window_width,layout.window_height
-    local w,h=math.min(750,sw-10),math.min(565,sh-10)
+    local w,h=math.min(900,sw-10),math.min(640,sh-10)
     local compact=w<510 or h<320
-    local font,step=compact and 11 or 13,compact and 25 or 34
+    local font,step=compact and 11 or w<720 and 12 or 14,compact and 25 or 34
     place(p.shade,0,0,sw,sh)
     place(p.box,math.floor((sw-w)/2),math.floor((sh-h)/2),w,h)
     place(p.bg,0,0,w,h)
@@ -334,7 +372,7 @@ function Panel.attach(View,label,place,wrap,input)
       place(b,x,y,width,step-3)
     end
     local edge,top=compact and 58 or math.min(108,math.floor(w*.15)),7
-    control("back",q.fromFind and "‹ Find" or q.bank and "‹ Banks" or q.key and "‹ List" or "‹ Options",7,top,edge)
+    control("back",q.fromFind and "‹ Find" or q.bank and "‹ Banks" or q.key and "‹ List" or compact and "Options" or "‹ Options",7,top,edge)
     control("close","Close",w-edge-7,top,edge)
     local title=q.selected and q.selected.name or "Account Info"
     local ready=0
@@ -345,19 +383,24 @@ function Panel.attach(View,label,place,wrap,input)
       if ready>0 then title=title.."  ·  "..ready.." READY" end
     end
     local slot=w-2*edge-24
-    local fitted,nTitle=wrap(title,slot,font)
-    local titleHeight=math.max(step-3,nTitle*(font+4))
-    p.title:echo(View.withFont("<center><b>"..fitted.."</b></center>",font))
+    local titleHeight=step-3
+    local caption=title
+    if slot<font*.65*#title then
+      caption=q.selected and q.selected.name:match("^%S+") or ready>0 and ready.." READY" or "Account"
+    end
+    if slot<font*.65*#caption then caption=ready>0 and "READY" or "Account" end
+    p.title:echo(View.withFont("<center><b>"..escape(caption).."</b></center>",font))
+    if p.title.setToolTip then p.title:setToolTip(escape(title)) end
     local highlight="background:#12452e;color:#8affb1;"
     p.title:setStyleSheet(ready>0 and highlight.."border-radius:4px;" or "color:"..t.accent..";background:transparent;")
     place(p.title,edge+12,top,slot,titleHeight)
     top=top+titleHeight+3
     for _,group in ipairs({tabs,filters,extra}) do for _,key in ipairs(group) do p[key]:hide() end end
     if q.key then
-      control("prev","‹ Previous",7,top,edge+12)
+      control("prev",compact and "‹ Prev" or "‹ Previous",7,top,edge+12)
       control("next","Next ›",w-edge-19,top,edge+12)
       local caption=q.more and "‹ Details" or "Tools ›"
-      if w>=660 and not compact then caption=q.index.." / "..#q.rows.."  ·  "..(q.more and "‹ Details" or "Goals, gear, shops, hunts & sessions ›") end
+      if w>=760 and not compact then caption=q.index.." / "..#q.rows.."  ·  "..(q.more and "‹ Details" or "Goals, gear, shops, hunts & sessions ›") end
       local width=w-2*edge-46
       control("titleIndex",caption,edge+23,top,width)
       top=top+step
@@ -388,7 +431,7 @@ function Panel.attach(View,label,place,wrap,input)
     end
     place(p.list,7,top+2,w-14,math.max(14,h-top-10))
     local y,used,width=0,0,w-40
-    local function line(left,right,color,heading,key,playable)
+    local function line(left,right,color,heading,key,playable,role)
       used=used+1
       local c=p.cells[used]
       if not c then
@@ -421,25 +464,36 @@ function Panel.attach(View,label,place,wrap,input)
         end
       end
       c.key=key
-      local split=right and right~="" and width>=400
-      local lw=split and math.floor(width*.47) or width
+      local card=role=="timer" or role=="identity"
+      local paired=right~=nil and right~=""
+      local split=paired and width>=(card and 540 or 440)
+      local lw=split and math.floor(width*(card and .34 or .50)) or width
       local rw=split and width-lw or width
-      local a,n=wrap(left,lw-8,font)
-      local b,m=wrap(right or "",rw-8,font)
-      if key or heading then a="<b>"..a.."</b>" end
-      if playable then b="<b>"..b.."</b>" end
-      if not split and b~="" then a=a.."<br>"..b;n=n+m end
-      local height=(split and math.max(n,m) or n)*(font+6)+(key and 14 or 8)
-      local style="background:"..(heading and "#17362c" or used%2==0 and "#12211c" or t.panel)..";border:none;padding:0 4px;color:"
-      local bright=playable and highlight.."border:none;padding:0 4px;"
-      c.left:setStyleSheet(bright or style..(color or t.text)..";")
-      c.left:echo(View.withFont(a,font))
-      place(c.left,0,y,lw,height)
-      if split then
-        c.right:setStyleSheet(bright or style..(heading and t.text or color or t.text)..";")
-        c.right:echo(View.withFont("<div align='right'>"..b.."</div>",font))
-        place(c.right,lw,y,rw,height)
-      else c.right:hide() end
+      local bg=heading and "#17362c" or used%2==0 and "#12211c" or t.panel
+      local style=(playable and highlight or "background:"..bg..";color:"..t.text..";").."border:none;padding:0 6px;"
+      local function paint(widget,value,isRight,space)
+        widget:setStyleSheet(style)
+        local html=column(value,isRight,role,t,color,heading,key,playable)
+        local align=split and isRight and not card and "right" or "left"
+        return fit(widget,html,align,font,space,html:find("<br>",1,true) and 2 or 1)
+      end
+      local leftW,leftH=paint(c.left,left,false,lw)
+      local rightW,rightH=0,0
+      if paired then rightW,rightH=paint(c.right,right,true,rw) end
+      local pad=key and 12 or 8
+      local height=(split and math.max(leftH,rightH) or leftH+rightH)+pad
+      if paired and not split then
+        local wide=math.max(width,leftW,rightW)
+        place(c.left,0,y,wide,leftH+pad/2)
+        place(c.right,0,y+leftH+pad/2,wide,rightH+pad/2)
+      else
+        -- Keep the default column boundary unless one side needs unused
+        -- room from the other, before allowing horizontal scrolling.
+        leftW=math.max(leftW,math.min(lw,width-rightW))
+        rightW=math.max(rightW,width-leftW)
+        place(c.left,0,y,leftW,height)
+        if split then place(c.right,leftW,y,rightW,height) else c.right:hide() end
+      end
       y=y+height+(key and 4 or 1)
     end
     if q.saving==false then line("History is off","New details stay in this session.",t.accent) end
@@ -453,10 +507,7 @@ function Panel.attach(View,label,place,wrap,input)
       local count=0
       for _,r in ipairs(q.rows) do
         if q.filter=="All" or q.filter=="Timers" and r.minutes or q.filter=="Ready" and Reports.playable(r) then
-          local state,due=timer(r)
-          local extra=r.details and r.details~="— · —" and "  ·  "..r.details or ""
-          line("›  "..r.name..extra,state..(due and "  ·  "..due or ""),
-            r.active and t.jade or r.kind=="death" and "#ff9588" or t.text,false,r.key,Reports.playable(r))
+          Reports.character(line,t,r,r.key)
           count=count+1
         end
       end

@@ -426,6 +426,11 @@ function Quiet:onOutgoing(command)
   end
   return false
 end
+local function coreTraining()
+  local core=rawget(_G,"DGCore")
+  return core and core.trainall and core.trainall.busy()
+end
+
 function Quiet:busy()
   local h=self.hud
   local c=h.collector
@@ -433,7 +438,7 @@ function Quiet:busy()
   local display=h.skill_display
   return h.creation_paused or self.active or self.pack.request or (h.equipped and h.equipped.request) or not c or c.active or c.sequence_index or c:lookupPending()
     or (self.lookupUntil and now(self)<self.lookupUntil)
-    or (h.quick_actions and h.quick_actions:busy())
+    or coreTraining() or (h.quick_actions and h.quick_actions:busy())
     or (display and (display.response or display.pending or display:filterPending()))
     or h.tactical.pending or h.spells.pending
     or (check and (check.pending[1] or check.probe_timer or check.sending))
@@ -923,7 +928,7 @@ local function observe(self,value)
       or line:match("^You pick up [1-9]%d* gold coins?%.$") or line:match("^You pick up [1-9]%d* silver coins?%.$") then
     self:onEvent("inventory")
   elseif line:match("^There you are given advanced instruction in the [%a' /%-]+ skill until your return%.$")
-      and not (self.hud.quick_actions and self.hud.quick_actions:busy()) then
+      and not coreTraining() and not (self.hud.quick_actions and self.hud.quick_actions:busy()) then
     self:onEvent("training")
   end
 end

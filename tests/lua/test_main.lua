@@ -76,6 +76,28 @@ test("every quick alias registers exactly once and reload retires its old runtim
   end
   assert(hud:shutdown()); eq(next(f.aliases),nil)
 end)
+test("Core owns the TrainAll keyboard shortcut but older integrations can still call the HUD",function()
+  withRoot(function()
+    _G.DGHUD={}
+    local hud,f=runtime()
+    local previous=rawget(_G,"DGCore")
+    _G.DGCore={trainall={busy=function() return false end}}
+    local ok,err=pcall(function()
+      local aliases={}
+      for _,alias in pairs(f.aliases) do aliases[alias.pattern]=alias.fn end
+      assert(aliases["^(?i:trainall)$"]())
+      assert(aliases["^(?i:trainallstop)$"]())
+      eq(#f.sent,0)
+      assert(hud:runQuickAction("trainall"))
+      eq(f.sent[1],"skill")
+      assert(aliases["^(?i:trainallstop)$"]())
+      eq(hud.quick_actions:busy(),false)
+    end)
+    _G.DGCore=previous
+    hud:shutdown()
+    assert(ok,err)
+  end)
+end)
 test("quick command aliases refresh runes export counts and send renewals one second apart",function()
   withRoot(function()
     _G.DGHUD={}

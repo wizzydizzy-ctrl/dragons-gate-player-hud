@@ -1,6 +1,6 @@
 # Complete DGHUD Guide
 
-This guide covers DGHUD **v0.4.80** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
+This guide covers DGHUD **v0.4.81** including the [quiet character refresh](#what-happens-after-character-login). Older screenshots and messages may use different labels.
 
 DGHUD is a Mudlet HUD for Dragons Gate. It organizes important character information, communication, navigation, and utility tools around the normal game display. It does not replace Dragons Gate commands, and it does not require you to edit Lua scripts for ordinary use.
 
@@ -24,7 +24,12 @@ dghud check
 
 To install a newer release, run `dghud update`. If it reports that you are already current, nothing is reinstalled. Use `dghud refresh` for stale character information instead.
 
-## What's new in v0.4.80
+## What's new in v0.4.81
+
+- **Account Info** shows names above color-coded race and class. Training details stay together above the countdown and local return time. The same layout and colors carry through the tabs.
+- **Training** hands the shortcut to DGCore when its TrainAll feature is available. Use `trainall order` in DGCore to switch between lowest and highest level first. Automatic HUD checks wait until the queue finishes.
+
+## v0.4.80 — Five searches per hidden passage
 
 - **Five searches per hidden passage.** The map shows each attempt from **1/5** through **5/5**. As soon as you find the passage, autowalk waits for the delay to clear and continues. Each new passage gets its own five attempts.
 
@@ -635,7 +640,7 @@ See [renewal and training commands](COMMAND_REFERENCE.md#rune-renewal-and-traini
 
 - Runes use aligned **Runes / Weaves Remain** columns, with all counts in a right-aligned numeric column.
 - `shoprenew` checks fresh runes and renews those below 20 weaves; `shoprenewall` renews every captured rune.
-- `trainall` can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It raises known skills with 0 uses by their game IDs. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
+- `trainall` can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It raises known skills with 0 uses by their game IDs. The lowest level trains first by default. With DGCore TrainAll installed, `trainall order` switches the priority for the next run. Ties go to the lower skill ID, regardless of pins or display order.
 - Each shortcut sends one command per second. Independent saved ON/OFF switches are under **OPTIONS → Skills & Runes**. Use `shoprenewstop` or `trainallstop` to cancel.
 - Rune variables refresh cleanly, the name box no longer shows the balance/alignment row, and staff referrals are captured even when wrapped.
 

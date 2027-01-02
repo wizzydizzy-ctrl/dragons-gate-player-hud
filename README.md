@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.80** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.81** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,7 +44,12 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.80
+## Latest changes — v0.4.81
+
+- **Account Info** shows names above color-coded race and class. Training details stay together above the countdown and local return time. The same layout and colors carry through the tabs.
+- **Training** hands the shortcut to DGCore when its TrainAll feature is available. Use `trainall order` in DGCore to switch between lowest and highest level first. Automatic HUD checks wait until the queue finishes.
+
+## v0.4.80 — Five searches per hidden passage
 
 - **Five searches per hidden passage.** The map shows each attempt from **1/5** through **5/5**. As soon as you find the passage, autowalk waits for the delay to clear and continues. Each new passage gets its own five attempts.
 
@@ -740,7 +745,7 @@ The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a 
 
 `shoprenewmissing` requests fresh `info magick` and queues only runes below their learned maximum, one per second. It skips runes with unknown limits. Use `shoprenewstop` to cancel.
 
-`trainall` trains known skills with zero uses left and skips **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
+`trainall` trains known skills with zero uses left and skips **Brawling** and **Dodging**. The lowest level trains first by default. With DGCore TrainAll installed, `trainall order` switches the priority for the next run. Ties go to the lower skill ID, regardless of pins or display order.
 
 ### Comparing results
 

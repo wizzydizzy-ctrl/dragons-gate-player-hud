@@ -1,6 +1,8 @@
-# DGHUD v0.4.80 manual acceptance checklist
+# DGHUD v0.4.81 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
+
+For v0.4.81, open Account Info and compare All, Timers, Ready and Overview. Verify that names sit above race and class, training sits above countdown and local time, and ready characters retain their green highlight. Check all tabs after changing characters, shrinking the window and reopening the profile.
 
 For v0.4.80, miss four times and find the passage on the fifth try at both the Thicket and the Brambles. Check the map counter resets to 1/5 at the second passage. With five misses, verify that no sixth search is sent.
 

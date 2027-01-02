@@ -1,6 +1,6 @@
 # DGHUD Options and Display Settings
 
-This guide covers DGHUD **v0.4.80** including the [quiet character refresh](#refresh-character-data).
+This guide covers DGHUD **v0.4.81** including the [quiet character refresh](#refresh-character-data).
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
@@ -30,7 +30,14 @@ Open **Options → Account Info** to see characters across accounts used in this
 
 **In game** marks the active character. **No recorded timer** means the HUD has no confirmed return time for that character. Each timed entry shows the skill being trained or **Death timeout**, your computer’s local return date and time, and the time left. Characters due back soonest appear first. When a timer ends, the character’s row turns bright green and shows **READY TO PLAY**. The heading counts ready characters. Choose **Ready** to see expired timers and repairs marked **Ready for pickup**. Repairs never increase the character count. The HUD keeps the character marked ready until you enter the world or the server reports a new return time. Returning clears the timer and keeps the character on the list.
 
-The character list, **Overview** and **Timers** show the skill, level change, full training time, time left and local return time. For example, **First Aid · Lv 8 → 9 · 2h total · 45m left** means you started at level 8 and are training toward level 9. Learning a new skill shows **Lv 1**.
+**All**, **Timers**, **Ready** and **Overview** use the same layout. Look for race in blue and class in purple beneath the character name. The first line on the right shows the skill, levels and full lesson length. The second shows the countdown in mint and the return time in your local time zone.
+
+| Character | Training |
+| --- | --- |
+| **Ash Rivers** | Training - First Aid - Level 12 > 13 - 4 hours |
+| Monitanian - Fighter | 3h 24m left - Sat Jan 2 2027 17:09:16 EST |
+
+Learning a new skill shows **Level 1**. On a narrow screen, the training details move below the name and race. Scroll sideways for unusually long entries.
 
 The HUD uses your latest personal skills report for the starting level and the trainer’s real-time estimate for the total. If automatic refresh is off, run `skills` before you train. Older timers keep their return times. Details the HUD never saw stay blank.
 
@@ -303,7 +310,7 @@ Turn **AUTO MAIN WRAP: OFF** when you want to control Mudlet's main-window wrap 
 
 Open **OPTIONS → SKILLS & RUNES** for skill display/filter/sort choices and the **Quick Commands** switches. `shoprenew`, `shoprenewall`, `shoprenewmissing` and `trainall` each default **ON** and can be turned off independently. **Save** keeps your choices across restarts and updates; **Cancel** discards this draft. Disabling a running shortcut stops its remaining queue only after Save.
 
-Each renewal shortcut requests fresh `info magick`. `shoprenew` renews runes below 20 weaves, `shoprenewall` renews every rune and `shoprenewmissing` renews only runes below a known maximum. Renew normally to teach the HUD each maximum. `trainall` can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It sends `train raise <game ID>` for zero-use skills except **Brawling** and **Dodging**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order.
+Each renewal shortcut requests fresh `info magick`. `shoprenew` renews runes below 20 weaves, `shoprenewall` renews every rune and `shoprenewmissing` renews only runes below a known maximum. Renew normally to teach the HUD each maximum. `trainall` can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It sends `train raise <game ID>` for zero-use skills except **Brawling** and **Dodging**. The lowest level trains first by default. With DGCore TrainAll installed, `trainall order` switches the priority for the next run. Ties go to the lower skill ID, regardless of pins or display order.
 
 At a shop or trainer, requests run one per second and can spend game resources. Use `shoprenewstop` or `trainallstop` to cancel. [Full command details](COMMAND_REFERENCE.md#rune-renewal-and-training-shortcuts).
 

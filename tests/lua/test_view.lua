@@ -7613,6 +7613,71 @@ test("automatic history is scrollable, escaped and hidden when leaving refresh s
   view.refresh_buttons.back.click();eq(label.visible,false)
 end)
 
+test("Account Info keeps identity and training in two fixed lines with independent colors",function()
+  local v=chatView()
+  local r={key="ash",name="Ash Rivers",details="Monitanian · Fighter",skill="First Aid",targetLevel=13,
+    totalSeconds=14400,minutes=204,seconds=12240,localTime="Sat Jan 02 2027 17:09:16 EST"}
+  local rows={r}
+  v:setOptionsActionCallback(function(action)
+    if action=="account_info" then return rows,false end
+    return {parts={}}, {}, false
+  end)
+  v:applyLayout(require("layout").compute(1280,800))
+  v.color_toggle.click();v.option_action_buttons.account_info.click()
+  local b=v.account_buttons
+  local function raw(w)
+    assert(w.message:find("white-space:nowrap",1,true))
+    return (w.message:gsub("<br>","\n"):gsub("<[^>]+>",""):gsub("&gt;",">"))
+  end
+  local function check(c)
+    eq(raw(c.left),"Ash Rivers\nMonitanian - Fighter")
+    eq(raw(c.right),"Training - First Aid - Level 12 > 13 - 4 hours\n3h 24m left - Sat Jan 2 2027 17:09:16 EST")
+    local race=c.left.message:match("color:(#%x+)'%>Monitanian")
+    local class=c.left.message:match("color:(#%x+)'%>Fighter")
+    assert(race and class and race~=class)
+    local left=c.right.message:match("color:(#%x+)'%>3h 24m left")
+    local date=c.right.message:match("color:(#%x+)'%>Sat Jan")
+    assert(left and date and left~=date)
+    assert(c.left.y+c.left.height<=c.right.y or c.left.x+c.left.width<=c.right.x)
+  end
+  local c=b.cells[2]
+  check(c);eq(c.left.y,c.right.y);eq(c.left.height,c.right.height)
+  v:applyLayout(require("layout").compute(640,480));check(c)
+  v:applyLayout(require("layout").compute(320,240));check(c)
+  assert(c.right.y>=c.left.y+c.left.height)
+  c.right.click();check(b.cells[1])
+  b.back.click();b.Timers.click();check(b.cells[2])
+  r.name="Ash <b> & River";r.details=nil;r.skill="Biting";r.targetLevel=nil;r.totalSeconds=nil
+  v:updateAccountInfo(true)
+  assert(c.left.message:find("Ash &lt;b&gt; &amp; River",1,true))
+  assert(raw(c.left):find("Unknown race",1,true))
+  assert(not raw(c.right):find("Level") and not raw(c.right):find("hours"))
+  b.close.click()
+end)
+
+test("Account Info gives long items spare column space and handles missing measurements",function()
+  for _,missing in ipairs({false,true}) do
+    local v=chatView(7,nil,missing)
+    local name="A pair of gilded crimson leather boots of wandering"
+    v:setOptionsActionCallback(function(action)
+      if action=="account_info" then return {{key="ash",name="Ash"}},false end
+      return {parts={gear={at=os.time(),rows={{name,"Feet · 4 lb"}}}}},{},false
+    end)
+    v:applyLayout(require("layout").compute(640,480));v.color_toggle.click();v.option_action_buttons.account_info.click()
+    local b=v.account_buttons;b.cells[2].left.click();b.Inventory.click()
+    local found=false
+    for _,c in ipairs(b.cells) do
+      if c.left.visible and c.left.message:find(name,1,true) then
+        found=true
+        assert(c.left.message:find("white-space:nowrap",1,true) and not c.left.message:find("<br>",1,true))
+        assert(c.right.x>=c.left.width and c.right.x+c.right.width<=b.list.width)
+        if not missing then assert(c.left.width>=#name*7) end
+      end
+    end
+    assert(found);b.close.click()
+  end
+end)
+
 test("account popup keeps timers, changes character on the same tab and lays out in a narrow profile",function()
   local view=chatView()
   local rows={}
@@ -7641,7 +7706,7 @@ test("account popup keeps timers, changes character on the same tab and lays out
   assert(text():find("00:27:10"))
   local function checkLesson()
     local body=text():gsub("<.->"," "):gsub("%s+"," ")
-    assert(body:find("Lv 8 → 9") and body:find("2h total"),body)
+    assert(body:find("Level 8 &gt; 9",1,true) and body:find("2 hours",1,true),body)
   end
   checkLesson()
   b.cells[2].left.click();checkLesson();b.back.click()

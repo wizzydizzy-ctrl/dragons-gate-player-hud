@@ -603,7 +603,8 @@ local help_entries={
   {command="shoprenew",description="Renew runes with fewer than 20 weaves remaining (including 0)."},
   {command="shoprenewall",description="Renew all possessed runes, regardless of weaves remaining."},
   {command="shoprenewmissing",description="Renew only runes below a known maximum. Renew once at a shop to learn each maximum."},
-  {command="trainall",description="Train skills with 0 uses except Brawling and Dodging. Sends train raise <authoritative skill ID> lowest level first, then by skill ID."},
+  {command="trainall",description="Train skills with 0 uses except Brawling and Dodging. Sends train raise <authoritative skill ID> lowest level first by default, then by skill ID."},
+  {command="trainall order",description="With DGCore installed, toggle lowest or highest first. Use trainall order highest, lowest, or status."},
   {command="shoprenewstop",description="Cancel shoprenew, shoprenewall or shoprenewmissing."},
   {command="trainallstop",description="Cancel the current trainall command sequence."},
   {command="dghud colors [on|off|toggle|status]",description="Control all optional DGHUD output colors."},
@@ -2315,7 +2316,7 @@ end
 
 
 -- Profile-wide, including while the game is at character selection.
-require("account_view").attach(View,label,place,menuText,input)
+require("account_view").attach(View,label,place,safeText,input)
 
 require("refresh_view").attach(View,label,place,menuText)
 Preferences.attach(View,label,place,menuText)

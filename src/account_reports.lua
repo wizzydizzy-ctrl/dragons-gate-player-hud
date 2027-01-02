@@ -131,13 +131,23 @@ function Reports.find(q)
   return found
 end
 local sources={All="Equipped",Equipped="Carried",Carried="Banks",Banks="Repairs",Repairs="All"}
+-- A newline separates primary and secondary fields, never an automatic word wrap.
+function Reports.identity(r)
+  local race,class=(r.details or ""):match("^(.-) · (.+)$")
+  if not race or race=="—" then race="Unknown race" end
+  if not class or class=="—" then class="Unknown class" end
+  return r.name.."\n"..race.." - "..class
+end
+
 local function finder(q,line,t)
   local found=Reports.find(q)
-  line("› Source · "..(q.source or "All"),"Cycle filter  ·  "..#found.." sightings",t.jade,true,{source=sources[q.source or "All"]})
+  line("› Source · "..(q.source or "All"),"Cycle filter  ·  "..#found..(#found==1 and " sighting" or " sightings"),t.jade,true,{source=sources[q.source or "All"]})
   line("Enter item words above","Same item may appear in several dated records.",t.muted)
   page(q,found,line,t,function(x)
-    line("› "..x.name.."  ·  "..x.r.name,x.source.."  ·  "..x.place..
-      (x.at and "  ·  "..stamp(x.at) or "")..(x.why and "  ·  "..x.why or ""),x.why and t.accent or nil,false,x.target)
+    local detail=x.at and stamp(x.at) or ""
+    if x.why then detail=detail=="" and x.why or detail.."  ·  "..x.why end
+    line("› "..x.name.."\n"..x.r.name,x.source.."  ·  "..x.place..(detail~="" and "\n"..detail or ""),
+      x.why and t.accent or nil,false,x.target)
   end)
 end
 local function wealth(q,line,t)
@@ -145,13 +155,14 @@ local function wealth(q,line,t)
   for _,r in ipairs(q.rows) do
     local parts=partsFor(q,r)
     local value,text=wallet(parts)
-    line("› "..r.name,text or "Coins unknown",t.jade,true,jump(r,"Inventory"))
-    if value then line("On hand · "..stamp(parts.wallet.at),("%.0f silver equivalent"):format(value)) end
+    local amount=value and text.."\n"..("%.0f silver equivalent"):format(value) or "Coins unknown"
+    line(Reports.identity(r),amount,t.jade,true,jump(r,"Inventory"),false,"identity")
+    if value then line("On hand",stamp(parts.wallet.at),t.muted) end
     local bank=branches(parts)
     for _,id in ipairs(keys(bank)) do
       local b=bank[id]
       if b.balance then
-        line("› "..b.label,row(b.balance)[2].."  ·  "..stamp(b.balance.at),nil,false,jump(r,"Banks",id))
+        line("› "..b.label,row(b.balance)[2].."\n"..stamp(b.balance.at),nil,false,jump(r,"Banks",id))
       end
     end
   end
@@ -170,7 +181,7 @@ local function compare(q,line,t)
   line("› Left · "..rows[a].name,"Cycle left character",t.jade,true,{first=rows[a%#rows+1].key})
   line("› Right · "..rows[b].name,"Cycle right character",t.jade,true,{second=rows[b%#rows+1].key})
   local one,two=partsFor(q,rows[a]),partsFor(q,rows[b])
-  line(rows[a].name.." · "..(rows[a].details or ""),rows[b].name.." · "..(rows[b].details or ""),t.accent,true)
+  line(Reports.identity(rows[a]),Reports.identity(rows[b]),t.accent,true,nil,false,"compare")
   for _,key in ipairs({"hp","fatigue","carry","attributes","skills"}) do
     local entries={}
     local function fill(p,side)
@@ -186,7 +197,7 @@ local function compare(q,line,t)
     end
     for _,name in ipairs(keys(entries)) do
       local e=entries[name]
-      line(name.."  ·  "..(e[1] or "—"),name.."  ·  "..(e[2] or "—"))
+      line(name.."\n"..(e[1] or "—"),name.."\n"..(e[2] or "—"))
     end
   end
 end
@@ -204,46 +215,71 @@ function Reports.countdown(seconds,ready)
   return m<60 and m.."m left" or ("%dh %02dm left"):format(math.floor(m/60),m%60)
 end
 
+local function duration(seconds)
+  local h,m,s=math.floor(seconds/3600),math.floor(seconds%3600/60),seconds%60
+  if m==0 and s==0 then return h..(h==1 and " hour" or " hours") end
+  if h==0 and s==0 then return m..(m==1 and " minute" or " minutes") end
+  local parts={}
+  if h>0 then parts[#parts+1]=h.."h" end
+  if m>0 then parts[#parts+1]=m.."m" end
+  if s>0 then parts[#parts+1]=s.."s" end
+  return table.concat(parts," ")
+end
+
 function Reports.returnLabel(r,showTraining)
   if r.kind=="death" then return "Death timeout" end
-  if r.kind=="timeout" then return "Timeout" end
-  local label=r.skill or "Training"
-  if showTraining and label~="Training" then label="Training · "..label end
+  if r.kind=="timeout" then return "Out until" end
+  local parts={}
+  if showTraining or not r.skill then parts[1]="Training" end
+  if r.skill and r.skill~=parts[1] then parts[#parts+1]=r.skill end
   if r.targetLevel then
-    local levels=r.targetLevel==1 and "1" or (r.targetLevel-1).." → "..r.targetLevel
-    label=label.." · Lv "..levels
+    local levels=r.targetLevel==1 and "1" or (r.targetLevel-1).." > "..r.targetLevel
+    parts[#parts+1]="Level "..levels
   end
-  if r.totalSeconds then
-    local total=r.totalSeconds
-    local parts={}
-    if total>=3600 then parts[#parts+1]=math.floor(total/3600).."h" end
-    if total%3600>=60 then parts[#parts+1]=math.floor(total%3600/60).."m" end
-    if total%60>0 then parts[#parts+1]=(total%60).."s" end
-    label=label.." · "..table.concat(parts," ").." total"
+  if r.totalSeconds then parts[#parts+1]=duration(r.totalSeconds) end
+  return table.concat(parts," - ")
+end
+
+-- The roster, Overview, Timers and Ready share the same two-line card.
+-- The timers report uses its own clock so a cached row cannot delay readiness.
+local function timerRow(line,t,r,label,seconds,due,key,repair,unsaved)
+  local ready=seconds and seconds<=0
+  local playable=ready and not repair and not r.active
+  local ended=repair and "Ready for pickup" or playable and Reports.readyLabel or "In game"
+  local state=Reports.countdown(seconds,ended)
+  local color=ready and t.jade or not repair and r.kind=="death" and "#ff9588" or t.accent
+  if due then state=state.." - "..due:gsub("^(%a+ %a+ )0(%d )","%1%2") end
+  if unsaved then label=label.." - Not saved yet" end
+  line(Reports.identity(r),label.."\n"..state,color,false,key,playable,"timer")
+end
+
+function Reports.character(line,t,r,key)
+  if not r.minutes then
+    return line(Reports.identity(r),r.active and "In game" or "No recorded timer",
+      r.active and t.jade or t.muted,false,key,false,"identity")
   end
-  return label
+  timerRow(line,t,r,Reports.returnLabel(r,true),r.seconds or r.minutes*60,r.localTime,key,false,r.unsaved)
 end
 
 function Reports.timers(q,line,t)
   local now=q.tools:now()
   local list={}
   local function append(r,due,label,tab,unsaved)
-    if unsaved then label=label.." · Not saved yet" end
     if q.filter=="Ready" and (not due or due>now) then return end
-    list[#list+1]={r=r,due=due,label=label,target=jump(r,tab),character=tab=="Overview"}
+    list[#list+1]={r=r,due=due,label=label,target=jump(r,tab),repair=tab=="Repairs",unsaved=unsaved}
     if due and due>now then
       local left=math.ceil(due-now)
       q.nextDue=math.min(q.nextDue or math.huge,os.time()+(left<=60 and 1 or (left-1)%60+1))
     end
   end
   for _,r in ipairs(q.rows) do
-    if r.due then append(r,r.due,Reports.returnLabel(r),"Overview",r.unsaved) end
+    if r.due then append(r,r.due,Reports.returnLabel(r,true),"Overview",r.unsaved) end
     local orders,bad=q.tools:ordersFor(r.key)
     if bad then q.readError=true end
     for _,o in ipairs(orders) do
       local due
       if not o.pending then due=o.due end
-      append(r,due,o.name.." · "..o.shop.." #"..o.room,"Repairs",bad)
+      append(r,due,"Repair - "..o.name.." - "..o.shop.." #"..o.room,"Repairs",bad)
     end
   end
   table.sort(list,function(a,b)
@@ -253,11 +289,8 @@ function Reports.timers(q,line,t)
   line("› Return & pickup alerts · "..q.tools.mode,"Click for Off / Visual / Sound",t.jade,true,{cycle=true})
   if #list==0 then line("No matching timers","",t.muted) end
   for _,x in ipairs(list) do
-    local mins=x.due and math.max(0,math.ceil((x.due-now)/60))
-    local playable=x.character and mins==0 and not x.r.active
-    local ended=playable and Reports.readyLabel or x.character and "In game" or "Ready for pickup"
-    local state=Reports.countdown(x.due and x.due-now,ended)
-    line("› "..x.r.name.." · "..x.label,state..(x.due and " · "..Server.formatLocal(x.due) or ""),mins==0 and t.jade or nil,false,x.target,playable)
+    timerRow(line,t,x.r,x.label,x.due and x.due-now,x.due and Server.formatLocal(x.due),
+      x.target,x.repair,x.unsaved)
   end
 end
 function Reports.links(q,line,t)
@@ -379,14 +412,14 @@ local function gear(q,line,t)
     end
     line("› Reset comparison","Choose two items again",t.jade,false,{gear=0})
   end
-  line("Select two items","Stats use matching names this session. Identical names share samples.",t.accent,true)
+  line("Select two items","Session stats use item names.\nIdentical names share samples.",t.accent,true)
   local choices={}
   for i,item in ipairs(items) do
     if matching(item.name,q.gearQuery) then choices[#choices+1]={index=i,item=item} end
   end
   page(q,choices,line,t,function(x)
     local item=x.item
-    line("› "..item.name,item.slot.. " · "..item.date,(item==a or item==b) and t.jade or nil,false,{gear=x.index})
+    line("› "..item.name,item.slot.."\n"..item.date,(item==a or item==b) and t.jade or nil,false,{gear=x.index})
   end)
 end
 
@@ -434,7 +467,7 @@ local function shops(q,line,t)
     local description=match.listed and ("Listed · %d sp · %d in stock · %s"):format(match.price,r.qty,r.fresh=="Yes" and "new" or "used")
       or ("Paid · %.2f sp each · %d bought"):format(match.price,r.quantity)
     line(r.name,description,t.jade,true)
-    line(v.shop.." #"..v.room,stamp(v.time).." · "..(v.area or ""))
+    line(v.shop.." #"..v.room,stamp(v.time)..(v.area and v.area~="" and "\n"..v.area or ""))
     Reports.place(q,line,t,"shop",v)
   end)
 end
@@ -479,13 +512,13 @@ local function hunts(q,line,t)
   if not entries then return line("Hunt history unavailable","Check Character Insights history.",t.muted) end
   local list=Reports.rank(entries,q.survival)
   line("› Sort · "..(q.survival and "Survival" or "Net silver / hour"),"Click to switch · up to 10 saved hunts",t.jade,true,{sort=true})
-  line("Survival · hunts without a death","Older hunts lack death counts. Short samples can mislead.",t.muted)
+  line("Survival · hunts without a death","Older hunts lack death counts.\nShort samples can mislead.",t.muted)
   if #list==0 then return line("Save a timed hunt with a known location.","",t.muted) end
   for i,g in ipairs(list) do
     local name=(g.kind=="mixed" and "Route from " or "")..g.name.." #"..g.room
     local sample=g.known>0 and ("%d / %d survived (%.0f%%)"):format(g.survived,g.known,g.safe*100) or "Survival unknown"
     line(i..". "..name,("%.1f sp/hr · %.1f kills/hr"):format(g.rate,g.kills*3600/g.seconds),t.accent,true)
-    line(("%d hunts · %.1f min"):format(g.count,g.seconds/60),sample)
+    line(("%d %s · %.1f min"):format(g.count,g.count==1 and "hunt" or "hunts",g.seconds/60),sample)
     Reports.place(q,line,t,"start",{shop=g.name,room=g.room})
   end
 end

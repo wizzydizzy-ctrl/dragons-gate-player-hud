@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-This reference covers DGHUD v0.4.80 including the [quiet character refresh](#normal-game-commands-dghud-reads).
+This reference covers DGHUD v0.4.81 including the [quiet character refresh](#normal-game-commands-dghud-reads).
 
 Use the lowercase commands shown below. Skill filters ignore case; other HUD aliases may require the exact lowercase spelling.
 
@@ -72,10 +72,11 @@ The four shortcuts each default **ON**. Set them independently under **OPTIONS �
 | `shoprenewmissing` | Request fresh `info magick`, then queue only runes **strictly below** their learned maximum. Skip runes with unknown limits. Use `shoprenewstop` to cancel. |
 | `train list` | Learn a trainer’s currently offered skills and reported rank limit from the full reply. |
 | `dghud trainers` | Show learned trainer rooms, ranks and existing skills for this character. |
-| `trainall` | The HUD can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It raises eligible skills at **0 uses**. The lowest level trains first. Ties go to the lower skill ID, regardless of pins or display order. Brawling and Dodging are excluded. A complete `train list` from the current visit within five minutes limits the queue to offered skills and suggests known rooms for the rest. Without that list the usual zero-use rules apply. |
+| `trainall` | The HUD can use the skills from your latest complete character refresh once if it is less than 60 seconds old. If the list is missing, stale or has changed, it requests `skill`. It raises eligible skills at **0 uses**. The lowest level trains first by default. With DGCore TrainAll installed, `trainall order` switches the priority for the next run. Ties go to the lower skill ID, regardless of pins or display order. Brawling and Dodging are excluded. A complete `train list` from the current visit within five minutes limits the queue to offered skills and suggests known rooms for the rest. If a list is missing, DGCore TrainAll checks the trainer before sending raises. The HUD alone uses the usual zero-use rules. |
+| `trainall order` | With DGCore installed, toggle highest or lowest ready skill first. Use `trainall order highest`, `trainall order lowest`, or `trainall order status`. |
 | Timed training | When the game returns the character to the menu for training, the HUD shows the confirmed return time in your local time zone and how many queued skills were still unattempted. Run `trainall` again after returning if you want to check fresh skills. The queue never restarts on its own. |
-| `shoprenewstop` | Stop the current renewal or training queue. |
-| `trainallstop` | Also stop the current renewal or training queue. |
+| `shoprenewstop` | Stop the current HUD renewal queue. |
+| `trainallstop` | Stop the current training queue. |
 
 The HUD learns a rune’s maximum after a successful `shop implant <rune>` or a renewal through `shop renew <rune>`, `shoprenew` or `shoprenewall`. When the HUD matches a success reply to your request, it checks `info magick` once after the batch. It saves each maximum by profile, character, class and rune, even with **Character History** off. Dragons without a class keep their own limits under their character name. There is no default cap. Wait for the updated count before casting.
 
