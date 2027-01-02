@@ -4951,6 +4951,7 @@ for _,mode in ipairs({"normal","discarded","missing event"}) do
       for i=1,attempts do
         fire(i==1 and 0 or 5)
         eq(sent[n+i],"search room for "..noun)
+        eq(h.last_mapper_status,"Searching for "..noun.." ("..i.."/5)")
         input("You search the area thoroughly.");input("")
         input(i==attempts and "  You find "..description.."." or "You find nothing of interest.")
         input("[5 sec. delay]");h:onRoundtime(0,"delay")
@@ -4958,30 +4959,30 @@ for _,mode in ipairs({"normal","discarded","missing event"}) do
       end
       fire(5);eq(sent[#sent],"go "..noun);enter(destination)
     end
-    crossing("path","a path",2680,1)
+    crossing("path","a path",2680,5)
     fire();eq(sent[#sent],"se");enter(2679)
     fire();eq(sent[#sent],"go trail")
-    crossing("trail","a slightly hidden trail",10738,3)
+    crossing("trail","a slightly hidden trail",10738,5)
     fire();eq(sent[#sent],"n");enter(10739)
-    eq(#sent,10);eq(h.last_mapper_status,"Arrived at 10739")
+    eq(#sent,16);eq(h.last_mapper_status,"Arrived at 10739")
     assert(h:shutdown())
   end)
 end
 
-test("a learned hidden passage still stops at three misses with no outgoing event",function()
+test("a learned hidden passage still stops at five misses with no outgoing event",function()
   local h,f,sent,input,enter,fire=thicketWalk("missing event",500,501)
   h.map.api=h.map.api or {}
   function h.map.api.getRoomUserData(id,key)
     if id==500 and key=="dghud.search.go path" then return "501" end
   end
   input("I don't see what you are referring to.")
-  for i=1,3 do
+  for i=1,5 do
     fire(i==1 and 0 or 5)
     eq(sent[i+1],"search room for path")
     input("You search the area thoroughly.");input("You find nothing.")
     input("[5 sec. delay]");h:onRoundtime(0,"delay")
   end
-  eq(h.walker:active(),false);eq(#sent,4);eq(h.walker.last_interruption.requirement,"search")
+  eq(h.walker:active(),false);eq(#sent,6);eq(h.walker.last_interruption.requirement,"search")
   assert(h:shutdown())
 end)
 

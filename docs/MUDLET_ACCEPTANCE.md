@@ -1,8 +1,10 @@
-# DGHUD v0.4.79 manual acceptance checklist
+# DGHUD v0.4.80 manual acceptance checklist
 
 This is a checklist for a disposable test profile, not a claim that these live checks were performed. Never use it as permission to change a live profile or publish a release.
 
-For v0.4.79, replay the hidden path from 2678 to 2680, southeast to 2679, then the hidden trail to 10738. Test normal movement, a discarded movement sequence and a missing outgoing notification. Verify that each crossing waits for its search delay, retries the original command and keeps the destination. Check three misses, a late competing movement, an unchanged room with a different exit, a stale response and a manual stop.
+For v0.4.80, miss four times and find the passage on the fifth try at both the Thicket and the Brambles. Check the map counter resets to 1/5 at the second passage. With five misses, verify that no sixth search is sent.
+
+For v0.4.79, replay the hidden path from 2678 to 2680, southeast to 2679, then the hidden trail to 10738. Test normal movement, a discarded movement sequence and a missing outgoing notification. Verify that each crossing waits for its search delay, retries the original command and keeps the destination. Check failed searches, a late competing movement, an unchanged room with a different exit, a stale response and a manual stop.
 
 For v0.4.78, switch languages with timed refresh off. Check that your language updates immediately and the game confirmation stays visible. Replay a directed statement and a question in another language, then an incoming reply. Confirm only your speech updates the label, ROOM and ALL show the messages when enabled, a buffered report cannot undo a newer switch, and logout clears the label.
 

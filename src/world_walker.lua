@@ -4,7 +4,7 @@ local Walker = {}
 Walker.__index = Walker
 
 local DEFAULT_TIMEOUT = 12
-local SEARCH_LIMIT = 3
+Walker.SEARCH_LIMIT = 5
 local FALL_RETRY_LIMIT = 3
 local OVERGROWN_PATH = {[8454]=8455, [8455]=8454}
 local SETTLE_SECONDS = 0.20
@@ -268,8 +268,8 @@ end
 
 local function issueSearch(self)
   local search=self.searching
-  if (self.search_attempts or 0)>=SEARCH_LIMIT then
-    return interrupt(self,"Passage still missing after three searches","search",true)
+  if (self.search_attempts or 0)>=Walker.SEARCH_LIMIT then
+    return interrupt(self,"Passage still missing after "..Walker.SEARCH_LIMIT.." searches","search",true)
   end
   self.search_attempts=(self.search_attempts or 0)+1
   search.phase,search.header,search.found="response",false,false
@@ -277,7 +277,7 @@ local function issueSearch(self)
     return interrupt(self,"No complete search response. Check the passage before retrying.","search")
   end)
   if not timer then return abort(self,why) end
-  status(self,"paused","Searching for "..search.target.." ("..self.search_attempts.."/"..SEARCH_LIMIT..")")
+  status(self,"paused","Searching for "..search.target.." ("..self.search_attempts.."/"..Walker.SEARCH_LIMIT..")")
   if self.searching~=search then return nil,"walk canceled" end
   local ok,err=callAdapter(self,"sendCommand","search room for "..search.target,true)
   if ok~=true or err then return abort(self,err or "search failed") end
@@ -441,8 +441,8 @@ local function beginSwim(self,direction)
 end
 
 local function beginSearch(self,target)
-  if (self.search_attempts or 0)>=SEARCH_LIMIT then
-    return interrupt(self,"Passage still missing after three searches","search",true)
+  if (self.search_attempts or 0)>=Walker.SEARCH_LIMIT then
+    return interrupt(self,"Passage still missing after "..Walker.SEARCH_LIMIT.." searches","search",true)
   end
   local ok,why=retireStep(self)
   if not ok then return nil,why end
@@ -494,8 +494,8 @@ local function searchResponse(self,line)
   if not ok then return abort(self,why) end
   ok,why=clearGenerated(self)
   if not ok then return abort(self,why) end
-  if not s.found and self.search_attempts>=SEARCH_LIMIT then
-    return interrupt(self,"No "..s.target.." found after three searches","search",true)
+  if not s.found and self.search_attempts>=Walker.SEARCH_LIMIT then
+    return interrupt(self,"No "..s.target.." found after "..Walker.SEARCH_LIMIT.." searches","search",true)
   end
   s.phase="delay"
   local timer,err=armTimer(self,seconds+SETTLE_SECONDS,function()

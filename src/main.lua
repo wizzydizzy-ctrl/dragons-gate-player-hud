@@ -1801,7 +1801,7 @@ function Main:mapperStatus(kind,message,isError)
     local notice={op="status",kind=kind,status=self.last_mapper_status,blocked=blocked and blocked.destination}
     if kind=="walking" and self.walker and self.walker.route then notice.route=self.walker.route.rooms end
     if kind=="paused" and self.walker and self.walker.searching then
-      notice.short="Search "..self.walker.search_attempts.."/3"
+      notice.short="Search "..self.walker.search_attempts.."/"..self.walker.SEARCH_LIMIT
     end
     if kind=="stopped" and blocked then notice.status="#"..blocked.from.." · "..blocked.command.." · "..blocked.reason.." · Goal #"..blocked.destination end
     local function update(view)

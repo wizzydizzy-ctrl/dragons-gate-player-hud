@@ -2,7 +2,7 @@
 
 The independently versioned Player edition of the bronze-and-jade Mudlet 5 HUD for Dragons Gate. It displays confirmed `Char.Status`, `Char.Vitals`, and `Room` GMCP values, including `weapon_readied` and `shield_readied`.
 
-Documentation covers **DGHUD v0.4.79** including the [quiet character refresh](#quiet-character-refresh).
+Documentation covers **DGHUD v0.4.80** including the [quiet character refresh](#quiet-character-refresh).
 
 ## Quick start
 
@@ -44,9 +44,13 @@ dghud update
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Clear next steps for common problems. |
 | [Support, privacy, and saved files](docs/SUPPORT_PRIVACY_AND_FILES.md) | Feedback, debug reports, local files, and backups. |
 
-## Latest changes — v0.4.79
+## Latest changes — v0.4.80
 
-- **Hidden paths and trails.** If the mapper misses a movement command on a known hidden crossing, autowalk can still search for it. At the Thicket and Brambles, it waits out the search delay and resumes the same trip. Each passage gets up to three attempts.
+- **Five searches per hidden passage.** The map shows each attempt from **1/5** through **5/5**. As soon as you find the passage, autowalk waits for the delay to clear and continues. Each new passage gets its own five attempts.
+
+## v0.4.79 — Autowalk through hidden passages
+
+- **Hidden paths and trails.** If the mapper misses a movement command on a known hidden crossing, autowalk can still search for it. At the Thicket and Brambles, it waits out the search delay and resumes the same trip.
 
 ## v0.4.78 — Live language updates
 
@@ -214,7 +218,7 @@ DGHUD saves and verifies your current map, turns mapping on and opens a fresh co
 ## Previous changes — v0.4.52
 
 - Auto-walk can search for a hidden passage again after rapid movement and an intervening command such as `focus on`.
-- At the overgrown path, the walker searches up to three times, waits for the search delay and continues toward your original destination when it finds the path.
+- At the overgrown path, the walker searches up to five times, waits for the search delay and continues toward your original destination when it finds the path.
 
 ## Previous changes — v0.4.51
 
@@ -515,7 +519,7 @@ See [Character Insights](docs/HUD_SCREEN_AND_CHARACTER_DATA.md#character-insight
 - **Runes** marks empty and low counts and shows when you last checked. Automatic renewals stop on a recognized renewal refusal.
 - **Tactical** shows ranks and recent combat hints. Fumbles, unconsciousness, standing and novice protection now update more reliably.
 - **World Map** adds 430 rooms, including Emjedah and Festival of Lost Stars. Use **Options → Change Map** to choose the revised map or keep using your own. Some routes are inferred and remain unverified in game.
-- **Autowalk** can search up to three times for a missing mapped passage. After a confirmed discovery it waits for the delay to clear and resumes the original route. You can stop with `walkstop`.
+- **Autowalk** can search up to five times for a missing mapped passage. After a confirmed discovery it waits for the delay to clear and resumes the original route. You can stop with `walkstop`.
 
 ## Previous changes — v0.4.6
 

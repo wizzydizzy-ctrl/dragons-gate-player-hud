@@ -329,7 +329,7 @@ function Travel.recover(h,b)
   local message=b.reason:lower()
   local missing=message=="wrong direction" or message:find("i don't see what you are referring to",1,true)==1
     or message:match("^there is no .+ here") or message:match("^you cannot go ") or message:match("^you cannot move in that direction")
-    or b.requirement=="door" or (b.requirement=="search" and message:find("after three searches",1,true))
+    or b.requirement=="door" or (b.requirement=="search" and b.failed_to~=nil)
   if not unexpected and not (missing and b.confirmedFailure) then return end
   local opts=Travel.options(h)
   if not opts.key or not opts.auto then return end

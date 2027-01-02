@@ -852,8 +852,8 @@ test("overgrown path discovery cannot authorize other objects, commands or edges
     local from,to,cmd,line=unpack(sample)
     local w,a=passageWalk(cmd,nil,{from,to})
     beginSearch(w,a,cmd,"overgrown")
-    for i=1,3 do searchResult(w,a,line); readyAfterSearch(w,a) end
-    eq(#a.sent,4); eq(a.sent[4],"search room for overgrown")
+    for i=1,5 do searchResult(w,a,line); readyAfterSearch(w,a) end
+    eq(#a.sent,6); eq(a.sent[6],"search room for overgrown")
     stopped(w,a); eq(next(a.timers),nil); eq(w.last_interruption.requirement,"search")
   end
 end)
@@ -885,17 +885,17 @@ test("a learned passage is forgotten after a timeout, wrong direction or map cha
   for _,mode in ipairs({"timeout","wrong","map"}) do
     local w,a=passageWalk("go arch")
     beginSearch(w,a,"go arch","arch")
-    for i=1,3 do searchResult(w,a,"You find nothing."); readyAfterSearch(w,a) end
+    for i=1,5 do searchResult(w,a,"You find nothing."); readyAfterSearch(w,a) end
     eq(w.last_interruption.requirement,"search")
     w:onManualMovement("go archway",false); a.room=2; w:onRoom(2)
-    eq(#a.sent,4); eq(w.last_interruption,nil)
+    eq(#a.sent,6); eq(w.last_interruption,nil)
     eq(w:preferredCommand(1,2,"go arch"),"go archway")
     if mode=="map" then w:stop("map changed")
     else
       a.room=1; assert(w:start({rooms={1,2},commands={"go arch"}}))
       local late=a.timers[1].callback
       if mode=="timeout" then a:fire() else w:onWrongDirection() end
-      late(); eq(#a.sent,5); stopped(w,a)
+      late(); eq(#a.sent,7); stopped(w,a)
     end
     eq(w:preferredCommand(1,2,"go arch"),"go arch")
   end
@@ -957,22 +957,24 @@ test("a search result timer alone cannot release movement before external roundt
   a.room=2; w:onRoom(2); stopped(w,a)
 end)
 
-test("hidden passage search stops after three misses or unrelated finds without trying go again",function()
+test("hidden passage search stops after five misses or unrelated finds without trying go again",function()
   for _,result in ipairs({"You find nothing.","  You find a dark tunnel."}) do
     local w,a = passageWalk("go shaft")
     beginSearch(w,a,"go shaft","shaft")
-    for attempt=1,3 do
+    for attempt=1,5 do
       eq(#a.sent,attempt+1); eq(a.sent[attempt+1],"search room for shaft")
       searchResult(w,a,result)
       readyAfterSearch(w,a)
     end
-    eq(#a.sent,4); eq(next(a.timers),nil); stopped(w,a)
+    eq(#a.sent,6); eq(next(a.timers),nil); stopped(w,a)
+    eq(w.last_interruption.reason,"No shaft found after 5 searches")
+    eq(w.last_interruption.confirmedFailure,true)
   end
 end)
 
 test("hidden passage search budget survives successful finds when the same go fails again",function()
   local w,a = passageWalk("go shaft")
-  for attempt=1,3 do
+  for attempt=1,5 do
     beginSearch(w,a,"go shaft","shaft")
     searchResult(w,a,"  You find a dark shaft.")
     readyAfterSearch(w,a)
@@ -980,22 +982,22 @@ test("hidden passage search budget survives successful finds when the same go fa
   end
   w:onLine(missingPassage,false,"go shaft")
   w:onRoundtime(0)
-  eq(#a.sent,7); eq(next(a.timers),nil); stopped(w,a)
+  eq(#a.sent,11); eq(next(a.timers),nil); stopped(w,a)
 end)
 
 test("a confirmed arrival gives the next hidden passage a separate search budget",function()
   local w,a = passageWalk("go shaft","go 2nd door")
   beginSearch(w,a,"go shaft","shaft")
-  for attempt=1,2 do
+  for attempt=1,4 do
     searchResult(w,a,"You find nothing."); readyAfterSearch(w,a)
     eq(a.sent[attempt+2],"search room for shaft")
   end
   searchResult(w,a,"  You find a dark shaft."); readyAfterSearch(w,a)
-  eq(a.sent[5],"go shaft")
-  a.room=2; w:onRoom(2); a:fire(); eq(a.sent[6],"go 2nd door")
+  eq(a.sent[7],"go shaft")
+  a.room=2; w:onRoom(2); a:fire(); eq(a.sent[8],"go 2nd door")
   beginSearch(w,a,"go 2nd door","door")
   searchResult(w,a,"  You find a wooden door."); readyAfterSearch(w,a)
-  eq(a.sent[8],"go 2nd door")
+  eq(a.sent[10],"go 2nd door")
   a.room=3; w:onRoom(3); stopped(w,a); lastStatus(a,"arrived")
 end)
 

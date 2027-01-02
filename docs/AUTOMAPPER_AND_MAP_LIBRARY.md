@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.79. To check for an update without installing it, enter:
+Applies to DGHUD v0.4.80. To check for an update without installing it, enter:
 
 ```text
 dghud check
@@ -61,7 +61,7 @@ Open **Map Settings → Travel** while logged in. Changes on this tab save immed
 
 **Wings** mark flights with a mapped destination. Hover over the room to see the direction and distance. Search for `flight` or use the icon legend. A flight on the map does not guarantee that your character can fly.
 
-**Hidden passages** are remembered after a successful search and crossing. If a route needs one, the walker can still search up to three times. A failed search never creates a connection. If you lose your balance before a fall, the intended direction is discarded so the landing cannot replace that exit.
+**Hidden passages** are remembered after a successful search and crossing. If a route needs one, the walker can still search up to five times. A failed search never creates a connection. If you lose your balance before a fall, the intended direction is discarded so the landing cannot replace that exit.
 
 Travel estimates start at half a second per step and five seconds per swim. As you autowalk, the HUD learns separate walking and swimming times for this character on this map. **Travel** shows each average once it has samples. **Fastest**, the preview and the progress display use the same estimates. A shallow crossing or a named exit like `go shore` counts as an ordinary step unless the command calls for swimming. Delays, searches, combat and incomplete map data can change it. New deep-water notices can add an aqua marker to a confirmed room. The walker still learns the actual swim direction from a successful crossing. Unmarked water may still require a swim.
 
@@ -123,13 +123,13 @@ An unexpected arrival stops the walk and keeps the destination. Wait for the gam
 
 ### Hidden passages
 
-If the game cannot see a named passage during an automatic walk, DGHUD searches for it up to **three times at this step**. For example, if `go shaft` fails, the HUD sends `search room for shaft`. When the game reports **You find a dark shaft.**, the walker waits out the search delay, verifies your location and route, and retries `go shaft`. It keeps your original destination. Numbered passages keep their number when crossed.
+If the game cannot see a named passage during an automatic walk, DGHUD searches for it up to **five times at this step**. For example, if `go shaft` fails, the HUD sends `search room for shaft`. When the game reports **You find a dark shaft.**, the walker waits out the search delay, verifies your location and route, and retries `go shaft`. It keeps your original destination. Numbered passages keep their number when crossed.
 
 On the way to Emjedah, the path in the Thicket and the slightly hidden trail in the Brambles get separate search attempts. If Mudlet misses a movement notification, DGHUD can still search when the game confirms your position and the saved route matches a known hidden crossing.
 
 If another command interrupts a move, the mapper waits for the outstanding room changes before tracking new exits. Once those moves have finished, you can start a walk immediately.
 
-A different object does not count as a discovery. If three attempts miss, the response never arrives, the exit changes, or your location is uncertain, the walker stops. **Stop**, `walkstop`, manual movement or a disconnect cancels pending attempts. Ordinary compass failures and locked doors stay manual. No keys, combat actions or unlock commands are sent.
+A different object does not count as a discovery. If five attempts miss, the response never arrives, the exit changes, or your location is uncertain, the walker stops. **Stop**, `walkstop`, manual movement or a disconnect cancels pending attempts. Ordinary compass failures and locked doors stay manual. No keys, combat actions or unlock commands are sent.
 
 ### Crossing deep water
 
@@ -298,7 +298,7 @@ Type `dghud map review` for a summary of the current map. The review remembers r
 
 Each character can save 32 favorites per map and walk counts for 512 recent destinations and up to 16,384 older destinations. Each map keeps 64 failure records and 128 remembered routes. Map exports exclude these personal notes. Replacing the native map outside the collection manager can leave old notes attached to the same collection.
 
-For the overgrown passage between rooms 8454 and 8455, seeing **You find an overgrown path.** now lets the walker continue after the delay. It tries up to three searches. A failed special exit can also learn a different command during the session when you try it yourself and the map and game confirm the same destination. Switching maps clears those walking preferences. Always review one-way warnings before continuing.
+For the overgrown passage between rooms 8454 and 8455, seeing **You find an overgrown path.** now lets the walker continue after the delay. It tries up to five searches. A failed special exit can also learn a different command during the session when you try it yourself and the map and game confirm the same destination. Switching maps clears those walking preferences. Always review one-way warnings before continuing.
 
 ## Using the Map Library
 

@@ -2,7 +2,7 @@
 
 [Back to the Complete DGHUD Guide](DGHUD_GUIDE.md)
 
-Applies to DGHUD v0.4.79.
+Applies to DGHUD v0.4.80.
 
 The chatbox sits above the main game window. By default, both display recognized messages.
 

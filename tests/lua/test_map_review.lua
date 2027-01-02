@@ -631,6 +631,10 @@ test("recovery detours once only on a confirmed rejection and cancels stale call
   callback=nil;b.reason="The ork blocks you from leaving!"
   Travel.recover(h,b);eq(callback,nil)
   b.reason="movement timed out";Travel.recover(h,b);eq(callback,nil)
+  b.requirement="search";b.reason="Search timed out";Travel.recover(h,b);eq(callback,nil)
+  b.failed_to=2;b.reason="No path found after 5 searches"
+  Travel.recover(h,b);assert(callback);Travel.cancel(h);callback();eq(count,0)
+  b.requirement=nil;b.failed_to=nil
   b.reason="wrong direction";Travel.recover(h,b);callback();eq(count,1)
   callback=nil;Travel.recover(h,b);eq(callback,nil)
 end)
